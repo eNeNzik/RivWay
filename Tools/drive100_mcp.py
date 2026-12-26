@@ -6,6 +6,7 @@ import time
 import subprocess
 import sys
 import threading
+from uuid import uuid4
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -21,6 +22,7 @@ tools = {
     "drive100_status": "Inspect RivWay, engine paths, active job and last result. Poll until running is false.",
     "drive100_build": "Start a Development Editor build of RivWay via UnrealBuildTool. Poll drive100_status.",
     "drive100_test": "Run a headless UE game test of driving, camera and HUD. Requires build. Poll drive100_status.",
+    "drive100_bot": "Drive the island coast in Unreal headlessly. Poll drive100_status for the result and archived log.",
     "drive100_capture": "Render the starting view in Unreal offscreen to a local PNG. Requires build. Poll drive100_status.",
     "drive100_editor_start": "Start RivWay's own offscreen editor and connect to the built-in Epic MCP. Poll drive100_status. Save changes before stopping or disconnecting.",
     "drive100_editor_stop": "Close only this server's headless editor. Save changes before stopping.",
@@ -167,8 +169,9 @@ def worker(name, log):
         else:
             cmd = [editor, project, "-game", "-unattended", "-NoSplash", "-NoSound",
                    "-NoLiveCoding", "-NoP4", "-stdout", "-FullStdOutLogOutput", "-NoScreenMessages"]
-            if name == "drive100_test":
-                cmd += ["-NullRHI", "-RivWayTest", "-NoShaderCompile"]
+            if name in ("drive100_test", "drive100_bot"):
+                mode = "-RivWayBot" if name == "drive100_bot" else "-RivWayTest"
+                cmd += ["-NullRHI", mode, "-NoShaderCompile"]
             else:
                 cmd += ["-RenderOffscreen", "-RivWayCapture", "-ResX=1280", "-ResY=720",
                         "-windowed", "-ForceRes", "-NoVSync"]
@@ -176,11 +179,16 @@ def worker(name, log):
         with log.open("wb") as stream:
             result = subprocess.run(cmd, cwd=root, stdin=subprocess.DEVNULL, stdout=stream,
                                     stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW,
-                                    timeout=1500, check=False)
+                                    timeout=300 if name == "drive100_bot" else 1500, check=False)
         ok = result.returncode == 0
         info = {"exit_code": result.returncode}
         if name == "drive100_build":
             ok = ok and module.is_file()
+        elif name == "drive100_bot":
+            markers = [line.strip() for line in log.read_text(errors="replace").splitlines()
+                       if "LogRivWayBot:" in line and "RivWay bot " in line]
+            info["test"] = markers[-1] if markers else "No bot result"
+            ok = ok and "RivWay bot PASS" in info["test"]
         elif name == "drive100_test":
             markers = [s.strip() for s in log.read_text(errors="replace").splitlines()
                        if "RivWay engine test " in s]
@@ -211,6 +219,10 @@ def invoke(name, args):
             raise ValueError("Check engine installation and build RivWay first. " + str(state["missing"]))
         logs.mkdir(parents=True, exist_ok=True)
         log = logs / (name + ".log")
+        if name == "drive100_bot":
+            folder = logs / "BotRuns"
+            folder.mkdir(exist_ok=True)
+            log = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid4().hex[:8]}.log"
         job.clear()
         job.update(name=name, log=str(log), running=True)
         threading.Thread(target=worker, args=(name, log), daemon=False).start()

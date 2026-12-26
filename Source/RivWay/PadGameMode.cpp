@@ -36,6 +36,9 @@
 #include "OnlineSubsystem.h"
 #include "Interfaces/OnlineIdentityInterface.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogRivWayBot, Log, All);
+DEFINE_LOG_CATEGORY_STATIC(LogRivWayDrive, Log, All);
+
 namespace
 {
 template<class T> T* AddPart(USceneComponent* Parent)
@@ -251,6 +254,14 @@ void APadCar::BeginPlay()
         Builder.Put(FriendHubs[P.hub].Get(),P);
     });
     bTestDrive = FParse::Param(FCommandLine::Get(),TEXT("RivWayTest"));
+    bBotDrive = FParse::Param(FCommandLine::Get(),TEXT("RivWayBot"));
+    if (bBotDrive)
+    {
+        const auto start = RivWay::Nearest(RivWay::Lake, -1, true);
+        State.Recover(start);
+        State.heading = start.dir.heading();
+        UE_LOG(LogRivWayBot, Display, TEXT("START route=lakeside_coast target_m=1000"));
+    }
     bCapture = FParse::Param(FCommandLine::Get(),TEXT("RivWayCapture"));
     FString Spot;
     if(bCapture && FParse::Value(FCommandLine::Get(),TEXT("RivWayView="),Spot))
@@ -269,11 +280,14 @@ void APadCar::BeginPlay()
     SyncPose();
     bLobbyTest = bCapture && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
     TestStart=SampleStart=FPlatformTime::Seconds();
-    UE_LOG(LogTemp,Display,TEXT("RivWay island | road segments %d | hubs %d"),int(RivWay::Roads().size()),Hubs.Num());
+    UE_LOG(LogRivWayDrive,Display,TEXT("START mode=%s road_segments=%d hubs=%d"),
+        bBotDrive ? TEXT("bot") : bTestDrive ? TEXT("test") : bCapture ? TEXT("capture") : TEXT("drive"),
+        int(RivWay::Roads().size()),Hubs.Num());
     UpdateSteam();
 }
 void APadCar::EndPlay(const EEndPlayReason::Type Reason)
 {
+    UE_LOG(LogRivWayDrive,Display,TEXT("END x=%.1f y=%.1f speed_kmh=%.1f"),State.x,State.y,State.speed*3.6);
     Lobby.Reset();
     if (IsValid(FriendCar)) FriendCar->Destroy();
     Super::EndPlay(Reason);
@@ -336,11 +350,44 @@ void APadCar::SyncPose()
     Arm->SetWorldRotation(FRotator(bHighView ? -53 : Rotation.Pitch-13,Rotation.Yaw,Rotation.Roll*.2));
     View->SetFieldOfView(78+Pace*7);
 }
+void APadCar::TickBot()
+{
+    // Accelerate simulation without changing the driving model's integration step.
+    for (int step = 0; step < 4; ++step)
+    {
+        const RivWay::Point position{State.x, State.y};
+        const auto road = RivWay::Nearest(position, -1, true);
+        const auto ahead = RivWay::Nearest(road.centre + road.dir * 15, -1, true);
+        const double headingError = std::remainder((ahead.centre-position).heading()-State.heading, 2*RivWay::Pi);
+        const int turn = int(headingError > .012) - int(headingError < -.012);
+        State.Update(1./60, State.speed < 14, turn, false);
+        SyncPose();
+        ++TestFrame;
+        const RivWay::Point current{State.x, State.y};
+        BotDistance += (current-position).length();
+        const auto hit = RivWay::Nearest(current, -1, true);
+        const bool valid = std::isfinite(BotDistance) && hit.distance < hit.halfWidth-1 &&
+            !State.contact && GetActorLocation().Equals(RoadLocation(current), 1.);
+        if (TestFrame % 300 == 0 || !valid)
+            UE_LOG(LogRivWayBot, Display, TEXT("sample t=%.1f distance_m=%.1f speed_kmh=%.1f lateral_m=%.2f x=%.1f y=%.1f contact=%d"),
+                TestFrame/60., BotDistance, State.speed*3.6, hit.distance, State.x, State.y, int(State.contact));
+        if (!valid || BotDistance >= 1000 || TestFrame >= 60*120)
+        {
+            const bool passed = valid && BotDistance >= 1000;
+            UE_LOG(LogRivWayBot, Display, TEXT("RivWay bot %s distance_m=%.1f sim_s=%.1f"),
+                passed ? TEXT("PASS") : TEXT("FAIL"), BotDistance, TestFrame/60.);
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+    }
+}
+
 void APadCar::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     auto* PC = Cast<APlayerController>(GetController());
     if (!PC) return;
+    if (bBotDrive) { TickBot(); return; }
     UntilSteamCheck -= DeltaSeconds;
     if (UntilSteamCheck <= 0.0) UpdateSteam();
     const auto KeyEvent = [PC](FKey Key, EInputEvent Event)
@@ -414,7 +461,11 @@ void APadCar::Tick(float DeltaSeconds)
     const FVector Location=GetActorLocation();
     const auto Hit=RivWay::Nearest({Location.X*.01,Location.Y*.01});
     if((ManualReset || RivWay::FarFromRoad(Hit,Location.Z*.01)) && (!Lobby || !Lobby->Other() || Lobby->Hosting()))
+    {
+        UE_LOG(LogRivWayDrive,Display,TEXT("RECOVER reason=%s x=%.1f y=%.1f road_distance_m=%.1f"),
+            ManualReset ? TEXT("input") : TEXT("off_road"), State.x, State.y, Hit.distance);
         State.Recover(Hit);
+    }
     if (bTestDrive && TestFrame>=150)
     {
         // Exercise the real input and world-height recovery paths far from spawn.

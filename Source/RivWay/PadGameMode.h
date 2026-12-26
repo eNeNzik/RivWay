@@ -55,6 +55,9 @@ private:
     double TestStart=0;
     bool bHighView = false;
     bool bTestDrive = false;
+    bool bBotDrive = false;
+    double BotDistance = 0;
+    void TickBot();
     bool bCapture = false;
     int32 TestFrame = 0;
     void SyncPose();
