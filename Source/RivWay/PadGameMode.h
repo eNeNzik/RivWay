@@ -1,0 +1,63 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/HUD.h"
+#include "GameFramework/Pawn.h"
+#include "DriveModel.h"
+#include "PadGameMode.generated.h"
+
+class UCameraComponent;
+class USpringArmComponent;
+
+UCLASS()
+class RIVWAY_API APadGameMode : public AGameModeBase
+{
+    GENERATED_BODY()
+public:
+    APadGameMode();
+    virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+};
+
+UCLASS()
+class RIVWAY_API APadCar : public APawn
+{
+    GENERATED_BODY()
+public:
+    APadCar();
+    virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    virtual void Tick(float DeltaSeconds) override;
+    RivWay::Car State;
+private:
+    UPROPERTY() TObjectPtr<USpringArmComponent> Arm;
+    UPROPERTY() TObjectPtr<UCameraComponent> View;
+    UPROPERTY() TArray<TObjectPtr<USceneComponent>> Hubs;
+    UPROPERTY() TObjectPtr<AActor> FriendCar;
+    UPROPERTY() TArray<TObjectPtr<USceneComponent>> FriendHubs;
+    double SampleStart=0;
+    int32 FrameCount=0;
+    bool bFpsChecked=false;
+    bool bLobbyTest=false;
+    double TestStart=0;
+    bool bHighView = false;
+    bool bTestDrive = false;
+    bool bCapture = false;
+    int32 TestFrame = 0;
+    void SyncPose();
+    void UpdateSteam();
+    double UntilSteamCheck = 0.0;
+public:
+    bool bSteamLoggedIn = false;
+    FString SteamApp;
+    TSharedPtr<class FDriveLobby> Lobby;
+    bool bShowFPS=false;
+    int32 FPS=0;
+};
+
+UCLASS()
+class RIVWAY_API APadHud : public AHUD
+{
+    GENERATED_BODY()
+public:
+    virtual void DrawHUD() override;
+};

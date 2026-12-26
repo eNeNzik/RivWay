@@ -1,0 +1,124 @@
+#pragma once
+#include "DriveModel.h"
+#include <cstdint>
+
+// The host integrates both cars. Guests send only controls, never transforms.
+namespace RivWay
+{
+struct Input
+{
+    int gas=0, turn=0;
+    bool brake=false, reset=false;
+};
+struct Pose
+{
+    float x,y,heading,speed,steer,angle;
+    uint32_t edge;
+    static Pose Pack(const Car& c)
+    {
+        return {float(c.x),float(c.y),float(c.heading),float(c.speed),float(c.steer),float(c.wheelAngle),unsigned(c.contact)};
+    }
+    bool Valid() const
+    {
+        return std::abs(x)<=50 && std::abs(y)<=50 && std::abs(heading)<=3.15f &&
+            speed>=-7 && speed<=18 && std::abs(steer)<=0.56f && std::abs(angle)<=3.15f && edge<=1;
+    }
+    Car Unpack() const { return {x,y,heading,speed,steer,angle,edge!=0}; }
+};
+struct Packet
+{
+    uint64_t lobby;
+    uint32_t signature, sequence, role, resets;
+    int32_t gas, turn;
+    uint32_t brake;
+    Pose host, guest;
+    uint32_t reserved;
+};
+static_assert(sizeof(Packet)==96);
+struct Pair
+{
+    static constexpr uint32_t version=0x44313002;
+    uint64_t lobby;
+    bool host;
+    Car other, localTarget, otherTarget;
+    Input remote;
+    uint32_t sent=0, received=0, resets=0;
+    double silence=0;
+    Pair(uint64_t id=0,bool owner=false):lobby(id),host(owner) {}
+    static Car Start(bool owner) { Car c; c.y=owner ? -1.65 : 1.65; return c; }
+    Packet Send(const Car& local,Input keys)
+    {
+        Packet p{};
+        p.lobby=lobby; p.signature=version; p.sequence=++sent; p.role=host;
+        if (host) { p.host=Pose::Pack(local); p.guest=Pose::Pack(other); }
+        else { p.gas=keys.gas; p.turn=keys.turn; p.brake=keys.brake; p.resets=resets; }
+        return p;
+    }
+    bool Read(const Packet& p)
+    {
+        if (!lobby || p.lobby!=lobby || p.signature!=version || p.sequence<=received || p.role!=unsigned(!host)) return false;
+        if (host)
+        {
+            if (p.gas < -1 || p.gas>1 || p.turn < -1 || p.turn>1 || p.brake>1) return false;
+            remote={p.gas,p.turn,bool(p.brake),false};
+            if (resets!=p.resets) other=Start(false);
+            resets=p.resets;
+        }
+        else
+        {
+            if (!p.host.Valid() || !p.guest.Valid()) return false;
+            localTarget=p.guest.Unpack(); otherTarget=p.host.Unpack();
+        }
+        received=p.sequence; silence=0;
+        return true;
+    }
+    static void Follow(Car& c,const Car& goal,double dt)
+    {
+        const double a=1-std::exp(-24*dt);
+        if (std::abs(c.x-goal.x)+std::abs(c.y-goal.y)>4) { c=goal; return; }
+        c.x+=a*(goal.x-c.x); c.y+=a*(goal.y-c.y);
+        c.heading+=a*std::remainder(goal.heading-c.heading,2*Pi);
+        c.wheelAngle+=a*std::remainder(goal.wheelAngle-c.wheelAngle,2*Pi);
+        c.speed=goal.speed; c.steer=goal.steer; c.contact=goal.contact;
+    }
+    void Step(Car& local,Input keys,double dt)
+    {
+        silence+=dt;
+        if (host)
+        {
+            if (keys.reset) local=Start(true);
+            else local.Update(dt,keys.gas,keys.turn,keys.brake);
+            if (silence>0.35) remote={0,0,true,false};
+            other.Update(dt,remote.gas,remote.turn,remote.brake);
+        }
+        else
+        {
+            if (keys.reset) ++resets;
+            if (received) { Follow(local,localTarget,dt); Follow(other,otherTarget,dt); }
+        }
+    }
+};
+inline bool TestPair()
+{
+    Pair a(7,true), b(7,false);
+    Car h=Pair::Start(true),g=Pair::Start(false);
+    a.other=g; b.other=h;
+    for (int i=0;i<120;++i)
+    {
+        const auto p=b.Send(g,{1,i<30 ? 1 : 0});
+        if (!a.Read(p) || a.Read(p)) return false;
+        a.Step(h,{},1./60);
+        if (!b.Read(a.Send(h,{}))) return false;
+        b.Step(g,{},1./60);
+    }
+    if (h.x!=-34 || g.x<-32 || g.y<2 || std::abs(g.x-a.other.x)>1 || b.other.y>=0) return false;
+    auto bad=b.Send(g,{}); bad.gas=2;
+    if (a.Read(bad)) return false;
+    bad.gas=0; bad.lobby=9;
+    if (a.Read(bad)) return false;
+    for (int i=0;i<120;++i) a.Step(h,{},1./60);
+    if (a.other.speed!=0) return false;
+    b.Step(g,{0,0,false,true},1./60);
+    return a.Read(b.Send(g,{})) && a.other.x==-34 && a.other.y>0;
+}
+}

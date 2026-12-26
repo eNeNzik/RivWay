@@ -1,0 +1,12 @@
+{
+    "FileVersion": 3,
+    "EngineAssociation": "5.9",
+    "Category": "Games",
+    "Description": "RivWay",
+    "Plugins": [
+        { "Name": "OnlineSubsystemSteam", "Enabled": true, "PlatformAllowList": ["Win64", "Linux"] }
+    ],
+    "Modules": [
+        { "Name": "RivWay", "Type": "Runtime", "LoadingPhase": "Default" }
+    ]
+}
