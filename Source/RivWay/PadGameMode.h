@@ -10,6 +10,16 @@ class UCameraComponent;
 class USpringArmComponent;
 
 UCLASS()
+class RIVWAY_API ARivPad : public AActor
+{
+    GENERATED_BODY()
+public:
+    ARivPad();
+    virtual void OnConstruction(const FTransform& Transform) override;
+    virtual void BeginPlay() override;
+};
+
+UCLASS()
 class RIVWAY_API APadGameMode : public AGameModeBase
 {
     GENERATED_BODY()

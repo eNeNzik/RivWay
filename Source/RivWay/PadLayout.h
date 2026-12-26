@@ -66,22 +66,9 @@ template<class Emit> void BuildPad(Emit emit)
 }
 template<class Emit> void BuildCar(Emit emit)
 {
-    constexpr unsigned body = 0xf66321, trim = 0x182631, glass = 0x234455, white = 0xfff4d9;
-    emit(Part{0,0,.58,3.95,1.7,.55,body});
-    emit(Part{0,0,.32,3.99,1.72,.15,trim});
-    emit(Part{-.22,0,1.084,2.08,1.51,.50,glass});
-    emit(Part{-.24,0,1.36,2.17,1.59,.10,white});
-    emit(Part{.855,0,1.085,.08,1.49,.56,glass,0,0,-24});
-    emit(Part{-1.29,0,1.085,.08,1.50,.55,glass,0,0,14});
-    emit(Part{-1.985,0,.54,.04,.52,.18,white});
-    emit(Part{1.985,0,.52,.035,.84,.23,trim});
+    constexpr unsigned trim = 0x182631;
     for (int side : {-1,1})
     {
-        emit(Part{-.4,side*.762,1.08,.105,.034,.52,trim});
-        emit(Part{-1.20,side*.761,1.08,.14,.035,.52,body});
-        emit(Part{.60,side*.87,1.018,.20,.16,.14,trim});
-        emit(Part{-1.98,side*.606,.697,.05,.42,.19,0xc71525});
-        emit(Part{1.98,side*.60,.70,.05,.44,.19,white});
         for(int axle : {-1,1})
         {
             const int hub = (axle>0 ? 0 : 2) + (side>0 ? 1 : 0);

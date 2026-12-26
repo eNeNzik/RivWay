@@ -5,6 +5,8 @@ public class RivWay : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new [] { "Core", "CoreUObject", "Engine", "InputCore" });
+        PublicDependencyModuleNames.Add("ChaosVehicles");
+        PrivateDependencyModuleNames.Add("PhysicsCore");
         PrivateDependencyModuleNames.Add("OnlineSubsystem");
         PrivateDependencyModuleNames.Add("Steamworks");
     }

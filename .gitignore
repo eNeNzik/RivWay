@@ -24,4 +24,5 @@ Config/DefaultCrypto.ini
 Config/DefaultEncryption.ini
 Config/User*.ini
 Thumbs.db
+*.blend[0-9]*
 .DS_Store
