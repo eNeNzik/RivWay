@@ -131,10 +131,10 @@ ARivPad::ARivPad()
     Fill->SetIntensity(1.15f);
     auto* Haze=CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("Haze"));
     Haze->SetupAttachment(Base);
-    Haze->SetFogDensity(.004f);
-    Haze->SetFogHeightFalloff(.035f);
+    Haze->SetFogDensity(.012f);
+    Haze->SetFogHeightFalloff(.003f);
     Haze->SetStartDistance(8000);
-    Haze->SetFogMaxOpacity(.83f);
+    Haze->SetFogMaxOpacity(.985f);
     Haze->SetFogInscatteringColor(FLinearColor(.50f,.66f,.76f));
 }
 void ARivPad::OnConstruction(const FTransform& Xform)
@@ -261,7 +261,9 @@ void APadCar::BeginPlay()
         if(Spot==TEXT("farm")) P=RivWay::MapPosition(370,-259);
         if(Spot==TEXT("canyon")) P=RivWay::MapPosition(21,-715);
         if(Spot==TEXT("forest")) P=RivWay::MapPosition(-421,-240);
+        if(Spot==TEXT("lake")) P=RivWay::Lake;
         State.Recover(RivWay::Nearest(P));
+        if(Spot==TEXT("lake")) State.heading=(RivWay::Lake-RivWay::Point{State.x,State.y}).heading();
         bHighView=FParse::Param(FCommandLine::Get(),TEXT("RivWayHigh"));
     }
     SyncPose();

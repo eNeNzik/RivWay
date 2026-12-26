@@ -73,16 +73,16 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     auto& Road=Sections.FindOrAdd(0x414950);
     for(const auto& S:Roads())
     {
-        Road.Strip(RoadVertex(S.a-S.leftJoin*RoadHalf),RoadVertex(S.a+S.leftJoin*RoadHalf),
-                   RoadVertex(S.b+S.rightJoin*RoadHalf),RoadVertex(S.b-S.rightJoin*RoadHalf));
+        Road.Strip(RoadVertex(S.a-S.leftJoin*S.startWidth),RoadVertex(S.a+S.leftJoin*S.startWidth),
+                   RoadVertex(S.b+S.rightJoin*S.endWidth),RoadVertex(S.b-S.rightJoin*S.endWidth));
     }
     Flush(true);
     for(const auto& S:Roads())
     {
         for(int Side:{-1,1})
         {
-            const Point A=S.a+S.leftJoin*(RoadHalf*Side),B=S.b+S.rightJoin*(RoadHalf*Side);
-            const Point C=S.b+S.rightJoin*(11.*Side),D=S.a+S.leftJoin*(11.*Side);
+            const Point A=S.a+S.leftJoin*(S.startWidth*Side),B=S.b+S.rightJoin*(S.endWidth*Side);
+            const Point C=S.b+S.rightJoin*((S.endWidth+3.5)*Side),D=S.a+S.leftJoin*((S.startWidth+3.5)*Side);
             const FVector V0=RoadVertex(A,-.045),V1=RoadVertex(B,-.045);
             const FVector V2=RoadVertex(C,-.55),V3=RoadVertex(D,-.55);
             const bool Coast=S.route==0 && Side>0;

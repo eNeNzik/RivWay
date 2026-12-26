@@ -18,9 +18,9 @@ struct Part
 // Clip both shoulders at side roads, including the angled mouths of T turns.
 template<class Emit> void RoadEdges(const Segment& s,int side,Emit emit)
 {
-    const Point a=s.a+s.leftJoin*(side*RoadHalf), b=s.b+s.rightJoin*(side*RoadHalf);
+    const Point a=s.a+s.leftJoin*(side*s.startWidth), b=s.b+s.rightJoin*(side*s.endWidth);
     const double span=(b-a).length();
-    if(Nearest((a+b)*.5,s.route).distance>RoadHalf+span*.5)
+    if(Nearest((a+b)*.5,s.route).distance>RoadHalf+2.4+span*.5)
     {
         emit(a,b);
         return;
@@ -31,7 +31,8 @@ template<class Emit> void RoadEdges(const Segment& s,int side,Emit emit)
     int start=-1;
     for(int i=0;i<=n;++i)
     {
-        const bool open=i==n || Nearest(a+(b-a)*((i+.5)/n),s.route).distance<RoadHalf-.01;
+        const auto crossing=Nearest(a+(b-a)*((i+.5)/n),s.route);
+        const bool open=i==n || crossing.distance<crossing.halfWidth-.01;
         if(!open && start<0) start=i;
         if(open && start>=0)
         {
@@ -44,7 +45,7 @@ template<class Emit> void BuildPad(Emit emit)
 {
     constexpr unsigned white=0xf7f3dd, steel=0xaabac1, dark=0x394952, wood=0x885536;
     emit(Part{0,-8100,SeaLevel-5,75000,75000,10,0x147e94});
-    emit(Part{Lake.x,Lake.y,LakeLevel-4,1160,810,8,0x2f97af,1});
+    emit(Part{Lake.x,Lake.y,LakeLevel-4,2*LakeRadius,2*LakeRadius/LakeAspect,8,0x2f97af,1});
 
     unsigned seed=392;
     auto random=[&]() { seed=1664525*seed+1013904223; return (seed>>8)/16777216.; };
@@ -156,6 +157,8 @@ template<class Emit> void BuildPad(Emit emit)
                 {
                     const Point p=centre+outward*(15+i*13+random()*10)+s.dir*(random()-.5)*13;
                     if(Nearest(p).distance<13) continue;
+                    // Leave a lakeside opening between the two stands of pines.
+                    if((centre-Point{-5376,-14594}).length()<250 && outward.dot(Lake-centre)>0) continue;
                     tree(p,Ground(p),7+random()*12,forest || mountain || random()<.42);
                 }
             }
@@ -186,7 +189,7 @@ template<class Emit> void BuildPad(Emit emit)
             const double bend=(s.rightJoin-s.leftJoin).dot(s.dir);
             if(index%3==0 && bend*side>.021)
             {
-                const Point p=centre+outward*8.4;
+                const Point p=centre+outward*(.5*(s.startWidth+s.endWidth)+.9);
                 const double yaw=s.dir.heading()*180/Pi,z=Elevation(p);
                 emit(Part{p.x,p.y,z+.9,.11,.11,2.1,dark});
                 emit(Part{p.x,p.y,z+1.94,.13,1.32,1.25,0x202932,0,yaw});

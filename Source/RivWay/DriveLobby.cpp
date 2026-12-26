@@ -12,7 +12,7 @@ THIRD_PARTY_INCLUDES_END
 struct FDriveLobby::FImpl
 {
     static constexpr int Channel=10100;
-    static constexpr const char* Protocol="rivway-island-2";
+    static constexpr const char* Protocol="rivway-island-3";
     TAtomic<uint64> Requested{0};
     CCallbackManual<FImpl,GameLobbyJoinRequested_t> Invitation;
     CSteamID Lobby, Owner, Peer, Joining;

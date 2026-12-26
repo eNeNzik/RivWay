@@ -60,7 +60,7 @@ struct Car
         {
             const Point p=Point{x,y}+axis*offset;
             const auto hit=Nearest(p);
-            const double depth=hit.distance-(RoadHalf-1.24);
+            const double depth=hit.distance-(hit.halfWidth-1.24);
             if(depth<=deepest) continue;
             deepest=depth;
             normal=(p-hit.centre)*(1/hit.distance);

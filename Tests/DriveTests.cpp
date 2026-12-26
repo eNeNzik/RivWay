@@ -53,7 +53,7 @@ int main()
         }
         for(double side:{-1.,0.,1.})
         {
-            const auto p=s.a+s.leftJoin*(RoadHalf*side);
+            const auto p=s.a+s.leftJoin*(s.startWidth*side);
             assert(Ground(p)<Elevation(p) && Elevation(p)>SeaLevel);
         }
         assert(s.leftJoin.length()<1.1 && s.rightJoin.length()<1.1);
@@ -81,7 +81,7 @@ int main()
         for(double t:{-.5,0.,.5})
         {
             const auto hit=Nearest(Point{p.x,p.y}+axis*(t*p.length*std::cos(p.pitch*Pi/180)));
-            assert(hit.distance>RoadHalf-.35 && hit.distance<RoadHalf+1);
+            assert(hit.distance>hit.halfWidth-.35 && hit.distance<hit.halfWidth+1);
         }
     });
     BuildCar([&](Part p){
@@ -93,6 +93,16 @@ int main()
     });
     assert(barriers>Roads().size() && wheels==15 && gap<.1);
     std::printf("PASS: %.2f km, %u barriers clear of intersections, 4 wheels\n",km,barriers);
+    assert(Ground(Lake)<LakeLevel-10 && Nearest(Lake).distance<600);
+    const auto shoreRoad=Nearest(Lake);
+    const double eye=Elevation(shoreRoad.centre)+4;
+    for(int i=0;i<=100;++i)
+    {
+        const double t=i*.01;
+        assert(Ground(shoreRoad.centre+(Lake-shoreRoad.centre)*t)<eye+(LakeLevel-eye)*t);
+    }
+    int wide=0; for(const auto& s:Roads()) if(s.startWidth>RoadHalf+1) ++wide;
+    assert(wide>10 && wide<int(Roads().size())/5);
     TestRoutes();
     assert(TestPair());
     Car demo;

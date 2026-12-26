@@ -1,3 +1,4 @@
+#include "Terrain.h"
 #include "PadGameMode.h"
 #include "SprintPhysics.h"
 #include "Engine/Canvas.h"
@@ -53,6 +54,14 @@ void APadHud::DrawPanel()
         const float X=Canvas->SizeX*.5f,Y=Canvas->SizeY*.5f;
         DrawRect(Ink,X-453*K,Y-352*K,906*K,704*K);
         auto Project=[&](RivWay::Point P){return FVector2D(X-100*K+P.x*K*.037,Y+(P.y+8000)*K*.037);};
+        const auto LakePos=Project(RivWay::Lake);
+        for(int row=-10;row<=10;++row)
+        {
+            const double t=row/10.;
+            const double dx=.037*K*RivWay::LakeRadius*std::sqrt(1-t*t);
+            const double y=LakePos.Y+.037*K*RivWay::LakeRadius/RivWay::LakeAspect*t;
+            DrawLine(LakePos.X-dx,y,LakePos.X+dx,y,FLinearColor(.08f,.60f,.79f),2.3f*K);
+        }
         const auto& Roads=RivWay::Roads();
         for(int I=0;I<int(Roads.size());)
         {
@@ -67,7 +76,7 @@ void APadHud::DrawPanel()
             const auto At=Project(RivWay::MapPosition(East,South));
             DrawText(Text,FLinearColor(.6f,.82f,.76f),At.X,At.Y,GEngine->GetSmallFont(),K);
         };
-        Label(TEXT("LAKE"),-487,-788);
+        Label(TEXT("LAKE"),RivWay::Lake.x/RivWay::ScaleEast-26,RivWay::Lake.y/RivWay::ScaleSouth+19);
         Label(TEXT("RIDGE"),-672,-563);
         Label(TEXT("CANYON"),-286,-610);
         Label(TEXT("DESERT"),395,-601);

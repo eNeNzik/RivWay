@@ -3,8 +3,8 @@
 
 namespace RivWay
 {
-constexpr double Grid=32, LakeLevel=501;
-constexpr Point Lake{-4686,-13580};
+constexpr double Grid=32, LakeLevel=421, LakeRadius=430, LakeAspect=1.35;
+constexpr Point Lake{-5080,-14170};
 
 inline double Smooth(double x)
 {
@@ -29,9 +29,34 @@ inline double TerrainVertex(Point p)
     const double cliffs=Smooth((ridge-.39)*6);
     double z=Elevation(p)-1.8+Smooth((d-55)/240)*
         (25+27*crags+mountain*(80+370*ridge)+canyon*(40+130*cliffs));
+    // Long, offset ridges screen adjacent districts. Keep the valley floor
+    // broad on the farm side and allow views out to sea from coastal roads.
+    auto crest=[](double delta,double breadth) {
+        const double t=Limit(1-std::abs(delta)/breadth,0,1);
+        return t*t*(3-2*t);
+    };
+    const double divide=crest(y+8180-360*std::sin(x/1180),1150);
+    const double west=crest(x+2400-470*std::sin(y/1420),950);
+    const double foothills=crest(y+2130-380*std::sin(x/1400),820);
+    z+=Smooth((d-58)/230)*(divide*(235+64*std::sin(x/540))
+        +west*Smooth((-y-1200)/2100)*(200+75*std::cos(y/620))
+        +foothills*(96+32*std::sin(x/690))
+        +mountain*145*crest(crags,.95));
     const Point l=p-Lake;
-    const double radius=Point{l.x,l.y*1.45}.length();
-    if(radius<900) z+=(LakeLevel-18+Smooth((radius-450)/200)*68-z)*Smooth((900-radius)/230);
+    const double radius=Point{l.x,l.y*LakeAspect}.length();
+    if(radius<LakeRadius+360)
+    {
+        const double shore=LakeLevel-16+Smooth((radius-LakeRadius+98)/110)*24;
+        z+=(shore-z)*Smooth((LakeRadius+360-radius)/325)*Smooth((d-50)/65);
+    }
+    // A low lakeside saddle opens the view from the coastal bend.
+    const Point approach{-5376,-14594};
+    const Point axis=Lake-approach;
+    const double along=Limit((p-approach).dot(axis)/axis.dot(axis),0,1);
+    const double side=(p-approach-axis*along).length();
+    const double saddle=Smooth((285-side)/180)*Smooth((d-12)/48);
+    const double bank=484-112*Smooth(along*1.7);
+    z-=saddle*std::max(0.,z-bank);
     if(outside>10) z+=(SeaLevel-20-z)*Smooth((outside-10)/32);
     return z;
 }

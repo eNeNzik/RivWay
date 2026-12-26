@@ -41,7 +41,8 @@ inline double Elevation(Point p)
     const double rolls=12*std::sin(x/370+y/480)+8*std::sin(y/267-x/552)
         +4*std::sin(x/156+y/315)+4*std::sin(y/180);
     const double inland=Limit((-y+600)/4800,0,1);
-    return ridge+inland*inland*(3-2*inland)*67 + rolls*(.65+inland*.35)
+    return 52*hill(-5376,-14594,900,1000)+36*hill(-3650,-10100,1900,1700)-24*hill(-5800,-10400,1700,1900)
+        +32*hill(4300,-4700,2000,1600)-16*hill(1100,-4200,1300,1600)+ridge+inland*inland*(3-2*inland)*67 + rolls*(.65+inland*.35)
         +22*hill(1950,-1200,1050,1500)-2.3;
 }
 inline Point Gradient(Point p)
@@ -55,6 +56,7 @@ struct Segment
     Point a,b,dir,leftJoin,rightJoin; // Offset vectors at the start and end.
     double length;
     int route;
+    double startWidth=RoadHalf,endWidth=RoadHalf;
     Point project(Point p) const { return a+dir*Limit((p-a).dot(dir),0,length); }
 };
 
@@ -103,10 +105,18 @@ inline const std::vector<Segment>& Roads()
                 const Point p=dir((i+size-1)%size),q=dir(i);
                 return (p+q).normal()*(1/(1+p.dot(q)));
             };
+            auto width=[&](int i) {
+                if(!loop && (i==0 || i==size-1)) return RoadHalf;
+                const int prev=(i+size-1)%size;
+                const double curvature=(dir(i)-dir(prev)).length()/
+                    (.5*((pts[i]-pts[prev]).length()+(pts[(i+1)%size]-pts[i]).length()));
+                const double t=Limit((curvature-.0023)/.0024,0,1);
+                return RoadHalf+2.4*t*t*(3-2*t);
+            };
             for(int i=0;i<(loop?size:size-1);i++)
             {
                 const int j=(i+1)%size;
-                result.push_back({pts[i],pts[j],dir(i),join(i),join(j),(pts[j]-pts[i]).length(),route});
+                result.push_back({pts[i],pts[j],dir(i),join(i),join(j),(pts[j]-pts[i]).length(),route,width(i),width(j)});
             }
             ++route;
         };
@@ -145,7 +155,7 @@ inline const std::vector<Segment>& Roads()
 struct RoadHit
 {
     Point centre,dir;
-    double distance;
+    double distance,halfWidth=RoadHalf;
     double facing(double yaw) const
     {
         return std::remainder(dir.heading()+(std::cos(yaw-dir.heading())<0 ? Pi : 0),2*Pi);
@@ -206,7 +216,8 @@ class RoadIndex
             if(s.route==skip || (ring && s.route!=0)) continue;
             const Point c=s.project(p),d=p-c;
             const double r=d.dot(d);
-            if(r<best) { best=r; hit.centre=c; hit.dir=s.dir; }
+            if(r<best) { best=r; hit.centre=c; hit.dir=s.dir;
+                hit.halfWidth=s.startWidth+(s.endWidth-s.startWidth)*Limit((c-s.a).dot(s.dir)/s.length,0,1); }
         }
     }
 public:
