@@ -9,6 +9,7 @@ struct Input
 {
     int gas=0, turn=0;
     bool brake=false, reset=false;
+    Tuning tune{};
 };
 struct Pose
 {
@@ -20,8 +21,8 @@ struct Pose
     }
     bool Valid() const
     {
-        return std::abs(x)<=50 && std::abs(y)<=50 && std::abs(heading)<=3.15f &&
-            speed>=-7 && speed<=18 && std::abs(steer)<=0.56f && std::abs(angle)<=3.15f && edge<=1;
+        return std::abs(x)<=1000 && std::abs(y)<=1100 && Nearest({x,y}).distance<=RoadHalf+1 && std::abs(heading)<=3.15f &&
+            speed>=-17 && speed<=89 && std::abs(steer)<=1.f && std::abs(angle)<=3.15f && edge<=1;
     }
     Car Unpack() const { return {x,y,heading,speed,steer,angle,edge!=0}; }
 };
@@ -37,7 +38,7 @@ struct Packet
 static_assert(sizeof(Packet)==96);
 struct Pair
 {
-    static constexpr uint32_t version=0x44313002;
+    static constexpr uint32_t version=0x44313003;
     uint64_t lobby;
     bool host;
     Car other, localTarget, otherTarget;
@@ -87,9 +88,9 @@ struct Pair
         if (host)
         {
             if (keys.reset) local=Start(true);
-            else local.Update(dt,keys.gas,keys.turn,keys.brake);
+            else local.Update(dt,keys.gas,keys.turn,keys.brake,keys.tune);
             if (silence>0.35) remote={0,0,true,false};
-            other.Update(dt,remote.gas,remote.turn,remote.brake);
+            other.Update(dt,remote.gas,remote.turn,remote.brake,keys.tune);
         }
         else
         {

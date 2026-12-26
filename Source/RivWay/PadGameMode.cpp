@@ -4,6 +4,7 @@
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "ProceduralMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -129,7 +130,7 @@ ARivPad::ARivPad()
     Fill->SetIntensity(1.15f);
     auto* Floor=CreateDefaultSubobject<UBoxComponent>(TEXT("AsphaltCollision"));
     Floor->SetupAttachment(Base);
-    Floor->InitBoxExtent(FVector(5000,5000,15));
+    Floor->InitBoxExtent(FVector(110000,110000,15));
     Floor->SetRelativeLocation(FVector(0,0,-15));
     Floor->SetCollisionProfileName(TEXT("BlockAll"));
 }
@@ -137,9 +138,51 @@ void ARivPad::OnConstruction(const FTransform& Xform)
 {
     Super::OnConstruction(Xform);
     FPadBuilder B;
+    // A continuous ribbon avoids cracks around the hairpins. The sea is below
+    // the perimeter, and all drivable surfaces share the same flat Chaos floor.
+    auto* Surface=NewObject<UProceduralMeshComponent>(this);
+    Surface->CreationMethod=EComponentCreationMethod::UserConstructionScript;
+    Surface->SetupAttachment(GetRootComponent());
+    Surface->SetMobility(EComponentMobility::Static);
+    Surface->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Surface->SetCanEverAffectNavigation(false);
+    Surface->SetCastShadow(false);
+    TArray<FVector> V;
+    TArray<int32> Indices;
+    auto Vertex=[&](RivWay::Point P,double Z){ V.Emplace(P.x*100,P.y*100,Z); };
+    auto Section=[&](int32 Index,uint32 Color){
+        TArray<FVector> Normals;
+        Normals.Init(FVector::UpVector,V.Num());
+        Surface->CreateMeshSection(Index,V,Indices,Normals,{},{},{},false);
+        auto* Mat=UMaterialInstanceDynamic::Create(B.Base,Surface);
+        Mat->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(FColor(Color>>16,(Color>>8)&255,Color&255)));
+        Surface->SetMaterial(Index,Mat);
+        V.Reset(); Indices.Reset();
+    };
+    Vertex({0,-460},-21);
+    for(const auto& S:RivWay::Roads()) if(S.route==0)
+    {
+        const int32 I=V.Num();
+        Vertex(S.a+S.leftJoin*8,-21);
+        Vertex(S.b+S.rightJoin*8,-21);
+        Indices.Append({0,I,I+1});
+    }
+    Section(0,0x839e57);
+    for(const auto& S:RivWay::Roads())
+    {
+        const int32 I=V.Num();
+        Vertex(S.a-S.leftJoin*RivWay::RoadHalf,0);
+        Vertex(S.a+S.leftJoin*RivWay::RoadHalf,0);
+        Vertex(S.b+S.rightJoin*RivWay::RoadHalf,0);
+        Vertex(S.b-S.rightJoin*RivWay::RoadHalf,0);
+        Indices.Append({I,I+1,I+2,I,I+2,I+3});
+    }
+    Section(1,0x464e56);
+    Surface->RegisterComponent();
     TMap<uint32,UInstancedStaticMeshComponent*> Groups;
     RivWay::BuildPad([&](const RivWay::Part& P){
-        auto*& Group=Groups.FindOrAdd((uint32(P.kind)<<24)|P.rgb);
+        const bool Small=P.height<1.5 && P.length<20;
+        auto*& Group=Groups.FindOrAdd((uint32(Small)<<29)|(uint32(P.barrier)<<28)|(uint32(P.kind)<<24)|P.rgb);
         auto* Mesh=B.Meshes[P.kind];
         if(!Group)
         {
@@ -148,23 +191,36 @@ void ARivPad::OnConstruction(const FTransform& Xform)
             Group->SetupAttachment(GetRootComponent());
             Group->SetMobility(EComponentMobility::Static);
             Group->SetStaticMesh(Mesh);
-            Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            if(Small)
+            {
+                Group->SetCullDistances(27000,32000);
+                Group->SetCastShadow(false);
+            }
+            if(P.barrier) Group->SetCollisionProfileName(TEXT("BlockAll"));
+            else Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Group->SetGenerateOverlapEvents(false);
             Group->SetCanEverAffectNavigation(false);
             auto* Mat=UMaterialInstanceDynamic::Create(B.Base,Group);
             Mat->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(FColor(P.rgb>>16,(P.rgb>>8)&255,P.rgb&255)));
             Group->SetMaterial(0,Mat);
-            Group->RegisterComponent();
         }
         const auto Bounds=Mesh->GetBounds();
         const FVector Scale=FVector(P.length,P.width,P.height)*50/Bounds.BoxExtent;
         const FRotator Rot(P.pitch,P.yaw,P.roll);
         Group->AddInstance(FTransform(Rot,FVector(P.x,P.y,P.z)*100-Rot.RotateVector(Bounds.Origin*Scale),Scale));
     });
+    for(auto& Entry:Groups) Entry.Value->RegisterComponent();
 }
 void ARivPad::BeginPlay()
 {
     Super::BeginPlay();
-    if(!FindComponentByClass<UInstancedStaticMeshComponent>()) OnConstruction(GetActorTransform());
+    if(!FindComponentByClass<UProceduralMeshComponent>())
+    {
+        TInlineComponentArray<UInstancedStaticMeshComponent*> OldPad(this);
+        for(auto* Component:OldPad) Component->DestroyComponent();
+        OnConstruction(GetActorTransform());
+    }
+    FindComponentByClass<UBoxComponent>()->SetBoxExtent(FVector(110000,110000,15));
     FindComponentByClass<USkyLightComponent>()->RecaptureSky();
     UE_LOG(LogTemp,Display,TEXT("RivWay pad | partition=%d"),int(GetWorld()->GetWorldPartition()!=nullptr));
 }
@@ -230,7 +286,7 @@ void APadCar::BeginPlay()
     bCapture = FParse::Param(FCommandLine::Get(),TEXT("RivWayCapture"));
     bLobbyTest = bCapture && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
     TestStart=SampleStart=FPlatformTime::Seconds();
-    UE_LOG(LogTemp,Display,TEXT("RivWay ready | pad 100 x 100 m | hubs %d"),Hubs.Num());
+    UE_LOG(LogTemp,Display,TEXT("RivWay island | road segments %d | hubs %d"),int(RivWay::Roads().size()),Hubs.Num());
     UpdateSteam();
 }
 void APadCar::EndPlay(const EEndPlayReason::Type Reason)
@@ -284,11 +340,6 @@ void APadCar::Tick(float DeltaSeconds)
     if (!PC) return;
     UntilSteamCheck -= DeltaSeconds;
     if (UntilSteamCheck <= 0.0) UpdateSteam();
-    if (!GIsEditor && PC->WasInputKeyJustPressed(EKeys::Escape))
-    {
-        FPlatformMisc::RequestExit(false);
-        return;
-    }
     const auto KeyEvent = [PC](FKey Key, EInputEvent Event)
     {
         PC->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0),
@@ -298,6 +349,22 @@ void APadCar::Tick(float DeltaSeconds)
     if ((bCapture || bTestDrive) && TestFrame==6) KeyEvent(EKeys::F3,IE_Released);
     if (bTestDrive && TestFrame==40) KeyEvent(EKeys::F3,IE_Pressed);
     if (bTestDrive && TestFrame==41) KeyEvent(EKeys::F3,IE_Released);
+    auto* Hud=Cast<APadHud>(PC->GetHUD());
+    if (bTestDrive)
+    {
+        if(TestFrame==10 || TestFrame==30) KeyEvent(EKeys::F5,IE_Pressed);
+        if(TestFrame==11 || TestFrame==31) KeyEvent(EKeys::F5,IE_Released);
+        if(TestFrame==14) KeyEvent(EKeys::Right,IE_Pressed);
+        if(TestFrame==15) KeyEvent(EKeys::Right,IE_Released);
+        if(TestFrame==23) KeyEvent(EKeys::BackSpace,IE_Pressed);
+        if(TestFrame==24) KeyEvent(EKeys::BackSpace,IE_Released);
+    }
+    if(Hud) Hud->HandlePanel(DeltaSeconds,false,Lobby && Lobby->Other() && !Lobby->Hosting());
+    if(bCapture && TestFrame==10 && Hud)
+    {
+        Hud->bMap=FParse::Param(FCommandLine::Get(),TEXT("RivWayMap"));
+        Hud->bTuning=FParse::Param(FCommandLine::Get(),TEXT("RivWaySetup"));
+    }
     if (PC->WasInputKeyJustPressed(EKeys::F3)) bShowFPS=!bShowFPS;
     const double Now=FPlatformTime::Seconds();
     ++FrameCount;
@@ -331,10 +398,15 @@ void APadCar::Tick(float DeltaSeconds)
             FPlatformMisc::RequestExit(false);
         return;
     }
-    const auto Down = [PC](FKey Key,FKey Alt){return int(PC->IsInputKeyDown(Key) || PC->IsInputKeyDown(Alt));};
+    const auto Down = [PC,Hud](FKey Key,FKey Alt){
+        return int(PC->IsInputKeyDown(Key) || ((!Hud || !Hud->bTuning) && PC->IsInputKeyDown(Alt)));
+    };
+    const auto Tune=Hud ? Hud->Tune : RivWay::Tuning{};
     if (bTestDrive)
     {
         if (TestFrame==25) bFpsChecked=bShowFPS;
+        if (TestFrame==19) bPanelChecked=Hud && Hud->bTuning && Tune.top>RivWay::Tuning{}.top;
+        if (TestFrame==36) bPanelChecked=bPanelChecked && Hud && !Hud->bTuning && Tune.top==RivWay::Tuning{}.top;
         if (TestFrame==0) KeyEvent(EKeys::W,IE_Pressed);
         if (TestFrame==45) KeyEvent(EKeys::D,IE_Pressed);
         if (TestFrame==90)
@@ -345,13 +417,16 @@ void APadCar::Tick(float DeltaSeconds)
         }
         constexpr double Step = 1.0 / 60.0;
         State.Update(Step,Down(EKeys::W,EKeys::Up)-Down(EKeys::S,EKeys::Down),
-            Down(EKeys::D,EKeys::Right)-Down(EKeys::A,EKeys::Left),PC->IsInputKeyDown(EKeys::SpaceBar));
+            Down(EKeys::D,EKeys::Right)-Down(EKeys::A,EKeys::Left),PC->IsInputKeyDown(EKeys::SpaceBar),Tune);
         SyncPose();
         if (++TestFrame == 150)
         {
             const bool bPair=RivWay::TestPair();
             UE_LOG(LogTemp,Display,TEXT("RivWay pair=%d F3-on=%d F3-off=%d"),int(bPair),int(bFpsChecked),int(!bShowFPS));
-            const bool bPassed = bPair && bFpsChecked && !bShowFPS && FriendHubs.Num()==4 && Hubs.Num()==4 && State.speed==0 && State.x > -30 && State.y > 0.1 && PC->IsInputKeyDown(EKeys::SpaceBar)
+            TActorIterator<ARivPad> Pad(GetWorld());
+            const bool bIsland=Pad && Pad->FindComponentByClass<UProceduralMeshComponent>()!=nullptr;
+            UE_LOG(LogTemp,Display,TEXT("RivWay island=%d F5=%d"),int(bIsland),int(bPanelChecked));
+            const bool bPassed = bIsland && bPanelChecked && bPair && bFpsChecked && !bShowFPS && FriendHubs.Num()==4 && Hubs.Num()==4 && State.speed==0 && State.x > -30 && State.y > 0.1 && PC->IsInputKeyDown(EKeys::SpaceBar)
                 && GetActorLocation().Equals(FVector(State.x*100, State.y*100, 0),0.01)
                 && PC->GetViewTarget()==this && View->IsActive() && IsValid(PC->GetHUD());
             UE_LOG(LogTemp,Display,TEXT("RivWay engine test %s x=%.2f y=%.2f speed=%.2f"),
@@ -366,29 +441,35 @@ void APadCar::Tick(float DeltaSeconds)
     if (PC->WasInputKeyJustPressed(EKeys::C)) bHighView = !bHighView;
     RivWay::Input Keys{Down(EKeys::W,EKeys::Up)-Down(EKeys::S,EKeys::Down),
         Down(EKeys::D,EKeys::Right)-Down(EKeys::A,EKeys::Left),PC->IsInputKeyDown(EKeys::SpaceBar),
-        PC->WasInputKeyJustPressed(EKeys::R)};
+        PC->WasInputKeyJustPressed(EKeys::R),Tune};
+    const FVector Location=GetActorLocation();
+    if((FMath::Abs(Location.Z)>400 || FVector::Dist2D(Location,FVector(State.x*100,State.y*100,0))>1200)
+        && (!Lobby || !Lobby->Other() || Lobby->Hosting()))
+        State.Recover(RivWay::Nearest({Location.X*.01,Location.Y*.01}));
     if (Lobby) Lobby->Tick(State,Keys,DeltaSeconds,PC->WasInputKeyJustPressed(EKeys::I),
         PC->WasInputKeyJustPressed(EKeys::L),false);
     else if (Keys.reset) State=RivWay::Car{};
-    else State.Update(DeltaSeconds,Keys.gas,Keys.turn,Keys.brake);
+    else State.Update(DeltaSeconds,Keys.gas,Keys.turn,Keys.brake,Tune);
     SyncPose();
 }
 void APadHud::DrawHUD()
 {
     Super::DrawHUD();
+    if(!Canvas) return;
     if(auto* Solo=PlayerOwner ? Cast<ASprintPhysics>(PlayerOwner->GetPawn()) : nullptr)
     {
         DrawRect(FLinearColor(.012f,.021f,.034f,.89f),24,24,424,68);
         DrawRect(FLinearColor(1,.25f,.04f),24,24,5,68);
         DrawText(FString::Printf(TEXT("CHAOS    /    SOLO    /    %02d km/h"),
             FMath::RoundToInt32(Solo->GetVelocity().Size()*.036)),FLinearColor::White,42,34,GEngine->GetMediumFont(),1.1f);
-        DrawText(TEXT("WASD   Space brake   C view   R reset   F3 FPS"),FLinearColor::White,42,63,GEngine->GetSmallFont(),1.f);
+        DrawText(TEXT("WASD   Space brake   C view   R reset   M map   F5 setup"),FLinearColor::White,42,63,GEngine->GetSmallFont(),1.f);
         if(Solo->bShowFPS && Canvas)
         {
             DrawRect(FLinearColor(.012f,.021f,.034f,.89f),Canvas->SizeX-156.f,24,132,44);
             DrawText(FString::Printf(TEXT("%d FPS"),Solo->FPS),
                 FLinearColor::White,Canvas->SizeX-140.f,33,GEngine->GetMediumFont(),1.28f);
         }
+        DrawPanel();
         return;
     }
     const auto* Car = PlayerOwner ? Cast<APadCar>(PlayerOwner->GetPawn()) : nullptr;
@@ -416,17 +497,18 @@ void APadHud::DrawHUD()
     DrawRect(FLinearColor(.012f,.021f,.034f,.89f),24,Y,400,78);
     DrawRect(FLinearColor(1,.25f,.04f),24,Y,5,78);
     const auto& S = Car->State;
-    const FString Line = FString::Printf(TEXT("%02d km/h    %s    /    100 x 100 m"),
+    const FString Line = FString::Printf(TEXT("%02d km/h    %s    /    M  MAP"),
         FMath::RoundToInt32(std::abs(S.speed)*3.6),S.contact ? TEXT("EDGE") : (S.speed < 0 ? TEXT("R") : TEXT("D")));
     DrawText(Line,FLinearColor::White,42,Y+8,GEngine->GetMediumFont(),1.35f);
-    DrawText(TEXT("WASD   /   SPACE brake   /   C view   /   R reset"),FLinearColor::White,
+    DrawText(TEXT("WASD    SPACE brake    C view    R reset    F5 setup"),FLinearColor::White,
         42,Y+48,GEngine->GetSmallFont(),1.f);
+    DrawPanel();
 }
 
 USprintFrontWheel::USprintFrontWheel()
 {
     WheelRadius=33.5f; WheelWidth=24; WheelMass=19;
-    MaxSteerAngle=33; bAffectedBySteering=true;
+    MaxSteerAngle=32; bAffectedBySteering=true;
     bAffectedByEngine=false; bAffectedByBrake=true; bAffectedByHandbrake=false;
     SuspensionMaxRaise=12; SuspensionMaxDrop=14; SpringRate=335; SuspensionDampingRatio=.65f;
     FrictionForceMultiplier=2.f;
@@ -530,10 +612,24 @@ void ASprintPhysics::Tick(float Dt)
     }
     if(bTest && Elapsed>=2 && Elapsed-Dt<2 && FParse::Param(FCommandLine::Get(),TEXT("RivWayCapturePhysics")))
         FScreenshotRequest::RequestScreenshot(TEXT("RivWayChaos.png"),false,false);
-    if(!GIsEditor && PC->WasInputKeyJustPressed(EKeys::Escape)) FPlatformMisc::RequestExit(false);
-    const auto Down=[PC](FKey A,FKey B){return int(PC->IsInputKeyDown(A)||PC->IsInputKeyDown(B));};
-    Drive->SetThrottleInput(bTest ? float(Elapsed>1) : Down(EKeys::W,EKeys::Up));
-    Drive->SetBrakeInput(Down(EKeys::S,EKeys::Down));
+    auto* Hud=Cast<APadHud>(PC->GetHUD());
+    if(Hud && Hud->HandlePanel(Dt,true))
+    {
+        const auto& T=Hud->Tune;
+        Drive->SetMaxEngineTorque(310*T.acceleration/8);
+        for(int I=0;I<Drive->Wheels.Num();++I)
+        {
+            Drive->SetWheelMaxBrakeTorque(I,Drive->Wheels[I]->MaxBrakeTorque*T.brake/16);
+            if(I<2) Drive->SetWheelMaxSteerAngle(I,T.lock);
+            else Drive->SetWheelFrictionMultiplier(I,2+(30-T.drift)*.022);
+        }
+    }
+    const auto Down=[PC,Hud](FKey A,FKey B){
+        return int(PC->IsInputKeyDown(A)||((!Hud || !Hud->bTuning) && PC->IsInputKeyDown(B)));
+    };
+    const bool LimitSpeed=Hud && Drive->GetForwardSpeed()*.036>Hud->Tune.top;
+    Drive->SetThrottleInput(bTest ? float(Elapsed>1) : (!LimitSpeed && Down(EKeys::W,EKeys::Up)));
+    Drive->SetBrakeInput(LimitSpeed ? .25f : Down(EKeys::S,EKeys::Down));
     Drive->SetHandbrakeInput(PC->IsInputKeyDown(EKeys::SpaceBar));
     Drive->SetSteeringInput(Down(EKeys::D,EKeys::Right)-Down(EKeys::A,EKeys::Left));
     const FVector Pos=GetActorLocation();
@@ -548,9 +644,13 @@ void ASprintPhysics::Tick(float Dt)
         FPlatformMisc::RequestExit(false);
         bTest=false;
     }
-    if(PC->WasInputKeyJustPressed(EKeys::R) || FMath::Max(FMath::Abs(Pos.X),FMath::Abs(Pos.Y))>4850 || Pos.Z < -100)
+    const auto Hit=RivWay::Nearest({Pos.X*.01,Pos.Y*.01});
+    const bool Reset=PC->WasInputKeyJustPressed(EKeys::R);
+    if(Reset || Hit.distance>RivWay::RoadHalf || Pos.Z < -100 || Pos.Z>500)
     {
-        SetActorLocationAndRotation(FVector(-3400,0,35),FRotator::ZeroRotator,false,nullptr,ETeleportType::ResetPhysics);
+        const FVector Target=Reset ? FVector(-3400,0,35) : FVector(Hit.centre.x*100,Hit.centre.y*100,35);
+        const double Yaw=Reset ? 0 : FMath::RadiansToDegrees(Hit.facing(FMath::DegreesToRadians(GetActorRotation().Yaw)));
+        SetActorLocationAndRotation(Target,FRotator(0,Yaw,0),false,nullptr,ETeleportType::ResetPhysics);
         GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);
         GetMesh()->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
     }

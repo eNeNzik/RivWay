@@ -12,7 +12,7 @@ THIRD_PARTY_INCLUDES_END
 struct FDriveLobby::FImpl
 {
     static constexpr int Channel=10100;
-    static constexpr const char* Protocol="drive100-2";
+    static constexpr const char* Protocol="rivway-island-1";
     TAtomic<uint64> Requested{0};
     CCallbackManual<FImpl,GameLobbyJoinRequested_t> Invitation;
     CSteamID Lobby, Owner, Peer, Joining;
@@ -200,7 +200,7 @@ struct FDriveLobby::FImpl
         if (Lobby.IsValid() && Now>=CheckAt) Members(Now);
         if (Peer.IsValid()) Exchange(Car,Keys,Dt,Now);
         else if (Keys.reset) Car=Host ? RivWay::Pair::Start(true) : RivWay::Car{};
-        else Car.Update(Dt,Keys.gas,Keys.turn,Keys.brake);
+        else Car.Update(Dt,Keys.gas,Keys.turn,Keys.brake,Keys.tune);
     }
     FString Status() const
     {

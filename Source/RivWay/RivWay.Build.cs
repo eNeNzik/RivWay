@@ -7,6 +7,7 @@ public class RivWay : ModuleRules
         PublicDependencyModuleNames.AddRange(new [] { "Core", "CoreUObject", "Engine", "InputCore" });
         PublicDependencyModuleNames.Add("ChaosVehicles");
         PrivateDependencyModuleNames.Add("PhysicsCore");
+        PrivateDependencyModuleNames.Add("ProceduralMeshComponent");
         PrivateDependencyModuleNames.Add("OnlineSubsystem");
         PrivateDependencyModuleNames.Add("Steamworks");
     }

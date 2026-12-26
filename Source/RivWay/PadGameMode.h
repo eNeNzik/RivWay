@@ -47,6 +47,7 @@ private:
     double SampleStart=0;
     int32 FrameCount=0;
     bool bFpsChecked=false;
+    bool bPanelChecked=false;
     bool bLobbyTest=false;
     double TestStart=0;
     bool bHighView = false;
@@ -70,4 +71,13 @@ class RIVWAY_API APadHud : public AHUD
     GENERATED_BODY()
 public:
     virtual void DrawHUD() override;
+    bool HandlePanel(float Dt,bool Chaos,bool Guest=false);
+    RivWay::Tuning Tune;
+    bool bTuning=false;
+    bool bMap=false;
+private:
+    void DrawPanel();
+    int32 Row=0;
+    float Repeat=0;
+    bool bReadOnly=false;
 };
