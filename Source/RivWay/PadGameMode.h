@@ -15,6 +15,7 @@ class RIVWAY_API ARivPad : public AActor
     GENERATED_BODY()
 public:
     ARivPad();
+    void BuildSurface(class UMaterialInterface* Base);
     virtual void OnConstruction(const FTransform& Transform) override;
     virtual void BeginPlay() override;
 };
@@ -41,6 +42,7 @@ public:
 private:
     UPROPERTY() TObjectPtr<USpringArmComponent> Arm;
     UPROPERTY() TObjectPtr<UCameraComponent> View;
+    UPROPERTY() TObjectPtr<class UStaticMeshComponent> BodyMesh;
     UPROPERTY() TArray<TObjectPtr<USceneComponent>> Hubs;
     UPROPERTY() TObjectPtr<AActor> FriendCar;
     UPROPERTY() TArray<TObjectPtr<USceneComponent>> FriendHubs;
@@ -48,6 +50,7 @@ private:
     int32 FrameCount=0;
     bool bFpsChecked=false;
     bool bPanelChecked=false;
+    bool bDriveChecked=false;
     bool bLobbyTest=false;
     double TestStart=0;
     bool bHighView = false;

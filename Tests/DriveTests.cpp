@@ -36,24 +36,51 @@ void TestRoutes()
 int main()
 {
     unsigned barriers=0, wheels=0, junctions=0;
-    double km=0;
+    double km=0, bottom=10000, summit=0, grade=0;
+    const auto junction=MapPosition(-492,-692);
+    Point closedSide{};
     for(const auto& s:Roads())
     {
         km+=s.length/1000;
+        bottom=std::min(bottom,Elevation(s.a));
+        summit=std::max(summit,Elevation(s.a));
+        grade=std::max(grade,std::abs(Gradient(s.a).dot(s.dir)));
         assert((s.b-s.a).length()>0);
+        if(s.route==2 && (s.a-junction).length()<.001)
+        {
+            const Point offset=s.leftJoin*RoadHalf;
+            closedSide=junction+(offset.x>0 ? offset : offset*(-1));
+        }
+        for(double side:{-1.,0.,1.})
+        {
+            const auto p=s.a+s.leftJoin*(RoadHalf*side);
+            assert(Ground(p)<Elevation(p) && Elevation(p)>SeaLevel);
+        }
         assert(s.leftJoin.length()<1.1 && s.rightJoin.length()<1.1);
         if(Nearest(s.a,s.route).distance<1e-5) ++junctions;
         assert(Pose::Pack(Car{s.a.x,s.a.y}).Valid());
     }
-    assert(km>9 && junctions>=30);
+    assert(km>160 && junctions>=30 && summit-bottom>600 && grade<.17);
+    std::printf("PASS: %.0f m relief, maximum grade %.1f%%\n",summit-bottom,grade*100);
+    for(int i=0;i<100;i++)
+    {
+        const Point p{std::sin(i*21.)*9000,-8000+9500*std::cos(i*105.)};
+        double distance=1e30;
+        for(const auto& s:Roads()) distance=std::min(distance,(p-s.project(p)).length());
+        assert(std::abs(Nearest(p).distance-distance)<1e-6);
+    }
+    double gap=1e6;
     BuildPad([&](Part p){
         assert(p.length>0 && p.width>0 && p.height>0);
         if(!p.barrier) return;
         ++barriers;
         const Point axis{std::cos(p.yaw*Pi/180),std::sin(p.yaw*Pi/180)};
+        const Point delta=closedSide-Point{p.x,p.y};
+        const double radius=p.length*.5*std::cos(p.pitch*Pi/180);
+        gap=std::min(gap,(delta-axis*Limit(delta.dot(axis),-radius,radius)).length());
         for(double t:{-.5,0.,.5})
         {
-            const auto hit=Nearest(Point{p.x,p.y}+axis*(t*p.length));
+            const auto hit=Nearest(Point{p.x,p.y}+axis*(t*p.length*std::cos(p.pitch*Pi/180)));
             assert(hit.distance>RoadHalf-.35 && hit.distance<RoadHalf+1);
         }
     });
@@ -64,7 +91,7 @@ int main()
             wheels |= 1u<<p.hub;
         }
     });
-    assert(barriers>Roads().size() && wheels==15);
+    assert(barriers>Roads().size() && wheels==15 && gap<.1);
     std::printf("PASS: %.2f km, %u barriers clear of intersections, 4 wheels\n",km,barriers);
     TestRoutes();
     assert(TestPair());
@@ -94,14 +121,37 @@ int main()
     assert(a.contact && a.y<=RoadHalf-2 && a.speed==0);
     a.Update(.1,-1,0,false);
     assert(!a.contact && a.speed<0);
-    a=Car{280,-1200,Pi,48,.2,1,true,.6};
+    a=Car{0,5.9,.18,40};
+    a.Update(.05,1,0,false);
+    assert(a.contact && std::abs(a.heading-.18)<.05 && a.speed>34 && a.x>1.8 && a.y>5);
+    // A guardrail scrape and a small jump never trigger full recovery.
+    assert(!FarFromRoad(Nearest({0,8}),Elevation({0,0})+6));
+    assert(!FarFromRoad(Nearest({0,25}),Elevation({0,0})));
+    assert(FarFromRoad(Nearest({0,30}),Elevation({0,0})));
+    assert(FarFromRoad(Nearest({0,2}),Elevation({0,0})-13));
+    a=Car{280,-18200,Pi,48,.2,1,true,.6};
     const auto dest=Nearest({a.x,a.y});
     a.Update(.016,0,0,false);
     assert(a.x==dest.centre.x && a.y==dest.centre.y && a.y<-800);
     assert(a.speed==0 && !a.contact && a.slip==0 && std::cos(a.heading)<0);
-    a=Car{110,-40,Pi*.5,15};
-    for(int f=0;f<150;f++) a.Update(1./60,1,0,false);
-    assert(a.y>-10 && a.x>90); // Can join the outer loop from the interior.
+    const Point top=MapPosition(-492,-692);
+    const auto peak=Nearest(top);
+    a=Car{peak.centre.x+2,peak.centre.y+2,peak.dir.heading()+.1,31};
+    const auto here=Nearest({a.x,a.y});
+    a.ResetToRoad();
+    assert(a.x==here.centre.x && a.y==here.centre.y && a.speed==0 && Elevation({a.x,a.y})>500);
+    assert(std::abs(std::sin(a.heading-here.dir.heading()))<1e-6);
+    Pair host(12,true);
+    a=Car{top.x+3,top.y-2,0,50};
+    const auto local=Nearest({a.x,a.y});
+    host.Step(a,{1,0,false,true},.016);
+    assert(a.x==local.centre.x && a.y==local.centre.y && a.speed==0);
+    a=Car{-30,0,0,15}; b=Car{-30,0,Pi,15};
+    a.Update(.25,0,0,false); b.Update(.25,0,0,false);
+    assert(b.speed>a.speed);
+    a=Car{0,0,0,55};
+    a.Update(.2,1,1,false);
+    assert(a.heading>0 && a.heading<.06 && a.lateralG>0);
     a=b=Car{};
     for(int i=0;i<90;++i) a.Update(1./30,1,-1,false);
     for(int i=0;i<360;++i) b.Update(1./120,1,-1,false);

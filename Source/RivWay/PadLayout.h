@@ -1,8 +1,9 @@
 #pragma once
 #include "DriveModel.h"
+#include "Terrain.h"
 #include <initializer_list>
 
-// Dimensions in metres. Colours are sRGB. Primitive 0 box, 1 cylinder, 2 cone.
+// Dimensions in metres. Colours are sRGB. Primitive 0 box, 1 cylinder, 2 cone, 3 sphere.
 namespace RivWay
 {
 struct Part
@@ -18,11 +19,19 @@ struct Part
 template<class Emit> void RoadEdges(const Segment& s,int side,Emit emit)
 {
     const Point a=s.a+s.leftJoin*(side*RoadHalf), b=s.b+s.rightJoin*(side*RoadHalf);
-    const int n=int(std::ceil((b-a).length()*2));
+    const double span=(b-a).length();
+    if(Nearest((a+b)*.5,s.route).distance>RoadHalf+span*.5)
+    {
+        emit(a,b);
+        return;
+    }
+    // At the closed side of a T, the branch endpoint is tangent to the
+    // shoulder. Only open the rail where the branch actually crosses it.
+    const int n=int(std::ceil(span*6));
     int start=-1;
     for(int i=0;i<=n;++i)
     {
-        const bool open=i==n || Nearest(a+(b-a)*((i+.5)/n),s.route).distance<RoadHalf+.3;
+        const bool open=i==n || Nearest(a+(b-a)*((i+.5)/n),s.route).distance<RoadHalf-.01;
         if(!open && start<0) start=i;
         if(open && start>=0)
         {
@@ -33,105 +42,202 @@ template<class Emit> void RoadEdges(const Segment& s,int side,Emit emit)
 }
 template<class Emit> void BuildPad(Emit emit)
 {
-    constexpr unsigned white=0xf4f0d9, metal=0xb1bfc4, wood=0x865435;
-    emit(Part{0,-450,-3.5,18000,18000,1,0x147d94});
-    for(const auto& s:Roads())
-    {
-        const Point centre=(s.a+s.b)*.5;
-        const double yaw=s.dir.heading()*180/Pi;
-        if(Nearest(centre,s.route).distance>RoadHalf+2)
-            emit(Part{centre.x,centre.y,.012,s.length*.47,.16,.018,0xffc54a,0,yaw});
-        for(int side:{-1,1})
-        {
-            RoadEdges(s,side,[&](Point a,Point b){
-                const Point mid=(a+b)*.5;
-                const double length=(b-a).length(),angle=(b-a).heading()*180/Pi;
-                const Point stripe=mid-s.dir.normal()*(side*.75);
-                emit(Part{stripe.x,stripe.y,.011,length+.04,.16,.016,white,0,angle});
-                const bool coast=s.route==0 && side==1;
-                const bool fence=!coast && mid.x>260 && mid.y>-430;
-                const bool rock=!coast && mid.x<-345 && mid.y<-345;
-                const unsigned tint=coast ? white : (fence ? wood : (rock ? 0x687681 : metal));
-                // One continuous colliding beam per interval, including the low sea wall.
-                Part beam{mid.x,mid.y,coast?.31:.53,length+.14,coast?.46:.26,coast?.66:.48,tint,0,angle};
-                beam.barrier=true;
-                emit(beam);
-                if(fence) emit(Part{mid.x,mid.y,1.03,length+.08,.15,.16,wood,0,angle});
-                const int count=int(std::ceil(length/4.8));
-                for(int i=0;i<count;++i)
-                {
-                    const Point p=a+(b-a)*(double(i)/count);
-                    if(!coast) emit(Part{p.x,p.y,fence?.53:.38,.19,.24,fence?1.23:.94,fence?wood:0x48545du,0,angle});
-                    if(i==0) emit(Part{p.x,p.y,coast?.65:.81,.32,coast?.47:.28,.09,0xff681e,0,angle});
-                }
-                if(rock)
-                {
-                    const Point p=mid+s.dir.normal()*(side*9.);
-                    if(Nearest(p).distance>16)
-                        emit(Part{p.x,p.y,1,11,10,14+4*std::sin(mid.x),0x697984,0,angle,0,side*12.});
-                }
-            });
-        }
-    }
+    constexpr unsigned white=0xf7f3dd, steel=0xaabac1, dark=0x394952, wood=0x885536;
+    emit(Part{0,-8100,SeaLevel-5,75000,75000,10,0x147e94});
+    emit(Part{Lake.x,Lake.y,LakeLevel-4,1160,810,8,0x2f97af,1});
 
-    // Low-poly silhouettes. Keep all scenery away from the driving surface.
     unsigned seed=392;
     auto random=[&]() { seed=1664525*seed+1013904223; return (seed>>8)/16777216.; };
-    for(int i=0;i<1300;++i)
-    {
-        const Point p{-625+1200*random(),-796+704*random()};
-        const double d=Nearest(p).distance;
-        if(d<13) continue;
-        if(p.y<-415 && p.x<140)
+    // A sloping beam follows the same two end elevations as the road mesh.
+    auto beam=[&](Point a,Point b,double base,double width,double height,unsigned color,bool solid=false){
+        const double za=Elevation(a),zb=Elevation(b),len=(b-a).length();
+        const Point mid=(a+b)*.5;
+        Part part{mid.x,mid.y,base+(za+zb)*.5,std::hypot(len,zb-za)+(solid?.14:.035),width,height,
+            color,0,(b-a).heading()*180/Pi,std::atan2(zb-za,len)*180/Pi};
+        part.barrier=solid;
+        emit(part);
+    };
+    auto tree=[&](Point p,double z,double h,bool pine) {
+        const double r=h*.22;
+        emit(Part{p.x,p.y,z+h*.17,h*.038,h*.038,h*.48,0x624133,1});
+        if(pine)
         {
-            if(d<31 || i%3) continue;
-            const bool snow=p.x<-310;
-            const double r=Limit(d-9,12,73), h=r*(1.1+1.35*random());
-            if(snow)
+            const bool blue=random()>.55;
+            for(int layer=0;layer<4;layer++)
             {
-                emit(Part{p.x,p.y,h*.5-1,2*r,2*r,h,0x687982,2});
-                emit(Part{p.x,p.y,h*.85-1,.62*r,.62*r,h*.31,0xf4f5eb,2});
+                const unsigned leaves[]={blue?0x163f3au:0x1c4930u,blue?0x20554cu:0x285b38u,
+                    blue?0x286659u:0x377146u,blue?0x397c67u:0x548443u};
+                const double diameter=r*(2.25-.36*layer);
+                emit(Part{p.x+.07*layer,p.y,z+h*(.36+layer*.157),diameter,diameter*.94,
+                    h*(.43-.022*layer),leaves[layer],2,random()*90,random()*5-2.5});
             }
-            else
-            {
-                emit(Part{p.x,p.y,h*.22-1,1.8*r,1.5*r,h*.44,0xa44e32,1});
-                emit(Part{p.x,p.y,h*.48-1,1.53*r,1.34*r,h*.13,0xd7874f,1});
-            }
-        }
-        else if(p.y<-495)
-        {
-            if(d>32 && i%4==0) emit(Part{p.x,p.y,0,44,40,49,0xd09957,2});
-        }
-        else if(p.x>240 && p.y>-409)
-        {
-            if(d>37 && i%3==0) emit(Part{p.x,p.y,-.13,51,38,.12,i%2 ? 0xcfa94cu : 0x99a04cu});
-            if(i%9==0 && d>20)
-            {
-                emit(Part{p.x,p.y,3,16,10,6.5,0xb74f34});
-                emit(Part{p.x,p.y,6.45,17,11,.8,white});
-                emit(Part{p.x+11,p.y,4,5,5,8.5,metal,1});
-            }
-        }
-        else if(p.x>-126 && p.x<119 && p.y>-300 && p.y<-143 && d>19)
-        {
-            emit(Part{p.x,p.y,2,11,8,4.3,white});
-            emit(Part{p.x,p.y,4.45,12,9,1,0x983f28});
         }
         else
         {
-            const double h=6+random()*13;
-            emit(Part{p.x,p.y,1,.75,.75,3,wood});
-            emit(Part{p.x,p.y,h*.5+1,6,6,h,i%2?0x24584au:0x347057u,2});
+            const bool gold=random()<.22;
+            emit(Part{p.x,p.y,z+h*.57,r*2.7,r*2.4,h*.51,gold?0xbd702cu:0x42753fu,3});
+            for(int i=0;i<3;i++)
+            {
+                const double a=i*2.1+p.x;
+                emit(Part{p.x+std::cos(a)*r*.74,p.y+std::sin(a)*r*.74,z+h*(.62+.08*i),
+                    r*1.75,r*1.84,h*.41,gold?0xe8ab39u:0x729f45u,3,0,11.*i});
+            }
+        }
+    };
+    auto barn=[&](Point p,double z) {
+        emit(Part{p.x,p.y,z+2,18,11,7.6,0xaa4933});
+        for(int side:{-1,1})
+        {
+            emit(Part{p.x,p.y+side*2.85,z+7.05,19,6.7,.45,0x374956,0,0,0,side*24.});
+            emit(Part{p.x+side*9.,p.y,z+2,.3,5,4.5,wood});
+            for(int i=-1;i<2;i++)
+                emit(Part{p.x+i*5.,p.y+side*5.5,z+3,2,.24,1.8,0xbadeeb});
+        }
+        emit(Part{p.x+14,p.y,z+4,5,5,13,steel,1});
+        emit(Part{p.x+14,p.y,z+11.5,5.6,5.6,2,white,2});
+    };
+    auto outcrop=[&](Point p,double z,double size,unsigned color){
+        emit(Part{p.x,p.y,z-size*.15,size*1.6,size,size,color,0,random()*90,17,-14});
+        emit(Part{p.x+size*.38,p.y-size*.1,z+size*.16,size*.83,size*.74,size*1.13,
+            color,0,random()*90,28,7});
+    };
+
+    int index=0;
+    for(const auto& s:Roads())
+    {
+        ++index;
+        const Point centre=(s.a+s.b)*.5;
+        const bool coast=s.route==0;
+        const bool farm=centre.x>2450 && centre.y>-8100;
+        const bool desert=centre.y<-8250 && centre.x>-3100;
+        const bool mountain=centre.x<-2900 && centre.y<-7000;
+        const bool forest=centre.x<-1700 && !mountain;
+        const double junction=Nearest(centre,s.route).distance;
+        if(junction>RoadHalf+3)
+        {
+            const Point dash=s.dir*std::min(s.length*.25,2.4);
+            beam(centre-dash,centre+dash,.033,.16,.016,0xffc34e);
+        }
+        for(int side:{-1,1})
+        {
+            const Point outward=s.dir.normal()*side;
+            const bool sea=coast && side==1;
+            const bool fence=!sea && farm;
+            RoadEdges(s,side,[&](Point a,Point b){
+                const double length=(b-a).length(),angle=(b-a).heading()*180/Pi;
+                beam(a-outward*.75,b-outward*.75,.032,.16,.017,white);
+                if(sea)
+                {
+                    beam(a,b,.35,.44,.76,0xcbc9b9,true);
+                    beam(a,b,.765,.46,.08,white);
+                }
+                else
+                {
+                    if(fence) beam(a,b,.99,.18,.16,wood);
+                    beam(a,b,.57,.26,fence?.32:.42,fence?wood:steel,true);
+                    if(!fence) beam(a,b,.82,.24,.09,white);
+                }
+                const int count=int(std::ceil(length/5.8));
+                for(int i=0;i<count;++i)
+                {
+                    const Point p=a+(b-a)*(double(i)/count);
+                    const double z=Elevation(p);
+                    if(!sea) emit(Part{p.x,p.y,z+(fence?.44:.28),.19,.22,fence?1.5:1.18,fence?wood:dark,0,angle});
+                    if(i==0) emit(Part{p.x,p.y,z+(sea?.82:(fence?1.11:.88)),.32,sea?.47:.28,.09,0xff7419,0,angle});
+                }
+            });
+            if(sea || junction<24) continue;
+            // Trees in groups with clearings for longer views.
+            const double density=desert?.035:(mountain?.29:(farm?.21:(forest?.92:.6)));
+            if(random()<density && std::sin(centre.x/120+centre.y/175)>-.75)
+            {
+                const int trees=forest?4:2;
+                for(int i=0;i<trees;i++)
+                {
+                    const Point p=centre+outward*(15+i*13+random()*10)+s.dir*(random()-.5)*13;
+                    if(Nearest(p).distance<13) continue;
+                    tree(p,Ground(p),7+random()*12,forest || mountain || random()<.42);
+                }
+            }
+            if(random()<(desert?.36:.16))
+            {
+                const Point p=centre+outward*(15+random()*8);
+                if(Nearest(p).distance>14)
+                    outcrop(p,Ground(p),2+random()*4,desert?0xad5b39:0x6d7b80);
+            }
+            if(!desert && index%3==0)
+            {
+                // Low shrubs break up the long banks behind the rail.
+                const Point p=centre+outward*(13.6+std::sin(centre.x));
+                if(Nearest(p).distance>12)
+                {
+                    const double z=Ground(p);
+                    emit(Part{p.x,p.y,z+.48,3.6,2.3,2.45,0x466e38,3,centre.x,13});
+                    const Point q=p+s.dir*1.7;
+                    emit(Part{q.x,q.y,Ground(q)+.32,2.1,1.9,1.78,0x6f8e39,3,centre.x});
+                }
+            }
+            if((farm || (std::abs(centre.x)<1300 && centre.y<-2000 && centre.y>-4700)) && index%22==0)
+            {
+                const Point p=centre+outward*(49+25*random());
+                if(Nearest(p).distance>30) barn(p,Ground(p));
+            }
+            // Chevron boards on tight bends, set beyond the collision rail.
+            const double bend=(s.rightJoin-s.leftJoin).dot(s.dir);
+            if(index%3==0 && bend*side>.021)
+            {
+                const Point p=centre+outward*8.4;
+                const double yaw=s.dir.heading()*180/Pi,z=Elevation(p);
+                emit(Part{p.x,p.y,z+.9,.11,.11,2.1,dark});
+                emit(Part{p.x,p.y,z+1.94,.13,1.32,1.25,0x202932,0,yaw});
+                for(int sign:{-1,1})
+                    emit(Part{p.x,p.y,z+1.94+sign*.22,.16,.73,.22,0xffcd37,0,yaw,0,-sign*side*39.});
+            }
         }
     }
-    emit(Part{-413,-773,-.115,116,59,.16,0x308baa,1});
-    // Leave broad stretches of open water between outcrops.
-    for(Point p: {Point{-520,110},Point{-149,212},Point{253,99},Point{703,128}})
+
+    // Roadside lamps around the village and the lighthouse approach.
+    for(const auto& s:Roads())
     {
-        const double h=11+random()*14;
-        emit(Part{p.x,p.y,-5,h*2.9,h*1.45,h,0x566d77,0,27,14,7});
-        emit(Part{p.x+h,p.y+5,-3,h*1.2,h,h*1.35,0x758891,0,15,24,-9});
-        emit(Part{p.x-h*1.4,p.y-15,-4,h,h*.86,h*.6,0x637781,0,43,-18,10});
+        const bool village=s.route==7 && std::abs(s.a.x)<1150;
+        const bool harbour=s.route==0 && std::abs(s.a.x)<640 && s.a.y>-280;
+        if(!village && !harbour) continue;
+        if(std::floor(s.a.x/68)==std::floor(s.b.x/68)) continue;
+        const Point n=s.dir.normal(),p=s.a-n*8.9;
+        if(Nearest(p).distance<8.7) continue;
+        const double yaw=s.dir.heading()*180/Pi,z=Elevation(s.a);
+        emit(Part{p.x,p.y,z+3,.19,.19,8.5,dark,1});
+        emit(Part{p.x,p.y,z+.5,.36,.36,2.9,steel,1});
+        emit(Part{p.x+n.x,p.y+n.y,z+7.45,.17,2.25,.15,dark,0,yaw,0,-14});
+        const Point lamp=p+n*2.35;
+        emit(Part{lamp.x,lamp.y,z+7.68,.55,1.28,.22,dark,0,yaw});
+        emit(Part{lamp.x,lamp.y,z+7.54,.45,1.16,.08,0xffedba,0,yaw});
+    }
+
+    // Coastal landmarks and a few sea stacks visible from the start.
+    for(Point p:{Point{-520,174},Point{-149,250},Point{380,153},Point{843,195}})
+        outcrop(p,SeaLevel,24+random()*50,0x60737a);
+    auto lighthouse=[&](Point p) {
+        const double z=Ground(p);
+        emit(Part{p.x,p.y,z+1,17,17,5,0x546570,1});
+        for(int i=0;i<5;i++) emit(Part{p.x,p.y,z+6+i*5.,8-i*.4,8-i*.4,5,i%2?0xcc4836u:white,1});
+        emit(Part{p.x,p.y,z+29,8,8,1,dark,1});
+        emit(Part{p.x,p.y,z+31.5,5,5,4,0xffd278,1});
+        emit(Part{p.x,p.y,z+35,7,7,3,0xb63f2b,2});
+    };
+    lighthouse({165,-42});
+    lighthouse(MapPosition(472,-82));
+    for(int i=0;i<5;i++)
+    {
+        const Point p{3200.+115*i,-4750.+i*35};
+        if(Nearest(p).distance<55) continue;
+        const double z=Ground(p);
+        emit(Part{p.x,p.y,z+32,3,3,68,white,1});
+        for(int j=0;j<3;j++)
+        {
+            const double a=i+2*Pi*j/3;
+            emit(Part{p.x-2,p.y+std::cos(a)*13,z+65+std::sin(a)*13,1.2,27,2.1,white,0,0,0,-a*180/Pi});
+        }
     }
 }
 template<class Emit> void BuildCar(Emit emit)

@@ -21,7 +21,7 @@ struct Pose
     }
     bool Valid() const
     {
-        return std::abs(x)<=1000 && std::abs(y)<=1100 && Nearest({x,y}).distance<=RoadHalf+1 && std::abs(heading)<=3.15f &&
+        return std::abs(x)<=9000 && std::abs(y)<=17000 && Nearest({x,y}).distance<=RecoveryDistance && std::abs(heading)<=3.15f &&
             speed>=-17 && speed<=89 && std::abs(steer)<=1.f && std::abs(angle)<=3.15f && edge<=1;
     }
     Car Unpack() const { return {x,y,heading,speed,steer,angle,edge!=0}; }
@@ -38,7 +38,7 @@ struct Packet
 static_assert(sizeof(Packet)==96);
 struct Pair
 {
-    static constexpr uint32_t version=0x44313003;
+    static constexpr uint32_t version=0x44313004;
     uint64_t lobby;
     bool host;
     Car other, localTarget, otherTarget;
@@ -62,7 +62,7 @@ struct Pair
         {
             if (p.gas < -1 || p.gas>1 || p.turn < -1 || p.turn>1 || p.brake>1) return false;
             remote={p.gas,p.turn,bool(p.brake),false};
-            if (resets!=p.resets) other=Start(false);
+            if (resets!=p.resets) { other.ResetToRoad(); remote.reset=true; }
             resets=p.resets;
         }
         else
@@ -76,9 +76,9 @@ struct Pair
     static void Follow(Car& c,const Car& goal,double dt)
     {
         const double a=1-std::exp(-24*dt);
-        if (std::abs(c.x-goal.x)+std::abs(c.y-goal.y)>4) { c=goal; return; }
+        if (std::hypot(c.x-goal.x,c.y-goal.y)>12) { c=goal; return; }
         c.x+=a*(goal.x-c.x); c.y+=a*(goal.y-c.y);
-        c.heading+=a*std::remainder(goal.heading-c.heading,2*Pi);
+        c.heading=std::remainder(c.heading+a*std::remainder(goal.heading-c.heading,2*Pi),2*Pi);
         c.wheelAngle+=a*std::remainder(goal.wheelAngle-c.wheelAngle,2*Pi);
         c.speed=goal.speed; c.steer=goal.steer; c.contact=goal.contact;
     }
@@ -87,10 +87,11 @@ struct Pair
         silence+=dt;
         if (host)
         {
-            if (keys.reset) local=Start(true);
+            if (keys.reset) local.ResetToRoad();
             else local.Update(dt,keys.gas,keys.turn,keys.brake,keys.tune);
             if (silence>0.35) remote={0,0,true,false};
-            other.Update(dt,remote.gas,remote.turn,remote.brake,keys.tune);
+            if(remote.reset) remote.reset=false;
+            else other.Update(dt,remote.gas,remote.turn,remote.brake,keys.tune);
         }
         else
         {
@@ -119,7 +120,9 @@ inline bool TestPair()
     if (a.Read(bad)) return false;
     for (int i=0;i<120;++i) a.Step(h,{},1./60);
     if (a.other.speed!=0) return false;
+    a.other=Car{380,0};
+    const auto destination=Nearest({a.other.x,a.other.y});
     b.Step(g,{0,0,false,true},1./60);
-    return a.Read(b.Send(g,{})) && a.other.x==-34 && a.other.y>0;
+    return a.Read(b.Send(g,{})) && a.other.x==destination.centre.x && a.other.y==destination.centre.y;
 }
 }

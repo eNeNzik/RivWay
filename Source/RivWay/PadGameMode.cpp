@@ -9,7 +9,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "EngineUtils.h"
-#include "Components/BoxComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "PadLayout.h"
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -50,10 +50,11 @@ template<class T> T* AddPart(USceneComponent* Parent)
 
 struct FPadBuilder
 {
-    UStaticMesh* Meshes[3] = {
+    UStaticMesh* Meshes[4] = {
         LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")),
         LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder")),
-        LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cone.Cone"))
+        LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cone.Cone")),
+        LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"))
     };
     UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
@@ -128,57 +129,20 @@ ARivPad::ARivPad()
     Fill->SetupAttachment(Base);
     Fill->SetMobility(EComponentMobility::Movable);
     Fill->SetIntensity(1.15f);
-    auto* Floor=CreateDefaultSubobject<UBoxComponent>(TEXT("AsphaltCollision"));
-    Floor->SetupAttachment(Base);
-    Floor->InitBoxExtent(FVector(110000,110000,15));
-    Floor->SetRelativeLocation(FVector(0,0,-15));
-    Floor->SetCollisionProfileName(TEXT("BlockAll"));
+    auto* Haze=CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("Haze"));
+    Haze->SetupAttachment(Base);
+    Haze->SetFogDensity(.004f);
+    Haze->SetFogHeightFalloff(.035f);
+    Haze->SetStartDistance(8000);
+    Haze->SetFogMaxOpacity(.83f);
+    Haze->SetFogInscatteringColor(FLinearColor(.50f,.66f,.76f));
 }
 void ARivPad::OnConstruction(const FTransform& Xform)
 {
     Super::OnConstruction(Xform);
     FPadBuilder B;
-    // A continuous ribbon avoids cracks around the hairpins. The sea is below
-    // the perimeter, and all drivable surfaces share the same flat Chaos floor.
-    auto* Surface=NewObject<UProceduralMeshComponent>(this);
-    Surface->CreationMethod=EComponentCreationMethod::UserConstructionScript;
-    Surface->SetupAttachment(GetRootComponent());
-    Surface->SetMobility(EComponentMobility::Static);
-    Surface->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Surface->SetCanEverAffectNavigation(false);
-    Surface->SetCastShadow(false);
-    TArray<FVector> V;
-    TArray<int32> Indices;
-    auto Vertex=[&](RivWay::Point P,double Z){ V.Emplace(P.x*100,P.y*100,Z); };
-    auto Section=[&](int32 Index,uint32 Color){
-        TArray<FVector> Normals;
-        Normals.Init(FVector::UpVector,V.Num());
-        Surface->CreateMeshSection(Index,V,Indices,Normals,{},{},{},false);
-        auto* Mat=UMaterialInstanceDynamic::Create(B.Base,Surface);
-        Mat->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(FColor(Color>>16,(Color>>8)&255,Color&255)));
-        Surface->SetMaterial(Index,Mat);
-        V.Reset(); Indices.Reset();
-    };
-    Vertex({0,-460},-21);
-    for(const auto& S:RivWay::Roads()) if(S.route==0)
-    {
-        const int32 I=V.Num();
-        Vertex(S.a+S.leftJoin*8,-21);
-        Vertex(S.b+S.rightJoin*8,-21);
-        Indices.Append({0,I,I+1});
-    }
-    Section(0,0x839e57);
-    for(const auto& S:RivWay::Roads())
-    {
-        const int32 I=V.Num();
-        Vertex(S.a-S.leftJoin*RivWay::RoadHalf,0);
-        Vertex(S.a+S.leftJoin*RivWay::RoadHalf,0);
-        Vertex(S.b+S.rightJoin*RivWay::RoadHalf,0);
-        Vertex(S.b-S.rightJoin*RivWay::RoadHalf,0);
-        Indices.Append({I,I+1,I+2,I,I+2,I+3});
-    }
-    Section(1,0x464e56);
-    Surface->RegisterComponent();
+    BuildSurface(B.Base);
+    const bool Physics=FParse::Param(FCommandLine::Get(),TEXT("RivWayChaos"));
     TMap<uint32,UInstancedStaticMeshComponent*> Groups;
     RivWay::BuildPad([&](const RivWay::Part& P){
         const bool Small=P.height<1.5 && P.length<20;
@@ -196,7 +160,12 @@ void ARivPad::OnConstruction(const FTransform& Xform)
                 Group->SetCullDistances(27000,32000);
                 Group->SetCastShadow(false);
             }
-            if(P.barrier) Group->SetCollisionProfileName(TEXT("BlockAll"));
+            else if(P.length<100)
+            {
+                Group->SetCullDistances(100000,120000);
+            }
+            else Group->SetCastShadow(false);
+            if(Physics && P.barrier) Group->SetCollisionProfileName(TEXT("BlockAll"));
             else Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             Group->SetGenerateOverlapEvents(false);
             Group->SetCanEverAffectNavigation(false);
@@ -220,7 +189,6 @@ void ARivPad::BeginPlay()
         for(auto* Component:OldPad) Component->DestroyComponent();
         OnConstruction(GetActorTransform());
     }
-    FindComponentByClass<UBoxComponent>()->SetBoxExtent(FVector(110000,110000,15));
     FindComponentByClass<USkyLightComponent>()->RecaptureSky();
     UE_LOG(LogTemp,Display,TEXT("RivWay pad | partition=%d"),int(GetWorld()->GetWorldPartition()!=nullptr));
 }
@@ -256,6 +224,7 @@ void APadCar::BeginPlay()
     Super::BeginPlay();
     FPadBuilder Builder;
     Builder.Body(GetRootComponent());
+    BodyMesh=FindComponentByClass<UStaticMeshComponent>();
     FriendCar=GetWorld()->SpawnActor<AActor>();
     auto* FriendRoot=NewObject<USceneComponent>(FriendCar);
     FriendCar->SetRootComponent(FriendRoot);
@@ -281,9 +250,21 @@ void APadCar::BeginPlay()
         Builder.Put(Hubs[P.hub].Get(),P);
         Builder.Put(FriendHubs[P.hub].Get(),P);
     });
-    SyncPose();
     bTestDrive = FParse::Param(FCommandLine::Get(),TEXT("RivWayTest"));
     bCapture = FParse::Param(FCommandLine::Get(),TEXT("RivWayCapture"));
+    FString Spot;
+    if(bCapture && FParse::Value(FCommandLine::Get(),TEXT("RivWayView="),Spot))
+    {
+        RivWay::Point P{};
+        if(Spot==TEXT("ridge")) P=RivWay::MapPosition(-433,-720);
+        if(Spot==TEXT("junction")) P=RivWay::MapPosition(-492,-692);
+        if(Spot==TEXT("farm")) P=RivWay::MapPosition(370,-259);
+        if(Spot==TEXT("canyon")) P=RivWay::MapPosition(21,-715);
+        if(Spot==TEXT("forest")) P=RivWay::MapPosition(-421,-240);
+        State.Recover(RivWay::Nearest(P));
+        bHighView=FParse::Param(FCommandLine::Get(),TEXT("RivWayHigh"));
+    }
+    SyncPose();
     bLobbyTest = bCapture && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
     TestStart=SampleStart=FPlatformTime::Seconds();
     UE_LOG(LogTemp,Display,TEXT("RivWay island | road segments %d | hubs %d"),int(RivWay::Roads().size()),Hubs.Num());
@@ -316,22 +297,42 @@ void APadCar::UpdateSteam()
     if (!bOnline) Lobby.Reset();
     UntilSteamCheck = 1.0;
 }
+namespace
+{
+FVector RoadLocation(RivWay::Point P,double Lift=0)
+{
+    return FVector(P.x,P.y,RivWay::Elevation(P)+Lift)*100;
+}
+FRotator RoadRotation(RivWay::Point P,double Yaw)
+{
+    const auto G=RivWay::Gradient(P);
+    const RivWay::Point F{std::cos(Yaw),std::sin(Yaw)};
+    return FRotationMatrix::MakeFromXZ(FVector(F.x,F.y,G.dot(F)),FVector(-G.x,-G.y,1)).Rotator();
+}
+}
+
 void APadCar::SyncPose()
 {
     constexpr double Deg = 180.0/RivWay::Pi;
-    SetActorLocationAndRotation(FVector(100*State.x,100*State.y,0),FRotator(0,Deg*State.heading,0));
+    const RivWay::Point P{State.x,State.y};
+    const FRotator Rotation=RoadRotation(P,State.heading);
+    SetActorLocationAndRotation(RoadLocation(P),Rotation);
+    if(BodyMesh) BodyMesh->SetRelativeRotation(FRotator(State.longitudinalG*1.65,0,-State.lateralG*2.1));
     for(int32 I=0; I<Hubs.Num(); ++I)
         Hubs[I]->SetRelativeRotation(FRotator(-Deg*State.wheelAngle,I<2 ? Deg*State.steer : 0,0));
     const auto* Other=Lobby ? Lobby->Other() : nullptr;
     if (FriendCar->IsHidden() == (Other!=nullptr)) FriendCar->SetActorHiddenInGame(!Other);
     if (Other)
     {
-        FriendCar->SetActorLocationAndRotation(FVector(100*Other->x,100*Other->y,0),FRotator(0,Deg*Other->heading,0));
+        const RivWay::Point Q{Other->x,Other->y};
+        FriendCar->SetActorLocationAndRotation(RoadLocation(Q),RoadRotation(Q,Other->heading));
         for(int32 I=0; I<FriendHubs.Num(); ++I)
             FriendHubs[I]->SetRelativeRotation(FRotator(-Deg*Other->wheelAngle,I<2 ? Deg*Other->steer : 0,0));
     }
-    Arm->TargetArmLength = bHighView ? 1550.f : 680.f;
-    Arm->SetRelativeRotation(FRotator(bHighView ? -57 : -16,0,0));
+    const float Pace=FMath::Clamp(float(FMath::Abs(State.speed)/65),0.f,1.f);
+    Arm->TargetArmLength = bHighView ? 1830.f : 680.f+68.f*Pace;
+    Arm->SetWorldRotation(FRotator(bHighView ? -53 : Rotation.Pitch-13,Rotation.Yaw,Rotation.Roll*.2));
+    View->SetFieldOfView(78+Pace*7);
 }
 void APadCar::Tick(float DeltaSeconds)
 {
@@ -367,6 +368,11 @@ void APadCar::Tick(float DeltaSeconds)
     }
     if (PC->WasInputKeyJustPressed(EKeys::F3)) bShowFPS=!bShowFPS;
     const double Now=FPlatformTime::Seconds();
+    if(bCapture && TestFrame==5)
+    {
+        SampleStart=TestStart=Now;
+        FrameCount=0;
+    }
     ++FrameCount;
     if (Now-SampleStart>=0.4)
     {
@@ -402,6 +408,42 @@ void APadCar::Tick(float DeltaSeconds)
         return int(PC->IsInputKeyDown(Key) || ((!Hud || !Hud->bTuning) && PC->IsInputKeyDown(Alt)));
     };
     const auto Tune=Hud ? Hud->Tune : RivWay::Tuning{};
+    const bool ManualReset=PC->WasInputKeyJustPressed(EKeys::R);
+    const FVector Location=GetActorLocation();
+    const auto Hit=RivWay::Nearest({Location.X*.01,Location.Y*.01});
+    if((ManualReset || RivWay::FarFromRoad(Hit,Location.Z*.01)) && (!Lobby || !Lobby->Other() || Lobby->Hosting()))
+        State.Recover(Hit);
+    if (bTestDrive && TestFrame>=150)
+    {
+        // Exercise the real input and world-height recovery paths far from spawn.
+        const auto Ridge=RivWay::Nearest(RivWay::MapPosition(-433,-720));
+        const auto Farm=RivWay::Nearest(RivWay::MapPosition(370,-259));
+        if(TestFrame==150)
+        {
+            const auto P=Ridge.centre+Ridge.dir.normal()*3;
+            State=RivWay::Car{P.x,P.y,Ridge.dir.heading()};
+            KeyEvent(EKeys::R,IE_Pressed);
+        }
+        if(TestFrame==151) KeyEvent(EKeys::R,IE_Released);
+        SyncPose();
+        if(TestFrame==152)
+        {
+            const bool ResetOK=GetActorLocation().Equals(RoadLocation(Ridge.centre),10.) && State.speed==0;
+            bDriveChecked=bDriveChecked && ResetOK;
+            UE_LOG(LogTemp,Display,TEXT("RivWay ridge R=%d"),int(ResetOK));
+            SetActorLocation(RoadLocation(Farm.centre,-18));
+        }
+        if(TestFrame==153)
+        {
+            const bool FallOK=GetActorLocation().Equals(RoadLocation(Farm.centre),10.) && State.speed==0;
+            UE_LOG(LogTemp,Display,TEXT("RivWay engine test %s fall=%d x=%.2f y=%.2f"),
+                bDriveChecked && FallOK ? TEXT("PASS") : TEXT("FAIL"),int(FallOK),State.x,State.y);
+            bTestDrive=false;
+            FPlatformMisc::RequestExit(false);
+        }
+        ++TestFrame;
+        return;
+    }
     if (bTestDrive)
     {
         if (TestFrame==25) bFpsChecked=bShowFPS;
@@ -426,30 +468,19 @@ void APadCar::Tick(float DeltaSeconds)
             TActorIterator<ARivPad> Pad(GetWorld());
             const bool bIsland=Pad && Pad->FindComponentByClass<UProceduralMeshComponent>()!=nullptr;
             UE_LOG(LogTemp,Display,TEXT("RivWay island=%d F5=%d"),int(bIsland),int(bPanelChecked));
-            const bool bPassed = bIsland && bPanelChecked && bPair && bFpsChecked && !bShowFPS && FriendHubs.Num()==4 && Hubs.Num()==4 && State.speed==0 && State.x > -30 && State.y > 0.1 && PC->IsInputKeyDown(EKeys::SpaceBar)
-                && GetActorLocation().Equals(FVector(State.x*100, State.y*100, 0),0.01)
+            bDriveChecked = bIsland && bPanelChecked && bPair && bFpsChecked && !bShowFPS && FriendHubs.Num()==4 && Hubs.Num()==4 && State.speed==0 && State.x > -30 && State.y > 0.1 && PC->IsInputKeyDown(EKeys::SpaceBar)
+                && GetActorLocation().Equals(RoadLocation({State.x,State.y}),0.01)
                 && PC->GetViewTarget()==this && View->IsActive() && IsValid(PC->GetHUD());
-            UE_LOG(LogTemp,Display,TEXT("RivWay engine test %s x=%.2f y=%.2f speed=%.2f"),
-                bPassed ? TEXT("PASS") : TEXT("FAIL"),State.x,State.y,State.speed);
-            bTestDrive = false;
-            FPlatformMisc::RequestExit(false);
-            State = RivWay::Car{};
-            SyncPose();
         }
         return;
     }
     if (PC->WasInputKeyJustPressed(EKeys::C)) bHighView = !bHighView;
     RivWay::Input Keys{Down(EKeys::W,EKeys::Up)-Down(EKeys::S,EKeys::Down),
         Down(EKeys::D,EKeys::Right)-Down(EKeys::A,EKeys::Left),PC->IsInputKeyDown(EKeys::SpaceBar),
-        PC->WasInputKeyJustPressed(EKeys::R),Tune};
-    const FVector Location=GetActorLocation();
-    if((FMath::Abs(Location.Z)>400 || FVector::Dist2D(Location,FVector(State.x*100,State.y*100,0))>1200)
-        && (!Lobby || !Lobby->Other() || Lobby->Hosting()))
-        State.Recover(RivWay::Nearest({Location.X*.01,Location.Y*.01}));
+        ManualReset,Tune};
     if (Lobby) Lobby->Tick(State,Keys,DeltaSeconds,PC->WasInputKeyJustPressed(EKeys::I),
         PC->WasInputKeyJustPressed(EKeys::L),false);
-    else if (Keys.reset) State=RivWay::Car{};
-    else State.Update(DeltaSeconds,Keys.gas,Keys.turn,Keys.brake,Tune);
+    else if (!Keys.reset) State.Update(DeltaSeconds,Keys.gas,Keys.turn,Keys.brake,Tune);
     SyncPose();
 }
 void APadHud::DrawHUD()
@@ -527,7 +558,7 @@ ASprintPhysics::ASprintPhysics(const FObjectInitializer& Init):Super(Init)
     MeshComp->BodyInstance.bSimulatePhysics=true;
     auto* Drive=CastChecked<UChaosWheeledVehicleMovementComponent>(GetVehicleMovement());
     Drive->Mass=1240;
-    Drive->EngineSetup.MaxTorque=310;
+    Drive->EngineSetup.MaxTorque=395;
     Drive->EngineSetup.MaxRPM=6800;
     auto* Curve=Drive->EngineSetup.TorqueCurve.GetRichCurve();
     Curve->AddKey(0,.52f); Curve->AddKey(3400,1); Curve->AddKey(6800,.68f);
@@ -572,6 +603,7 @@ void ASprintPhysics::BeginPlay()
     Super::BeginPlay();
     bTest=FParse::Param(FCommandLine::Get(),TEXT("RivWayPhysicsTest"));
     GetMesh()->SetSimulatePhysics(true);
+    GetMesh()->SetAllUseCCD(true);
     GetMesh()->WakeAllRigidBodies();
     UE_LOG(LogTemp,Display,TEXT("RivWay Chaos chassis | bone=%s count=%d rigid=%d simulated=%d"),
         *GetMesh()->GetBoneName(0).ToString(),GetMesh()->GetNumBones(),int(GetMesh()->GetBodyInstance()!=nullptr),int(GetMesh()->IsSimulatingPhysics()));
@@ -616,10 +648,10 @@ void ASprintPhysics::Tick(float Dt)
     if(Hud && Hud->HandlePanel(Dt,true))
     {
         const auto& T=Hud->Tune;
-        Drive->SetMaxEngineTorque(310*T.acceleration/8);
+        Drive->SetMaxEngineTorque(395*T.acceleration/8);
         for(int I=0;I<Drive->Wheels.Num();++I)
         {
-            Drive->SetWheelMaxBrakeTorque(I,Drive->Wheels[I]->MaxBrakeTorque*T.brake/16);
+            Drive->SetWheelMaxBrakeTorque(I,Drive->Wheels[I]->MaxBrakeTorque*T.brake/14);
             if(I<2) Drive->SetWheelMaxSteerAngle(I,T.lock);
             else Drive->SetWheelFrictionMultiplier(I,2+(30-T.drift)*.022);
         }
@@ -639,18 +671,17 @@ void ASprintPhysics::Tick(float Dt)
             UE_LOG(LogTemp,Display,TEXT("RivWay traction | gear=%d rpm=%.0f rear=%d torque=%.1f throttle=%.2f"),
                 Drive->GetCurrentGear(),Drive->GetEngineRotationSpeed(),int(Drive->GetWheelState(2).bInContact),
                 Drive->GetWheelState(2).DriveTorque,Drive->GetThrottleInput());
-        const bool Pass=Drive->Wheels.Num()==4 && Pos.X>-3250 && FMath::Abs(Pos.Z)<50 && Drive->GetForwardSpeed()>100;
+        const bool Pass=Drive->Wheels.Num()==4 && Pos.X>-3250 && FMath::Abs(Pos.Z-RoadLocation({Pos.X*.01,Pos.Y*.01}).Z)<50 && Drive->GetForwardSpeed()>100;
         UE_LOG(LogTemp,Display,TEXT("RivWay Chaos %s | wheels=%d x=%.1f z=%.1f speed=%.1f"),Pass?TEXT("PASS"):TEXT("FAIL"),Drive->Wheels.Num(),Pos.X,Pos.Z,Drive->GetForwardSpeed());
         FPlatformMisc::RequestExit(false);
         bTest=false;
     }
     const auto Hit=RivWay::Nearest({Pos.X*.01,Pos.Y*.01});
     const bool Reset=PC->WasInputKeyJustPressed(EKeys::R);
-    if(Reset || Hit.distance>RivWay::RoadHalf || Pos.Z < -100 || Pos.Z>500)
+    if(Reset || RivWay::FarFromRoad(Hit,Pos.Z*.01))
     {
-        const FVector Target=Reset ? FVector(-3400,0,35) : FVector(Hit.centre.x*100,Hit.centre.y*100,35);
-        const double Yaw=Reset ? 0 : FMath::RadiansToDegrees(Hit.facing(FMath::DegreesToRadians(GetActorRotation().Yaw)));
-        SetActorLocationAndRotation(Target,FRotator(0,Yaw,0),false,nullptr,ETeleportType::ResetPhysics);
+        const auto Yaw=Hit.facing(FMath::DegreesToRadians(GetActorRotation().Yaw));
+        SetActorLocationAndRotation(RoadLocation(Hit.centre,.35),RoadRotation(Hit.centre,Yaw),false,nullptr,ETeleportType::ResetPhysics);
         GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);
         GetMesh()->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
     }

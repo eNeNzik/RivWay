@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <algorithm>
 #include <vector>
 #include <initializer_list>
 
@@ -7,6 +8,9 @@ namespace RivWay
 {
 constexpr double Pi = 3.14159265358979323846;
 constexpr double RoadHalf = 7.5;
+constexpr double ScaleEast=10.3, ScaleSouth=17.5;
+constexpr double RecoveryDistance=RoadHalf+22, FallDepth=12;
+constexpr double SeaLevel=-19;
 inline double Limit(double v, double lo, double hi)
 {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -22,6 +26,29 @@ struct Point
     Point normal() const { return {-y,x}; }
     double heading() const { return std::atan2(y,x); }
 };
+
+inline Point MapPosition(double x,double y) { return {x*ScaleEast,y*ScaleSouth}; }
+
+// A shared height field keeps every branch at the same level at junctions.
+inline double Elevation(Point p)
+{
+    const double x=p.x, y=p.y;
+    auto hill=[&](double cx,double cy,double rx,double ry) {
+        const double u=(x-cx)/rx,v=(y-cy)/ry;
+        return std::exp(-u*u-v*v);
+    };
+    const double ridge=570*hill(-4800,-11600,4150,4760)+210*hill(2300,-12300,3700,4400);
+    const double rolls=12*std::sin(x/370+y/480)+8*std::sin(y/267-x/552)
+        +4*std::sin(x/156+y/315)+4*std::sin(y/180);
+    const double inland=Limit((-y+600)/4800,0,1);
+    return ridge+inland*inland*(3-2*inland)*67 + rolls*(.65+inland*.35)
+        +22*hill(1950,-1200,1050,1500)-2.3;
+}
+inline Point Gradient(Point p)
+{
+    return {(Elevation({p.x+1,p.y})-Elevation({p.x-1,p.y}))*.5,
+            (Elevation({p.x,p.y+1})-Elevation({p.x,p.y-1}))*.5};
+}
 
 struct Segment
 {
@@ -40,7 +67,8 @@ inline const std::vector<Segment>& Roads()
         auto path=[&](std::initializer_list<Point> nodes,bool loop=false) {
             std::vector<Point> pts;
             const int n=int(nodes.size());
-            const auto* k=nodes.begin();
+            std::vector<Point> k;
+            for(auto p:nodes) k.push_back(MapPosition(p.x,p.y));
             for(int i=0;i<(loop?n:n-1);++i)
             {
                 const Point a=k[i],b=k[(i+1)%n];
@@ -48,11 +76,19 @@ inline const std::vector<Segment>& Roads()
                 const Point after=i+2<n ? k[i+2] : (loop?k[(i+2)%n]:b*2-a);
                 // Cubic Hermite pieces passing exactly through each junction.
                 const Point u=(b-before)*.5, v=(after-a)*.5;
-                const int count=int(std::ceil((b-a).length()/9));
+                const int count=int(std::ceil((b-a).length()/11));
                 for(int j=0;j<count;j++)
                 {
                     const double t=double(j)/count;
-                    pts.push_back(a+(b-a)*(t*t*(3-2*t))+u*(t*(1-t)*(1-t))-v*(t*t*(1-t)));
+                    Point p=a+(b-a)*(t*t*(3-2*t))+u*(t*(1-t)*(1-t))-v*(t*t*(1-t));
+                    // Secondary bends on long runs fade out with zero slope at both ends.
+                    const double span=(b-a).length();
+                    if(span>920 && !(route==0 && i<=3))
+                    {
+                        const double w=std::sin(Pi*t);
+                        p=p+(b-a).normal()*(.024*w*w*std::sin(3*Pi*t+i));
+                    }
+                    pts.push_back(p);
                 }
             }
             if(!loop) pts.push_back(k[n-1]);
@@ -75,7 +111,7 @@ inline const std::vector<Segment>& Roads()
             ++route;
         };
         // Coast, eastern farmland, desert, northern ridge, western cliffs.
-        path({{-210,-30},{-105,0},{-60,0},{60,0},{110,0},{205,-48},{330,-28},
+        path({{-210,-30},{-105,0},{-22,0},{12,0},{31,0},{55,-6},{78,-5},{110,0},{205,-48},{330,-28},
             {470,-70},{615,-52},{690,-160},{760,-255},{725,-355},{785,-470},
             {730,-585},{750,-720},{660,-820},{535,-875},{415,-840},{275,-890},
             {130,-853},{-20,-916},{-200,-865},{-340,-900},{-480,-848},{-610,-800},
@@ -115,18 +151,82 @@ struct RoadHit
         return std::remainder(dir.heading()+(std::cos(yaw-dir.heading())<0 ? Pi : 0),2*Pi);
     }
 };
-inline RoadHit Nearest(Point p,int skipRoute=-1)
+// Bounding boxes over contiguous stretches keep both driving and terrain
+// sampling local without losing the exact closest segment far from the road.
+class RoadIndex
 {
-    RoadHit hit{{},{},1e30};
-    double best=1e60;
-    for(const auto& s:Roads())
+    struct Node
     {
-        if(s.route==skipRoute) continue;
-        const Point c=s.project(p),d=p-c;
-        const double r=d.dot(d);
-        if(r<best) { best=r; hit.centre=c; hit.dir=s.dir; }
+        Point lo,hi;
+        int first,last,left=-1,right=-1,route=-1;
+        double distance2(Point p) const
+        {
+            const Point d=p-Point{Limit(p.x,lo.x,hi.x),Limit(p.y,lo.y,hi.y)};
+            return d.dot(d);
+        }
+    };
+    const std::vector<Segment>& roads=Roads();
+    std::vector<Node> nodes;
+    int build(int first,int last)
+    {
+        const int index=int(nodes.size());
+        Node n{roads[first].a,roads[first].a,first,last};
+        nodes.push_back(n);
+        if(roads[first].route==roads[last-1].route) n.route=roads[first].route;
+        for(int i=first;i<last;i++)
+        {
+            for(Point p:{roads[i].a,roads[i].b})
+            {
+                n.lo.x=std::min(n.lo.x,p.x); n.lo.y=std::min(n.lo.y,p.y);
+                n.hi.x=std::max(n.hi.x,p.x); n.hi.y=std::max(n.hi.y,p.y);
+            }
+        }
+        if(last-first>8)
+        {
+            n.left=build(first,(first+last)/2);
+            n.right=build((first+last)/2,last);
+        }
+        nodes[index]=n;
+        return index;
     }
-    hit.distance=std::sqrt(best);
-    return hit;
+    void query(int index, Point p,int skip,bool ring,RoadHit& hit,double& best) const
+    {
+        const auto& n=nodes[index];
+        if((skip>=0 && n.route==skip) || (ring && n.route>0) || n.distance2(p)>=best) return;
+        if(n.left>=0)
+        {
+            const bool left=nodes[n.left].distance2(p)<nodes[n.right].distance2(p);
+            query(left?n.left:n.right,p,skip,ring,hit,best);
+            query(left?n.right:n.left,p,skip,ring,hit,best);
+            return;
+        }
+        for(int i=n.first;i<n.last;i++)
+        {
+            const Segment& s=roads[i];
+            if(s.route==skip || (ring && s.route!=0)) continue;
+            const Point c=s.project(p),d=p-c;
+            const double r=d.dot(d);
+            if(r<best) { best=r; hit.centre=c; hit.dir=s.dir; }
+        }
+    }
+public:
+    RoadIndex() { build(0,int(roads.size())); }
+    RoadHit nearest(Point p,int skip,bool ring) const
+    {
+        double best=1e60;
+        RoadHit hit{};
+        query(0,p,skip,ring,hit,best);
+        hit.distance=std::sqrt(best);
+        return hit;
+    }
+};
+inline RoadHit Nearest(Point p,int skipRoute=-1,bool ringOnly=false)
+{
+    static const RoadIndex index;
+    return index.nearest(p,skipRoute,ringOnly);
+}
+inline bool FarFromRoad(const RoadHit& hit,double z)
+{
+    return hit.distance>RecoveryDistance || z<Elevation(hit.centre)-FallDepth;
 }
 }

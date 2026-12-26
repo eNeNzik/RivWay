@@ -12,7 +12,7 @@ inline double Approach(double v, double target, double delta)
 
 struct Tuning
 {
-    double top=144, reverse=25, acceleration=8, brake=16, coast=3;
+    double top=240, reverse=30, acceleration=8, brake=14, coast=1.5;
     double lock=32, response=150, fade=7, drift=30, grip=7;
 };
 struct Setting
@@ -26,7 +26,7 @@ constexpr Setting Settings[]={
     {"Reverse   km/h",&Tuning::reverse,5,60,5},
     {"Acceleration   m/s2",&Tuning::acceleration,2,24,1},
     {"Braking   m/s2",&Tuning::brake,4,40,1},
-    {"Coasting   m/s2",&Tuning::coast,0,10,1},
+    {"Coasting   m/s2",&Tuning::coast,0,10,.5},
     {"Steering lock   deg",&Tuning::lock,10,55,1},
     {"Steering rate   deg/s",&Tuning::response,30,360,10},
     {"Speed sensitivity",&Tuning::fade,0,20,1},
@@ -39,64 +39,107 @@ struct Car
 {
     double x = -34, y = 0, heading = 0, speed = 0, steer = 0, wheelAngle = 0;
     bool contact = false;
-    double slip=0;
+    double slip=0, yawRate=0, lateralG=0, longitudinalG=0;
 
     void Recover(const RoadHit& hit)
     {
-        const double headingBeforeRecovery=heading;
+        const double facing=hit.facing(heading);
         *this=Car{};
-        x=hit.centre.x; y=hit.centre.y; heading=hit.facing(headingBeforeRecovery);
+        x=hit.centre.x; y=hit.centre.y; heading=facing;
     }
-    void Confine()
+    void ResetToRoad() { Recover(Nearest({x,y})); }
+
+    void Confine(double dt)
     {
-        bool impacted=false;
+        // Resolve tyre/body contact locally. Only cancel motion into the rail.
+        // A glancing hit retains tangential velocity and never sets the heading.
         const Point axis{std::cos(heading),std::sin(heading)};
-        // Two end discs and the centre follow the union of all road strips.
+        double deepest=0;
+        Point normal;
         for(double offset:{-1.1,0.,1.1})
         {
             const Point p=Point{x,y}+axis*offset;
             const auto hit=Nearest(p);
-            constexpr double radius=RoadHalf-1.24;
-            if(hit.distance<=radius) continue;
-            const Point normal=(p-hit.centre)*(1/hit.distance);
-            const Point correction=normal*(hit.distance-radius);
-            x-=correction.x; y-=correction.y;
-            if(!impacted)
+            const double depth=hit.distance-(RoadHalf-1.24);
+            if(depth<=deepest) continue;
+            deepest=depth;
+            normal=(p-hit.centre)*(1/hit.distance);
+        }
+        if(deepest<=0) return;
+        const double push=std::min(deepest,1.0);
+        x-=normal.x*push; y-=normal.y*push;
+        contact=true;
+        const Point velocity=Point{std::cos(heading+slip),std::sin(heading+slip)}*speed;
+        const double into=velocity.dot(normal);
+        if(into<=0) return;
+        const Point tangent=velocity-normal*into;
+        const double along=tangent.length();
+        if(along<.18 || along<.22*into)
+        {
+            speed=slip=yawRate=0;
+            return;
+        }
+        const double sign=speed<0 ? -1. : 1.;
+        speed=sign*std::max(0.,along*(1-.22*dt)-into*.12);
+        slip=std::remainder((tangent*sign).heading()-heading,2*Pi);
+        yawRate=Approach(yawRate,Limit(slip*4,-1.6,1.6),9*dt);
+    }
+
+    void Update(double dt,int gas,int turn,bool brake,const Tuning& tune={})
+    {
+        if(dt<=0) return;
+        const auto road=Nearest({x,y});
+        if(road.distance>RecoveryDistance) { Recover(road); return; }
+        dt=std::min(dt,.25);
+        const int steps=int(std::ceil(dt*120));
+        const double h=dt/steps;
+        contact=false;
+        for(int i=0;i<steps;i++)
+        {
+            const Point forward{std::cos(heading),std::sin(heading)};
+            const double grade=Gradient({x,y}).dot(forward);
+            const double incline=1/std::sqrt(1+grade*grade);
+            const double gravity=-9.81*grade*incline;
+            const double old=speed;
+            const double v=std::abs(speed);
+            const double vmax=(gas<0 ? tune.reverse : tune.top)/3.6;
+            const bool stopping=brake || speed*gas<0;
+            if(stopping) speed=Approach(speed,0,(tune.brake-std::copysign(1.,speed)*gravity)*h);
+            else if(!gas)
             {
-                const double impact=std::abs(axis.dot(normal));
-                speed*=1-impact;
-                slip=0;
-                if(impact<.85) heading=hit.facing(heading);
+                // Engine braking, rolling resistance and aerodynamic drag.
+                if(v>.03) speed=Approach(speed+gravity*h,0,(tune.coast+.0012*v*v)*h);
                 else speed=0;
             }
-            impacted=contact=true;
-        }
-    }
-    void Update(double dt, int gas, int turn, bool brake, const Tuning& tune={})
-    {
-        if (dt <= 0) return;
-        const auto road=Nearest({x,y});
-        if(road.distance>RoadHalf+4) { Recover(road); return; }
-        dt = Limit(dt, 0, 0.25);
-        const int steps = static_cast<int>(std::ceil(dt * 120));
-        const double h = dt / steps;
-        contact = false;
-        for (int i = 0; i < steps; ++i)
-        {
-            const double target = brake ? 0 : (gas > 0 ? tune.top/3.6 : (gas < 0 ? -tune.reverse/3.6 : 0));
-            const double accel = brake ? tune.brake : (!gas ? tune.coast : (speed * gas < 0 ? tune.brake*.75 : tune.acceleration));
-            speed = Approach(speed, target, accel * h);
-            const double maxSteer=tune.lock*Pi/180/(1+.01*tune.fade*std::abs(speed));
-            steer = Approach(steer, turn*maxSteer, tune.response*Pi/180*h);
-            const double ds = speed * h;
-            const double yaw = ds * std::tan(steer) / Wheelbase;
-            // Velocity lags the body in a turn. Grip pulls it back into line.
-            slip=Limit(slip*std::exp(-tune.grip*h)-yaw*tune.drift*.025,-1.1,1.1);
-            x+=std::cos(heading+yaw*.5+slip)*ds;
-            y+=std::sin(heading+yaw*.5+slip)*ds;
-            heading = std::remainder(heading + yaw, 2 * Pi);
-            Confine();
-            wheelAngle = std::remainder(wheelAngle + ds / WheelRadius, 2 * Pi);
+            else
+            {
+                const double power=tune.acceleration/(1+v*.021);
+                const double drag=.00048*v*v;
+                const double drive=Limit(power-drag,-tune.brake,tune.acceleration);
+                speed=Approach(speed,gas*vmax,std::max(.25,drive+gas*gravity)*h);
+            }
+            const double steering=tune.lock*Pi/180/(1+tune.fade*.01*v);
+            steer=Approach(steer,turn*steering,tune.response*Pi/180*h);
+            // Bicycle model with a finite lateral grip budget. The body and
+            // velocity settle separately, most noticeably when braking in a turn.
+            const double demand=speed*std::tan(steer)/Wheelbase;
+            const double grip=(12.8-.032*tune.drift)*(stopping?.68:1);
+            const double limit=grip/std::max(v,1.);
+            const double target=Limit(demand,-limit,limit);
+            yawRate+=(target-yawRate)*(1-std::exp(-h*(8+tune.grip*.7)));
+            const double yaw=yawRate*h;
+            const double drifting=Limit(v/13,0,1)*tune.drift*.01;
+            const double lag=-drifting*Limit(yawRate*(stopping?1.5:.62),-.95,.95);
+            slip+=(lag-slip)*(1-std::exp(-tune.grip*h));
+            const double ds=speed*h;
+            const double angle=heading+yaw*.5+slip;
+            x+=std::cos(angle)*ds*incline;
+            y+=std::sin(angle)*ds*incline;
+            heading=std::remainder(heading+yaw,2*Pi);
+            Confine(h);
+            lateralG+=(Limit(speed*yawRate/9.81,-1.4,1.4)-lateralG)*(1-std::exp(-9*h));
+            longitudinalG+=(Limit((speed-old)/(h*9.81),-1.5,1.)-longitudinalG)*(1-std::exp(-10*h));
+            wheelAngle=std::remainder(wheelAngle+ds/WheelRadius,2*Pi);
         }
     }
 };

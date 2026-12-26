@@ -49,15 +49,31 @@ void APadHud::DrawPanel()
     const FLinearColor Ink(.008f,.02f,.031f,.96f),Lime(.64f,1.f,.025f),White=FLinearColor::White;
     if(bMap)
     {
-        const float Scale=FMath::Min(Canvas->SizeX/1790.f,Canvas->SizeY/1170.f);
+        const float K=FMath::Min(Canvas->SizeX/940.f,Canvas->SizeY/740.f);
         const float X=Canvas->SizeX*.5f,Y=Canvas->SizeY*.5f;
-        DrawRect(Ink,X-870*Scale,Y-555*Scale,1740*Scale,1110*Scale);
-        auto Project=[&](RivWay::Point P){return FVector2D(X+P.x*Scale,Y+(P.y+450)*Scale);};
-        for(const auto& S:RivWay::Roads())
+        DrawRect(Ink,X-453*K,Y-352*K,906*K,704*K);
+        auto Project=[&](RivWay::Point P){return FVector2D(X-100*K+P.x*K*.037,Y+(P.y+8000)*K*.037);};
+        const auto& Roads=RivWay::Roads();
+        for(int I=0;I<int(Roads.size());)
         {
-            const auto A=Project(S.a),B=Project(S.b);
-            DrawLine(A.X,A.Y,B.X,B.Y,S.route ? White : Lime,S.route ? 2.2f : 3.6f);
+            const auto& S=Roads[I];
+            int J=I;
+            while(J+1<int(Roads.size()) && J<I+5 && Roads[J+1].route==S.route) ++J;
+            const auto A=Project(S.a),B=Project(Roads[J].b);
+            DrawLine(A.X,A.Y,B.X,B.Y,S.route ? White : Lime,S.route ? 2.f : 3.5f);
+            I=J+1;
         }
+        auto Label=[&](const TCHAR* Text,double East,double South){
+            const auto At=Project(RivWay::MapPosition(East,South));
+            DrawText(Text,FLinearColor(.6f,.82f,.76f),At.X,At.Y,GEngine->GetSmallFont(),K);
+        };
+        Label(TEXT("LAKE"),-487,-788);
+        Label(TEXT("RIDGE"),-672,-563);
+        Label(TEXT("CANYON"),-286,-610);
+        Label(TEXT("DESERT"),395,-601);
+        Label(TEXT("FOREST"),-344,-302);
+        Label(TEXT("FARMS"),521,-378);
+        Label(TEXT("COAST"),-74,-81);
         const FVector Pos=Pawn->GetActorLocation(),Dir=Pawn->GetActorForwardVector();
         const auto Marker=Project({Pos.X*.01,Pos.Y*.01});
         const FVector2D Forward(Dir.X,Dir.Y),Right(-Dir.Y,Dir.X);
@@ -67,8 +83,16 @@ void APadHud::DrawPanel()
             DrawLine(Tip.X,Tip.Y,Base.X,Base.Y,FLinearColor::Black,10);
             DrawLine(Tip.X,Tip.Y,Base.X,Base.Y,FLinearColor(1,.21f,.03f),6);
         }
-        DrawText(TEXT("RIVWAY    /    M   CLOSE"),White,X-823*Scale,Y-530*Scale,GEngine->GetMediumFont(),1);
-        DrawText(TEXT("COASTAL LOOP"),Lime,X-823*Scale,Y+480*Scale,GEngine->GetSmallFont(),1);
+        const float Left=X+242*K;
+        DrawText(TEXT("RIVWAY"),White,Left,Y-290*K,GEngine->GetMediumFont(),1.55f*K);
+        DrawText(TEXT("M    /    CLOSE"),Lime,Left,Y-253*K,GEngine->GetSmallFont(),K);
+        DrawText(TEXT("16 x 16 km"),White,Left,Y-120*K,GEngine->GetMediumFont(),K);
+        DrawText(TEXT("166 km of roads"),White,Left,Y-92*K,GEngine->GetMediumFont(),K);
+        DrawText(TEXT("Coastal loop"),Lime,Left,Y-26*K,GEngine->GetMediumFont(),K);
+        DrawText(TEXT("Other roads"),White,Left,Y+2*K,GEngine->GetMediumFont(),K);
+        DrawText(FString::Printf(TEXT("%.0f m  /  ALT"),Pos.Z*.01-RivWay::SeaLevel),White,Left,Y+221*K,GEngine->GetMediumFont(),K);
+        DrawLine(Left,Y+285*K,Left+74*K,Y+285*K,White,2);
+        DrawText(TEXT("2 km"),White,Left,Y+257*K,GEngine->GetSmallFont(),K);
         return;
     }
     if(!bTuning) return;
@@ -94,7 +118,7 @@ void APadHud::DrawPanel()
         DrawRect(FLinearColor(.16f,.22f,.25f),X+248*K,Y+(Top+9)*K,93*K,4*K);
         DrawRect(I==Row ? Lime : White,X+248*K,Y+(Top+9)*K,93*K*(V-S.min)/(S.max-S.min),4*K);
         const double Display=Chaos && I>=3 ? V*100/(RivWay::Tuning{}.*S.value) : V;
-        Text(FString::Printf(TEXT("%.0f"),Display),359,Top,White);
+        Text(FString::Printf(TEXT("%g"),Display),359,Top,White);
     }
     Text(TEXT("UP / DOWN   Select       LEFT / RIGHT   Adjust"),20,H-57,White,.85f);
     Text(TEXT("BACKSPACE   Defaults                F5   Close"),20,H-32,Lime,.85f);
