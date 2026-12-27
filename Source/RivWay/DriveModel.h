@@ -63,10 +63,11 @@ struct Car
         {
             const Point p=Point{x,y}+axis*offset;
             const auto hit=DrivingRoad(p,mainRoad);
-            const double depth=hit.distance-(hit.halfWidth-1.24);
+            Point outward;
+            const double depth=1.24-hit.railClearance(p,&outward);
             if(depth<=deepest) continue;
             deepest=depth;
-            normal=(p-hit.centre)*(1/hit.distance);
+            normal=outward;
         }
         if(deepest<=0) return;
         const double push=std::min(deepest,1.0);

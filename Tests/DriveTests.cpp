@@ -51,6 +51,38 @@ void TestTurnaround(double east)
     std::printf("PASS: %.0f m U-turn over both levels of the interchange\n",distance);
 }
 
+void TestSharedDeck()
+{
+    for(double side:{-1.,1.})
+    {
+        Car car{CityHub.x-110*side,CityHub.y-side*DeckOffset,
+            Point{110*side,side*DeckOffset}.heading()};
+        car.mainRoad=true;
+        double distance=0;
+        for(int i=-10;i<=11;++i)
+            DriveTo(car,CityHub+Point{10.*i*side,i*side*DeckOffset/11},-1,distance);
+        assert(car.mainRoad && distance>215 && (car.y-CityHub.y)*side>14);
+        Car nose{CityHub.x+side*(SharedSpan*Scale-4),CityHub.y,side>0?0.:Pi,20};
+        nose.mainRoad=true;
+        nose.Update(.2,1,0,false);
+        assert(nose.contact && nose.speed==0 && std::abs(nose.x-CityHub.x)<SharedSpan*Scale);
+    }
+    int joined=0;
+    for(const auto& s:Roads())
+    {
+        if(!s.sharedDeck()) continue;
+        const int inner=s.a.y>CityHub.y?-1:1;
+        for(bool end:{false,true})
+        {
+            assert(std::abs(s.edge(inner,end).y-CityHub.y)<.001);
+            assert(std::abs(std::abs(s.edge(-inner,end).y-CityHub.y)-SharedDeckHalf)<.001);
+        }
+        ++joined;
+    }
+    assert(joined>0);
+    std::puts("PASS: continuous deck, both diagonal lane changes");
+}
+
 // Drive each route end to end using throttle, brakes and steering, including
 // the last bend back into the first point of the coastal loop.
 void TestRoutes()
@@ -134,7 +166,8 @@ int main()
     {
         const Point crossing=CityHub+Point{x,y};
         const auto high=DrivingRoad(crossing,true),low=DrivingRoad(crossing,false);
-        assert(high.distance<.01 && high.segment->kind==RoadKind::Flyover);
+        assert(high.segment->sharedDeck() && high.halfWidth==SharedDeckHalf);
+        assert(high.centre.y==CityHub.y && std::abs(high.distance-DeckOffset)<.01);
         assert(low.distance<.01 && low.segment->kind==RoadKind::LowerDeck);
         assert(LowerRise(crossing)>22 && DeckRise(crossing)>34);
     }
@@ -195,7 +228,11 @@ int main()
             const bool upper=p.z-Surface({p.x,p.y},false)>DeckRise({p.x,p.y})*.5;
             const auto hit=DrivingRoad(sample,upper);
             // The closest centre line may belong to a narrower arm at a junction.
-            assert(hit.distance>hit.halfWidth-.4 && hit.distance<HighwayHalf+3);
+            const double limit=hit.segment->kind==RoadKind::Flyover ? SharedDeckHalf+.4 : HighwayHalf+3;
+            if(hit.railClearance(sample)>=.4 || hit.distance>=limit)
+                std::printf("Rail at %.3f %.3f, route %d distance %.2f width %.2f\n",
+                    sample.x-CityHub.x,sample.y-CityHub.y,hit.segment->route,hit.distance,hit.halfWidth);
+            assert(hit.railClearance(sample)<.4 && hit.distance<limit);
         }
     });
     BuildCar([&](Part p){
@@ -211,6 +248,7 @@ int main()
     const auto lakeDeck=MapPosition(421,191);
     assert(Nearest(lakeDeck).segment->kind==RoadKind::LakeBridge && Ground(lakeDeck)<LakeLevel);
     assert(Elevation(lakeDeck)-LakeLevel>15);
+    TestSharedDeck();
     TestTurnaround(1);
     TestTurnaround(-1);
     TestRoutes();

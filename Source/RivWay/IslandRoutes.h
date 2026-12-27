@@ -6,6 +6,7 @@ namespace RivWay
 // The coastal loop runs anticlockwise so its right shoulder faces the sea.
 enum class RoadKind { Local, Main, Circle, LakeBridge, RiverBridge, Pass, Ramp, Flyover, LowerDeck };
 constexpr double CarriagewayOffset=1.5;
+constexpr double SharedSpan=12, SplitStart=19;
 
 template<class Point,class Path> void TraceIsland(Path path)
 {
@@ -93,13 +94,14 @@ template<class Point,class Path> void TraceIsland(Path path)
     path(Local,false,{{894,675},{893,652},{915,630},{901,613}});
     path(Local,false,{{894,675},{912,701},{959,726},{979,696},{990,678}});
     path(Local,false,{{990,678},{990,654},{972,645},{978,610}});
-    // The two decks on each axis split before climbing. Both directions
-    // have independent outside exits, keeping the median uninterrupted.
+    // Keep the upper through lanes parallel around the shared span so its
+    // inside edges meet exactly, then separate again beyond the loops.
     for(double side:{-1.,1.})
     {
         const double x=1088+side*CarriagewayOffset,y=196+side*CarriagewayOffset;
-        path(Flyover,false,{{1035,196},{1050,y},{1079,y},{1086.5,y},{1089.5,y},
-            {1097,y},{1126,y},{1141,196}});
+        path(Flyover,false,{{1035,196},{1050,y},{1088-SplitStart,y},{1088-SharedSpan,y},
+            {1079,y},{1086.5,y},{1089.5,y},{1097,y},{1088+SharedSpan,y},
+            {1088+SplitStart,y},{1126,y},{1141,196}});
         path(LowerDeck,false,{{1088,143},{x,158},{x,187},{x,194.5},{x,197.5},
             {x,205},{x,234},{1088,249}});
     }

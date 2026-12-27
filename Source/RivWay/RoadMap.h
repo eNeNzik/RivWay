@@ -41,6 +41,7 @@ constexpr Point PassSummit=MapPosition(340,334);
 constexpr Point CityHub=MapPosition(1088,196);
 constexpr double DeckOffset=CarriagewayOffset*Scale;
 constexpr double DeckHalf=8.75;
+constexpr double SharedDeckHalf=DeckOffset+DeckHalf;
 constexpr double LakeLevel=660, LakeRadius=92*Scale, LakeAspect=1.45;
 inline double LakeDistance(Point p)
 {
@@ -133,6 +134,26 @@ struct Segment
         kind==RoadKind::Ramp || kind==RoadKind::Flyover; }
     bool carriageway() const { return kind==RoadKind::Flyover || kind==RoadKind::LowerDeck; }
     double startWidth=RoadHalf,endWidth=RoadHalf;
+    bool insideEdge(int side) const
+    {
+        return kind==RoadKind::Flyover && (a.y-CityHub.y)*side<0;
+    }
+    bool sharedDeck() const
+    {
+        return kind==RoadKind::Flyover && std::abs((a.x+b.x)*.5-CityHub.x)<SharedSpan*Scale;
+    }
+    // Extend only the median side. Preserve the outer walls and ramp mouths.
+    Point edge(int side,bool end) const
+    {
+        const Point p=end?b:a;
+        double width=end?endWidth:startWidth;
+        if(insideEdge(side))
+        {
+            const double x=std::abs(p.x-CityHub.x)/Scale;
+            width+=(DeckOffset-DeckHalf)*Smooth((SplitStart-x)/(SplitStart-SharedSpan));
+        }
+        return p+(end?rightJoin:leftJoin)*(width*side);
+    }
     bool bridge() const
     {
         return kind==RoadKind::LakeBridge || kind==RoadKind::RiverBridge ||
@@ -235,6 +256,25 @@ struct RoadHit
     double distance,halfWidth=RoadHalf;
     const Segment* segment=nullptr;
     bool main() const { return segment && segment->main(); }
+    // At the end of the shared span the closest obstacle can be the nose
+    // of the splitter straight ahead, rather than a side rail.
+    double railClearance(Point p,Point* outward=nullptr) const
+    {
+        const double gap=halfWidth-distance;
+        if(segment->sharedDeck())
+        {
+            const double sign=p.x<CityHub.x?-1.:1.;
+            const Point toNose=CityHub+Point{sign*SharedSpan*Scale,0}-p;
+            const double range=toNose.length();
+            if(range<gap)
+            {
+                if(outward) *outward=range>1e-6 ? toNose*(1/range) : Point{sign,0};
+                return range;
+            }
+        }
+        if(outward) *outward=distance>0 ? (p-centre)*(1/distance) : Point{};
+        return gap;
+    }
     double facing(double yaw) const
     {
         return std::remainder(dir.heading()+(std::cos(yaw-dir.heading())<0 ? Pi : 0),2*Pi);
@@ -317,7 +357,26 @@ inline RoadHit Nearest(Point p,int skipRoute=-1,bool ringOnly=false,int layer=-1
 }
 inline RoadHit DrivingRoad(Point p,bool main)
 {
-    return Nearest(p,-1,false,DeckRise(p)>4 ? int(main) : -1);
+    auto hit=Nearest(p,-1,false,DeckRise(p)>4 ? int(main) : -1);
+    const auto& s=*hit.segment;
+    if(s.sharedDeck())
+    {
+        // Treat the two guide paths as a single drivable surface, including
+        // the centre stripe. There is no collision plane between the lanes.
+        hit.centre.y=CityHub.y;
+        hit.distance=(p-hit.centre).length();
+        hit.halfWidth=SharedDeckHalf;
+    }
+    else if(s.kind==RoadKind::Flyover && std::abs(hit.centre.x-CityHub.x)<SplitStart*Scale &&
+            std::abs(p.y-CityHub.y)<DeckOffset)
+    {
+        // Match the straight edges of the taper triangles on the approaches.
+        const int side=s.a.y>CityHub.y?-1:1;
+        const double t=Limit((hit.centre.x-s.a.x)/s.length,0,1);
+        const double edgeY=s.edge(side,false).y*(1-t)+s.edge(side,true).y*t;
+        hit.halfWidth=std::abs(edgeY-hit.centre.y);
+    }
+    return hit;
 }
 inline double RoadProfile(Point p,bool main)
 {

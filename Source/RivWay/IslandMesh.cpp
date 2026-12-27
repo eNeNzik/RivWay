@@ -182,8 +182,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         for(const auto& S:Roads())
         {
             if(S.bridge()!=Elevated) continue;
-            Road.Strip(RoadVertex(S.a-S.leftJoin*S.startWidth,0,S.main()),RoadVertex(S.a+S.leftJoin*S.startWidth,0,S.main()),
-                       RoadVertex(S.b+S.rightJoin*S.endWidth,0,S.main()),RoadVertex(S.b-S.rightJoin*S.endWidth,0,S.main()));
+            Road.Strip(RoadVertex(S.edge(-1,false),0,S.main()),RoadVertex(S.edge(1,false),0,S.main()),
+                       RoadVertex(S.edge(1,true),0,S.main()),RoadVertex(S.edge(-1,true),0,S.main()));
         }
         Flush(true,Elevated);
     }
@@ -198,14 +198,14 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         }
         if(S.bridge())
         {
-            const auto A=RoadVertex(S.a-S.leftJoin*S.startWidth,-.015,S.main());
-            const auto B=RoadVertex(S.a+S.leftJoin*S.startWidth,-.015,S.main());
-            const auto C=RoadVertex(S.b+S.rightJoin*S.endWidth,-.015,S.main());
-            const auto D=RoadVertex(S.b-S.rightJoin*S.endWidth,-.015,S.main());
+            const auto A=RoadVertex(S.edge(-1,false),-.015,S.main());
+            const auto B=RoadVertex(S.edge(1,false),-.015,S.main());
+            const auto C=RoadVertex(S.edge(1,true),-.015,S.main());
+            const auto D=RoadVertex(S.edge(-1,true),-.015,S.main());
             const FVector Drop(0,0,1.45);
             auto& Deck=Sections.FindOrAdd(0x98988e);
-            Deck.Strip(D,D-Drop,A-Drop,A);
-            Deck.Strip(B,B-Drop,C-Drop,C);
+            if(!S.sharedDeck() || !S.insideEdge(-1)) Deck.Strip(D,D-Drop,A-Drop,A);
+            if(!S.sharedDeck() || !S.insideEdge(1)) Deck.Strip(B,B-Drop,C-Drop,C);
             Deck.Strip(D-Drop,C-Drop,B-Drop,A-Drop);
             continue;
         }

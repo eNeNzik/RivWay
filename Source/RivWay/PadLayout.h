@@ -18,7 +18,8 @@ struct Part
 // Clip both shoulders at side roads, including the angled mouths of T turns.
 template<class Emit> void RoadEdges(const Segment& s,int side,Emit emit)
 {
-    const Point a=s.a+s.leftJoin*(side*s.startWidth), b=s.b+s.rightJoin*(side*s.endWidth);
+    if(s.sharedDeck() && s.insideEdge(side)) return;
+    const Point a=s.edge(side,false), b=s.edge(side,true);
     const double span=(b-a).length();
     const int layer=DeckRise((a+b)*.5)>4 ? int(s.main()) : -1;
     if(Nearest((a+b)*.5,s.route,false,layer).distance>HighwayHalf+2.4+span*.5)
@@ -120,6 +121,15 @@ template<class Emit> void BuildPad(Emit emit)
         upper=s.main();
         const int layer=DeckRise(centre)>4 ? int(upper) : -1;
         const double junction=Nearest(centre,s.route,false,layer).distance;
+        if(s.sharedDeck())
+        {
+            const double side=centre.y>CityHub.y?1.:-1.;
+            const double stripe=CityHub.y+side*.23;
+            beam({s.a.x,stripe},{s.b.x,stripe},.05,.19,.018,0xffc34e);
+            const Point divider{centre.x,CityHub.y+side*SharedDeckHalf/3};
+            const Point dash=s.dir*std::min(s.length*.25,2.4);
+            beam(divider-dash,divider+dash,.055,.23,.02,white);
+        }
         if(junction>HighwayHalf+3)
         {
             const Point dash=s.dir*std::min(s.length*.25,2.4);
@@ -274,13 +284,14 @@ template<class Emit> void BuildPad(Emit emit)
     // arrow stays on the viaduct, the green one turns onto the loop.
     for(double direction:{-1.,1.})
     {
-        const Point post=CityHub+Point{46,DeckOffset+DeckHalf}*direction;
+        const Point post=CityHub+Point{46,SharedDeckHalf}*direction;
         const double z=Surface(post,true);
         emit(Part{post.x,post.y,z+4.8,.37,.37,9.6,dark,1});
-        emit(Part{post.x,post.y-7*direction,z+9.35,.36,14.6,.42,steel});
-        for(bool turn:{false,true})
+        emit(Part{post.x,post.y-12*direction,z+9.35,.36,24.6,.42,steel});
+        for(int lane=0;lane<3;++lane)
         {
-            const double y=post.y-direction*(turn?4.4:12.9);
+            const bool turn=lane==0;
+            const double y=post.y-direction*(lane+.5)*SharedDeckHalf/3;
             emit(Part{post.x,y,z+8.1,.25,5.25,2.95,white});
             const double front=post.x-.15*direction;
             emit(Part{front,y,z+8.1,.09,5.04,2.76,turn?0x06734du:0x195499u});
