@@ -148,8 +148,69 @@ static void PeerCollision()
     }
     std::puts("Peer contact PASS: health, crash camera state and no friendly SP");
 }
+static void AnalogDrive()
+{
+    const auto start=MapPosition(421,191);
+    const auto tune=BuildPerformance(0,{}).tune;
+    Input keys;
+    keys.Pedals(.04,.04,false);
+    assert(keys.gas==0 && !keys.brake);
+    keys.Pedals(1,1,false);
+    assert(!keys.gas && keys.brake);
+    keys.Pedals(1,0,true);
+    assert(keys.gas==1 && keys.pedal==1 && keys.brake);
+    Convoy server(632,true),client(632,false);
+    RoadSession session;
+    Car player;
+    session.Begin(0,player);
+    for(int hz:{30,60,120})
+    {
+        double lastSpeed=0,lastStop=100;
+        for(double fraction:{.15,.25,.5,.75,1.})
+        {
+            Car go{start.x,start.y,0,0},slow{start.x,start.y,0,38};
+            for(bool braking:{false,true})
+            {
+                keys.Pedals(braking ? 0. : fraction,braking ? fraction : 0.,false);
+                keys.axis=-.535;
+                assert(server.ReadKeys(client.SendKeys(session,player,keys)));
+                const auto& received=server.pair.remote;
+                assert(received.gas==keys.gas && std::abs(received.pedal-keys.pedal)<.002);
+                assert(std::abs(received.Steering()-keys.Steering())<1.e-6);
+                auto& c=braking ? slow : go;
+                Car guest=c;
+                for(int frame=0;frame<hz;++frame)
+                {
+                    c.Update(1./hz,keys.gas,0,false,tune,false,keys.pedal);
+                    guest.Update(1./hz,received.gas,0,false,tune,false,received.pedal);
+                }
+                assert(std::abs(c.speed-guest.speed)<.03);
+            }
+            assert(go.speed>lastSpeed && slow.speed<lastStop);
+            lastSpeed=go.speed; lastStop=slow.speed;
+            if(fraction==1)
+            {
+                Car full{start.x,start.y,0,0};
+                for(int frame=0;frame<hz;++frame) full.Update(1./hz,1,0,false,tune);
+                assert(full.speed==go.speed);
+            }
+        }
+        for(double pressure:{.12,.5})
+        {
+            Car c{start.x,start.y,0,43};
+            for(int j=0;j<hz/2;++j)
+            {
+                c.x=start.x; c.y=start.y;
+                c.Update(1./hz,-1,1,false,tune,false,pressure);
+            }
+            assert(c.Drifting()==(pressure>.18));
+        }
+    }
+    std::puts("Pedals PASS: analog acceleration, braking, drift threshold, deadzone and guest replication");
+}
 int main()
 {
+    AnalogDrive();
     PeerCollision();
     Interpolation();
     Car fast; fast.speed=122.5;

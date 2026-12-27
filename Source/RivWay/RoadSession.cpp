@@ -701,7 +701,8 @@ void RoadSession::Finish(bool busted,bool failure)
     if(profile.police) Bank();
 }
 
-void RoadSession::Drive(Car& player,double dt,int gas,double steering,bool brake,bool nitrous,const Tuning& base,bool handbrake)
+void RoadSession::Drive(Car& player,double dt,int gas,double steering,bool brake,bool nitrous,const Tuning& base,
+                        bool handbrake,double pedal)
 {
     // Integrate the player and traffic on the same short steps. A pair of
     // oncoming cars can otherwise pass through one another at low frame rates.
@@ -716,7 +717,7 @@ void RoadSession::Drive(Car& player,double dt,int gas,double steering,bool brake
             if(!std::isfinite(at.x+at.y) || std::abs(at.x)>20000 || std::abs(at.y)>20000 ||
                DrivingRoad(at,player.mainRoad).distance>RecoveryDistance)
                 BeginCrash(player,std::max(30.,std::abs(player.speed)),1,true);
-            else player.Update(h,gas,steering,brake,Controls(h,nitrous,gas,base),handbrake);
+            else player.Update(h,gas,steering,brake,Controls(h,nitrous,gas,base),handbrake,pedal);
         }
         Tick(h,player);
     }

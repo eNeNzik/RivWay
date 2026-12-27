@@ -53,7 +53,9 @@ struct FRivGame
     bool bDiagnostics=false;
     bool bMapFromRoad=false, bDemo=false, bCapture=false, bResume=false;
     bool bPlate=false, bYes=false, bLookBack=false;
-    bool bCheck=false,bCheckOK=true;
+    bool bPad=false;
+    bool bCheck=false,bCheckOK=true,bInputCheck=false;
+    double ProbeSpeed=0;
     int ProofSheet=0;
     int LastGarage=0,MapCard=-1;
     double CardReveal[3]{};
@@ -90,6 +92,7 @@ struct FRivGame
     void Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt);
     void Showcase(APadCar& Car);
     void CheckGame(APadCar& Car);
+    void CheckInput(APadCar& Car,APlayerController* PC);
     void ChangeOption(APadCar& Car,int Direction);
     void OnlineAction(APadCar& Car);
     void Visit(APadCar& Car);

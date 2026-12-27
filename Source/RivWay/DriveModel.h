@@ -161,9 +161,11 @@ struct Car
         x+=std::cos(direction)*ds; y+=std::sin(direction)*ds;
         heading=std::remainder(course+yawRate*h-slip,2*Pi);
     }
-    void Update(double dt,int gas,double turn,bool brake,const Tuning& tune={},bool handbrake=false)
+    void Update(double dt,int gas,double turn,bool brake,const Tuning& tune={},bool handbrake=false,double pedal=1.)
     {
         if(dt<=0) return;
+        pedal=Limit(pedal,0.,1.);
+        if(pedal<=0) gas=0;
         const auto road=DrivingRoad({x,y},mainRoad);
         if(road.distance>RecoveryDistance) { Recover(road); return; }
         mainRoad=road.main();
@@ -181,9 +183,16 @@ struct Car
             const double old=speed;
             const double v=std::abs(speed);
             const double vmax=(gas<0 ? tune.reverse : tune.top+4*tune.boost)/3.6;
-            if(tune.production) DriftInput(h,gas,turn,handbrake,tune);
+            if(tune.production) DriftInput(h,pedal>.18 ? gas : 0,turn,handbrake,tune);
             const bool stopping=brake || handbrake || speed*gas<0;
-            if(stopping) speed=Approach(speed,0,(tune.brake-std::copysign(1.,speed)*gravity)*h);
+            if(stopping)
+            {
+                const double force=brake || handbrake ? 1. : pedal;
+                const double resistance=force*tune.brake+(1.-force)*(tune.coast+.0012*v*v);
+                const double decel=resistance-std::copysign(1.,speed)*gravity;
+                if(decel>=0) speed=Approach(speed,0,decel*h);
+                else if(v>.03) speed+=std::copysign(-decel*h,speed);
+            }
             else if(!gas)
             {
                 // Engine braking, rolling resistance and aerodynamic drag.
@@ -193,15 +202,26 @@ struct Car
             else
             {
                 const double drive=tune.Thrust(v);
-                const double rate=v>vmax ? tune.coast+.0009*v*v : std::max(.25,drive+gas*gravity);
-                speed=Approach(speed,gas*vmax,rate*h);
+                if(pedal>=1 || v>vmax)
+                {
+                    const double rate=v>vmax ? tune.coast+.0009*v*v : std::max(.25,drive+gas*gravity);
+                    speed=Approach(speed,gas*vmax,rate*h);
+                }
+                else
+                {
+                    // Blend wheel thrust and coast resistance, not speed
+                    // limits. Lifting a trigger must never snap the car back.
+                    const double drag=tune.coast*Smooth(v/4.)+.0012*v*v;
+                    const double rate=pedal*drive+gas*gravity-(1.-pedal)*drag;
+                    speed=gas*Limit(v+rate*h,0.,vmax);
+                }
             }
             if(tune.production)
             {
                 const double loss=std::abs(driftSide);
                 if(speed>0 && loss>0)
                 {
-                    const double scrub=1.82+.125*v+(!stopping && gas>0 ? .64*tune.Thrust(v) : 0);
+                    const double scrub=1.82+.125*v+(!stopping && gas>0 ? .64*pedal*tune.Thrust(v) : 0);
                     speed=std::max(0.,speed-h*loss*scrub);
                 }
                 Corner(h,turn,stopping,v,speed*h*incline,tune);

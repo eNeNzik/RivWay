@@ -397,7 +397,8 @@ public:
     void Bank();
     void Activate(int which,const Car& player);
     Tuning Controls(double dt,bool nitrous,int gas,const Tuning& base);
-    void Drive(Car& player,double dt,int gas,double steering,bool brake,bool nitrous,const Tuning& base,bool handbrake=false);
+    void Drive(Car& player,double dt,int gas,double steering,bool brake,bool nitrous,const Tuning& base,
+               bool handbrake=false,double pedal=1.);
     void Tick(double dt,Car& player);
 };
 }

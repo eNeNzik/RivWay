@@ -1,4 +1,5 @@
 #include "Dashboard.h"
+#include "RoadKeys.h"
 #include "DriveLobby.h"
 #include "CanvasItem.h"
 #include "Styling/CoreStyle.h"
@@ -309,6 +310,53 @@ void Dash::Soft(double X,double Y,double W,double Height,double R,Color Start,Co
 void Dash::Keycap(const FString& Key,double X,double Y,double W)
 {
     const Color Cap=Fade(White,.88f);
+    if(G.bPad)
+    {
+        const auto Binding=Key==TEXT("Esc") ? EKeys::Escape : Key==RIV_TEXT("Пробіл") ? EKeys::SpaceBar :
+            Key==TEXT("Page Up") ? EKeys::PageUp : Key==TEXT("Page Down") ? EKeys::PageDown : FKey(FName(*Key));
+        auto Pad=RivKeys::Button(G.Page,Binding);
+        if(Key==TEXT("A")) Pad=EKeys::Gamepad_DPad_Left;
+        if(Key==TEXT("D")) Pad=EKeys::Gamepad_DPad_Right;
+        if(Key==TEXT("W")) Pad=EKeys::Gamepad_DPad_Up;
+        if(Key==TEXT("S")) Pad=EKeys::Gamepad_DPad_Down;
+        const double CX=X+W*.5;
+        if(Pad==EKeys::Gamepad_DPad_Left || Pad==EKeys::Gamepad_DPad_Right ||
+           Pad==EKeys::Gamepad_DPad_Up || Pad==EKeys::Gamepad_DPad_Down)
+        {
+            const int Angle=Pad==EKeys::Gamepad_DPad_Up ? 0 : Pad==EKeys::Gamepad_DPad_Left ? -90 :
+                Pad==EKeys::Gamepad_DPad_Right ? 90 : 180;
+            Soft(CX-10,Y-9,20,18,4,White,Cap);
+            Badge(WayTurn,CX,Y,7,Ink,Angle);
+            return;
+        }
+        if(Pad==EKeys::Gamepad_Special_Left)
+        {
+            Round(CX-9,Y-7,12,9,1,White,1.6);
+            Soft(CX-4,Y-3,14,11,1,Cap,White);
+            return;
+        }
+        const TCHAR* Face=Pad==EKeys::Gamepad_FaceButton_Bottom ? TEXT("A") :
+            Pad==EKeys::Gamepad_FaceButton_Right ? TEXT("B") :
+            Pad==EKeys::Gamepad_FaceButton_Left ? TEXT("X") :
+            Pad==EKeys::Gamepad_FaceButton_Top ? TEXT("Y") : nullptr;
+        if(Face)
+        {
+            Dot(CX,Y,10.2,Cap);
+            Text(Face,CX,Y,15.5,Ink,.5,13,true,.92);
+            return;
+        }
+        const TCHAR* Shoulder=Pad==EKeys::Gamepad_LeftShoulder ? TEXT("LB") :
+            Pad==EKeys::Gamepad_RightShoulder ? TEXT("RB") :
+            Pad==EKeys::Gamepad_LeftThumbstick ? TEXT("LS") :
+            Pad==EKeys::Gamepad_RightThumbstick ? TEXT("RS") :
+            Key==TEXT("+") ? TEXT("RT") : Key==TEXT("–") ? TEXT("LT") : nullptr;
+        if(Shoulder)
+        {
+            Soft(CX-11,Y-9,22,18,5,White,Cap);
+            Text(Shoulder,CX,Y,14,Ink,.5,18,true,.86);
+            return;
+        }
+    }
     if(Key==TEXT("Enter")) { Badge(ReturnKey,X+W*.5,Y,11.8,Cap); return; }
     Soft(X,Y-8.7,W,17.4,2.4,White,Cap,true);
     Text(Key,X+W*.5,Y-.25,14.5,Ink,.5,W-4,true,.79);
@@ -732,6 +780,9 @@ void Dash::Controls()
     const TCHAR* Keys[]={TEXT("W  S"),TEXT("A  D"),RIV_TEXT("Пробіл"),TEXT("Shift"),TEXT("Q  X"),
         TEXT("C  /  B"),TEXT("R"),TEXT("M"),TEXT("E"),TEXT("H"),TEXT("G"),
         TEXT("I  /  L"),TEXT("Esc"),TEXT("F1  /  F3"),TEXT("PgUp  PgDn"),TEXT("U")};
+    const TCHAR* Pad[]={TEXT("RT   LT"),TEXT("LS"),TEXT("X"),TEXT("A"),TEXT("LB   RB"),
+        TEXT("D ↓   /   RS"),TEXT("Y"),TEXT("VIEW"),TEXT("D ↑"),TEXT("D ←"),TEXT("D →"),
+        TEXT("Y  /  X"),TEXT("B"),TEXT("LS"),TEXT("LB   RB"),TEXT("Y")};
     const TCHAR* Info[]={RIV_TEXT("Газ, гальма та задній хід"),RIV_TEXT("Кермо"),RIV_TEXT("Ручник у повороті для дрифту  /  виїзд"),
         RIV_TEXT("Нітро"),RIV_TEXT("Лівий та правий пристрої"),RIV_TEXT("Змінити камеру  /  дивитися назад"),RIV_TEXT("Повернути авто на дорогу"),
         RIV_TEXT("Карта подій"),RIV_TEXT("Почати подію поряд"),RIV_TEXT("Дуель або перехоплення на ходу"),
@@ -741,8 +792,10 @@ void Dash::Controls()
     {
         const double X=117+532*(I/8),Y=155+52*(I%8);
         Rect(X,Y,509,48,Glass);
-        Text(Keys[I],X+55,Y+24,19,Accent,.5,98);
-        Text(Info[I],X+117,Y+24,18,White,0,380);
+        Text(G.bPad ? Pad[I] : Keys[I],X+55,Y+24,19,Accent,.5,98);
+        const auto Description=G.bPad && I==13 ? RIV_TEXT("Керування") :
+            G.bPad && I==11 ? RIV_TEXT("Онлайн   /   Запросити або вийти") : Info[I];
+        Text(Description,X+117,Y+24,18,White,0,380);
     }
     Button(TEXT("Esc"),RIV_TEXT("Назад"),120,640);
 }

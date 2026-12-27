@@ -13,6 +13,20 @@ struct Input
     bool nitro=false, first=false, second=false;
     double axis=0;
     double Steering() const { return turn ? double(turn) : axis; }
+    double pedal=1;
+    void Pedals(double throttle,double reverse,bool handbrake)
+    {
+        auto curve=[](double raw)
+        {
+            const double u=Limit((raw-.055)/.92,0.,1.);
+            return u*(.68+.32*u);
+        };
+        const double rt=curve(throttle),lt=curve(reverse);
+        const bool locked=rt>=.94 && lt>=.94;
+        brake=handbrake || locked;
+        gas=locked ? 0 : lt>0 ? -1 : int(rt>0);
+        pedal=lt>0 ? lt : rt;
+    }
 };
 struct Pose
 {

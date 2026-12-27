@@ -1,5 +1,6 @@
 #include "RoadGame.h"
 #include "RoadAudio.h"
+#include "RoadKeys.h"
 #include "RivText.h"
 #include "FleetView.h"
 #include "DriveLobby.h"
@@ -28,18 +29,17 @@ RivWay::Input Controls(APlayerController* PC,bool Debug)
 {
     auto Down=[PC](FKey K){return PC->IsInputKeyDown(K);};
     auto Press=[PC](FKey K){return PC->WasInputKeyJustPressed(K);};
-    const bool Forward=Down(EKeys::W) || (!Debug && Down(EKeys::Up)) ||
-        PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis)>.15;
-    const bool Reverse=Down(EKeys::S) || (!Debug && Down(EKeys::Down)) ||
-        PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis)>.15;
+    const double Forward=(Down(EKeys::W) || (!Debug && Down(EKeys::Up))) ? 1. :
+        PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis);
+    const double Reverse=(Down(EKeys::S) || (!Debug && Down(EKeys::Down))) ? 1. :
+        PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis);
     RivWay::Input Keys;
-    Keys.gas=int(Forward)-int(Reverse);
+    Keys.Pedals(Forward,Reverse,Down(EKeys::SpaceBar) || Down(EKeys::Gamepad_FaceButton_Left));
     Keys.turn=int(Down(EKeys::D)||(!Debug && Down(EKeys::Right)))-
         int(Down(EKeys::A)||(!Debug && Down(EKeys::Left)));
     const double Stick=PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX);
     if(!Keys.turn && std::abs(Stick)>.13)
         Keys.axis=std::copysign(RivWay::Limit((std::abs(Stick)-.13)/.87,0,1),Stick);
-    Keys.brake=Down(EKeys::SpaceBar) || (Forward && Reverse) || Down(EKeys::Gamepad_FaceButton_Left);
     Keys.nitro=Down(EKeys::LeftShift) || Down(EKeys::RightShift) || Down(EKeys::Gamepad_FaceButton_Bottom);
     Keys.first=Press(EKeys::Q)||Press(EKeys::Gamepad_LeftShoulder);
     Keys.second=Press(EKeys::X)||Press(EKeys::Gamepad_RightShoulder);
@@ -62,11 +62,13 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     bCapture=Capture;
     bDiagnostics=FParse::Param(FCommandLine::Get(),TEXT("RivWayDebug"));
     bDemo=FParse::Param(FCommandLine::Get(),TEXT("RivWayShowcase"));
+    bPad=bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayPad"));
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayDriftShot"))) ReplayFrame=14*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayProof"))) ReplayFrame=25*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayMenus"))) ReplayFrame=32*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayIsland"))) ReplayFrame=42*76;
-    bCheck=FParse::Param(FCommandLine::Get(),TEXT("RivWayGameTest"));
+    bInputCheck=FParse::Param(FCommandLine::Get(),TEXT("RivWayInputTest"));
+    bCheck=bInputCheck || FParse::Param(FCommandLine::Get(),TEXT("RivWayGameTest"));
     bLobbyCheck=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
     Run.Begin(0,Car.State);
     Run.profile.careers[0].Choose(false,0);
@@ -207,8 +209,8 @@ void FRivGame::CoDrive(APadCar& Car,APlayerController* PC,float Dt)
     {
         auto Held=[PC](FKey Key){ return PC->IsInputKeyDown(Key); };
         auto Press=[PC](FKey Key){ return PC->WasInputKeyJustPressed(Key); };
-        if(Press(EKeys::C)) Car.bHighView=!Car.bHighView;
-        bLookBack=Held(EKeys::B);
+        if(Press(EKeys::C) || Press(EKeys::Gamepad_DPad_Down)) Car.bHighView=!Car.bHighView;
+        bLookBack=Held(EKeys::B) || Held(EKeys::Gamepad_RightThumbstick);
         Keys=Controls(PC,false);
     }
     else Keys.brake=true;
@@ -650,19 +652,21 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
 {
     const bool MouseDown=PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
     const bool Shortcut=MouseDown && HotKey.IsValid() && Ask==AskId::Nothing;
-    auto Press=[&](FKey K) { return (Shortcut && HotKey==K) || PC->WasInputKeyJustPressed(K); };
+    auto Press=[&](FKey K) { return (Shortcut && HotKey==K) || RivKeys::Press(PC,Page,K); };
     auto Held=[PC](FKey K) { return PC->IsInputKeyDown(K); };
     const bool Click=MouseDown && !Shortcut;
     if(Shortcut && HotKey==EKeys::I) { bInvite=true; return; }
     if(Shortcut && HotKey==EKeys::L) { bLeave=true; return; }
-    const bool Accept=Press(EKeys::Enter) || Press(EKeys::Gamepad_FaceButton_Bottom);
-    const bool Exit=Press(EKeys::Escape) || Press(EKeys::Gamepad_FaceButton_Right) ||
+    const bool Accept=Press(EKeys::Enter);
+    const bool Exit=Press(EKeys::Escape) ||
         Press(EKeys::Gamepad_Special_Right) || Press(EKeys::RightMouseButton);
+    const bool Left=Press(EKeys::Left) || Press(EKeys::A) || Press(EKeys::Gamepad_DPad_Left);
+    const bool Right=Press(EKeys::Right) || Press(EKeys::D) || Press(EKeys::Gamepad_DPad_Right);
     if(Page==PageId::Conflict)
     {
         if(Exit) { FPlatformMisc::RequestExit(false); return; }
-        if(Press(EKeys::Left) || Press(EKeys::A)) Choice=0;
-        if(Press(EKeys::Right) || Press(EKeys::D)) Choice=1;
+        if(Left) Choice=0;
+        if(Right) Choice=1;
         if(Click && Cursor>=0 && Cursor<2) Choice=Cursor;
         if(Accept && Storage) Storage->Resolve(*this,Car,Choice);
         return;
@@ -670,8 +674,8 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
     if(Shortcut && (HotKey==EKeys::A || HotKey==EKeys::D || HotKey==EKeys::W || HotKey==EKeys::S))
     {
         const int Sign=(HotKey==EKeys::A || HotKey==EKeys::W) ? -1 : 1;
-        if(Page==PageId::Settings) ChangeOption(Car,Sign);
-        else if(HotKey==EKeys::W || HotKey==EKeys::S) Move(0,Sign);
+        if(HotKey==EKeys::W || HotKey==EKeys::S) Move(0,Sign);
+        else if(Page==PageId::Settings) ChangeOption(Car,Sign);
         else Move(Sign,0);
         return;
     }
@@ -680,6 +684,9 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
         const int Wheel=int(Press(EKeys::MouseScrollUp) || Press(EKeys::Equals))-
             int(Press(EKeys::MouseScrollDown) || Press(EKeys::Hyphen));
         if(Wheel) { Atlas.Magnify(Wheel>0 ? 1.23 : 1./1.23); return; }
+        const double Zoom=PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis)-
+            PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis);
+        if(std::abs(Zoom)>.1) Atlas.Magnify(std::exp(1.65*Zoom*Dt));
         if(Press(EKeys::Home) || Press(EKeys::End))
         {
             Filter(Atlas.filter+(Press(EKeys::Home) ? -1 : 1));
@@ -791,10 +798,13 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
     if(Ask!=AskId::Nothing)
     {
         if(Accept) Enter(Car);
-        else if(Press(EKeys::Left) || Press(EKeys::Right) || Press(EKeys::A) || Press(EKeys::D)) bYes=!bYes;
+        else if(Left || Right) bYes=!bYes;
         return;
     }
     if(Press(EKeys::BackSpace) && Page!=PageId::Road) { Back(Car); return; }
+    if((Page==PageId::Garage || Page==PageId::Friends) && Press(EKeys::Gamepad_FaceButton_Top))
+        { bInvite=true; return; }
+    if(Page==PageId::Friends && Press(EKeys::Gamepad_FaceButton_Left)) { bLeave=true; return; }
     if(Press(EKeys::SpaceBar) && Page==PageId::Garage) { Resume(Car); return; }
     if(Press(EKeys::U) && Page==PageId::Equipment) { Enter(Car,true); return; }
     if(Press(EKeys::R) && Page==PageId::Results) { Launch(Car,Run.event); return; }
@@ -845,7 +855,7 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
 
 void FRivGame::Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
 {
-    auto Press=[PC](FKey K){ return PC->WasInputKeyJustPressed(K); };
+    auto Press=[PC](FKey K){ return RivKeys::Press(PC,PageId::Road,K); };
     auto Held=[PC](FKey K){ return PC->IsInputKeyDown(K); };
     const bool Debug=Hud && Hud->bTuning;
     if(!Run.crash.Active() && !Debug && Run.phase==RivWay::Phase::Drive &&
@@ -861,7 +871,7 @@ void FRivGame::Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
         return;
     }
     if(Press(EKeys::C)) Car.bHighView=!Car.bHighView;
-    bLookBack=Held(EKeys::B);
+    bLookBack=Held(EKeys::B) || Held(EKeys::Gamepad_RightThumbstick);
     auto& State=Car.State;
     if(!Run.crash.Active() && Run.phase==RivWay::Phase::Drive && !Run.pursuit)
     {
@@ -891,7 +901,7 @@ void FRivGame::Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     for(int I=0;I<Steps;++I)
     {
         const double H=double(Dt)/Steps;
-        Run.Drive(State,H,Keys.gas,Keys.Steering(),Keys.brake,Keys.nitro,Tune,Keys.brake);
+        Run.Drive(State,H,Keys.gas,Keys.Steering(),Keys.brake,Keys.nitro,Tune,Keys.brake,Keys.pedal);
         if(bSharedStep) Car.Lobby->Play(Run,State,{},H,false);
     }
     if(Run.phase==RivWay::Phase::Results)
@@ -904,7 +914,7 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
 {
     RivText::Use(Run.profile.settings.language);
     Dt=FMath::Clamp(Dt,.0001f,.25f);
-    if(bDemo) Dt=1.f/60;
+    if(bDemo || bInputCheck) Dt=1.f/60;
     Clock+=Dt;
     PageAge+=Dt;
     SelectionAge+=Dt;
@@ -964,13 +974,16 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
         Mouse=FVector2D((X-UiLeft)/UiScale,(Y-UiTop)/UiScale);
     else Mouse=FVector2D(-1,-1);
     const bool Live=!bCheck && !bDemo && !bCapture;
+    if(Live || bInputCheck) bPad=RivKeys::UsingPad(PC,bPad);
     if(Live) Network(Car,PC);
     const bool WasOnRoad=OnRoad();
-    if(bCheck) CheckGame(Car);
+    if(bInputCheck) ReadInput(Car,PC,Dt);
+    else if(bCheck) CheckGame(Car);
     else if(bDemo) Showcase(Car);
     else if(!bCapture && !Debug) ReadInput(Car,PC,Dt);
     bSharedStep=false;
-    if(Live && !Solo && WasOnRoad && OnRoad()) Drive(Car,Hud,PC,Dt);
+    if((Live || bInputCheck) && !Solo && WasOnRoad && OnRoad()) Drive(Car,Hud,PC,Dt);
+    if(bInputCheck) CheckInput(Car,PC);
     if(Live && !bSharedStep && Car.Lobby && Car.Lobby->Active()) CoDrive(Car,PC,Dt);
     if(Page==PageId::Road)
         Dials.Update(Dt,Car.State,Run.profile,Run.nitro,Run.health,Run.unbanked,Run.cleared,Run.noticeTime,Run.DriftMetres());
@@ -1227,6 +1240,12 @@ void FRivGame::CheckGame(APadCar& Car)
     {
         Check(RivText::Validate(),TEXT("translation-dictionary"));
         Check(FRivAudio::Verify(Car),TEXT("stereo-feedback"));
+        Check(RivKeys::Button(PageId::Road,EKeys::E)==EKeys::Gamepad_DPad_Up &&
+            RivKeys::Button(PageId::Road,EKeys::H)==EKeys::Gamepad_DPad_Left &&
+            RivKeys::Button(PageId::Map,EKeys::SpaceBar)==EKeys::Gamepad_RightThumbstick &&
+            RivKeys::Button(PageId::Map,EKeys::End)==EKeys::Gamepad_FaceButton_Top &&
+            RivKeys::Button(PageId::Friends,EKeys::I)==EKeys::Gamepad_FaceButton_Top &&
+            !RivKeys::Button(PageId::Map,EKeys::I).IsValid(),TEXT("controller-hints"));
         Check(Visuals->Ready() && InGarage() && P.bank==25000,TEXT("fleet"));
         Check(FProgressStore::Verify(*this,Car,FParse::Param(FCommandLine::Get(),TEXT("RivWayCloudTest"))),TEXT("storage"));
         Menu(1);

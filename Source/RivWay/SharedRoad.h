@@ -51,7 +51,7 @@ struct Commands
 {
     Packet link{};
     DriverStyle style;
-    uint8_t boost=0, reserved=0;
+    uint8_t boost=0, pedal=255;
     uint32_t buttons[2]{};
 };
 struct TrafficPose
@@ -224,6 +224,7 @@ struct Convoy
         out.link=pair.Send(car,keys);
         out.style=DriverStyle::Pack(local.profile);
         out.boost=uint8_t(keys.nitro);
+        out.pedal=uint8_t(std::lround(255.*Limit(keys.pedal,0.,1.)));
         for(int i=0;i<2;++i) out.buttons[i]=buttons[i];
         return out;
     }
@@ -240,6 +241,8 @@ struct Convoy
             support.Refill();
         }
         pair.remote.nitro=in.boost!=0;
+        pair.remote.pedal=in.pedal/255.;
+        if(!in.pedal) pair.remote.gas=0;
         for(int i=0;i<2;++i)
         {
             requests[i]|=in.buttons[i]!=buttons[i];
@@ -352,7 +355,8 @@ struct Convoy
             for(auto* v:{&support.serviceDelay,&support.pulse,&support.shield,&support.jammer,&support.turbo,&support.impact,
                 &support.cooldown[0],&support.cooldown[1],&support.noticeTime})
                 *v=std::max(0.,*v-step);
-            visitor.Update(step,keys.gas,keys.Steering(),keys.brake,support.Controls(step,keys.nitro,keys.gas,tune),keys.brake);
+            visitor.Update(step,keys.gas,keys.Steering(),keys.brake,
+                support.Controls(step,keys.nitro,keys.gas,tune),keys.brake,keys.pedal);
             const int before=s.busts;
             SwitchDriver(s);
             if(!j) for(int i=0;i<2;++i) if(requests[i]) s.Activate(i,visitor);

@@ -1,0 +1,76 @@
+#include "RoadGame.h"
+#include "PadGameMode.h"
+#include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
+#include "HAL/PlatformMisc.h"
+
+// Drive the actual PlayerController event queue. The test never opens the
+// user's save or joins Steam, including when a broken binding is detected.
+void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
+{
+    using P=ERivPage;
+    auto Check=[&](bool Good,const TCHAR* What)
+    {
+        UE_LOG(LogTemp,Display,TEXT("RivWay input %s %s | page=%d row=%d speed=%.2f"),
+            What,Good ? TEXT("PASS") : TEXT("FAIL"),int(Page),Row,Car.State.speed*3.6);
+        bCheckOK&=Good;
+    };
+    const auto Device=FInputDeviceId::CreateFromInternalId(0);
+    auto Button=[&](FKey Key,bool Down)
+    {
+        PC->InputKey(FInputKeyEventArgs(nullptr,Device,Key,Down ? IE_Pressed : IE_Released,
+            Down ? 1.f : 0.f,false,FPlatformTime::Cycles64()));
+    };
+    auto Trigger=[&](FKey Key,float Value)
+    {
+        PC->InputKey(FInputKeyEventArgs(nullptr,Device,Key,Value,1.f/60,1,FPlatformTime::Cycles64()));
+    };
+    const int Step=ReplayFrame++-4;
+    if(Step<0) return;
+    static const FKey Sequence[]={EKeys::Gamepad_DPad_Down,EKeys::Gamepad_FaceButton_Bottom,
+        EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Left,EKeys::Gamepad_FaceButton_Right,
+        EKeys::Gamepad_Special_Left,EKeys::Gamepad_FaceButton_Top,EKeys::Gamepad_FaceButton_Left,
+        EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_FaceButton_Left};
+    constexpr int End=4*int(UE_ARRAY_COUNT(Sequence));
+    if(Step<End)
+    {
+        if(Step%4==0 || Step%4==2) Button(Sequence[Step/4],Step%4==0);
+        if(Step%4==2) switch(Step/4)
+        {
+            case 0: Check(Home==1 && bPad,TEXT("pad-selection")); break;
+            case 1: Check(Page==P::Settings,TEXT("settings")); break;
+            case 2: Check(Row==5,TEXT("volume-row")); break;
+            case 3: Check(Run.profile.settings.effects==5,TEXT("volume-down")); break;
+            case 4: case 8: Check(Page==P::Garage,TEXT("back")); break;
+            case 5: Check(Page==P::Map,TEXT("map")); break;
+            case 6: Check(Atlas.filter==1 && !bInvite,TEXT("next-filter")); break;
+            case 7: Check(Atlas.filter==0 && !bLeave,TEXT("all-filter")); break;
+            case 9: Check(OnRoad(),TEXT("free-drive")); break;
+        }
+        return;
+    }
+    const int T=Step-End;
+    if(T<121) Trigger(EKeys::Gamepad_RightTriggerAxis,T<60 ? .55f : T<120 ? 1.f : 0.f);
+    if(T>=121 && T<=139) Trigger(EKeys::Gamepad_LeftTriggerAxis,T<139 ? .55f : 0.f);
+    if(T==60)
+    {
+        ProbeSpeed=Car.State.speed;
+        Check(ProbeSpeed>.4 && ProbeSpeed<4.4,TEXT("half-throttle"));
+    }
+    if(T==121)
+    {
+        Check(Car.State.speed>ProbeSpeed*2.35,TEXT("full-throttle"));
+        ProbeSpeed=Car.State.speed;
+    }
+    if(T==140) Check(Car.State.speed<ProbeSpeed-.35 && Car.State.speed>0,TEXT("brake"));
+    if(T==141 || T==143) Button(EKeys::Gamepad_Special_Right,T==141);
+    if(T==144) Check(Page==P::Pause,TEXT("pause"));
+    if(T==145 || T==147) Button(EKeys::Escape,T==145);
+    if(T==148) Check(OnRoad() && !bPad,TEXT("keyboard-return"));
+    if(T==150)
+    {
+        Check(!Storage && !Solo && !bInvite && !bLeave,TEXT("isolated"));
+        UE_LOG(LogTemp,Display,TEXT("RivWay input test %s"),bCheckOK ? TEXT("PASS") : TEXT("FAIL"));
+        FPlatformMisc::RequestExit(false);
+    }
+}
