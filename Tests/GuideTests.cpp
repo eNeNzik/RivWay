@@ -67,6 +67,13 @@ int main()
     assert(g.desired==.48);
     int n=0;
     Guidance route;
+    assert(route.Ahead(10).length()==0);
+    route.path={{5,0},{5,0},{45,0},{45,90},{5,90}};
+    assert((route.Ahead(-7)-Point{5,0}).length()==0);
+    assert((route.Ahead(40)-Point{45,0}).length()==0);
+    assert((route.Ahead(65)-Point{45,25}).length()<.001);
+    assert((route.Ahead(160)-Point{15,90}).length()<.001);
+    assert((route.Ahead(200)-Point{5,90}).length()==0);
     for(int id=0;id<EventCount;++id)
     {
         if(Events[id].kind!=Event::Cruise) continue;
@@ -85,6 +92,12 @@ int main()
                 assert(delta.length()<100);
             }
             assert(std::abs(route.length-total)<1);
+            for(double look:{42.,79.,130.,178.})
+            {
+                assert((route.Ahead(look)-at.Centre()).length()<=look+.01);
+                assert((route.Ahead(look+1)-route.Ahead(look)).length()<1.001);
+            }
+            assert((route.Ahead(total+2)-end.Centre()).length()<.01);
             if(total>400 && route.path.size()>3 && (route.path[2]-end.Centre()).length()>40)
             {
                 const auto next=route.path[2];

@@ -220,6 +220,21 @@ struct Guidance
         return false;
     }
     bool Active() const { return goal>=0 && path.size()>1; }
+    // A turn cue follows the road ahead. A distant final destination may
+    // lie on the other side of a mountain or beyond several switchbacks.
+    Point Ahead(double metres) const
+    {
+        if(path.empty()) return {};
+        if(metres<=0) return path.front();
+        for(size_t i=1;i<path.size();++i)
+        {
+            const Point delta=path[i]-path[i-1];
+            const double span=delta.length();
+            if(metres<=span) return path[i-1]+delta*(metres/span);
+            metres-=span;
+        }
+        return path.back();
+    }
     void Update(const Car& driver,double dt)
     {
         if(!Active()) return;

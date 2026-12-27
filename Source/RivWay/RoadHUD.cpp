@@ -158,13 +158,16 @@ void Dash::Radar()
         if((Path.Last()-Next).SizeSquared()>.012) Path.Add(Next);
         if(Out<1) Flush();
     };
-    Dot(CX,CY,R+1,Fade(Color::Black,.26f));
+    Dot(CX,CY,R+1,Fade(Ink,.31f));
     bool Main=false;
     auto DrawStreet=[&] {
         if(Path.Num()>1)
         {
-            Stroke(Path,Fade(Color::Black,.39f),Main ? 6.2 : 4.7);
-            Stroke(Path,Fade(White,Main ? .52f : .39f),Main ? 4.2 : 2.8);
+            // Keep the dial transparent. Darken only the road corridor so
+            // bright lane paint cannot wash out its silhouette.
+            Stroke(Path,Fade(Ink,.54f),Main ? 10.5 : 8.6,3.3);
+            Stroke(Path,Fade(Ink,.61f),Main ? 6.6 : 5.4);
+            Stroke(Path,Fade(White,Main ? .68f : .56f),Main ? 4.1 : 2.9);
         }
         Path.Reset();
     };
@@ -188,9 +191,9 @@ void Dash::Radar()
     auto DrawGPS=[&] {
         if(Path.Num()>1)
         {
-            Stroke(Path,Fade(Color::Black,.48f),5.2);
-            Stroke(Path,Fade(Mint,.24f),7);
-            Stroke(Path,Color(.18f,1,.33f),2.7);
+            Stroke(Path,Fade(Ink,.86f),6.7,1.);
+            Stroke(Path,Fade(Mint,.39f),8.4,3.7);
+            Stroke(Path,Color(.22f,1,.39f),3.15);
         }
         Path.Reset();
     };
@@ -212,7 +215,7 @@ void Dash::Radar()
         for(const auto Pt:G.GPS.path)
         {
             const auto Next=Transform(Pt);
-            if(Last.SizeSquared()<(R+24)*(R+24)) Trail(Last,Next,DrawGPS);
+            if(Last.SizeSquared()<(R+24)*(R+24) || Next.SizeSquared()<(R+24)*(R+24)) Trail(Last,Next,DrawGPS);
             else if(Path.Num()) DrawGPS();
             Last=Next;
         }
@@ -243,7 +246,7 @@ void Dash::Radar()
             if(E.Available(P.police) && E.kind!=RivWay::Event::Cruise)
                 Pin(RivWay::IslandGuide::At(I).Centre(),EventSymbol(I),Mint);
         }
-        if(G.GPS.Active() && !G.Solo) Pin(G.GPS.path.back(),Place,Mint,true);
+        if(G.GPS.Active() && !G.Solo) Pin(G.GPS.path.back(),Place,Mint);
     }
     else if(S.cleared<S.Mission().gates)
     {
@@ -440,6 +443,20 @@ void Dash::Markers()
 }
 void Dash::Navigator()
 {
+    auto Cue=[&](Point Aim)
+    {
+        const auto& Car=Player.State;
+        const Point Delta=Aim-Point{Car.x,Car.y};
+        if(Delta.length()<2) return;
+        const double Dir=std::remainder(Delta.heading()-Car.heading,2*RivWay::Pi)*180/RivWay::Pi;
+        const float Alpha=float(RivWay::Smooth((std::abs(Dir)-9.)/11.));
+        if(Alpha<=.001f) return;
+        const auto At=Vec(165,583)+Polar(103,Dir-90);
+        Glow(At.X,At.Y,29,27,Fade(Color::Black,.51f*Alpha));
+        Badge(WayTurn,At.X,At.Y,17,Fade(Mint,Alpha),Dir);
+        if(std::abs(Dir)>103)
+            WorldTag(RIV_TEXT("РОЗВОРОТ"),Vec(165,367),117,17,float(RivWay::Smooth((std::abs(Dir)-103.)/15.)));
+    };
     if(S.Mission().gates)
     {
         Shade(101,395,119,75,.17,29);
@@ -457,21 +474,14 @@ void Dash::Navigator()
         Text(Distance(Gap),132,460,18,Mint);
         if(S.cleared<S.Mission().gates)
         {
-            const auto& Car=Player.State;
-            const auto D1=S.route.At(S.Kind()==RivWay::Event::Duel ? S.route.length :
-                FMath::Min(S.progress+126,S.route.length)).Centre()-Point{Car.x,Car.y};
-            const double Dir=std::remainder(D1.heading()-Car.heading,2*RivWay::Pi)*180/RivWay::Pi;
-            if(std::abs(Dir)>12)
-            {
-                const auto Route=Vec(165,583)+Polar(103,Dir-90);
-                Glow(Route.X,Route.Y,29,27,Fade(Color::Black,.44f));
-                Badge(WayTurn,Route.X,Route.Y,17,Mint,Dir);
-                if(std::abs(Dir)>103) WorldTag(RIV_TEXT("РОЗВОРОТ"),Vec(165,367),117,17);
-            }
+            Cue(S.route.At(S.Kind()==RivWay::Event::Duel ? S.route.length :
+                FMath::Min(S.progress+126,S.route.length)).Centre());
         }
     }
     else if(S.phase==RivWay::Phase::Drive)
     {
+        if(G.GPS.Active() && !G.Solo)
+            Cue(G.GPS.Ahead(RivWay::Limit(44.+1.55*std::abs(Player.State.speed),44.,178.)));
         const int Id=S.NearbyEvent(Player.State,80);
         const int Garage=RivWay::NearbyGarage(Player.State);
         if(Garage>=0 && !G.Solo)

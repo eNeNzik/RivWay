@@ -98,14 +98,14 @@ void Dash::Line(double X,double Y,double A,double B,Color Tint,double W)
     const Vec Segment[]={Vec(X,Y),Vec(A,B)};
     Stroke(MakeArrayView(Segment),Tint,W);
 }
-void Dash::Stroke(TConstArrayView<Vec> Path,Color Tint,double Width)
+void Dash::Stroke(TConstArrayView<Vec> Path,Color Tint,double Width,double Feather)
 {
     if(Path.Num()<2 || Tint.A<.001f || Width<=0) return;
     // Canvas lines discard opacity and rasterize on pixel boundaries. Build
     // one joined strip in physical screen pixels, with a coverage ramp on
     // both sides so even a subpixel road survives a smooth pan or zoom.
     const double Radius=Width*K*.5;
-    const double Edge=.625;
+    const double Edge=FMath::Max(.625,Feather*K);
     const double Outer=Radius+Edge,Inner=FMath::Max(.01,Radius-Edge);
     Tint.A*=float(FMath::Min(1.,Radius/Edge));
     const Color Clear=Fade(Tint,0);

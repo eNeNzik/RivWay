@@ -125,7 +125,7 @@ struct Dash
     void Box(double X,double Y,double W,double Height,Color Tint=Chrome,double Thick=1);
     void Tri(Vec A,Vec B,Vec E,Color Tint);
     void Gradient(double X,double Y,double W,double Height,Color Start,Color End,bool Vertical=false);
-    void Stroke(TConstArrayView<Vec> Path,Color Tint,double Width=1);
+    void Stroke(TConstArrayView<Vec> Path,Color Tint,double Width=1,double Feather=0);
     void Round(double X,double Y,double W,double Height,double R,Color Tint,double Thickness=1);
     void Arc(double X,double Y,double R,double From,double To,Color Tint,double W=1);
     void Dot(double X,double Y,double R,Color Tint);
