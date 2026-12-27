@@ -309,6 +309,8 @@ void APadCar::BeginPlay()
         if(Spot==TEXT("lakecircle")) P=RivWay::MapPosition(504,256);
         if(Spot==TEXT("farmfork")) P=RivWay::MapPosition(1365,612.8);
         if(Spot==TEXT("isthmus")) P=RivWay::MapPosition(527,112);
+        if(Spot==TEXT("westcoast")) P=RivWay::MapPosition(69,470);
+        if(Spot==TEXT("westportal")) P=RivWay::MapPosition(94,495.56);
         if(Spot==TEXT("clover") || Spot==TEXT("stack")) P=RivWay::CityHub+RivWay::Point{0,RivWay::DeckOffset};
         if(Spot==TEXT("underpass")) P=RivWay::MapPosition(1089.5,212);
         if(Spot==TEXT("flyover")) P=RivWay::MapPosition(1086,197.5);
@@ -318,6 +320,7 @@ void APadCar::BeginPlay()
         if(Spot==TEXT("tunnel")) State.heading=(RivWay::MapPosition(588,395)-RivWay::Point{State.x,State.y}).heading();
         if(Spot==TEXT("passportal")) State.heading=RivWay::Nearest(P).facing(RivWay::Pi);
         if(Spot==TEXT("underpass")) State.heading=-RivWay::Pi*.5;
+        if(Spot==TEXT("westportal")) State.heading=RivWay::Nearest(P).facing(0);
         if(Spot==TEXT("summit")) State.heading=RivWay::Nearest(P).facing(RivWay::Pi);
         if(Spot==TEXT("lake")) State.heading=(RivWay::Lake-RivWay::Point{State.x,State.y}).heading();
         bHighView=FParse::Param(FCommandLine::Get(),TEXT("RivWayHigh"));
@@ -488,6 +491,7 @@ void APadCar::Tick(float DeltaSeconds)
             if(ViewName==TEXT("clover")) { Downhill=FRotator(-29,-67,0); Range=66400; }
             if(ViewName==TEXT("stack")) { Downhill=FRotator(-15,-59,0); Range=33000; }
             if(ViewName==TEXT("summit")) { Downhill=FRotator(-39,-151,0); Range=50700; }
+            if(ViewName==TEXT("westcoast")) { Downhill=FRotator(-78,-53,0); Range=101000; }
             PC->GetViewTarget()->SetActorLocationAndRotation(GetActorLocation()-Downhill.Vector()*Range,Downhill);
         }
         Hud->bMap=FParse::Param(FCommandLine::Get(),TEXT("RivWayMap"));

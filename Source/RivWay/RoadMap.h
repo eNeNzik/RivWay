@@ -168,6 +168,7 @@ struct Segment
         if(kind==RoadKind::Main && x>1180 && x<1220 && y>841 && y<875) return 3;
         if(kind==RoadKind::Pass && x>468 && x<487 && y>242 && y<258) return 4;
         if(kind==RoadKind::Main && x>479 && x<500 && y>272 && y<293) return 5;
+        if(kind==RoadKind::Local && x>97 && x<112 && y>482 && y<494) return 6;
         return 0;
     }
     Point project(Point p) const { return a+dir*Limit((p-a).dot(dir),0,length); }
@@ -231,6 +232,8 @@ inline const std::vector<Segment>& Roads()
                     const auto [x,y]=Plan(pts[i]);
                     if(x>500 && x<550)
                         base+=(HighwayHalf-RoadHalf)*Smooth((y-92)/8)*Smooth((134-y)/7);
+                    if(y>465 && y<482)
+                        base+=(HighwayHalf-RoadHalf)*Smooth((x-29)/3)*Smooth((78-x)/9);
                 }
                 return base+2.4*t*t*(3-2*t);
             };
@@ -239,8 +242,9 @@ inline const std::vector<Segment>& Roads()
                 const int j=(i+1)%size;
                 const auto [x,y]=Plan((pts[i]+pts[j])*.5);
                 const bool isthmus=route==0 && x>510 && x<544 && y>100 && y<127;
+                const bool headland=route==0 && x>32 && x<69 && y>465 && y<482;
                 result.push_back({pts[i],pts[j],dir(i),join(i),join(j),(pts[j]-pts[i]).length(),
-                    route,isthmus ? RoadKind::Main : kind,width(i),width(j)});
+                    route,(isthmus || headland) ? RoadKind::Main : kind,width(i),width(j)});
             }
             ++route;
         };

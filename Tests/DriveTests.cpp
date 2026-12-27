@@ -105,7 +105,7 @@ void TestRoutes()
 
 int main()
 {
-    double tunnels[6]{}, climbing=0, circles=0, bridges=0;
+    double tunnels[7]{}, climbing=0, circles=0, bridges=0;
     int entrances=0;
     const Point circle=MapPosition(504,256);
     std::setvbuf(stdout,nullptr,_IONBF,0);
@@ -150,8 +150,8 @@ int main()
     }
 
     std::printf("PASS: %.0f m relief, maximum grade %.1f%%\n",summit-bottom,grade*100);
-    std::printf("PASS: pass elevation changes %.0f m, circles %.0f m, bridges %.0f m, tunnels %.0f %.0f %.0f %.0f %.0f m\n",
-        climbing,circles,bridges,tunnels[1],tunnels[2],tunnels[3],tunnels[4],tunnels[5]);
+    std::printf("PASS: pass elevation changes %.0f m, circles %.0f m, bridges %.0f m, tunnels %.0f %.0f %.0f %.0f %.0f %.0f m\n",
+        climbing,circles,bridges,tunnels[1],tunnels[2],tunnels[3],tunnels[4],tunnels[5],tunnels[6]);
     assert(km>205 && junctions>=90 && summit-bottom>850 && grade<.23);
     assert(climbing>470 && circles>4200 && bridges>4800);
     assert(entrances==5 && Nearest(circle).distance>125);
@@ -172,8 +172,14 @@ int main()
         assert(LowerRise(crossing)>22 && DeckRise(crossing)>34);
     }
     assert(Elevation(PassSummit)>975 && climbing>1200);
-    assert(TunnelHills().size()==5);
-    for(int i=1;i<=5;++i) assert(tunnels[i]>200);
+    const auto west=Nearest(MapPosition(47,474));
+    assert(west.segment->route==0 && west.main() && west.halfWidth>=HighwayHalf);
+    assert(Nearest(west.centre,0).distance>230);
+    for(auto p:{MapPosition(69,470),MapPosition(92,497),MapPosition(117,479)})
+        assert(Nearest(p,Nearest(p).segment->route).distance<.01);
+    assert(Nearest(MapPosition(104.5,488)).segment->tunnel()==6);
+    assert(TunnelHills().size()==6);
+    for(int i=1;i<=6;++i) assert(tunnels[i]>200);
     for(const auto& hill:TunnelHills())
     {
         const auto mid=(hill.entrance+hill.exit)*.5;
