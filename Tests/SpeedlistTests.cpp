@@ -183,9 +183,13 @@ int main()
     auto& lists=p.Driver().lists;
     assert(!bot.error && bot.game.result.medal>0);
     assert(lists.Done(false,0) && lists.active==-1 && lists.Unlocked(false)==1);
-    assert(p.bank==before+2500 && !p.Driver().Choose(false,0));
+    assert(p.bank==before && !p.Driver().Choose(false,0));
+    const int haul=bot.game.unbanked;
+    assert(haul>=2500+bot.game.result.payout);
     assert(p.careers[1].lists.Completed(true)==0);
     for(int i=0;i<100;++i) bot.game.Tick(.1,bot.player);
-    assert(p.bank==before+2500);
-    std::puts("Speedlist PASS: one real race, peak speed, nitro, one permanent bonus");
+    assert(p.bank==before && bot.game.unbanked==haul);
+    bot.game.Bank(); bot.game.Bank();
+    assert(p.bank==before+haul);
+    std::puts("Speedlist PASS: one real race, peak speed, nitro, one bonus banked at shelter");
 }

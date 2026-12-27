@@ -46,7 +46,7 @@ struct FRivGame
     ERivAsk Ask=ERivAsk::Nothing;
     int Row=0, Home=0, Choice=0, Slot=0, Destination=0, Path=0, PauseRow=0;
     int ReplayFrame=0, MoveDir=0;
-    double Clock=0, PageAge=0, Slide=0, NoteLife=0, Repeat=0;
+    double Clock=0, PageAge=0, Slide=0, NoteLife=0, NoteStart=0, Repeat=0;
     double Alert=0;
     double SelectionAge=0,SlideStart=0,DialogAge=0;
     double BarValues[RivWay::StatCount]{};
@@ -89,6 +89,7 @@ struct FRivGame
     void RouteTo(APadCar& Car);
     void Launch(APadCar& Car,int Id,bool Rolling=false);
     void Workshop(APadCar& Car);
+    void GuideHome(APadCar& Car);
     void Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt);
     void Showcase(APadCar& Car);
     void CheckGame(APadCar& Car);
@@ -101,7 +102,7 @@ struct FRivGame
     void CoDrive(APadCar& Car,APlayerController* PC,float Dt);
     void ReadInput(APadCar& Car,APlayerController* PC,float Dt);
     void Save(APadCar& Car);
-    void Notify(FString Text,double Seconds=2.5) { Note=MoveTemp(Text); NoteLife=Seconds; }
+    void Notify(FString Text,double Seconds=2.5) { Note=MoveTemp(Text); NoteLife=Seconds; NoteStart=Clock; }
     int Model() const { return Page==ERivPage::Cars ? Choice : Run.profile.selected; }
     bool InGarage() const;
     double Distortion() const;

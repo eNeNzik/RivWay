@@ -40,6 +40,7 @@ struct IslandGuide
     Point centre{},target{};
     double zoom=1.22,desired=1.22,age=0;
     bool atPlayer=false;
+    bool RouteOnly() const { return pin>=EventCount || Events[pin].kind==Event::Cruise; }
     // Offsets are display-only. Navigation, trigger radii and GPS stay on
     // the exact centreline. Compute the same layout for drawing and picking.
     struct Marker

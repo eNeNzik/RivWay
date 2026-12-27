@@ -25,7 +25,6 @@ inline FKey Button(ERivPage Page,FKey Key)
     if(Page==P::Garage && Key==EKeys::SpaceBar) return EKeys::Gamepad_FaceButton_Left;
     if((Page==P::Garage || Page==P::Friends) && Key==EKeys::I) return EKeys::Gamepad_FaceButton_Top;
     if(Page==P::Friends && Key==EKeys::L) return EKeys::Gamepad_FaceButton_Left;
-    if(Page==P::Results && Key==EKeys::G) return EKeys::Gamepad_FaceButton_Left;
     if((Page==P::Results && Key==EKeys::R) || (Page==P::Equipment && Key==EKeys::U))
         return EKeys::Gamepad_FaceButton_Top;
     if(Page==P::Road)

@@ -79,6 +79,7 @@ void RoadSession::Begin(int id,Car& player,bool rolling)
     else
     {
         health=carriedHealth; nitro=carriedNitro; ammo=carriedAmmo;
+        if(health<=0) Refill();
     }
     previous={player.x,player.y};
     if(Mission().gates>0) route.Build(start,Mission().metres,Mission().gates);
@@ -118,6 +119,7 @@ void RoadSession::Cruise(Car& player)
     const bool refill=health<=0 || result.busted;
     const auto savedHeat=heat;
     const bool chased=pursuit && !result.busted;
+    if(result.busted) player.ResetToRoad();
     Begin(0,player,true);
     notice=Notice::None;
     if(refill) Refill();
@@ -168,9 +170,9 @@ void RoadSession::Track(Objective goal,double number)
     {
         listPrize=driver.lists.Card(profile.police,active).reward;
         taskTime=4.5;
-        // Completed assignment bonuses are permanent, even if a running
-        // pursuit later costs the player's unbanked road points.
-        profile.bank=std::min(999999999,profile.bank+listPrize);
+        // Career progress persists. All spendable SP travel with the car
+        // until the driver actually checks in at a hideout.
+        unbanked=std::min(99999999,unbanked+listPrize);
         driver.points=std::min(999999999,driver.points+listPrize);
         driver.contract=0;
     }
@@ -201,7 +203,7 @@ void RoadSession::HeatUp()
 void RoadSession::Damage(double amount)
 {
     cleanMetres=0;
-    if(shield>0) return;
+    if(shield>0 || crash.immunity>0) return;
     health=std::max(0.,health-amount);
     hitFlash=.46;
 }
@@ -306,7 +308,7 @@ void RoadSession::Activate(int which,const Car& player)
 
 void RoadSession::BeginCrash(Car& player,double energy,double side,bool outside)
 {
-    if(crash.Active() || (!outside && crash.immunity>0)) return;
+    if(crash.Active() || (!outside && health>0 && crash.immunity>0)) return;
     if(outside)
     {
         // Recover a finite, local shot origin even if a transform left the island.
@@ -328,6 +330,15 @@ void RoadSession::BeginCrash(Car& player,double energy,double side,bool outside)
 
 void RoadSession::EndCrash(Car& player)
 {
+    if(health<=0)
+    {
+        // Keep the camera for its full duration. No launch boost or repair
+        // before the driver acknowledges the lost run.
+        crash={};
+        player.speed=0;
+        Finish(true);
+        return;
+    }
     const bool race=phase==Phase::Running;
     const bool guided=race && Mission().gates && !route.spans.empty();
     const Lane here=Lane::Under(player);
@@ -354,8 +365,6 @@ void RoadSession::EndCrash(Car& player)
     cleanMetres=0;
     if(guided) progress=position;
     player.speed=race ? Limit(crash.force*.36,16.,26.) : 0.;
-    // A wreck costs speed and time. Only an arrest ends the pursuit.
-    if(health<=0) health=std::ceil(.32*profile.Specs().armour);
     impact=1.25; crash.immunity=2.4; crash.remaining=0;
     previous={player.x,player.y};
     Say(Notice::Reset,0,1.3);
@@ -559,6 +568,7 @@ void RoadSession::CopAI(double dt,Car& player)
             if(b.lock>=2.35)
             {
                 if(shield<=0) { Damage(9); player.speed*=.73; disabled=1.75; Say(Notice::EmpHit); }
+                if(health<=0) { BeginCrash(player,42,1); return; }
                 empDelay=12; b.lock=0; b.tech=12+unit()*9;
             }
         }
@@ -585,7 +595,7 @@ void RoadSession::CopAI(double dt,Car& player)
 
 void RoadSession::Service(const Car& player)
 {
-    if(serviceDelay>0 || std::abs(player.speed)<1) return;
+    if(health<=0 || serviceDelay>0 || std::abs(player.speed)<1) return;
     for(const auto& stop:Roadside())
         if(stop.garage<0 && PassedPoint(previous,player,stop.lane,16))
         {
@@ -662,7 +672,10 @@ void RoadSession::Finish(bool busted,bool failure)
     if(busted)
     {
         result.lost=unbanked;
-        unbanked=0; multiplier=1; pursuit=false;
+        unbanked=0; multiplier=1; pursuit=false; suspects=0;
+        arrest=escape=lockOn=0;
+        awardTime=taskTime=0;
+        dirty=true;
         return;
     }
     int medal=0;
@@ -698,7 +711,7 @@ void RoadSession::Finish(bool busted,bool failure)
         multiplier=std::min(10,multiplier+1);
         dirty=true;
     }
-    if(profile.police) Bank();
+
 }
 
 void RoadSession::Drive(Car& player,double dt,int gas,double steering,bool brake,bool nitrous,const Tuning& base,
@@ -732,6 +745,7 @@ void RoadSession::Tick(double dt,Car& player)
         if(countdown<=0) { phase=Phase::Running; Say(Notice::Start); }
         return;
     }
+    if(health<=0 && !crash.Active()) { BeginCrash(player,42,1); return; }
     if(crash.Active())
     {
         // While the camera tracks the crash, controls, gates and scoring are
@@ -751,13 +765,9 @@ void RoadSession::Tick(double dt,Car& player)
     MoveTraffic(dt,player);
     Collision(dt,player);
     if(crash.Active()) return;
-    if(health<=0)
-    {
-        if(crash.immunity>0) health=1;
-        else { BeginCrash(player,42,1); return; }
-    }
+    if(health<=0) { BeginCrash(player,42,1); return; }
     CopAI(dt,player);
-    if(phase==Phase::Results) return;
+    if(crash.Active() || phase==Phase::Results) return;
     Awards(dt,player);
     if(phase==Phase::Running && Mission().gates)
     {

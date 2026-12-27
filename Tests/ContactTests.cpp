@@ -98,13 +98,43 @@ static void Traffic()
         assert(a.active && b.active && a.body.speed<=CivilMax && b.body.speed<=CivilMax);
         assert(Contact::Sweep(BodyBox(a.body,10),BodyBox(b.body,10),0).depth<.01);
     }
-    s.health=.5;
+    s.health=.5; s.unbanked=3200; s.multiplier=4;
     car.contact=true; car.railSpeed=55;
     s.Tick(1./60,car);
     assert(s.crash.Active() && s.health==0);
     s.Tick(s.crash.remaining,car);
-    assert(s.health>0 && car.speed==0 && s.phase==Phase::Drive);
-    std::puts("Traffic contact PASS: two AI cars, heavy damage, recovery after a rail impact");
+    assert(!s.health && car.speed==0 && s.phase==Phase::Results);
+    assert(s.result.busted && s.result.lost==3200 && !s.unbanked && s.multiplier==1);
+    std::puts("Traffic contact PASS: two AI cars, terminal rail impact forfeits the haul");
+}
+static void Wrecks()
+{
+    for(int id:{0,1,2,13,14,15})
+    {
+        RoadSession s; Car car;
+        s.profile.police=Events[id].Police();
+        s.Begin(id,car);
+        while(s.phase==Phase::Intro) s.Tick(.1,car);
+        const int bank=s.profile.bank;
+        s.health=0; s.unbanked=12345; s.multiplier=5; s.crash.immunity=1;
+        s.Tick(.016,car);
+        assert(s.crash.Active());
+        SaveBlob save;
+        save.token=1234; save.number=4; save.run=s; save.car=car; save.driving=true;
+        const auto bytes=save.Encode();
+        SaveBlob restored;
+        assert(restored.Decode(bytes.data(),bytes.size(),0));
+        auto& loaded=restored.run;
+        loaded.Tick(loaded.crash.remaining,restored.car);
+        assert(!loaded.crash.Active() && loaded.phase==Phase::Results && !loaded.health);
+        assert(loaded.result.busted && loaded.result.lost==12345 && !loaded.unbanked && !loaded.result.payout);
+        assert(!loaded.pursuit && !loaded.result.medal && !loaded.suspects && loaded.multiplier==1);
+        loaded.Tick(1,restored.car);
+        loaded.Cruise(restored.car);
+        assert(loaded.health==loaded.profile.Specs().armour && !loaded.unbanked && loaded.profile.bank==bank);
+        assert(!restored.car.speed && loaded.phase==Phase::Drive);
+    }
+    std::puts("Wreck loss PASS: cruise, races and police, saved shot, no bounty or automatic garage");
 }
 static void Strikes()
 {
@@ -149,4 +179,4 @@ static void Strikes()
     }
     std::puts("Strikes PASS: centred hit, torque, rear ram, side slam, boost bonus, civilian exclusion, cooldown");
 }
-int main() { Boxes(); Scene(0); Scene(2); Traffic(); Strikes(); }
+int main() { Boxes(); Scene(0); Scene(2); Traffic(); Wrecks(); Strikes(); }

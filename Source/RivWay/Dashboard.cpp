@@ -757,7 +757,7 @@ void Dash::Pause()
     Fill(Fade(Ink,.58f));
     ChromeFrame(RIV_TEXT("ПАУЗА"));
     const TCHAR* Items[]={RIV_TEXT("Продовжити"),RIV_TEXT("Карта"),S.phase==RivWay::Phase::Drive ? RIV_TEXT("На дорогу") : RIV_TEXT("Рестарт"),
-        RIV_TEXT("У гараж"),RIV_TEXT("Онлайн"),RIV_TEXT("Керування"),RIV_TEXT("Налаштування"),RIV_TEXT("Вийти з гри")};
+        S.phase==RivWay::Phase::Drive ? RIV_TEXT("GPS до сховища") : RIV_TEXT("Завершити заїзд"),RIV_TEXT("Онлайн"),RIV_TEXT("Керування"),RIV_TEXT("Налаштування"),RIV_TEXT("Вийти з гри")};
     for(int I=0;I<8;++I)
     {
         const double Y=145+54*I;
@@ -786,7 +786,7 @@ void Dash::Controls()
     const TCHAR* Info[]={RIV_TEXT("Газ, гальма та задній хід"),RIV_TEXT("Кермо"),RIV_TEXT("Ручник у повороті для дрифту  /  виїзд"),
         RIV_TEXT("Нітро"),RIV_TEXT("Лівий та правий пристрої"),RIV_TEXT("Змінити камеру  /  дивитися назад"),RIV_TEXT("Повернути авто на дорогу"),
         RIV_TEXT("Карта подій"),RIV_TEXT("Почати подію поряд"),RIV_TEXT("Дуель або перехоплення на ходу"),
-        RIV_TEXT("Повернутися в гараж і зберегти SP"),RIV_TEXT("Запросити у Steam  /  покинути лобі"),
+        RIV_TEXT("GPS до сховища  /  в’їхати й зберегти SP"),RIV_TEXT("Запросити у Steam  /  покинути лобі"),
         RIV_TEXT("Пауза або назад"),RIV_TEXT("Керування  /  лічильник FPS"),RIV_TEXT("Вкладки гаража"),RIV_TEXT("Поліпшити пристрій")};
     for(int I=0;I<16;++I)
     {
@@ -954,9 +954,9 @@ void Dash::Finish()
     Shade(170,176,940,320,.27*A,61);
     Gradient(156,174,484,1.25,Fade(White,0),Fade(White,.65f*A));
     Gradient(640,174,484,1.25,Fade(White,.65f*A),Fade(White,0));
-    Badge(Result.busted ? Law : Result.medal ? AwardMedal : Flag,640,152+Offset,41,Fade(Tone,A));
+    Badge(Result.busted ? (S.health<=0 ? Auto : Law) : Result.medal ? AwardMedal : Flag,640,152+Offset,41,Fade(Tone,A));
     Text(Events[S.event],640,216+Offset,24,Light,.5);
-    Text(Result.busted ? (P.police ? RIV_TEXT("АВТО РОЗБИТО") : RIV_TEXT("ЗАТРИМАНО")) :
+    Text(Result.busted ? (S.health<=0 ? RIV_TEXT("АВТО РОЗБИТО") : RIV_TEXT("ЗАТРИМАНО")) :
         Result.medal ? Medals[Result.medal] : RIV_TEXT("ЗАЇЗД ЗАВЕРШЕНО"),640,280+Offset,59,Fade(Tone,A),.5,935,false,.85);
     Line(640-307*Reveal,331,640+307*Reveal,331,Fade(White,.45f*Reveal));
     Text(Time(Result.seconds),640,372,35,Fade(White,Reveal),.5);
@@ -964,13 +964,12 @@ void Dash::Finish()
     if(Result.record) Text(RIV_TEXT("ОСОБИСТИЙ РЕКОРД"),885,372,18,Fade(Mint,Reveal),.5);
     const int Value=FMath::RoundToInt((Result.busted ? Result.lost : Result.payout)*RivWay::Smooth((Age-.26)/.68));
     Text(FString(Result.busted ? TEXT("– ") : TEXT("+ "))+Money(Value),640,439,37,Fade(Result.busted ? Red : Gold,Reveal),.5);
-    if(S.pursuit) Text(RIV_TEXT("Погоня триває. Відірвіться від поліції, щоб зберегти SP."),640,493,18,Fade(White,Reveal),.5);
+    if(!Result.busted && S.unbanked>0) Text(RIV_TEXT("Дістаньтеся сховища, щоб зберегти SP."),640,493,18,Fade(White,Reveal),.5);
     if(Age<.31) return;
     const double Y=590+21*(1-Reveal);
     Shade(293,Y-22,693,44,.25*Reveal,17);
     if(S.event>0 && S.Mission().kind!=RivWay::Event::Cruise) Button(TEXT("R"),RIV_TEXT("Ще раз"),319,Y);
-    Button(TEXT("G"),RIV_TEXT("Гараж"),561,Y);
-    Button(TEXT("Enter"),Result.busted ? RIV_TEXT("У гараж") : RIV_TEXT("Продовжити"),944,Y,true);
+    Button(TEXT("Enter"),Result.busted ? RIV_TEXT("На дорогу") : RIV_TEXT("Продовжити"),944,Y,true);
 }
 void Dash::Interference()
 {
@@ -1041,17 +1040,50 @@ void Dash::Dialog()
         if(Focused) Line(X-40,Y+350,X+40,Y+350,Fade(White,A*.88f));
     }
 }
+void Dash::Message(const FString& Label,double X,double Y,double Width,double In,float Alpha)
+{
+    // Use the same glass, edge light and pixel-scaled strokes as the menus.
+    // The two ends fade into the scene, leaving the centre legible over paint.
+    if(Alpha<.005f) return;
+    const double Radius=Width*(.44+.06*In);
+    Y+=7*(1-In);
+    Shade(X-Radius+36,Y-18,2*Radius-72,36,.30*Alpha,32);
+    for(int Side:{-1,1})
+    {
+        const bool Left=Side<0;
+        const double Start=Left ? X-Radius : X;
+        const auto Clear=Fade(White,0);
+        auto Band=[&](double Top,double H1,float Opacity)
+        {
+            const auto Core=Fade(White,Opacity*Alpha);
+            Gradient(Start,Top,Radius,H1,Left ? Clear : Core,Left ? Core : Clear);
+        };
+        Band(Y-19,38,.105f);
+        Band(Y-19.5,1,.52f);
+        Band(Y+18.5,1,.72f);
+    }
+    Text(Label,X,Y,19,Fade(White,Alpha),.5,Width-75);
+}
 void Dash::Overlay()
 {
-    if(G.NoteLife>0 && G.Ask==ERivAsk::Nothing)
+    if(G.NoteLife>0 && G.Ask==ERivAsk::Nothing && G.Page!=Page::Conflict)
     {
-        const double Y=G.Page==Page::Road ? 182 : 566;
-        const double Mid=G.Page==Page::Road ? 640 : G.Page==Page::Garage ? 926 : 772;
-        const double Row=G.Page==Page::Garage || G.Page==Page::Road ? Y : 462;
-        const float A=float(FMath::Min(1.,G.NoteLife*3.2));
-        Rect(Mid-218,Row-17,436,35,Fade(Ink,.87f*A));
-        Rect(Mid-218,Row-17,3,35,Fade(Accent,A));
-        Text(G.Note,Mid,Row,18,Fade(White,A),.5,406);
+        const double In=RivWay::Smooth((G.Clock-G.NoteStart)/.18);
+        const float A=float(In*RivWay::Smooth(G.NoteLife/.31));
+        double X=640,Y=578;
+        switch(G.Page)
+        {
+            case Page::Road: Y=666; break;
+            case Page::Garage: X=831; Y=550; break;
+            case Page::Map: Y=511; break;
+            case Page::Results: Y=531; break;
+            case Page::Cars: case Page::Personalise: case Page::Performance: case Page::Equipment:
+                X=779; Y=448; break;
+            case Page::Settings: X=834; Y=554; break;
+            case Page::Help: case Page::Records: case Page::Goals: Y=686; break;
+            default: break;
+        }
+        Message(G.Note,X,Y,523,In,A);
     }
     if(G.Ask!=ERivAsk::Nothing) Dialog();
     if(Player.bShowFPS)

@@ -649,22 +649,14 @@ void Dash::NoticeText()
     {
         if(S.lockOn<=.04 && S.escape<=.04 && S.arrest<=.04 && S.disabled<=.04 && S.DriftMetres()<.1)
         {
-            Gradient(441,220,199,43,Fade(Color::Black,0),Fade(Color::Black,.38f*A));
-            Gradient(640,220,199,43,Fade(Color::Black,.38f*A),Fade(Color::Black,0));
-            Text(RivText::Upper(Kinds[int(S.Kind())])+TEXT("   /   ")+Label,640,242,23,Fade(White,A),.5,389);
+            Message(RivText::Upper(Kinds[int(S.Kind())])+TEXT("   /   ")+Label,640,242,470,In,A);
         }
         return;
     }
     if(S.notice==Notice::Zone) Label+=RivText::Format(TEXT("    %d км/год"),S.value);
     else if(S.notice==Notice::Penalty) Label=RivText::Format(TEXT("Зіткнення   +%d с"),S.value);
-    const double Y=616+(1-In)*17;
-    const double W=277*In;
-    Gradient(640-W,Y-20,W,40,Fade(Color::Black,0),Fade(Color::Black,.41f*A));
-    Gradient(640,Y-20,W,40,Fade(Color::Black,.41f*A),Fade(Color::Black,0));
-    Gradient(640-W,Y+15,W,1,Fade(White,0),Fade(White,A*.48f));
-    Gradient(640,Y+15,W,1,Fade(White,A*.48f),Fade(White,0));
-    Text(Label,640,Y,19,Fade(White,A),.5,447);
-    if(S.notice==Notice::Gate) Badge(Check,640,Y+32,10,Fade(Mint,A));
+    Message(Label,640,611,498,In,A);
+    if(S.notice==Notice::Gate) Badge(Check,640,642,9,Fade(Mint,A));
 }
 void Dash::EventBriefing()
 {

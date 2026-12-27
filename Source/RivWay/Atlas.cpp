@@ -379,7 +379,7 @@ void Dash::Map()
         if(!View.atPlayer) Hot(View.pin,Focus.X-R,Focus.Y-R,R*2,R*2);
         Badge(View.atPlayer ? Arrow : EventSymbol(View.pin),Focus.X,Focus.Y,14-2*Wide,
             View.atPlayer ? White : PointColor(View.pin,P.police),View.atPlayer ? 90+Player.State.heading*180/RivWay::Pi : 0);
-        const auto Action=View.atPlayer || G.Solo ? RIV_TEXT("Назад") : View.pin>=RivWay::EventCount ? RIV_TEXT("Маршрут") : RIV_TEXT("Старт тут");
+        const auto Action=View.atPlayer || G.Solo ? RIV_TEXT("Назад") : View.RouteOnly() ? RIV_TEXT("Маршрут") : RIV_TEXT("Старт тут");
         if(Centred)
         {
             if(!View.atPlayer) MissionInfo(View.pin,Focus,Info);
@@ -411,7 +411,7 @@ void Dash::Map()
     Text(Types[View.filter],641,640,17,White,.5,198);
     Button(TEXT("End"),TEXT(""),764,640);
     if(!G.Solo && !View.atPlayer) Button(RIV_TEXT("Пробіл"),TEXT("GPS"),883,640);
-    Button(TEXT("Enter"),View.atPlayer || G.Solo ? RIV_TEXT("Назад") : View.pin>=RivWay::EventCount ? RIV_TEXT("Маршрут") : RIV_TEXT("Старт тут"),1161,640,true);
+    Button(TEXT("Enter"),View.atPlayer || G.Solo ? RIV_TEXT("Назад") : View.RouteOnly() ? RIV_TEXT("Маршрут") : RIV_TEXT("Старт тут"),1161,640,true);
     if(G.PageAge<.21) Fill(Fade(Ink,float(.65*(1-RivWay::Smooth(G.PageAge/.21)))));
 }
 }
