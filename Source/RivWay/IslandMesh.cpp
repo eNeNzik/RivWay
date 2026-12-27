@@ -30,13 +30,13 @@ FVector RoadVertex(RivWay::Point P,double Offset=0,bool Main=false)
     return {P.x,P.y,RivWay::Surface(P,Main)+Offset};
 }
 
-// Build the lining, stone end faces and mantle from identical portal sections.
-// Offsets follow the road joins, keeping the bore continuous through bends.
+// The lining follows the centreline. The ground above it samples the same
+// ridge as the terrain tiles and sinks into those tiles along both flanks.
 void TunnelSegment(TMap<uint32,FIslandSection>& Sections,const RivWay::Segment& S,
                    bool First,bool Last,int Index)
 {
     using namespace RivWay;
-    const int Slices=12;
+    constexpr int Slices=24;
     FVector A[Slices+1],B[Slices+1],RockA[Slices+1],RockB[Slices+1];
     auto Profile=[](Point P,Point Join,double Width,int I,FVector& Inner,FVector& Outer)
     {
@@ -44,11 +44,14 @@ void TunnelSegment(TMap<uint32,FIslandSection>& Sections,const RivWay::Segment& 
         const double Across=std::cos(T);
         const double Arch=std::sin(T);
         const Point Wall=P+Join*(Across*(Width+1.4));
-        const Point Cap=P+Join*(Across*65);
         const double Z=I==0 || I==Slices ? -3 : 3.9+5.6*Arch;
         Inner=RoadVertex(Wall,Z);
-        const double Noise=std::sin(Cap.x/26+Cap.y/35)*3+std::cos(Cap.y/48)*4;
-        Outer=RoadVertex(Cap,Arch*(39+Noise)-9);
+
+        const double U=1-2.*I/Slices;
+        const Point Cap=P+Join*(U*TunnelRadius(P));
+        const double Bed=FMath::Min(Ground(Cap),Elevation(Cap))-8;
+        const double Blend=Smooth((1-std::abs(U))*2.4);
+        Outer=FVector(Cap.x,Cap.y,FMath::Lerp(Bed,TunnelCrest(Cap),Blend));
     };
     for(int I=0;I<=Slices;++I)
     {
@@ -66,16 +69,30 @@ void TunnelSegment(TMap<uint32,FIslandSection>& Sections,const RivWay::Segment& 
         const bool Foot=I==0 || I==Slices-1;
         const uint32 Lining=Index%4==0 ? 0x464d52 : (Foot ? 0x878684 : 0x333a42);
         Panel(A[I],B[I],B[I+1],A[I+1],Lining);
-        Panel(RockA[I],RockA[I+1],RockB[I+1],RockB[I],Foot ? 0x616350 : 0x4b683d);
-        auto Mouth=[&](FVector* Wall,FVector* Rock)
+        const FVector Centre=(RockA[I]+RockA[I+1]+RockB[I+1]+RockB[I])*.25;
+        const auto Normal=((RockA[I+1]-RockA[I])^(RockB[I]-RockA[I])).GetSafeNormal();
+        const uint32 Soil=TerrainColor({Centre.X,Centre.Y},Centre.Z,Normal.Size2D());
+        Panel(RockA[I],RockA[I+1],RockB[I+1],RockB[I],Soil);
+        auto Mouth=[&](FVector* Wall,FVector* Rock,Point Outward)
         {
-            const FVector L=FMath::Lerp(Wall[I],Rock[I],.075);
-            const FVector R=FMath::Lerp(Wall[I+1],Rock[I+1],.075);
+            // Recess the face into the hillside. A concrete lip separates
+            // the arch from the sloping cut on either side of the entrance.
+            const FVector Forward(Outward.x,Outward.y,0);
+            const FVector L=Wall[I]+(Rock[I]-Wall[I]).GetSafeNormal()*1.2+Forward;
+            const FVector R=Wall[I+1]+(Rock[I+1]-Wall[I+1]).GetSafeNormal()*1.2+Forward;
             Panel(Wall[I],Wall[I+1],R,L,0xb4b0a6);
-            Panel(L,R,Rock[I+1],Rock[I],I%3==0 ? 0x726b5e : 0x615c51);
+            auto Bank=[&](FVector Lip,int Slice)
+            {
+                const double Side=FMath::Abs(2.*Slice/Slices-1);
+                const double Offset=Side*Side*(13+2*std::cos(Slice*3.2));
+                return FMath::Lerp(Lip,Rock[Slice],.55)+Forward*Offset;
+            };
+            const FVector Left=Bank(L,I),Right=Bank(R,I+1);
+            Panel(L,R,Right,Left,0x726d61);
+            Panel(Left,Right,Rock[I+1],Rock[I],Soil);
         };
-        if(First) Mouth(A,RockA);
-        if(Last) Mouth(B,RockB);
+        if(First) Mouth(A,RockA,S.dir*(-1));
+        if(Last) Mouth(B,RockB,S.dir);
     }
 }
 }

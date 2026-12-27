@@ -37,7 +37,7 @@ inline double Smooth(double x)
     return t*t*(3-2*t);
 }
 constexpr Point Lake=MapPosition(421,151);
-constexpr double LakeLevel=518, LakeRadius=92*Scale, LakeAspect=1.45;
+constexpr double LakeLevel=660, LakeRadius=92*Scale, LakeAspect=1.45;
 inline double LakeDistance(Point p)
 {
     const Point d=p-Lake;
@@ -52,21 +52,25 @@ inline double Elevation(Point p)
         const double u=(x-cx)/rx,v=(y-cy)/ry;
         return std::exp(-u*u-v*v);
     };
-    const double alpine=608*hill(312,259,308,262)+142*hill(428,245,172,236);
-    const double plateau=199*hill(826,213,285,230)+101*hill(1250,212,221,200);
+    const double alpine=728*hill(250,235,326,301)+212*hill(395,250,188,241);
+    const double plateau=285*hill(826,213,285,230)+154*hill(1250,212,221,200);
     const double rolling=14*std::sin(p.x/420+p.y/470)+9*std::sin(p.y/245-p.x/574)
         +4*std::sin(p.x/183-p.y/165);
     const double uplands=Smooth((700-y)/260);
     const double pass=hill(373,357,123,148)*(31*std::sin((x-300)/54+(y-390)/110)-42);
-    double z=alpine+plateau+pass+rolling*(.42+.58*uplands)+uplands*42
-        +45*hill(1085,527,210,117)+36*hill(575,533,175,94)-24*Smooth((y-733)/103);
+    const double westernSlope=Smooth((630-x)/80)*Smooth((y-310)/64)*Smooth((660-y)/65);
+    double z=alpine+plateau+pass+rolling*(.62+.44*uplands-.51*westernSlope)+uplands*74
+        +73*hill(1085,527,210,117)+98*hill(545,535,145,98)+32*hill(562,392,88,89)-19*Smooth((y-733)/103);
+    z+=47*hill(1342,635,106,91)+64*hill(834,479,122,100)
+        +87*hill(246,584,188,154)+41*hill(346,681,145,74)+49*hill(1156,327,122,62);
     // Level the water crossing and ease into the climbing lakeside roads.
     const double bank=.87*std::max(0.,LakeDistance(p)-LakeRadius-60);
     const double change=.146*bank*bank/(bank+220);
     const double delta=z-(LakeLevel+18);
     const double blend=std::pow(std::pow(std::abs(delta),6)+std::pow(change,6)+1,1./6);
     z=LakeLevel+18+delta*change/blend;
-    z-=5.05*hill(770,725,150,58);
+    // Preserve the level spawn in the suburb, then rise toward the foothills.
+    z-=10.61*hill(770,725,150,58);
     return z;
 }
 
@@ -112,6 +116,8 @@ struct Segment
         if(kind==RoadKind::Local && x>562 && x<588 && y>388 && y<409) return 1;
         if(kind==RoadKind::Main && x>942 && x<978 && y>416 && y<442) return 2;
         if(kind==RoadKind::Main && x>1180 && x<1220 && y>841 && y<875) return 3;
+        if(kind==RoadKind::Pass && x>468 && x<487 && y>242 && y<258) return 4;
+        if(kind==RoadKind::Main && x>479 && x<500 && y>272 && y<293) return 5;
         return 0;
     }
     Point project(Point p) const { return a+dir*Limit((p-a).dot(dir),0,length); }

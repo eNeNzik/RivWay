@@ -290,8 +290,12 @@ void APadCar::BeginPlay()
         if(Spot==TEXT("lake")) P=RivWay::MapPosition(421,191);
         if(Spot==TEXT("tunnel")) P=RivWay::MapPosition(563,405);
         if(Spot==TEXT("circle")) P=RivWay::MapPosition(952,389);
+        if(Spot==TEXT("lakecircle")) P=RivWay::MapPosition(504,256);
+        if(Spot==TEXT("farmfork")) P=RivWay::MapPosition(1365,612.8);
+        if(Spot==TEXT("passportal")) P=RivWay::MapPosition(491,254);
         State.Recover(RivWay::Nearest(P));
         if(Spot==TEXT("tunnel")) State.heading=(RivWay::MapPosition(588,395)-RivWay::Point{State.x,State.y}).heading();
+        if(Spot==TEXT("passportal")) State.heading=RivWay::Nearest(P).facing(RivWay::Pi);
         if(Spot==TEXT("lake")) State.heading=(RivWay::Lake-RivWay::Point{State.x,State.y}).heading();
         bHighView=FParse::Param(FCommandLine::Get(),TEXT("RivWayHigh"));
     }
@@ -453,8 +457,12 @@ void APadCar::Tick(float DeltaSeconds)
     {
         if(Hud->Flying())
         {
-            const FRotator Downhill(-32,34,0);
-            PC->GetViewTarget()->SetActorLocationAndRotation(GetActorLocation()-Downhill.Vector()*29500,Downhill);
+            FString ViewName;
+            FParse::Value(FCommandLine::Get(),TEXT("RivWayView="),ViewName);
+            const bool Overview=ViewName==TEXT("lakecircle") || ViewName==TEXT("farmfork");
+            const FRotator Downhill=Overview ? FRotator(-64,190,0) : FRotator(-32,34,0);
+            const double Range=Overview ? 66000. : 29500.;
+            PC->GetViewTarget()->SetActorLocationAndRotation(GetActorLocation()-Downhill.Vector()*Range,Downhill);
         }
         Hud->bMap=FParse::Param(FCommandLine::Get(),TEXT("RivWayMap"));
         Hud->bTuning=FParse::Param(FCommandLine::Get(),TEXT("RivWaySetup"));

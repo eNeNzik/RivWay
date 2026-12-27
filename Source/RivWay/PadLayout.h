@@ -150,6 +150,18 @@ template<class Emit> void BuildPad(Emit emit)
                 emit(Part{lamp.x,lamp.y,z+7.35,4.8,.48,.21,0xffe9aa,0,s.dir.heading()*180/Pi});
             }
         }
+        if(s.tunnel())
+        {
+            const double radius=TunnelRadius(s.a);
+            for(int side:{-1,1})
+            {
+                const double offset=radius*(.12+.41*random())*side;
+                const Point p=s.a+s.leftJoin*offset;
+                const double z=TunnelCrest(p);
+                if(random()<.42) outcrop(p,z,5+random()*8,desert?0x994f37:0x626b70);
+                else if(!desert) tree(p,z-.8,9+random()*12,true);
+            }
+        }
         for(int side:{-1,1})
         {
             const Point outward=s.dir.normal()*side;
@@ -263,13 +275,14 @@ template<class Emit> void BuildPad(Emit emit)
         emit(Part{lamp.x,lamp.y,z+7.54,.45,1.16,.08,0xffedba,0,yaw});
     }
 
-    // Planted islands and tall markers distinguish the three roundabouts.
-    for(Point centre:{MapPosition(671,138),MapPosition(975,389),MapPosition(956,610)})
+    // Leave the roadway and the sight lines between exits clear.
+    for(Point centre:{MapPosition(671,138),MapPosition(975,389),MapPosition(956,610),MapPosition(504,256)})
     {
+        const double radius=std::min(156.,Nearest(centre).distance-38);
         for(int i=0;i<65;i++)
         {
             const double a=random()*2*Pi;
-            const Point p=centre+Point{std::cos(a),std::sin(a)}*(random()*156);
+            const Point p=centre+Point{std::cos(a),std::sin(a)}*(random()*radius);
             tree(p,Ground(p),9+random()*15,true);
         }
     }

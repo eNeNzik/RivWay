@@ -150,7 +150,13 @@ void APadHud::DrawIsland()
         Heights.SetNumUninitialized(W*H);
         ParallelFor(H,[&](int Row) {
             for(int Col=0;Col<W;++Col)
-                Heights[Row*W+Col]=TerrainVertex(MapPosition(2*Col,2*Row));
+            {
+                const auto P=MapPosition(2*Col,2*Row);
+                const double Hill=TunnelRelief(P);
+                double Z=TerrainVertex(P);
+                if(Hill>0) Z=std::max(Z,Elevation(P)+Hill-2.3);
+                Heights[Row*W+Col]=Z;
+            }
         });
         TArray<FColor> Pixels;
         Pixels.SetNumUninitialized(W*H);

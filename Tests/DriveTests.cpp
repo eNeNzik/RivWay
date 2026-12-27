@@ -38,7 +38,9 @@ void TestRoutes()
 
 int main()
 {
-    double tunnels[4]{}, climbing=0, circles=0, bridges=0;
+    double tunnels[6]{}, climbing=0, circles=0, bridges=0;
+    int entrances=0;
+    const Point circle=MapPosition(504,256);
     std::setvbuf(stdout,nullptr,_IONBF,0);
     unsigned barriers=0, wheels=0, junctions=0;
     double km=0, bottom=10000, summit=0, grade=0;
@@ -53,7 +55,11 @@ int main()
         assert((s.b-s.a).length()>0);
         if(s.tunnel()) tunnels[s.tunnel()]+=s.length;
         if(s.kind==RoadKind::Pass) climbing+=std::abs(Elevation(s.b)-Elevation(s.a));
-        if(s.kind==RoadKind::Circle) circles+=s.length;
+        if(s.kind==RoadKind::Circle)
+        {
+            circles+=s.length;
+            if((s.a-circle).length()<155 && Nearest(s.a,s.route).distance<.01) ++entrances;
+        }
         if(s.bridge()) bridges+=s.length;
         if(s.route==1 && (s.a-junction).length()<.001)
         {
@@ -71,11 +77,27 @@ int main()
     }
 
     std::printf("PASS: %.0f m relief, maximum grade %.1f%%\n",summit-bottom,grade*100);
-    std::printf("PASS: pass elevation changes %.0f m, circles %.0f m, bridges %.0f m, tunnels %.0f %.0f %.0f m\n",
-        climbing,circles,bridges,tunnels[1],tunnels[2],tunnels[3]);
-    assert(km>205 && junctions>=90 && summit-bottom>600 && grade<.23);
+    std::printf("PASS: pass elevation changes %.0f m, circles %.0f m, bridges %.0f m, tunnels %.0f %.0f %.0f %.0f %.0f m\n",
+        climbing,circles,bridges,tunnels[1],tunnels[2],tunnels[3],tunnels[4],tunnels[5]);
+    assert(km>205 && junctions>=90 && summit-bottom>850 && grade<.23);
     assert(climbing>470 && circles>4200 && bridges>4800);
-    for(int i=1;i<=3;++i) assert(tunnels[i]>220);
+    assert(entrances==5 && Nearest(circle).distance>125);
+    const auto farm=Nearest(MapPosition(1365,612.8));
+    assert(farm.main() && farm.halfWidth>=HighwayHalf);
+    assert(Nearest(farm.centre,farm.segment->route).distance>100);
+    assert(TunnelHills().size()==5);
+    for(int i=1;i<=5;++i) assert(tunnels[i]>200);
+    for(const auto& hill:TunnelHills())
+    {
+        const auto mid=(hill.entrance+hill.exit)*.5;
+        assert(TunnelRelief(mid)>80);
+        const auto axis=hill.exit-hill.entrance;
+        for(double side:{-1.,1.})
+        {
+            const auto slope=mid+axis.normal()*(side*125/axis.length());
+            assert(Ground(slope)>Elevation(slope)+10);
+        }
+    }
     for(auto p:Overpasses)
     {
         const auto deck=DrivingRoad(p,true), under=DrivingRoad(p,false);

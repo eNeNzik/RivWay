@@ -4,6 +4,67 @@
 namespace RivWay
 {
 constexpr double Grid=32;
+
+// Each hill is centred between the actual portals. Its longer axis runs
+// across the road, so the ridge continues well beyond both sides of the bore.
+struct TunnelHill
+{
+    Point entrance,exit;
+    double relief(Point p) const
+    {
+        const Point offset=p-(entrance+exit)*.5;
+        if(offset.dot(offset)>440*440) return 0;
+        const Point axis=exit-entrance;
+        const double length=axis.length();
+        const double cross=offset.dot(axis.normal())/length;
+        const double along=offset.dot(axis)/length;
+        const double lateral=cross+28*std::sin(p.y/112)+18*std::cos(p.x/73);
+        const double longitudinal=along+cross*.21+14*std::sin(cross/41)+9*std::sin(p.x/23+p.y/37);
+        const double crest=Smooth(1-std::abs(longitudinal)/(.5*length+98));
+        const double flank=Smooth(1-std::abs(lateral)/315);
+        const double rock=12*std::sin(p.x/38+p.y/61)+9*std::cos(p.y/24-p.x/47)
+            +5*std::cos(p.x/13-p.y/15)+3*std::sin(p.x/6+p.y/9);
+        return (117+rock)*crest*flank;
+    }
+};
+
+inline const std::vector<TunnelHill>& TunnelHills()
+{
+    static const auto hills=[] {
+        std::vector<TunnelHill> result;
+        int previous=0;
+        for(const auto& s:Roads())
+        {
+            const int bore=s.tunnel();
+            if(bore && bore!=previous) result.push_back({s.a,s.b});
+            if(bore) result.back().exit=s.b;
+            previous=bore;
+        }
+        return result;
+    }();
+    return hills;
+}
+
+inline double TunnelRelief(Point p)
+{
+    double height=0;
+    for(const auto& hill:TunnelHills()) height=std::max(height,hill.relief(p));
+    return height;
+}
+
+inline double TunnelRadius(Point p)
+{
+    double endDistance=1000;
+    for(const auto& hill:TunnelHills())
+        endDistance=std::min({endDistance,(p-hill.entrance).length(),(p-hill.exit).length()});
+    return 46+93*Smooth(endDistance/85);
+}
+
+inline double TunnelCrest(Point p)
+{
+    return Elevation(p)-2.3+std::max(19.,TunnelRelief(p));
+}
+
 constexpr Point River[]={{596,396},{563,416},{559,461},{541,482},{524,507},{466,510},{437,517},
     {450,545},{441,561},{417,561},{350,550},{316,557},{279,580},{286,594},{312,608},
     {314,619},{286,644},{293,660},{320,665},{398,652},{421,663},{426,677},{401,713},
@@ -43,10 +104,13 @@ inline double TerrainVertex(Point p)
     const double divide=crest(y-437-19*std::sin(x/63),66);
     const double spur=crest(x-550-24*std::sin(y/46),61);
     const double bluff=crest(x-982-27*std::sin(y/70),55);
-    const double rolling=12+7*stone+forest*(38+46*ridge)+canyon*(63+172*crags)
-        +mountain*(64+358*ridge+93*crags);
+    const double spines=crest(x-308+63*std::sin(y/54)+14*std::sin(y/19),127)
+        +.6*crest(y-352+46*std::cos(x/60),84);
+    const double desert=Smooth((x-938)/142)*Smooth((468-y)/120);
+    const double rolling=22+12*stone+forest*(64+92*ridge)+canyon*(88+247*crags)
+        +desert*(18+56*ridge)+mountain*(92+445*ridge+137*crags+244*spines);
     const double base=Elevation(p);
-    const double relief=rolling+divide*(185+56*std::sin(x/51))+spur*214+bluff*156
+    const double relief=rolling+divide*(215+66*std::sin(x/51))+spur*266+bluff*192
         +crest(y-736-23*std::cos(x/91),49)*89;
     // Keep the road corridor clear even along the diagonals of coarse triangles.
     const double cut=Smooth((hit.distance-59)/(mountain>.45 ? 163 : 248));
@@ -67,6 +131,10 @@ inline double TerrainVertex(Point p)
     }
     const double river=RiverDistance(p);
     if(river<146) z-=(z-base+32)*Smooth((146-river)/99);
+    // The portal mesh fills the centre. Keep the coarse grid below the
+    // open lanes, even when a second road passes near the hillside.
+    const double hill=TunnelRelief(p);
+    if(hill>0) z=std::max(z,base-2.3+hill*Smooth((hit.distance-59)/53));
     if(outside>12) z+=(SeaLevel-20-z)*Smooth((outside-12)/52);
     return z;
 }
@@ -89,7 +157,7 @@ inline unsigned TerrainColor(Point p,double z,double slope)
     if(slope>.81) return x>510 && x<983 && y<435 ? 0x8e4631 : 0x596268;
     if(x<502+24*std::cos(y/60)+5*variation && y<482+18*std::sin(x/65))
     {
-        if(z>735+variation*37 && slope<.69) return 0xe2eced;
+        if(z>1080+variation*55 && slope<.69) return 0xe2eced;
         return z>575 ? 0x768492 : 0x3f6052;
     }
     if(y<416-31*std::cos(x/94) && x>488)
