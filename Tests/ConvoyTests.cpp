@@ -148,6 +148,53 @@ static void PeerCollision()
     }
     std::puts("Peer contact PASS: health, crash camera state and no friendly SP");
 }
+static void GuestWreck()
+{
+    RoadSession host,local;
+    Car a,b;
+    host.Begin(0,a);
+    host.unbanked=4321;
+    Convoy owner(75,true),peer(75,false);
+    assert(owner.ReadKeys(peer.SendKeys(local,b,{})));
+    owner.HostStep(host,a,0,true);
+    owner.support.health=0;
+    owner.support.crash.remaining=2;
+    owner.pair.other.speed=0;
+    const auto wreck=owner.pair.other;
+    auto step=[&](bool reset)
+    {
+        Input keys;
+        keys.gas=1; keys.pedal=1; keys.first=true; keys.reset=reset;
+        peer.GuestStep(local,b,keys,1./60);
+        assert(owner.ReadKeys(peer.SendKeys(local,b,keys)));
+        owner.HostStep(host,a,1./60,false);
+        assert(peer.ReadWorld(owner.SendWorld(host,a,false)));
+    };
+    step(true);
+    for(int n=0;n<200;++n) step(false);
+    assert(!local.crash.Active() && local.health==0 && owner.support.health==0);
+    assert(owner.pair.other.x==wreck.x && owner.pair.other.y==wreck.y && !owner.pair.other.speed);
+    assert(host.unbanked==4321 && host.phase==Phase::Drive);
+    step(true);
+    step(false);
+    assert(local.health>0 && owner.support.health>0 && host.unbanked==4321);
+
+    // The guest sees the wheels turn through a heading wrap, without
+    // interpreting the wrap as a 360-degree steering input.
+    Motorist bot;
+    bot.active=true; bot.model=1; bot.role=Role::Racer;
+    bot.body.heading=Pi-.003;
+    TrafficPose frame=TrafficPose::Pack(bot);
+    frame.speed=14;
+    frame.heading=float(-Pi+.003);
+    frame.Apply(bot,.02,true);
+    assert(bot.body.steer>0 && bot.body.steer<.05);
+    frame.x=600;
+    frame.Apply(bot,.02,true);
+    assert(bot.body.steer==0);
+    std::puts("Guest PASS: wreck lock, explicit rejoin, host SP preserved and interpolated steering");
+}
+
 static void AnalogDrive()
 {
     const auto start=MapPosition(421,191);
@@ -212,6 +259,7 @@ int main()
 {
     AnalogDrive();
     PeerCollision();
+    GuestWreck();
     Interpolation();
     Car fast; fast.speed=122.5;
     assert(Pose::Pack(fast).Valid());

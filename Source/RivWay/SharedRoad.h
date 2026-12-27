@@ -74,7 +74,18 @@ struct TrafficPose
     }
     void Apply(Motorist& b,double dt,bool snap) const
     {
-        const double a=(snap || !b.active || std::hypot(x-b.body.x,y-b.body.y)>15) ? 1. : 1-std::exp(-24*dt);
+        const bool newCar=!b.active || b.model!=model || std::hypot(x-b.body.x,y-b.body.y)>15;
+        const double a=(snap || newCar) ? 1. : 1-std::exp(-24*dt);
+        // Derive front wheel lock from the interpolated arc, without adding
+        // a second stream of steering data to every network frame.
+        if(newCar) b.body.steer=0;
+        else if(dt>0)
+        {
+            const double yaw=std::remainder(heading-b.body.heading,2*Pi)*a;
+            const double axle=model<CarCount ? Fleet[model].wheelbase : 2.7;
+            const double steer=std::atan(axle*yaw/(std::max(1.,double(speed))*dt));
+            b.body.steer+=(Limit(steer,-.64,.64)-b.body.steer)*(1-std::exp(-15*dt));
+        }
         b.body.x+=(x-b.body.x)*a; b.body.y+=(y-b.body.y)*a;
         b.body.heading=std::remainder(b.body.heading+std::remainder(heading-b.body.heading,2*Pi)*a,2*Pi);
         b.body.speed=speed; b.body.mainRoad=(flags&16)!=0;
@@ -231,7 +242,7 @@ struct Convoy
     bool ReadKeys(const Commands& in)
     {
         const bool initial=pair.received==0;
-        if(!pair.host || !in.style.Valid() || in.boost>1 || !pair.Read(in.link)) return false;
+        if(!pair.host || !in.style.Valid() || in.boost>1 || !pair.Read(in.link,false)) return false;
         // The visitor's car is fixed for the visit, including all upgrades.
         if(initial)
         {
@@ -311,16 +322,19 @@ struct Convoy
         time+=dt;
         pair.silence+=dt;
         const bool change=s.event!=lastEvent || s.clock<lastClock || first;
-        if(change || pair.remote.reset)
+        const bool reset=pair.remote.reset && !support.crash.Active();
+        pair.remote.reset=false;
+        if(change || reset)
         {
             pair.other=Behind(s,host);
-            if(change)
+            if(change || support.health<=0)
             {
-                support.crash={}; support.serviceDelay=0;
+                support.crash={};
+                if(!change) support.crash.immunity=2.4;
+                support.serviceDelay=0;
                 support.Refill();
                 support.pulse=support.turbo=support.shield=support.jammer=support.impact=support.noticeTime=0;
             }
-            pair.remote.reset=false;
         }
         first=false; lastEvent=s.event; lastClock=s.clock;
         support.profile.police=s.profile.police;
@@ -336,13 +350,20 @@ struct Convoy
         {
             requests[0]=requests[1]=false;
             support.crash.remaining=std::max(0.,support.crash.remaining-dt);
-            if(!support.crash.Active())
+            if(!support.crash.Active() && support.health>0)
             {
                 visitor=Behind(s,host);
                 visitor.speed=s.phase==Phase::Running ? 18. : 0.;
                 support.crash.immunity=2.4;
-                if(support.health<=0) support.health=.32*support.profile.Specs().armour;
             }
+            return;
+        }
+        // Only the host earns this run's SP. A wrecked guest must explicitly
+        // rejoin and cannot drive, repair or use gadgets while knocked out.
+        if(support.health<=0)
+        {
+            requests[0]=requests[1]=false;
+            support.boosting=false;
             return;
         }
         support.crash.immunity=std::max(0.,support.crash.immunity-dt);

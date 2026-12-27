@@ -347,9 +347,8 @@ void Dash::Markers()
         }
         if(Player.Lobby->Waiting() || (G.Solo && S.phase==RivWay::Phase::Results))
         {
-            Rect(430,161,420,37,Glass);
-            Text(Player.Lobby->Other() ? RIV_TEXT("Чекаємо на господаря   /   L   соло") :
-                RIV_TEXT("Приєднання…   /   L   вийти"),640,180,18,White,.5);
+            Message(Player.Lobby->Other() ? RIV_TEXT("Чекаємо на господаря   /   L   соло") :
+                RIV_TEXT("Приєднання…   /   L   вийти"),640,180,480,1,1);
         }
     }
     for(int I=RivWay::CivilCount;I<RivWay::BotCount;++I)
@@ -659,6 +658,11 @@ void Dash::Warnings()
 }
 void Dash::NoticeText()
 {
+    if(G.Solo && S.health<=0 && !S.crash.Active() && S.phase!=RivWay::Phase::Results)
+    {
+        Message(RIV_TEXT("Авто розбито   /   R або Y   повернутися до друга"),640,611,562,1,1);
+        return;
+    }
     if(S.noticeTime<=0 || S.notice==Notice::None || (S.notice==Notice::EmpWarning && S.lockOn>0)) return;
     const double In=RivWay::Smooth(G.Dials.noticeAge/.146);
     const float A=float(In*RivWay::Smooth(S.noticeTime/.285));

@@ -82,15 +82,18 @@ struct Pair
         else { p.gas=keys.gas; p.turn=keys.turn; p.brake=keys.brake; p.resets=resets; p.axis=float(keys.axis); }
         return p;
     }
-    bool Read(const Packet& p)
+    bool Read(const Packet& p,bool resetImmediately=true)
     {
         if (!lobby || p.lobby!=lobby || p.signature!=version || p.sequence<=received || p.role!=unsigned(!host)) return false;
         if (host)
         {
             if (p.gas < -1 || p.gas>1 || p.turn < -1 || p.turn>1 || p.brake>1 || !(std::abs(p.axis)<=1)) return false;
-            remote={p.gas,p.turn,bool(p.brake),false};
+            // Convoy validates the request against the crash state on its
+            // next tick. Retain a button edge across a burst of input packets.
+            const bool reset=(!resetImmediately && remote.reset) || resets!=p.resets;
+            remote={p.gas,p.turn,bool(p.brake),reset};
             remote.axis=p.axis;
-            if (resets!=p.resets) { other.ResetToRoad(); remote.reset=true; }
+            if (reset && resetImmediately) other.ResetToRoad();
             resets=p.resets;
         }
         else
