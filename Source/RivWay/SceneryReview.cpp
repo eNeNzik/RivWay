@@ -93,6 +93,61 @@ void FRivGame::InspectScenery(APadCar& Car)
         ShotTarget=FVector(0,0,150000)+D.Target;
         ShotFov=D.Fov;
     }
+    else if(Gallery==TEXT("Street"))
+    {
+        using enum Prefab;
+        struct Detail { Prefab Model; FVector Eye,Look; double Lens; int Skip=0; };
+        const Detail Shots[]={
+            {GantryEast,{-41,-8,2.35},{0,-12.63,7.2},61},
+            {GantryWest,{-23,-10.5,3.85},{0,-13.91,7.1},82},
+            {HighLamp,{-32,-5,2.1},{35,0,6},71,6},
+            {BendPanel,{-13,-3,1.79},{16,-4,2.03},62,16},
+            {CautionSlippery,{-6,-1.21,1.71},{0,0,1.98},43,5},
+            {CautionAnimals,{-5,-1.35,1.37},{0,0,1.98},46,6},
+            {CautionLeft,{-7,-2.04,1.88},{0,0,1.87},47,27},
+            {CautionRockfall,{-6,-1.61,1.93},{0,0,1.72},45,1},
+            {SignStop,{-6,-1.61,1.45},{0,0,1.86},43},
+            {SignYield,{-12,-3.21,1.86},{9,-1.4,2.08},51,3},
+            {Limit80,{-10,-4.2,1.78},{2,-1,1.95},47,27},
+            {GuideCape,{-8,-2.73,1.83},{0,-.3,2.4},46},
+            {GuideCanyon,{-11,-3.4,2.13},{4,-1.8,2.38},56},
+            {GuideLake,{-9,-4.74,1.38},{0,-.04,2.51},53},
+            {GuideTown,{-12,-5.53,1.78},{0,-2,1.7},53},
+            {BoardPolice,{-8,-2.48,1.758},{2,-1,2.1},48,3},
+            {BoardFuel,{-9,-4.13,1.85},{3,-2.62,2.16},53,16},
+            {BoardDepot,{-6,-1.2,1.98},{0,0,2.14},43,17},
+            {BusShelter,{-6,-8.58,2.514},{0,-.137,1.69},54,3},
+            {StreetLamp,{-15,-6.71,1.68},{4,-3.5,4.38},61,19},
+            {FootLamp,{-11,-3.26,1.767},{0,-2,2.54},58,9},
+            {WindCone,{-10,-3.423,1.939},{1,-.51,3.6},73,3},
+            {LinePole,{-16,-8.482,2.92},{34,-3.6,6.46},65,44},
+            {LinePole,{-6,-3.27,8.5},{0,0,8.9},56,159},
+            {Hotline,{-7,-2.429,2.18},{1,-.16,1.42},47,21},
+            {CrashDrum,{-5.46,-3.41,1.47},{.165,-.739,.926},51,11},
+            {ConeCluster,{-5,-5.21,2.49},{0,-.33,1.068},48,9}
+        };
+        if(Step>=int(std::size(Shots))) { End(); return; }
+        const auto& D=Shots[Step];
+        if(!Frame) { Launch(Car,0); Run.bots={}; }
+        int Skip=D.Skip;
+        const Placement* Find=nullptr;
+        for(const auto& P:Street::Components())
+        {
+            if(P.model!=D.Model) continue;
+            Find=&P;
+            if(--Skip<0) break;
+        }
+        if(!Find)
+        {
+            UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | missing %hs"),Prefabs[int(D.Model)].name);
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+        const auto& P=*Find;
+        const bool Main=P.height-Surface(P.position,false)>.5*DeckRise(P.position);
+        Label=FString::Printf(TEXT("Road%02d_%hs"),Step,Prefabs[int(P.model)].name);
+        View(P.position,{std::cos(P.heading),std::sin(P.heading)},Main,D.Eye,D.Look,D.Lens);
+    }
     else if(Gallery==TEXT("Passages"))
     {
         if(!Frame) { Launch(Car,0); Run.bots={}; }

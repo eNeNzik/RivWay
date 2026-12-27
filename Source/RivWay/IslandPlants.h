@@ -1,5 +1,6 @@
 #pragma once
 #include "IslandShore.h"
+#include "RoadFurniture.h"
 
 namespace RivWay
 {
@@ -211,7 +212,8 @@ template<class Emit> void Bank(const Segment& s,int side,Scatter& r,double densi
         const double yaw=r.noise()*2*Pi;
         const double size=r.between(.773,1.257);
         const double wide=bush ? size*.95 : size*1.118;
-        emit(Placement{type,p,z,yaw,vergeGrade,wide,wide,size});
+        if(Street::CanPlant(s,p,bush ? 1.49*wide : .27))
+            emit(Placement{type,p,z,yaw,vergeGrade,wide,wide,size});
     }
     if(sea) return;
     const double face=s.kind==RoadKind::Pass ? PassFace(centre) : 0.;

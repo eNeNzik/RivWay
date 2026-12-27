@@ -120,6 +120,34 @@ def masonry():
                            440,Micro=micro,P=finishmap))
     finish()
 
+def enamel_sign():
+    material('EnamelSign')
+    vertex = node('VertexColor',-1570,-910)
+    coords = uv(0,-384)
+    properties = uv(1,-240)
+    intensity = uv(2,145)
+    orm = sample('Grain_ORM',coords,-604)
+    normal = sample('Grain_N',coords,410)
+    tint = custom('Silkscreen pigment',"""
+        return pow(saturate(Pigment),2.2)*(.91+Maps.b*.16);
+    """,-780,Pigment=vertex,Maps=orm)
+    output('BASE_COLOR',tint)
+    output('METALLIC',custom('Metal backing','return P.y;',-530,1,P=properties))
+    output('ROUGHNESS',custom('Beaded paint','return clamp(P.x+.22*(MapIn.g-.63),.19,.81);',
+                              -370,1,P=properties,MapIn=orm))
+    output('AMBIENT_OCCLUSION',custom('Porosity','return saturate(MapIn.r*AO.y);',
+                                      -165,1,MapIn=orm,AO=intensity))
+    output('EMISSIVE_COLOR',custom('Directional retroreflection',"""
+        float incidence=pow(saturate(dot(EyeVec,Nrm)),2.6);
+        float fromCar=1.-smoothstep(4700.,16000.,length(Camera-Position));
+        return Tint*ReturnPower.x*(.26+2.19*incidence*fromCar);
+    """,97,Tint=tint,ReturnPower=intensity,EyeVec=node('CameraVectorWS',-1140,209),
+               Nrm=node('PixelNormalWS',-1140,319),Camera=node('CameraPositionWS',-1140,457),
+               Position=node('WorldPosition',-1140,591)))
+    output('NORMAL',custom('Spherical glass grit','return normalize(float3(Micro.xy*.145,1.));',
+                           552,Micro=normal))
+    finish()
+
 def pavement(name,map_name,tile):
     material(name,instanced=True,two_sided=True)
     world = node('WorldPosition',-1900,-1160)
@@ -608,6 +636,8 @@ def waterways():
     """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection,P=world,O=point,N=plane))
     finish()
 
+if 'Signs' in TASK:
+    enamel_sign()
 if 'Erosion' in TASK:
     import_textures([SOURCE/'T_Erosion_N.png',SOURCE/'T_Erosion_ORM.png'])
 if 'Clouds' in TASK:

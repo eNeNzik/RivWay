@@ -96,10 +96,8 @@ template<class Emit> void BuildPad(Emit emit)
         part.barrier=solid;
         emit(part);
     };
-    int index=0;
     for(const auto& s:Roads())
     {
-        ++index;
         const Point centre=(s.a+s.b)*.5;
         const bool coast=s.route==0;
         const auto [x,y]=Plan(centre);
@@ -147,16 +145,6 @@ template<class Emit> void BuildPad(Emit emit)
                     beam(a,b,-2.78,.85,.38,0x345263);
                     beam(a,b,.52,.65,1.14,0xedeae1,true);
                     beam(a,b,1.14,.64,.13,0xffb638);
-                    if(index%4==0 && length>7 && junction>26)
-                    {
-                        const Point mast=(a+b)*.5;
-                        const double z=Surface(mast,upper);
-                        const Point lamp=mast-outward*3;
-                        emit(Part{mast.x,mast.y,z+5,.22,.22,10,dark,1});
-                        emit(Part{mast.x-outward.x*1.5,mast.y-outward.y*1.5,z+10,
-                            .22,3.2,.2,dark,0,angle});
-                        emit(Part{lamp.x,lamp.y,z+9.8,1.6,.64,.28,0xffe6a3,0,angle});
-                    }
                     return;
                 }
                 if(sea)
@@ -194,18 +182,6 @@ template<class Emit> void BuildPad(Emit emit)
                 }
                 continue;
             }
-            if(sea || junction<24 || s.bridge() || s.tunnel() || DeckRise(centre)>1) continue;
-            // Chevron boards on tight bends, set beyond the collision rail.
-            const double bend=(s.rightJoin-s.leftJoin).dot(s.dir);
-            if(index%3==0 && bend*side>.021)
-            {
-                const Point p=centre+outward*(.5*(s.startWidth+s.endWidth)+.9);
-                const double yaw=s.dir.heading()*180/Pi,z=Surface(p,upper);
-                emit(Part{p.x,p.y,z+.9,.11,.11,2.1,dark});
-                emit(Part{p.x,p.y,z+1.94,.13,1.32,1.25,0x202932,0,yaw});
-                for(int sign:{-1,1})
-                    emit(Part{p.x,p.y,z+1.94+sign*.22,.16,.73,.22,0xffcd37,0,yaw,0,-sign*side*39.});
-            }
         }
     }
 
@@ -224,16 +200,21 @@ template<class Emit> void BuildPad(Emit emit)
             if(i<10)
             {
                 const auto b=bay.Fence(x+step);
-                beam(a,b,.48,.42,.78,dark,true);
-                beam(a,b,.86,.45,.09,steel);
+                // Leave the last 1.65 m for the impact barrels. They share
+                // the rounded contact edge of the service road divider.
+                const auto c=i==0 ? bay.Fence(x+1.65) : a;
+                const auto end=i==9 ? bay.Fence(x+step-1.65) : b;
+                beam(c,end,.48,.42,.78,dark,true);
+                beam(c,end,.86,.45,.09,steel);
                 for(int sign:{-1,1})
                 {
                     const auto d=right*(sign*.224);
-                    beam(a+d,b+d,.63,.025,.105,i%2 ? white : 0xffaa36);
+                    beam(c+d,end+d,.63,.025,.105,i%2 ? white : 0xffaa36);
                     const auto line=right*(sign*.9);
                     beam(a+line,b+line,.05,.2,.022,white);
                 }
             }
+            if(i==0 || i==10) continue;
             const double z=Surface(a,upper);
             emit(Part{a.x,a.y,z+.52,.28,.5,1.05,steel,0,yaw});
             emit(Part{a.x,a.y,z+1.04,.3,.51,.12,0xffad28,0,yaw});
@@ -252,51 +233,6 @@ template<class Emit> void BuildPad(Emit emit)
             }
         }
     }
-
-    // Cantilevered lane signs above the two motorway forks. The blue
-    // arrow stays on the viaduct, the green one turns onto the loop.
-    for(double direction:{-1.,1.})
-    {
-        const Point post=CityHub+Point{46,SharedDeckHalf}*direction;
-        const double z=Surface(post,true);
-        emit(Part{post.x,post.y,z+4.8,.37,.37,9.6,dark,1});
-        emit(Part{post.x,post.y-12*direction,z+9.35,.36,24.6,.42,steel});
-        for(int lane=0;lane<3;++lane)
-        {
-            const bool turn=lane==0;
-            const double y=post.y-direction*(lane+.5)*SharedDeckHalf/3;
-            emit(Part{post.x,y,z+8.1,.25,5.25,2.95,white});
-            const double front=post.x-.15*direction;
-            emit(Part{front,y,z+8.1,.09,5.04,2.76,turn?0x06734du:0x195499u});
-            auto stroke=[&](Point a,Point b) {
-                emit(Part{front-.065*direction,y+direction*(a.x+b.x)*.5,z+8.1+(a.y+b.y)*.5,
-                    .07,.26,(b-a).length()+.13,white,0,0,0,direction*std::atan2(b.x-a.x,b.y-a.y)*180/Pi});
-            };
-            const Point tip=turn?Point{.92,.84}:Point{0,.94};
-            stroke({turn?-.92:0.,-.91},tip);
-            stroke(tip,turn?Point{-.24,.84}:Point{-.76,.15});
-            stroke(tip,turn?Point{.92,-.32}:Point{.76,.15});
-        }
-    }
-    // Roadside lamps around the village and the lighthouse approach.
-    for(const auto& s:Roads())
-    {
-        const bool village=s.route==6;
-        const bool harbour=s.route==0 && std::abs(s.a.x)<640 && s.a.y>-280;
-        if(!village && !harbour) continue;
-        if(std::floor(s.a.x/68)==std::floor(s.b.x/68)) continue;
-        const Point n=s.dir.normal(),p=s.a-n*(s.startWidth+1.8);
-        if(Nearest(p).distance<s.startWidth+1.) continue;
-        const double yaw=s.dir.heading()*180/Pi,z=Elevation(s.a);
-        emit(Part{p.x,p.y,z+3,.19,.19,8.5,dark,1});
-        emit(Part{p.x,p.y,z+.5,.36,.36,2.9,steel,1});
-        emit(Part{p.x+n.x,p.y+n.y,z+7.45,.17,2.25,.15,dark,0,yaw,0,-14});
-        const Point lamp=p+n*2.35;
-        emit(Part{lamp.x,lamp.y,z+7.68,.55,1.28,.22,dark,0,yaw});
-        emit(Part{lamp.x,lamp.y,z+7.54,.45,1.16,.08,0xffedba,0,yaw});
-    }
-
-
 }
 template<class Emit> void BuildCar(Emit emit)
 {

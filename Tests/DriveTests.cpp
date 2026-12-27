@@ -109,7 +109,7 @@ int main()
     int entrances=0;
     const Point circle=MapPosition(504,256);
     std::setvbuf(stdout,nullptr,_IONBF,0);
-    unsigned barriers=0, wheels=0, junctions=0, lamps=0;
+    unsigned barriers=0, wheels=0, junctions=0;
     double km=0, bottom=10000, summit=0, grade=0;
     const auto junction=MapPosition(502,473);
     Point closedSide{};
@@ -212,16 +212,6 @@ int main()
     double gap=1e6;
     BuildPad([&](Part p){
         assert(p.length>0 && p.width>0 && p.height>0);
-        const Point centre{p.x,p.y};
-        if(p.kind==1 && p.height==10 && (centre-CityHub).length()<620)
-        {
-            const double foot=p.z-p.height*.5;
-            const bool upper=foot-Surface(centre,false)>DeckRise(centre)*.5;
-            const auto lane=DrivingRoad(centre,upper);
-            assert(std::abs(lane.distance-lane.halfWidth)<.4);
-            assert(std::abs(foot-Surface(centre,lane.main()))<.1);
-            ++lamps;
-        }
         if(!p.barrier) return;
         ++barriers;
         const Point axis{std::cos(p.yaw*Pi/180),std::sin(p.yaw*Pi/180)};
@@ -253,7 +243,7 @@ int main()
             wheels |= 1u<<p.hub;
         }
     });
-    assert(barriers>Roads().size() && wheels==15 && gap<.1 && lamps>100);
+    assert(barriers>Roads().size() && wheels==15 && gap<.1);
     std::printf("PASS: %.2f km, %u barriers clear of intersections, 4 wheels\n",km,barriers);
     assert(Ground(Lake)<LakeLevel-10);
     const auto lakeDeck=MapPosition(421,191);
