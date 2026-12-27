@@ -3,6 +3,42 @@
 #include <cstdio>
 
 using namespace RivWay;
+
+// Use the actual pedals and steering from the start of the slip road to
+// the merge. A trigger-only test would miss a blocked entrance or exit.
+static void DriveThrough(const RoadStop& stop,int side,int hz)
+{
+    const auto& bay=*stop.bay;
+    Car car;
+    stop.lane.Ahead(-side*118).Place(car,2.4);
+    if(side<0) car.heading=std::remainder(car.heading+Pi,2*Pi);
+    car.speed=15;
+    RoadSession session;
+    session.Begin(0,car,true);
+    for(auto& b:session.bots) { b.active=false; b.retired=40; }
+    const auto tune=session.profile.Specs().tune;
+    session.health=50; session.nitro=0; session.ammo={0,0};
+    bool serviced=false;
+    for(int j=0;j<24*hz;++j)
+    {
+        const Point p{car.x,car.y};
+        const double s=side*bay.Along(p);
+        if(s>112)
+        {
+            assert(serviced && std::abs((p-stop.lane.Ahead(side*s).Centre()).dot(bay.forward.normal()))<bay.edge);
+            return;
+        }
+        const double ahead=s+12;
+        const double offset=2.4+(bay.edge+3.6)*Smooth((105-std::abs(ahead))/70);
+        const Point goal=stop.lane.Ahead(side*ahead).At(offset);
+        const double error=std::remainder((goal-p).heading()-car.Course(),2*Pi);
+        session.Drive(car,1./hz,car.speed<15.,Limit(3.7*error,-1.,1.),false,false,tune);
+        assert(!car.contact && !session.crash.Active());
+        serviced|=session.health>100 && session.ammo[0]>0 && session.nitro>0 && std::abs(s)<9;
+    }
+    assert(false && "did not merge back onto the main road");
+}
+
 int main()
 {
     Car c;
@@ -31,6 +67,7 @@ int main()
             assert(!l.Road().bridge() && (p-stop.Centre()).length()>12);
             for(int sign:{-1,1})
             {
+                for(int hz:{30,60,120}) DriveThrough(stop,sign,hz);
                 // Both directions, full width of the through lanes. Passing on
                 // the main road must never confer a repair through the fence.
                 for(double side:{-5.,0.,5.,bay.edge-1.5})
@@ -118,5 +155,5 @@ int main()
     assert(DeckRise(deck.Centre())>4);
     c.mainRoad=!c.mainRoad;
     assert(!PassedPoint(deck.Centre()-deck.Dir()*2,c,deck,14));
-    std::printf("Roadside PASS: %d garages, %d fixed stations, %d starts in both directions, swept radius, bridge, cooldown\n",garages,service,starts);
+    std::printf("Roadside PASS: %d garages, %d fixed stations, 264 controlled passes, %d starts in both directions, swept radius, bridge, cooldown\n",garages,service,starts);
 }
