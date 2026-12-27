@@ -155,15 +155,44 @@ inline double TerrainVertex(Point p)
     return z;
 }
 
-// Match the diagonal used by the ground mesh so trunks and buildings sit on it.
-inline double Ground(Point p)
+// Share the sampled elevation grid between landscape tiles and all their
+// sockets. The one-sample overlap is used to blend normals across tile edges.
+inline double TerrainSample(int x,int y)
 {
-    const Point a{std::floor(p.x/Grid)*Grid,std::floor(p.y/Grid)*Grid};
-    const Point t=(p-a)*(1/Grid);
-    const double z0=TerrainVertex(a),z1=TerrainVertex(a+Point{Grid,Grid});
-    if(t.x>t.y) return z0*(1-t.x)+z1*t.y+TerrainVertex(a+Point{Grid,0})*(t.x-t.y);
-    return z0*(1-t.y)+z1*t.x+TerrainVertex(a+Point{0,Grid})*(t.y-t.x);
+    constexpr int left=-321,top=-321,w=643,h=451;
+    if(x<left || y<top || x>=left+w || y>=top+h)
+        return TerrainVertex({x*Grid,y*Grid});
+    static const auto samples=[] {
+        std::vector<double> values;
+        values.reserve(w*h);
+        for(int j=top;j<top+h;++j) for(int i=left;i<left+w;++i)
+            values.push_back(TerrainVertex({i*Grid,j*Grid}));
+        return values;
+    }();
+    return samples[(y-top)*w+x-left];
 }
+
+struct GroundPatch
+{
+    double height;
+    Point grade;
+};
+
+// Intersect the actual triangle under each planting. A sloped bank must
+// carry its rocks and ground cover at the same angle as the rendered soil.
+inline GroundPatch SampleGround(Point p)
+{
+    const int i=int(std::floor(p.x/Grid)),j=int(std::floor(p.y/Grid));
+    const Point t=p-Point{i*Grid,j*Grid};
+    const double z0=TerrainSample(i,j),z1=TerrainSample(i+1,j+1);
+    const bool first=t.x>t.y;
+    const double z=first ? TerrainSample(i+1,j) : TerrainSample(i,j+1);
+    const Point plane=(first ? Point{z-z0,z1-z} : Point{z1-z,z-z0})*(1/Grid);
+    return {z0+t.dot(plane),plane};
+}
+
+inline double Ground(Point p) { return SampleGround(p).height; }
+
 inline unsigned TerrainColor(Point p,double z,double slope)
 {
     const auto [x,y]=Plan(p);

@@ -123,7 +123,8 @@ def masonry():
 def pavement(name,map_name,tile):
     material(name,instanced=True,two_sided=True)
     world = node('WorldPosition',-1900,-1160)
-    coords = custom('Continuous world tiling','return World.xy/'+str(float(tile))+';',-1120,2,x=-1340,World=world)
+    projection='World.xy' if name=='Road' else '(World.xy+World.zz*float2(.373,.615))'
+    coords = custom('Continuous world tiling','return '+projection+'/'+str(float(tile))+';',-1120,2,x=-1340,World=world)
     normal = sample(map_name+'_N',coords,424)
     orm = sample(map_name+'_ORM',coords,-405)
     macro = custom('Break the grid',"""
@@ -153,27 +154,61 @@ def pavement(name,map_name,tile):
             return clamp(.75*Grit.g+.32*(Tar.b-.48)-Polish*.17,.24,.95);
         """,-412,1,Grit=orm,Tar=detail,Polish=stripe))
     else:
+        # Two vertical projections plus the soil's XY projection.
+        # World space keeps the layering continuous across landscape tiles.
+        sx=custom('North strata',"""
+            float2 u=float2(Position.x,Position.z+.177*Position.x-.084*Position.y);
+            return u/2170.+.015*sin(u*.00089);
+        """,-1446,2,x=-1290,Position=world)
+        sy=custom('East strata',"""
+            float2 u=float2(Position.y,Position.z+.177*Position.x-.084*Position.y);
+            return u/2170.+.015*sin(u*.00089);
+        """,-1670,2,x=-1290,Position=world)
+        north=sample('Strata_ORM',sx,-1455)
+        east=sample('Strata_ORM',sy,-1715)
+        face=custom('Pick the facing of the mountain',"""
+            float3 weights=abs(Normals);
+            float slope=smoothstep(.18,.846,1.-weights.z);
+            float2 nx=weights.xy*weights.xy;
+            float3 ledge=lerp(A,B,nx.x/max(.001,nx.x+nx.y));
+            float3 local=lerp(Grain,ledge,slope);
+            local.b+=(ledge.b-.48)*.44*slope;
+            return local;
+        """,-1250,x=-685,A=north,B=east,Grain=orm,Normals=node('PixelNormalWS',-1024,-1111))
         output('BASE_COLOR',custom('Weather and soil variation',"""
-            float d=Coarse.b-.53;
-            return C*max(.15,1.+d*1.55+(Grain.b-.53)*1.10)*float3(1.+d*.22,1.,1.-d*.23);
-        """,-855,C=tint,Coarse=detail,Grain=orm))
-        output('ROUGHNESS',orm,'G')
-    output('AMBIENT_OCCLUSION',orm,'R')
+            float3 p=World*.01;
+            float vein=sin(dot(p,float3(.042,.011,.29))+.81*sin(p.x*.08)+2.4*Grain.b);
+            float erosion=sin(p.y*.023+p.x*.029+sin(p.z*.091)+2.71*Coarse.b);
+            float d=Coarse.b-.49;
+            float slope=smoothstep(.18,.85,1.-abs(Normals.z));
+            float t=1.+d*1.34+(Grain.b-.5)*1.34+.119*erosion+.101*slope*vein;
+            float3 soil=C*float3(1.+d*.22,1.,1.-d*.23);
+            float3 igneous=lerp(soil,dot(soil,float3(.32,.41,.27))*float3(.93,.963,1.024),
+                                  .644*saturate((soil.g-soil.r)*42)*slope);
+            return igneous*clamp(t,.216,1.92);
+        """,-855,C=tint,Coarse=detail,Grain=face,World=world,Normals=node('PixelNormalWS',-940,-176)))
+        output('ROUGHNESS',custom('Rock and soil roughness','return Layer.g;',-452,1,Layer=face))
+    if name=='Road':
+        output('AMBIENT_OCCLUSION',orm,'R')
+    else:
+        output('AMBIENT_OCCLUSION',custom('Bank shadows','return Layer.r;',-183,1,Layer=face))
     output('NORMAL',normal)
     finish()
 
 def foliage(name,sprays=False):
     material(name,instanced=True,two_sided=True)
-    configure(mat,shading_model=u.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    configure(mat,shading_model=u.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE,
+              dithered_lod_transition=True)
     vertex = node('VertexColor',-1520,-912)
     coordinates = uv(0,-515)
     if sprays:
-        configure(mat,blend_mode=u.BlendMode.BLEND_MASKED,opacity_mask_clip_value=.281)
-        sprig=sample('Botany',coordinates,-528)
+        configure(mat,blend_mode=u.BlendMode.BLEND_MASKED,opacity_mask_clip_value=.35 if name=='Branches' else .278)
+        sprig=sample('Crowns' if name=='Crown' else 'Botany',coordinates,-528)
         output('OPACITY_MASK',sprig,'A')
         tint=custom('Tints across the crown',"""
-            return Leaves*pow(saturate(Pigment),1.72);
-        """,-773,Leaves=sprig,Pigment=vertex)
+            float3 hue=lerp(float3(.866,.914,1.04),float3(1.149,1.073,.838),Variation);
+            return hue*Leaves*pow(saturate(Pigment),1.72);
+        """,-773,Leaves=sprig,Pigment=vertex,Variation=node('PerInstanceRandom',-1072,-1182))
     else:
         tint=custom('Grass, petal or stamen','return pow(saturate(Pigment),2.2);',-773,Pigment=vertex)
     output('BASE_COLOR',tint)
@@ -211,8 +246,45 @@ def wood():
                                       -218,1,Maps=moss,AO=uv(2,23)))
     finish()
 
+def crag():
+    material('Crag')
+    st=uv(0,-813)
+    world=node('WorldPosition',-1630,-1225)
+    horizontal=custom('Rock bedding',"""
+        return Tex*float2(.357,.478)+.017*sin(Tex*.661);
+    """,-1370,2,x=-1205,Tex=st)
+    fault=sample('Strata_ORM',horizontal,-1304)
+    fissure=sample('Loam_ORM',st,-610)
+    close=custom('Fine mineral scale','return TC*5.23;',-987,2,x=-1225,TC=st)
+    mineral=sample('Grain_ORM',close,-983)
+    n1=sample('Loam_N',st,244)
+    n2=sample('Grain_N',close,512)
+    n3=sample('Strata_N',horizontal,728)
+    output('BASE_COLOR',custom('Sedimentary beds and veins',"""
+        float3 p=Pos*.01;
+        float z=p.z+.093*p.x+.059*p.y+.21*sin(dot(p.xy,float2(.83,.62)))+.075*Fleck.b;
+        float seams=pow(saturate(.5+.5*sin(z*8.16+2.13*sin(z*.43))),8.);
+        float value=.958+(Relief.b-.47)*.731+(Fleck.b-.478)*.604-.16*seams+.047*sin(z*1.72);
+        value+=(Fissure.b-.47)*1.628;
+        return pow(saturate(ColorIn),2.2)*clamp(value,.181,1.88);
+    """,-794,ColorIn=node('VertexColor',-1074,-1548),Pos=world,Fleck=mineral,Relief=fissure,Fissure=fault))
+    output('ROUGHNESS',custom('Chipped rock','return clamp(M.g+P.g*.19-.13,.51,.94);',
+                              -461,1,M=fissure,P=mineral))
+    output('NORMAL',custom('Layered relief',
+                           'return normalize(float3(Coarse.xy+Fine.xy+Bed.xy*2.16,Coarse.z*Fine.z*Bed.z));',
+                           215,Coarse=n1,Fine=n2,Bed=n3))
+    output('AMBIENT_OCCLUSION',custom('Creases','return A.r*B.r*C.r;',-176,1,A=mineral,B=fissure,C=fault))
+    finish()
+
+if 'Strata' in TASK:
+    import_textures([SOURCE/'T_Strata_N.png',SOURCE/'T_Strata_ORM.png'])
+if 'Crag' in TASK:
+    crag()
 if 'Botany' in TASK:
     import_textures([SOURCE/'T_Botany.png'])
+if 'Crowns' in TASK:
+    import_textures([SOURCE/'T_Crowns.png'])
+    foliage('Crown',True)
 if 'Plants' in TASK:
     wood()
     foliage('Branches',True)

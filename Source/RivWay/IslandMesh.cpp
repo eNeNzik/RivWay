@@ -288,7 +288,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         for(int I=-1;I<=N+1;++I)
         {
             const Point P{(TX*N+I)*Grid,(TY*N+J)*Grid};
-            Points[(J+1)*Pitch+I+1]=FVector(P.x,P.y,TerrainVertex(P));
+            Points[(J+1)*Pitch+I+1]=FVector(P.x,P.y,TerrainSample(TX*N+I,TY*N+J));
         }
         for(int J=0;J<=N;++J)
         for(int I=0;I<=N;++I)

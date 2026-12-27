@@ -54,6 +54,7 @@ void ARivPad::BuildScenery()
         Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Group->SetGenerateOverlapEvents(false);
         Group->SetCanEverAffectNavigation(false);
+        Group->InstancingRandomSeed=int32((uint32(ScenerySeed)+uint32(I)*131071u)|1u);
         Group->SetStaticMesh(Mesh);
         Group->SetCullDistances(Info.range*85,Info.range*100);
         Group->SetCastShadow(Info.shadow);

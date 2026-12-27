@@ -56,6 +56,30 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         View(Socket.position,Stop.lane.Dir(),Stop.lane.Road().main(),Shot.Eye,Shot.Target,Shot.Lens);
     }
+    else if(Gallery==TEXT("Nature"))
+    {
+        struct LandscapeShot { const TCHAR* Name; Point Map; int Side; FVector Eye,Target; double Lens; };
+        const LandscapeShot Shots[]={
+            {TEXT("Ridge"),{311,371},-1,{-28,-11,1.84},{57,4,3.8},69},
+            {TEXT("HighPines"),{311,371},-1,{-6,-8,2.01},{18,18,6.2},72},
+            {TEXT("Verge"),{327,659},1,{-1,1,.38},{2.1,2.6,.57},67},
+            {TEXT("Woodland"),{316,654},1,{-7,-6,1.62},{9,15,4.6},72},
+            {TEXT("Grass"),{1171,563},1,{-1.5,.93,.67},{5.92,2.01,.55},66},
+            {TEXT("Arid"),{778,327},-1,{-18,-10,2.4},{14,16,3.9},71},
+            {TEXT("LakeTrees"),{426,235},-1,{-8,-7,1.9},{7,16,4.2},72},
+            {TEXT("Fields"),{1280,666},1,{-7,-6,1.63},{15,8,4.21},75},
+            {TEXT("Valley"),{479,644},1,{-29,-15,44},{44,73,13},71},
+            {TEXT("Foothills"),{562,564},-1,{-27,-8,2.4},{39,10,3.2},67},
+            {TEXT("Coast"),{772,756},-1,{-39,-12,3.4},{24,6,4.8},73}
+        };
+        if(Step>=int(std::size(Shots))) { End(); return; }
+        const auto& Shot=Shots[Step];
+        Label=Shot.Name;
+        auto hit=Nearest(MapPosition(Shot.Map.x,Shot.Map.y));
+        if(Frame==0) { Launch(Car,0); Run.bots={}; }
+        View(hit.centre+hit.dir.normal()*(Shot.Side*hit.halfWidth),hit.dir*Shot.Side,hit.main(),
+             Shot.Eye,Shot.Target,Shot.Lens);
+    }
     else
     {
         UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | unknown set"));

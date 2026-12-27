@@ -95,6 +95,25 @@ def soil():
     height=rock*pebble+base+foliage+sand-np.maximum(0,.11-edges)
     f.write('Loam',height,.84+.08*base-.16*pebble,.43+base*.25+foliage*.47+sand*.54+rock*.2,1.15)
 
+def strata():
+    # Tilted bedding planes with erosion and two systems of fault lines.
+    f=Field(2048,359)
+    u,v=f.grains(10,.19)
+    w,lines=f.grains(21,.315)
+    height=f.y+.021*f.noise(5,6)+.0059*f.noise(13)+.00144*f.noise(79)
+    seam=np.abs((height*13+.195*f.noise(4,13))%1.-.5)*2
+    plane=np.sin(height*np.pi*18+f.noise(7,21)*.46)
+    cracks=np.exp(-v*25)*np.clip(.73+.88*f.noise(6),0.,1.)
+    detail=np.exp(-lines*47)*np.clip(.26+.69*f.noise(27),0.,1.)
+    bed=np.maximum(0,1.-seam*6.31)**1.27
+    flakes=(f.noise(38,64)*.191+f.noise(88,192)*.093+
+            .071*f.noise(251)+.043*f.noise(781))
+    scale=.48*f.noise(11)+.27*f.noise(37,64)+.14*f.noise(65,193)
+    depth=(scale+.39*plane+flakes-(.40*u+.17*w)-cracks*1.97-detail*.83-bed*.681)
+    variation=.523+.112*scale+.063*plane+.145*flakes-.32*cracks-.171*detail-.137*bed-.06*u
+    f.write('Strata',depth,.748+.044*scale+.066*flakes-.055*plane,variation,1.205,
+            .356*cracks+.25*detail+.16*bed)
+
 def water():
     f=Field(1024,556)
     dist,edges=f.grains(12,.64)
@@ -105,6 +124,6 @@ def water():
     f.write('Swell',waves,.16+.035*waves+.015*ripple,.89*spray**2+.08*dist,.99)
 
 if __name__=='__main__':
-    for recipe in (grit,road,soil,water):
+    for recipe in (grit,road,soil,strata,water):
         if len(sys.argv)==1 or recipe.__name__ in sys.argv:
             recipe()

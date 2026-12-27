@@ -39,21 +39,41 @@ def verify(mesh, file):
     assert mesh and mesh.get_name()==info['name'], file
     bounds = mesh.get_bounding_box()
     slots = [str(m.material_slot_name) for m in mesh.get_editor_property('static_materials')]
-    assert set(slots)==set(info['slots']), (file,slots)
+    assert set(info['slots'])<=set(slots), (file,slots)
     u.log(f"RIV {file.stem} {bounds} {slots}")
     for desc,extent in [('low',bounds.min),('high',bounds.max)]:
         for value,key in zip(info[desc],'xyz'):
             assert abs(value*100-getattr(extent,key))<.35, (file.stem,desc,key,value,getattr(extent,key))
-    if group!='Trial':
-        for i,slot in enumerate(slots):
-            path = '/Game/World/Surfaces/M_'+slot
-            assert asset.does_asset_exist(path),path
-            mesh.set_material(i,u.load_asset(path))
     levels = sorted(file.parent.glob(file.stem+'_LOD*.fbx'))
+    sections = [info['slots']]
     for i,child in enumerate(levels,1):
         assert child.stem==file.stem+'_LOD'+str(i)
         index = editor.import_lod(mesh,i,str(child))
         assert index==i, (child,index)
+        sections.append(json.loads(child.with_suffix('.json').read_text())['slots'])
+    if group!='Trial':
+        materials=list(mesh.get_editor_property('static_materials'))
+        slots=[str(m.material_slot_name) for m in materials]
+        # A custom far LOD can use a different renderer (notably a crown
+        # cutout). Unreal may reuse the trunk slot when importing that LOD.
+        for slot in dict.fromkeys(s for row in sections for s in row):
+            path='/Game/World/Surfaces/M_'+slot
+            assert asset.does_asset_exist(path),path
+            mat=u.load_asset(path)
+            if slot not in slots:
+                materials.append(settings(u.StaticMaterial(),material_interface=mat,
+                                          material_slot_name=slot,imported_material_slot_name=slot))
+                slots.append(slot)
+                settings(mesh,static_materials=materials)
+        for i,slot in enumerate(slots):
+            path='/Game/World/Surfaces/M_'+slot
+            if asset.does_asset_exist(path):
+                mesh.set_material(i,u.load_asset(path))
+        for level,row in enumerate(sections):
+            for j,slot in enumerate(row):
+                if editor.get_lod_material_slot(mesh,level,j)!=slots.index(slot):
+                    editor.set_lod_material_slot(mesh,slots.index(slot),level,j)
+                assert editor.get_lod_material_slot(mesh,level,j)==slots.index(slot),(file,level,j)
     if levels:
         sizes = dict(Trees=[1.,.24,.095,.038],Ground=[1.,.11,.045,.016],
                      Vehicles=[1.,.18,.073,.022]).get(group,[1.,.27,.105,.04])

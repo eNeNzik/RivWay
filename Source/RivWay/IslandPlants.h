@@ -1,0 +1,293 @@
+#pragma once
+#include "SceneryKit.h"
+
+namespace RivWay
+{
+namespace Botany
+{
+using Species=Prefab;
+struct Habitat
+{
+    double canopy,meadow,rock;
+    Species trees[6],grasses[5],shrubs[4],flowers[3],stones[4],litter[5];
+};
+
+inline const Habitat& Zone(Point p,bool maritime=false)
+{
+    using enum Prefab;
+    static constexpr Habitat highland{
+        .61,.74,.34,{Fir,Spruce,Spruce,Larch,Pine,Fir},
+        {BlueFescue,MoorGrass,HeatherGrass,BentGrass,GoldOats},{JuniperBush,RockRose,Sage,Fern},
+        {Lupine,Yarrow,Fireweed},{Granite,Basalt,Shale,Quartz},{Talus,Gravel,Needles,Pinecones,Cairn}};
+    static constexpr Habitat wildwood{
+        .93,1.,.19,{Redwood,Fir,Cedar,Spruce,Pine,Birch},
+        {Sedge,HeatherGrass,Bracken,Clover,DitchGrass},{WoodFern,Fern,Hazel,Bramble},
+        {Fireweed,Buttercup,Lupine},{MossStone,Shale,Granite,Basalt},{Needles,BranchPile,Pinecones,MossPatch,DryLeaves}};
+    static constexpr Habitat badlands{
+        .056,.28,.52,{Juniper,Juniper,Pine,Palm,Juniper,Pine},
+        {DuneGrass,Steppe,Steppe,GoldOats,MoorGrass},{Manzanita,Chamise,Yucca,Sage},
+        {Poppy,Yarrow,Lavender},{RedRock,Sandstone,RedRock,Limestone},{Gravel,Talus,Cairn,Shingle,Gravel}};
+    static constexpr Habitat paddock{
+        .30,1.11,.061,{Oak,Beech,Cypress,Birch,Aspen,Maple},
+        {Fallow,GoldOats,RyeTuft,Clover,CreepingGrass},{Hawthorn,Briar,Spirea,Bramble},
+        {Sunflower,Poppy,Cornflower},{Limestone,MossStone,Quartz,Shale},{DryLeaves,Gravel,BranchPile,Shingle,DryLeaves}};
+    static constexpr Habitat park{
+        .41,.73,.03,{Maple,Cypress,Oak,Palm,Cypress,Aspen},
+        {BentGrass,BentGrass,CreepingGrass,BlueFescue,RyeTuft},{Boxwood,Spirea,Hawthorn,Briar},
+        {Daisy,Cosmos,Lavender},{Quartz,Limestone,Basalt,Granite},{Gravel,DryLeaves,MossPatch,Shingle,DryLeaves}};
+    static constexpr Habitat seaboard{
+        .39,.69,.19,{Alder,Palm,Pine,Cypress,Juniper,Pine},
+        {DuneGrass,SeaGrass,SeaGrass,BlueFescue,DitchGrass},{Manzanita,RockRose,Chamise,JuniperBush},
+        {Lavender,Yarrow,Daisy},{Shale,Basalt,Sandstone,Granite},{Shingle,Gravel,BranchPile,Shingle,Driftwood}};
+    static constexpr Habitat waterline{
+        .68,1.12,.20,{Willow,Birch,Alder,Aspen,Beech,Willow},
+        {Sedge,Reed,DitchGrass,Reed,Bracken},{Briar,Hazel,WoodFern,Fern},
+        {Buttercup,Cosmos,Daisy},{MossStone,Shale,Granite,Limestone},{MossPatch,DryLeaves,Driftwood,Shingle,BranchPile}};
+    static constexpr Habitat copse{
+        .65,.94,.09,{Oak,Beech,Maple,Pine,Aspen,Birch},
+        {BentGrass,Clover,RyeTuft,CreepingGrass,HeatherGrass},{Hawthorn,Spirea,Bramble,Hazel},
+        {Daisy,Cornflower,Cosmos},{MossStone,Basalt,Quartz,Shale},{DryLeaves,Gravel,BranchPile,MossPatch,Needles}};
+    const auto [x,y]=Plan(p);
+    if(LakeDistance(p)<LakeRadius+172 || RiverDistance(p)<144) return waterline;
+    if((p-CityHub).length()<693 || (x>699 && x<859 && y>664 && y<726)) return park;
+    if(x<510+21*std::cos(y/60) && y<482+18*std::sin(x/65)) return highland;
+    if(y<416-31*std::cos(x/94) && x>488) return badlands;
+    if(maritime) return seaboard;
+    if(x>981+32*std::cos(y/38) && y<783) return paddock;
+    return x<689+38*std::cos(y/50) ? wildwood : copse;
+}
+
+inline bool DryLand(Point p)
+{
+    if(LakeDistance(p)<LakeRadius+19 || RiverDistance(p)<84) return false;
+    const auto rim=Nearest(p,-1,true);
+    return (p-rim.centre).dot(rim.dir.normal())<-4;
+}
+
+inline bool FreeSoil(Point p,double margin)
+{
+    const auto road=Nearest(p);
+    if(road.distance<road.halfWidth+margin || WithinSite(p,margin)) return false;
+    if(road.distance<road.halfWidth+margin+ServiceBay::Width && ServiceAt(*road.segment)) return false;
+    return DryLand(p);
+}
+
+inline double GroveCover(Point p)
+{
+    return .75+.236*std::sin(p.x/74+p.y/177)+.229*std::cos(p.y/88-p.x/228)+.149*std::cos(p.x/33+p.y/48);
+}
+
+
+// Select outcrops from the actual grade of the underlying triangle. A
+// ledge's local Y points uphill, so its chipped face is visible from below.
+template<class Emit> void Outcrops(unsigned seed,Emit& emit)
+{
+    for(int y=-238;y<=65;y+=2) for(int x=-271;x<=257;x+=2)
+    {
+        Scatter r(seed+133u,(y+250)*601+x+293);
+        const Point p=Point{x+r.between(-.87,.87),y+r.between(-.87,.87)}*Grid;
+        const auto soil=SampleGround(p);
+        const double slope=soil.grade.length();
+        if(slope<.772 || soil.height>1135 || soil.height<SeaLevel+12.) continue;
+        const double sig=std::sin(p.x/122+p.y/164)+std::cos(p.y/198-p.x/74);
+        if(slope+sig*.312<r.between(.834,1.368) || !FreeSoil(p,61)) continue;
+        const Point normal=soil.grade*(1/slope);
+        const auto [a,b]=Plan(p);
+        const bool warm=b<465 && a>495 && a<1023;
+        const auto ledge=warm ? Prefab::SandCut : soil.height>517 ?
+            (sig>.56 ? Prefab::SlateCut : Prefab::PaleCut) : Prefab::BasaltCut;
+        const double angle=normal.heading()-Pi*.5+r.between(-.274,.274);
+        const double reach=r.between(1.58,3.77);
+        const double lift=r.between(1.53,3.09)*std::min(1.9,slope);
+        emit(Placement{ledge,p,soil.height-lift*.54,angle,{},reach,reach*.693,lift});
+        if(r.noise()<.62)
+        {
+            const auto q=p+normal.normal()*(reach*5.7)+normal*r.between(-13,13);
+            if(!FreeSoil(q,41)) continue;
+            const double size=r.between(6.19,13.66);
+            emit(Placement{warm ? Prefab::RedRock : Prefab::Granite,q,Ground(q),r.noise()*2*Pi,
+                           {},size,size*.924,size*1.687});
+        }
+    }
+}
+
+template<class Emit> void Woodland(Point p,const Habitat& zone,Scatter& r,Emit& emit,bool far)
+{
+    if(!FreeSoil(p,6.2)) return;
+    const auto lane=Nearest(p);
+    // PassShoulder and the vaulted portals have their own elevated cap.
+    if(lane.distance<69 && lane.segment->kind==RoadKind::Pass && PassFace(lane.centre)>.03 &&
+       HillsideGradient(lane.centre).dot(p-lane.centre)>-.04*lane.distance) return;
+    if(lane.distance<120 && lane.segment->tunnel()) return;
+    const auto bed=SampleGround(p);
+    const double slope=bed.grade.length();
+    if(slope>1.12 || bed.height<SeaLevel+1.2 || bed.height>1055 || (far && lane.distance<62)) return;
+    const auto species=r.choose(zone.trees);
+    const double width=r.between(.751,1.164)*(far ? 1.24 : 1.);
+    const double h=width*r.between(.843,1.183);
+    const double yaw=r.noise()*2*Pi;
+    emit(Placement{species,p,bed.height-.093-.197*slope,yaw,{},width,width,h});
+    if(far || slope>.54) return;
+    if(r.noise()<zone.meadow*.61)
+    {
+        const int count=1+int(r.noise()*4);
+        const auto plant=r.choose(zone.shrubs);
+        for(int j=0;j<count;++j)
+        {
+            const Point patch=p+Point{r.between(-5.2,5.2),r.between(-5.2,5.2)};
+            if(!FreeSoil(patch,5.6)) continue;
+            const auto b=SampleGround(patch);
+            if(b.grade.length()>.618) continue;
+            const double scale=r.between(.811,1.528);
+            const auto variant=j>0 && r.noise()<.56 ? r.choose(zone.grasses) : plant;
+            emit(Placement{variant,patch,b.height-.03,r.noise()*2*Pi,b.grade,scale,scale,scale});
+        }
+    }
+    if(r.noise()>.178 || zone.canopy<.54) return;
+    // A fallen log with a matching stump, or a weathered snag. Fungi
+    // share the latter's local frame so their shelf is on the bark.
+    const Point axis{std::cos(yaw),std::sin(yaw)};
+    const Point root=p+axis*3.8;
+    if(!FreeSoil(root,5)) return;
+    const auto soil=SampleGround(root);
+    const bool snag=r.noise()<.46;
+    emit(Placement{snag ? Prefab::Snag : Prefab::Stump,root,soil.height-.072,yaw,{}});
+    if(snag)
+        emit(Placement{Prefab::ShelfFungi,root,soil.height-.072,yaw,{}});
+    else
+    {
+        const Point q=root+axis*3.2;
+        if(!FreeSoil(q,5)) return;
+        const auto b=SampleGround(q);
+        emit(Placement{Prefab::Log,q,b.height-.068,yaw,b.grade});
+    }
+}
+
+template<class Emit> void Bank(const Segment& s,int side,Scatter& r,double density,Emit& emit)
+{
+    const bool sea=s.route==0 && side==1;
+    const auto start=BayEdge(s,side,false),end=BayEdge(s,side,true);
+    const auto n=s.dir.normal()*side;
+    const auto centre=(start+end)*.5;
+    const auto& zone=Zone(centre,s.route==0);
+    if(Nearest(centre,s.route).distance<21 || WithinSite(centre,6)) return;
+    const double patch=Limit(.814+.482*std::sin(centre.x/19+centre.y/26)+.305*std::cos(centre.y/12),.18,1.43);
+    const double growth=zone.meadow*patch*density;
+    const int tufts=int(s.length*growth*.49+r.noise());
+    const int bushes=int(growth*.93+r.noise());
+    const int flowers=r.noise()<growth*.31 ? 2 : 0;
+    const int litter=int(.379*patch*density+r.noise());
+    // The outer strip falls by 50.5 cm over 3.5 m. Use its crossfall
+    // even in a cambered turn so individual stems touch the shoulder.
+    const auto vergeGrade=Gradient(centre,s.main())-n*(.505/3.5);
+    const auto bloom=r.choose(zone.flowers);
+    const auto tuft=r.choose(zone.grasses);
+    const double seed=r.between(.25,.75);
+    for(int i=-litter;i<tufts+flowers+bushes;++i)
+    {
+        const bool bush=i>=tufts+flowers;
+        const bool flower=i>=tufts && !bush;
+        const auto type=i<0 ? r.choose(zone.litter) : flower ? bloom :
+            bush ? r.choose(zone.shrubs) : (r.noise()<.66 ? tuft : r.choose(zone.grasses));
+        const double t=flower ? seed+r.between(-.116,.116) : i>=0 && i<tufts ?
+            (i+r.between(.11,.89))/tufts : r.noise();
+        const double offset=bush ? r.between(1.92,2.76) : r.between(.92,2.81);
+        const Point p=start+(end-start)*t+n*offset;
+        const double z=Surface(p,s.main())-.053-.505*offset/3.5;
+        const double yaw=r.noise()*2*Pi;
+        const double size=r.between(.773,1.257);
+        const double wide=bush ? size*.95 : size*1.118;
+        emit(Placement{type,p,z,yaw,vergeGrade,wide,wide,size});
+    }
+    if(sea) return;
+    const double face=s.kind==RoadKind::Pass ? PassFace(centre) : 0.;
+    const double flank=face*Smooth((HillsideGradient(centre).dot(n)+.045)/.16);
+    if(flank>.1)
+    {
+        const double offset=r.between(4.25,7.86);
+        const Point toe=centre+n*offset;
+        if(!WithinSite(toe,10) && Nearest(toe,s.route).distance>30)
+        {
+            const auto type=r.noise()<.771 ? Prefab::SlateCut : Prefab::PaleCut;
+            const double angle=(s.dir*side).heading()+r.between(-.176,.176);
+            const auto grade=Gradient(centre,false);
+            const double z=Surface(centre,false)-1.044;
+            emit(Placement{type,toe,z,angle,grade,
+                           r.between(1.24,1.725),1.32,r.between(1.31,2.526)*flank+.28});
+            for(int j=0;j<3;++j)
+            {
+                const double width=r.between(1.15,2.441);
+                const Point q=centre+n*(3.38+width*.576)+s.dir*r.between(-5.,5.);
+                const auto slate=r.noise()>.39 ? Prefab::Granite : Prefab::Shale;
+                emit(Placement{slate,q,z+.658+grade.dot(q-centre),angle+r.between(-.72,.72),
+                               grade,width*1.036,width*.812,width*1.148});
+            }
+        }
+        return;
+    }
+    if(r.noise()<zone.rock*density)
+    {
+        const double size=r.between(.85,3.18);
+        const Point p=centre+n*(5+size*2.63)+s.dir*r.between(-4,4);
+        if(FreeSoil(p,2.8*size))
+        {
+            const auto plot=SampleGround(p);
+            const auto stone=r.choose(zone.stones);
+            const double heading=r.noise()*2*Pi;
+            emit(Placement{stone,p,plot.height,heading,plot.grade*.37,size,size,size*r.between(.783,1.353)});
+        }
+    }
+    const int trees=int(zone.canopy*GroveCover(centre)*density*3.38+r.noise());
+    for(int i=0;i<trees;++i)
+    {
+        const double depth=8.1+i*11.+r.between(0.,8.);
+        const Point p=centre+n*depth+s.dir*r.between(-3.69,3.69);
+        Woodland(p,zone,r,emit,false);
+    }
+}
+}
+
+template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& emit)
+{
+    using namespace Botany;
+    Outcrops(layout.seed,emit);
+    if(layout.density<=0) return;
+    unsigned index=0;
+    for(const auto& s:Roads())
+    {
+        ++index;
+        if(s.bridge() || s.tunnel() || DeckRise(s.a)>1) continue;
+        for(int side:{-1,1})
+        {
+            Scatter r(layout.seed,index*2+(side>0));
+            Bank(s,side,r,layout.density,emit);
+        }
+    }
+    // A jittered grid of family groups, set back from the first few rows.
+    // Most terrain stays open above the tree line and on steep valley walls.
+    for(int y=30;y<918;y+=5) for(int x=22;x<1521;x+=5)
+    {
+        Scatter r(layout.seed+71u,1600*y+x);
+        const Point p=MapPosition(x,y)+Point{r.between(-17,17),r.between(-17,17)};
+        const auto& zone=Zone(p);
+        if(r.noise()>zone.canopy*GroveCover(p)*layout.density || !DryLand(p)) continue;
+        const int trees=2+int(r.noise()*5*layout.density);
+        for(int i=0;i<trees;++i)
+        {
+            const Point q=p+Point{r.between(-21,21),r.between(-21,21)};
+            Woodland(q,zone,r,emit,true);
+        }
+    }
+    for(Point p:{MapPosition(156,818),MapPosition(217,879),MapPosition(455,889),MapPosition(1344,852)})
+    {
+        Scatter r(layout.seed+97,++index);
+        for(int i=0;i<8;++i)
+        {
+            const Point q=p+Point{r.between(-64,64),r.between(-54,54)};
+            const double size=r.between(9,32);
+            if(Nearest(q).distance<size*2.82+19 || Ground(q)>SeaLevel) continue;
+            emit(Placement{i%2==0 ? Prefab::Basalt : Prefab::Granite,q,SeaLevel-3,r.noise()*2*Pi,{},size,size,size});
+        }
+    }
+}
+}
