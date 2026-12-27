@@ -234,11 +234,13 @@ int main()
             const bool upper=p.z-Surface({p.x,p.y},false)>DeckRise({p.x,p.y})*.5;
             const auto hit=DrivingRoad(sample,upper);
             // The closest centre line may belong to a narrower arm at a junction.
-            const double limit=hit.segment->kind==RoadKind::Flyover ? SharedDeckHalf+.4 : HighwayHalf+3;
-            if(hit.railClearance(sample)>=.4 || hit.distance>=limit)
+            const auto* bay=ServiceAt(*hit.segment);
+            const double limit=hit.segment->kind==RoadKind::Flyover ? SharedDeckHalf+.4 : HighwayHalf+3+(bay ? ServiceBay::Width : 0);
+            Point outward;
+            if(Clearance(hit,sample,outward)>=.4 || hit.distance>=limit)
                 std::printf("Rail at %.3f %.3f, route %d distance %.2f width %.2f\n",
                     sample.x-CityHub.x,sample.y-CityHub.y,hit.segment->route,hit.distance,hit.halfWidth);
-            assert(hit.railClearance(sample)<.4 && hit.distance<limit);
+            assert(Clearance(hit,sample,outward)<.4 && hit.distance<limit);
         }
     });
     BuildCar([&](Part p){

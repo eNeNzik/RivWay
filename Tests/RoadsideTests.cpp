@@ -10,13 +10,13 @@ int main()
     for(const auto& stop:Roadside())
     {
         const auto l=stop.lane;
-        const auto p=stop.Centre();
+        const auto p=l.Centre();
         const auto dir=l.Dir();
         const auto right=dir.normal();
         const auto q=Plan(p);
         double dist=1e9;
         for(const auto& other:Roadside())
-            if(&other!=&stop) dist=std::min(dist,(p-other.Centre()).length());
+            if(&other!=&stop) dist=std::min(dist,(stop.Centre()-other.Centre()).length());
         std::printf("Stop %2d at %4.0f %4.0f  nearest %.0f m  tunnel=%d\n",stop.garage,q.x,q.y,dist,int(l.Road().tunnel()));
         l.Place(c,2.5);
         if(stop.garage>=0)
@@ -27,19 +27,48 @@ int main()
         else
         {
             assert(dist>=410 && !l.Road().tunnel() && NearbyGarage(c)==-1);
-            RoadSession s;
-            l.Ahead(-18).Place(c,0);
-            s.Begin(0,c,true);
-            s.health=40; s.ammo={0,0}; s.nitro=0; s.disabled=3;
-            l.Ahead(-13).Place(c,0);
-            c.speed=61;
-            s.Tick(1./60,c);
-            assert(s.health==s.profile.Specs().armour && s.nitro==s.profile.Specs().nitro);
-            assert(s.ammo[0]>0 && !s.disabled && s.notice==Notice::Repaired);
-            s.health=100; s.ammo[0]=0;
-            l.Ahead(-5).Place(c,0);
-            s.Tick(1./60,c);
-            assert(s.health<=100 && !s.ammo[0] && s.ServiceWait()>11);
+            const auto& bay=*stop.bay;
+            assert(!l.Road().bridge() && (p-stop.Centre()).length()>12);
+            for(int sign:{-1,1})
+            {
+                // Both directions, full width of the through lanes. Passing on
+                // the main road must never confer a repair through the fence.
+                for(double side:{-5.,0.,5.,bay.edge-1.5})
+                {
+                    const auto at=bay.At(18*sign,side);
+                    c.x=at.x; c.y=at.y;
+                    assert(!stop.Entered(bay.At(-18*sign,side),c));
+                }
+                for(double d=-110;d<=110;d+=.5)
+                {
+                    auto approach=l.Ahead(d*sign);
+                    const auto lateral=2.4+(bay.edge+3.6)*Smooth((105-std::abs(d))/70);
+                    approach.Place(c,lateral);
+                    if(sign<0) c.heading=std::remainder(c.heading+Pi,2*Pi);
+                    c.speed=25; c.contact=false;
+                    c.Confine(.01);
+                    assert(!c.contact && !approach.Road().bridge() && !approach.Road().tunnel());
+                }
+                // A car driving sideways into the divider stops on its side.
+                const auto near=bay.Fence(0)+bay.forward.normal()*sign*2.15;
+                c={near.x,near.y,bay.forward.heading()-sign*Pi/2,30};
+                c.mainRoad=l.Road().main();
+                c.Confine(.01);
+                assert(c.contact && c.railSpeed>25 && c.speed<.1);
+                auto a=bay.Pump()-bay.forward*(sign*15),b=bay.Pump()+bay.forward*(sign*15);
+                RoadSession s;
+                c={a.x,a.y,bay.forward.heading(),61}; c.mainRoad=l.Road().main();
+                s.Begin(0,c,true);
+                s.health=40; s.ammo={0,0}; s.nitro=0; s.disabled=3;
+                c.x=b.x; c.y=b.y;
+                s.Tick(1./60,c);
+                assert(s.health==s.profile.Specs().armour && s.nitro==s.profile.Specs().nitro);
+                assert(s.ammo[0]>0 && !s.disabled && s.notice==Notice::Repaired);
+                s.health=100; s.ammo[0]=0;
+                c.x=a.x; c.y=a.y;
+                s.Tick(1./60,c);
+                assert(s.health<=100 && !s.ammo[0] && s.ServiceWait()>11);
+            }
             ++service;
         }
         for(double side:{-15.,-13.9,0.,13.9,15.})

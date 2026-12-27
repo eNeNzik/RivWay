@@ -269,6 +269,12 @@ void FFleetView::Sites(UWorld* World)
     {
         RivWay::Car Anchor;
         Site.lane.Place(Anchor,0);
+        if(Site.bay)
+        {
+            const auto Centre=Site.Centre();
+            Anchor.x=Centre.x; Anchor.y=Centre.y;
+            Anchor.heading=Site.bay->forward.heading();
+        }
         const double Edge=Site.lane.Road().startWidth+1.7;
         auto* Assembly=Rig(World);
         Stops.Add(Assembly);
@@ -301,26 +307,33 @@ void FFleetView::Sites(UWorld* World)
             }
             continue;
         }
-        // Service is a drive-through. All solid fixtures are outside the
-        // road envelope, including on the four-lane highway.
-        Block({0,0,6.35},{12.8,2*Edge+4,.48},Glass);
-        Block({0,0,6.62},{13,2*Edge+4.2,.24},Trim);
+        // The workshop canopy only spans the side lane. Pumps and the
+        // service booth sit outside the driveable envelope.
+        Block({0,0,5.44},{14.8,11.35,.65},Glass);
+        Block({0,0,5.85},{15,11.55,.18},Trim);
+        Block({0,0,5.14},{15,11.55,.11},Aqua);
+        Block({0,8.35,1.42},{15.5,6.1,6.6},Glass);
+        Block({0,8.35,4.79},{16,6.5,.35},Concrete);
+        Block({0,5.17,2.8},{14.8,.15,1.7},Concrete);
+        Block({0,5.03,3.96},{15,.18,.14},Aqua);
+        for(int I=-2;I<=2;++I)
+            Block({I*2.87,5.06,2.8},{2.7,.15,1.5},Glass);
         for(int A:{-1,1})
         {
-            Block({A*6.48,0,6.36},{.24,2*Edge+4.2,.44},Aqua);
-            Block({A*4.85,0,6.08},{.24,2*Edge,.075},Light);
-            Block({0,A*Edge,-.32},{13,2.3,1.09},Concrete);
-            Block({0,A*Edge,1.25},{1.9,1.05,2.2},Trim);
-            Block({0,A*Edge,1.75},{1.96,1.12,.88},Glass);
-            Block({0,A*Edge,.45},{2,1.13,.33},Aqua);
+            Block({A*7.42,0,5.53},{.16,11.5,.32},Aqua);
+            Block({A*5.,0,5.02},{.39,9.1,.075},Light);
+            Block({0,A*5.03,-.13},{14.9,.62,.59},Concrete);
+            Block({0,A*5.03,1.15},{1.84,.65,2.1},Trim);
+            Block({0,A*5.03,1.64},{1.96,.73,.89},Glass);
+            Block({0,A*5.03,.48},{1.88,.75,.26},Aqua);
             for(int B:{-1,1})
             {
-                Block({B*4.,A*Edge,2.7},{.63,.63,7},Trim);
-                Block({B*4.,A*Edge,3.4},{.68,.68,1.5},Aqua);
+                Block({B*5.4,A*5.,2.51},{.56,.56,5.28},Trim);
+                Block({B*5.4,A*5.,3.9},{.62,.62,1.36},Aqua);
             }
-            Block({0,A*Edge,6.98},{1.,3.3,2.4},Glass);
-            Block({A*.51,A*Edge,7.13},{.1,1.87,.54},Aqua);
-            Block({A*.51,A*Edge,7.13},{.1,.54,1.87},Aqua);
+            Block({A*7.3,0,5.82},{.46,3.2,2.32},Glass);
+            Block({A*7.56,0,5.88},{.08,1.75,.49},Aqua);
+            Block({A*7.56,0,5.88},{.08,.49,1.75},Aqua);
         }
     }
 }

@@ -18,6 +18,10 @@ struct IslandGuide
         }();
         return markers[id];
     }
+    static Point Location(int id)
+    {
+        return id>=EventCount ? ServiceBays()[id-EventCount].Pump() : At(id).Centre();
+    }
     static bool Matches(const Profile& p,int filter,int id)
     {
         if(id<0 || id>=Count) return false;
@@ -61,7 +65,7 @@ struct IslandGuide
         for(int id=0;id<Count;++id)
         {
             if(!Matches(p,filter,id) || (id==pin && !atPlayer)) continue;
-            const auto centreline=(Plan(At(id).Centre())-centre)*zoom;
+            const auto centreline=(Plan(Location(id))-centre)*zoom;
             if(atPlayer && (centreline-focus).length()<16) continue;
             const bool service=id>=EventCount;
             const bool house=!service && Events[id].kind==Event::Cruise;
@@ -107,7 +111,7 @@ struct IslandGuide
         if(id<0 || id>=Count) return;
         pin=id;
         atPlayer=false;
-        target=Plan(At(id).Centre());
+        target=Plan(Location(id));
         age=0;
     }
     void Open(int id,const Car* car)
@@ -126,7 +130,7 @@ struct IslandGuide
         double distance=1e9;
         for(int i=0;i<Count;++i) if(Matches(p,next,i))
         {
-            const double d=(Plan(At(i).Centre())-target).length();
+            const double d=(Plan(Location(i))-target).length();
             if(d<distance) { distance=d; best=i; }
         }
         if(best<0) return false;
@@ -207,6 +211,33 @@ struct Guidance
                     path.push_back(Lane{here}.Centre());
                 path.push_back(begin);
                 std::reverse(path.begin(),path.end());
+                if(destination>=EventCount)
+                {
+                    // Start turning at the mouth, not across the divider.
+                    const auto& bay=ServiceBays()[destination-EventCount];
+                    const Point shift=bay.Pump()-finish;
+                    if(length<70)
+                    {
+                        // Coming from beside the splitter, follow the road to
+                        // the near end of the fence before returning via the bay.
+                        const auto lane=IslandGuide::At(destination);
+                        const double sign=bay.Along(begin)>0 ? 1. : -1.;
+                        path={begin,lane.Ahead(sign*52).Centre(),lane.Ahead(sign*71).At(bay.edge+1),
+                              lane.Ahead(sign*48).At(bay.edge+6),bay.Pump()};
+                    }
+                    else
+                    {
+                        double remaining=0;
+                        for(size_t i=path.size()-1;i>0 && remaining<110;--i)
+                        {
+                            const double span=(path[i]-path[i-1]).length();
+                            path[i]=path[i]+shift*Smooth((100-remaining)/68);
+                            remaining+=span;
+                        }
+                    }
+                    length=0;
+                    for(size_t i=1;i<path.size();++i) length+=(path[i]-path[i-1]).length();
+                }
                 return true;
             }
             const double distance=cost[edge]+l.Road().length;
@@ -242,10 +273,23 @@ struct Guidance
         refresh-=dt;
         const auto p=Point{driver.x,driver.y};
         const auto end=IslandGuide::At(goal);
-        if((p-end.Centre()).length()<33 && (driver.mainRoad==end.Road().main() || DeckRise(p)<4))
+        const bool bay=goal>=EventCount;
+        const double gapToEnd=(p-IslandGuide::Location(goal)).length();
+        if(bay ? Roadside()[GarageCount+goal-EventCount].AtPump(driver)
+               : gapToEnd<33 && (driver.mainRoad==end.Road().main() || DeckRise(p)<4))
         {
             *this={};
             return;
+        }
+        if(bay && gapToEnd<70)
+        {
+            const auto& pump=ServiceBays()[goal-EventCount];
+            if((p-pump.origin).dot(pump.forward.normal())>pump.edge+1.4)
+            {
+                path={p,pump.Pump()};
+                length=gapToEnd;
+                return;
+            }
         }
         if(refresh<=0) { Build(Lane::Under(driver),goal); return; }
         // Keep the ribbon attached to the road below the car between A* runs.

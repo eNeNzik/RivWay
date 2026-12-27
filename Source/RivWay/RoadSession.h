@@ -195,11 +195,38 @@ struct RoadStop
 {
     Lane lane;
     int garage=-1;
-    Point Centre() const { return lane.Centre(); }
+    const ServiceBay* bay=nullptr;
+    Point Centre() const { return bay ? bay->Pump() : lane.Centre(); }
+    static constexpr double PumpHalfLength=6.5,PumpHalfWidth=4.4;
+    bool AtPump(const Car& car) const
+    {
+        const Point offset=Point{car.x,car.y}-Centre();
+        return bay && OnLevel(car) && std::abs(offset.dot(bay->forward))<=PumpHalfLength
+            && std::abs(offset.dot(bay->forward.normal()))<=PumpHalfWidth;
+    }
+    bool Entered(Point before,const Car& car) const
+    {
+        if(!bay || !OnLevel(car)) return false;
+        // Clip the entire travelled segment to the clear space below the
+        // canopy. A fast traversal in either direction can span the trigger.
+        const Point delta=Point{car.x,car.y}-before;
+        const double len2=delta.dot(delta);
+        if(len2<1.e-10 || len2>1600) return false;
+        double first=0,last=1;
+        auto clip=[&](Point axis,double half)
+        {
+            const double start=(before-Centre()).dot(axis),step=delta.dot(axis);
+            if(std::abs(step)<1.e-8) return std::abs(start)<=half;
+            const double mid=-start/step,span=half/std::abs(step);
+            first=std::max(first,mid-span);
+            last=std::min(last,mid+span);
+            return first<=last;
+        };
+        return clip(bay->forward,PumpHalfLength) && clip(bay->forward.normal(),PumpHalfWidth);
+    }
     bool OnLevel(const Car& c) const { return lane.Road().main()==c.mainRoad || DeckRise(Centre())<=4; }
 };
 constexpr int GarageCount=EventCount-EventTotal(false)-EventTotal(true);
-constexpr int StationCount=44;
 static_assert(GarageCount==16 && EventTotal(false)==53 && EventTotal(true)==47);
 inline const std::array<RoadStop,GarageCount+StationCount>& Roadside()
 {
@@ -211,45 +238,8 @@ inline const std::array<RoadStop,GarageCount+StationCount>& Roadside()
         int n=0;
         for(int id=0;id<EventCount;++id)
             if(Events[id].kind==Event::Cruise) all[n++]={StartLine(id),id};
-        // Keep the original twenty station indices stable for saved GPS routes.
-        const std::pair<int,int> sites[]={
-            {6,600},{6,4750},{6,9200},{6,13500},{6,17800},{6,21700},
-            {6,26300},{6,30900},{6,35100},{6,39500},{6,43300},
-            {1,680},{2,1350},{3,2400},{8,980},{15,980},{25,1050},
-            {26,1550},{37,1400},{14,950}};
-        for(const auto& [base,distance]:sites)
-        {
-            auto l=StartLine(base).Ahead(distance);
-            for(int j=0;j<95;++j)
-            {
-                bool good=!l.Road().tunnel() && !l.Road().carriageway() &&
-                    !l.Ahead(19).Road().tunnel() && !l.Ahead(-19).Road().tunnel() &&
-                    Nearest(l.Centre(),l.Road().route).distance>41;
-                for(int i=0;i<n;++i)
-                    if((l.Centre()-all[i].Centre()).length()<410) good=false;
-                if(good) break;
-                l.Advance(16);
-            }
-            all[n++]={l,-1};
-        }
-        // Coordinates picked on open approaches between the existing stops.
-        constexpr struct { double x,y,angle; } infill[]={
-            {120.507,784.096,0.4736}, {1218.454,455.446,2.8515},
-            {767.507,336.605,2.9914}, {1109.309,227.668,2.5207},
-            {345.994,324.212,-0.2361}, {754.591,578.094,-0.1961},
-            {43.818,410.116,-0.0879}, {296.876,737.188,0.8272},
-            {1397.912,84.486,-3.0702}, {755.48,148.747,-0.2328},
-            {929.842,822.631,0.4981}, {427.715,44.283,-2.5019},
-            {412.313,476.775,-0.0067}, {225.717,242.077,0.3299},
-            {891.01,248.512,1.7927}, {1229.657,904.194,0.3487},
-            {615.202,556.304,0.9221}, {613.211,807.103,-0.8298},
-            {1052.459,101.09,-2.4722}, {484.577,295.614,-1.0219},
-            {849.494,449.567,0.3}, {60.545,568.335,2.9632},
-            {1351.574,492.325,-2.1563}, {1186.35,695.599,-0.2415}
-        };
-        static_assert(sizeof(sites)/sizeof(sites[0])+sizeof(infill)/sizeof(infill[0])==StationCount);
-        for(const auto& site:infill)
-            all[n++]={Lane::From(Nearest(MapPosition(site.x,site.y)),site.angle),-1};
+        for(const auto& bay:ServiceBays())
+            all[n++]={Lane::From(Nearest(bay.origin),bay.forward.heading()),-1,&bay};
         return all;
     }();
     return places;

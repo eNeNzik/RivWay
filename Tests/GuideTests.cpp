@@ -83,7 +83,7 @@ int main()
             assert(route.Build(at,to) && route.goal==to && route.Active());
             const auto end=IslandGuide::At(to);
             assert((route.path.front()-at.Centre()).length()<.01);
-            assert((route.path.back()-end.Centre()).length()<.01);
+            assert((route.path.back()-IslandGuide::Location(to)).length()<.01);
             double total=0;
             for(size_t i=1;i<route.path.size();++i)
             {
@@ -97,8 +97,8 @@ int main()
                 assert((route.Ahead(look)-at.Centre()).length()<=look+.01);
                 assert((route.Ahead(look+1)-route.Ahead(look)).length()<1.001);
             }
-            assert((route.Ahead(total+2)-end.Centre()).length()<.01);
-            if(total>400 && route.path.size()>3 && (route.path[2]-end.Centre()).length()>40)
+            assert((route.Ahead(total+2)-IslandGuide::Location(to)).length()<.01);
+            if(total>400 && route.path.size()>3 && (route.path[2]-IslandGuide::Location(to)).length()>40)
             {
                 const auto next=route.path[2];
                 car.x=next.x; car.y=next.y;
@@ -107,6 +107,18 @@ int main()
                 assert(route.length<total && route.refresh>1);
             }
             end.Place(car,2.4);
+            if(to>=EventCount)
+            {
+                route.Update(car,.1);
+                assert(route.Active());
+                const auto& service=ServiceBays()[to-EventCount];
+                auto shoulder=service.At(0,service.edge-1.25);
+                car.x=shoulder.x; car.y=shoulder.y;
+                route.Update(car,.1);
+                assert(route.Active());
+                auto pump=IslandGuide::Location(to);
+                car.x=pump.x; car.y=pump.y;
+            }
             route.Update(car,.1);
             assert(!route.Active());
             ++n;

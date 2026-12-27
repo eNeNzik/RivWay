@@ -19,7 +19,7 @@ struct Part
 template<class Emit> void RoadEdges(const Segment& s,int side,Emit emit)
 {
     if(s.sharedDeck() && s.insideEdge(side)) return;
-    const Point a=s.edge(side,false), b=s.edge(side,true);
+    const Point a=BayEdge(s,side,false), b=BayEdge(s,side,true);
     const double span=(b-a).length();
     const int layer=DeckRise((a+b)*.5)>4 ? int(s.main()) : -1;
     if(Nearest((a+b)*.5,s.route,false,layer).distance>HighwayHalf+2.4+span*.5)
@@ -230,6 +230,18 @@ template<class Emit> void BuildPad(Emit emit)
                     if(i==0) emit(Part{p.x,p.y,z+(sea?.82:(fence?1.11:.88)),.32,sea?.47:.28,.09,0xff7419,0,angle});
                 }
             });
+            if(const auto* bay=ServiceAt(s); bay && side==bay->side)
+            {
+                // Break the old fog line on the approach. Keep signs, shrubs
+                // and the tall pines clear of both entrances.
+                const double travel=std::abs(bay->Along(centre));
+                if(travel>34 && travel<99)
+                {
+                    const Point stripe=(s.edge(side,false)+s.edge(side,true))*.5-outward*.53;
+                    beam(stripe-s.dir*2,stripe+s.dir*2,.045,.17,.018,white);
+                }
+                continue;
+            }
             if(sea || junction<24 || s.bridge() || s.tunnel() || DeckRise(centre)>1) continue;
             // Trees in groups with clearings for longer views.
             const double density=desert?.035:(mountain?.29:(farm?.21:(forest?.92:.6)));
@@ -276,6 +288,50 @@ template<class Emit> void BuildPad(Emit emit)
                 emit(Part{p.x,p.y,z+1.94,.13,1.32,1.25,0x202932,0,yaw});
                 for(int sign:{-1,1})
                     emit(Part{p.x,p.y,z+1.94+sign*.22,.16,.73,.22,0xffcd37,0,yaw,0,-sign*side*39.});
+            }
+        }
+    }
+
+    for(const auto& bay:ServiceBays())
+    {
+        upper=Nearest(bay.origin).main();
+        const auto right=bay.forward.normal();
+        const double yaw=bay.forward.heading()*180/Pi;
+        // A low steel divider with reflective caps. Only the middle of the
+        // bay is fenced, so drivers can enter and leave from either end.
+        for(int i=0;i<=10;++i)
+        {
+            const double step=2*ServiceBay::Divider/10;
+            const double x=-ServiceBay::Divider+i*step;
+            const auto a=bay.Fence(x);
+            if(i<10)
+            {
+                const auto b=bay.Fence(x+step);
+                beam(a,b,.48,.42,.78,dark,true);
+                beam(a,b,.86,.45,.09,steel);
+                for(int sign:{-1,1})
+                {
+                    const auto d=right*(sign*.224);
+                    beam(a+d,b+d,.63,.025,.105,i%2 ? white : 0xffaa36);
+                    const auto line=right*(sign*.9);
+                    beam(a+line,b+line,.05,.2,.022,white);
+                }
+            }
+            const double z=Surface(a,upper);
+            emit(Part{a.x,a.y,z+.52,.28,.5,1.05,steel,0,yaw});
+            emit(Part{a.x,a.y,z+1.04,.3,.51,.12,0xffad28,0,yaw});
+        }
+        for(int sign:{-1,1})
+        {
+            // Painted arrows follow the diverging line into the apron.
+            for(double distance:{36.,57.,78.})
+            {
+                const auto p=bay.At(-sign*distance,bay.edge+6-8*Smooth((distance-36)/50));
+                const auto dir=bay.forward*sign+right*(distance==36 ? 0. : .21);
+                const auto tip=p+dir*2.5;
+                beam(p-dir*2.,tip,.058,.32,.02,0x73ebc2);
+                for(int flank:{-1,1})
+                    beam(tip,tip-dir*1.65+right*flank,.058,.34,.02,0x73ebc2);
             }
         }
     }

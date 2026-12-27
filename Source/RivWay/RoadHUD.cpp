@@ -188,6 +188,22 @@ void Dash::Radar()
         const double Level=RivWay::Smooth(G.Alert)*(.26+.49*Pulse);
         Halo(CX,CY,R-10,Color(1.f,.034f,.098f,float(Level)));
     }
+    // Draw service lanes below the route, just like the through roads.
+    Main=false;
+    for(const auto& Site:RivWay::Roadside())
+        if(Site.OnLevel(Car))
+            if(Site.bay && (Site.Centre()-Centre).length()<610)
+            {
+                Path.Reset();
+                Vec Last=Transform(Site.lane.Ahead(-108).Centre());
+                for(double Along=-100;Along<=108;Along+=8)
+                {
+                    const auto Next=Transform(Site.lane.Ahead(Along).At((Site.bay->edge+6)*RivWay::Smooth((108-std::abs(Along))/75)));
+                    Trail(Last,Next,DrawStreet);
+                    Last=Next;
+                }
+                DrawStreet();
+            }
     auto DrawGPS=[&] {
         if(Path.Num()>1)
         {
@@ -235,8 +251,10 @@ void Dash::Radar()
     };
     for(const auto& Site:RivWay::Roadside())
         if(Site.OnLevel(Car))
+        {
             Pin(Site.Centre(),Site.garage>=0 ? House : Pump,
                 Site.garage>=0 ? White : S.ServiceWait()>0 ? Muted : Color(1,.85f,.5f));
+        }
     if(!S.Mission().gates)
     {
         for(int I=0;I<RivWay::EventCount;++I)
@@ -361,12 +379,12 @@ void Dash::Markers()
     const bool Alert=S.arrest>.02 || S.lockOn>.02 || S.escape>.02 || S.disabled>.02 ||
         (S.notice==Notice::Start && S.noticeTime>0);
     const bool Points=S.DriftMetres()>.1 || (S.lastAward && S.awardTime>0) || S.multiplier>1;
-    auto IconAt=[&](RivWay::Lane Road,int Kind,Color Tint)
+    auto IconAt=[&](RivWay::Lane Road,int Kind,Color Tint,const RivWay::ServiceBay* Bay=nullptr)
     {
-        const auto Dist=(Road.Centre()-Here).length();
+        const auto Dist=((Bay ? Bay->Pump() : Road.Centre())-Here).length();
         if(Dist>185 || (Car.mainRoad!=Road.Road().main() && RivWay::DeckRise(Here)>4)) return;
         Vec A;
-        if(Project(Road.At(4.5),Road.Road().main(),3.7,A))
+        if(Project(Bay ? Bay->Pump() : Road.At(4.5),Road.Road().main(),Bay ? 8.5 : 3.7,A))
         {
             if(FMath::Abs(A.X-640)<204 && ((Alert && A.Y>178 && A.Y<280) ||
                 (Points && A.Y>105 && A.Y<218))) return;
@@ -377,7 +395,7 @@ void Dash::Markers()
     for(const auto& Stop:RivWay::Roadside())
         if((Stop.Centre()-Here).length()<230 && Stop.OnLevel(Car))
             IconAt(Stop.lane,Stop.garage<0 ? Pump : House,
-                   Stop.garage<0 ? S.ServiceWait()>0 ? Muted : Mint : White);
+                   Stop.garage<0 ? S.ServiceWait()>0 ? Muted : Mint : White,Stop.bay);
     if(!S.Mission().gates)
     {
         for(int I=0;I<RivWay::EventCount;++I)

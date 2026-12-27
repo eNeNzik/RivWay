@@ -1,5 +1,6 @@
 #include "PadGameMode.h"
 #include "Terrain.h"
+#include "ServiceRoad.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -185,6 +186,28 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Road.Strip(RoadVertex(S.edge(-1,false),0,S.main()),RoadVertex(S.edge(1,false),0,S.main()),
                        RoadVertex(S.edge(1,true),0,S.main()),RoadVertex(S.edge(-1,true),0,S.main()));
         }
+        // Separate pavement under the repair canopy. Its inner edge shares
+        // the existing vertices and the outer edge follows the collision rail.
+        if(!Elevated)
+        {
+            auto& Bays=Sections.FindOrAdd(0x56636b);
+            for(const auto& S:Roads())
+            {
+                const auto* Bay=ServiceAt(S);
+                if(!Bay) continue;
+                const int Side=Bay->side;
+                const Point A=S.edge(Side,false),B=S.edge(Side,true);
+                const Point C=BayEdge(S,Side,true),D=BayEdge(S,Side,false);
+                if((C-B).length()<.0001 && (D-A).length()<.0001) continue;
+                auto Face=[&](Point P,Point Q,Point R)
+                {
+                    if((Q-P).length()>.0001 && (R-Q).length()>.0001)
+                        Bays.Triangle(RoadVertex(P,0,S.main()),RoadVertex(Q,0,S.main()),RoadVertex(R,0,S.main()));
+                };
+                if(Side>0) { Face(A,D,C); Face(C,B,A); }
+                else { Face(B,C,D); Face(D,A,B); }
+            }
+        }
         Flush(true,Elevated);
     }
     const auto& Routes=Roads();
@@ -211,8 +234,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         }
         for(int Side:{-1,1})
         {
-            const Point A=S.a+S.leftJoin*(S.startWidth*Side),B=S.b+S.rightJoin*(S.endWidth*Side);
-            const Point C=S.b+S.rightJoin*((S.endWidth+3.5)*Side),D=S.a+S.leftJoin*((S.startWidth+3.5)*Side);
+            const Point A=BayEdge(S,Side,false),B=BayEdge(S,Side,true);
+            const Point C=B+S.rightJoin*(3.5*Side),D=A+S.leftJoin*(3.5*Side);
             const FVector V0=RoadVertex(A,-.045,S.main()),V1=RoadVertex(B,-.045,S.main());
             const FVector V2=RoadVertex(C,-.55,S.main()),V3=RoadVertex(D,-.55,S.main());
             const bool Coast=S.route==0 && Side>0;
@@ -226,8 +249,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 continue;
             }
             // Retaining slope hides the gap between the fine road and the coarser ground.
-            FVector LowerA=RoadVertex(S.a+S.leftJoin*(23.*Side),-Drop);
-            FVector LowerB=RoadVertex(S.b+S.rightJoin*(23.*Side),-Drop);
+            FVector LowerA=RoadVertex(A+S.leftJoin*((23.-S.startWidth)*Side),-Drop);
+            FVector LowerB=RoadVertex(B+S.rightJoin*((23.-S.endWidth)*Side),-Drop);
             if(Side>0) Verge.Strip(V3,LowerA,LowerB,V2);
             else Verge.Strip(V2,LowerB,LowerA,V3);
         }

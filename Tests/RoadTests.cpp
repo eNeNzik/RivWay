@@ -104,7 +104,7 @@ void Course(int id)
         s.Bank(); s.Bank();
         assert(s.profile.bank==cash && !s.unbanked);
     }
-    if(id==6) assert(zones>0 && repairs>0 && s.grid==5 && s.cleared==54);
+    if(id==6) assert(zones>0 && repairs==0 && s.grid==5 && s.cleared==54);
 }
 
 void PhysicsRun(int id,int carId)

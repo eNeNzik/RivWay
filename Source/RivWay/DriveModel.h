@@ -1,5 +1,5 @@
 #pragma once
-#include "RoadMap.h"
+#include "ServiceRoad.h"
 
 // Metres, radians. X forward at spawn, Y right, Z up.
 namespace RivWay
@@ -86,7 +86,7 @@ struct Car
             const Point p=Point{x,y}+axis*offset;
             const auto hit=DrivingRoad(p,mainRoad);
             Point outward;
-            const double depth=1.24-hit.railClearance(p,&outward);
+            const double depth=1.24-Clearance(hit,p,outward);
             if(depth<=deepest) continue;
             deepest=depth;
             normal=outward;

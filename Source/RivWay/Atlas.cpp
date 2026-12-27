@@ -184,7 +184,7 @@ void Dash::Map()
         PaintRoad();
     };
     for(const auto& Line1:MapLines()) Road(Line1);
-    const Vec Focus=View.atPlayer ? Project({Player.State.x,Player.State.y}) : Project(Chart::At(View.pin).Centre());
+    const Vec Focus=View.atPlayer ? Project({Player.State.x,Player.State.y}) : Project(Chart::Location(View.pin));
     const auto Pins=View.Arrange(P,{Focus.X-Pivot.X,Focus.Y-Pivot.Y});
     const double PX=113-70*(1-RivWay::Smooth((G.PageAge-.11)/.32))-Wide*(430+L/K);
     const double GoalsX=897+Wide*(424+L/K);

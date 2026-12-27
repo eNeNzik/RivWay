@@ -1010,7 +1010,7 @@ void FRivGame::Showcase(APadCar& Car)
         TEXT("Symbols"),TEXT("Blueprints"),TEXT("Purchase"),TEXT("Nitrous"),TEXT("LockOn"),TEXT("Finish"),TEXT("Busted"),
         TEXT("Settings"),TEXT("Online"),TEXT("GarageEN"),TEXT("GarageRU"),TEXT("MapEN"),TEXT("GoalsRU"),
         TEXT("PursuitEN"),TEXT("ResultsRU"),TEXT("SettingsEN"),TEXT("ControlsRU"),
-        TEXT("Coast"),TEXT("Island"),TEXT("NorthRepair"),TEXT("NorthGarage"),TEXT("PoliceMap"),TEXT("EndRecords"),TEXT("WreckLoss")};
+        TEXT("Coast"),TEXT("Island"),TEXT("NorthRepair"),TEXT("NorthGarage"),TEXT("PoliceMap"),TEXT("EndRecords"),TEXT("WreckLoss"),TEXT("ServiceLane"),TEXT("Repaired")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
@@ -1061,11 +1061,28 @@ void FRivGame::Showcase(APadCar& Car)
             case 16:
                 if(Run.crash.Active()) Run.Tick(Run.crash.remaining,Car.State);
                 break;
+            case 49: case 50:
+            {
+                const auto& Stop=RivWay::Roadside()[RivWay::GarageCount];
+                Car.State={};
+                Stop.lane.Ahead(Step==49 ? -47. : -13.).Place(Car.State,Stop.bay->edge+6);
+                Run.Begin(0,Car.State,true);
+                Run.noticeTime=0; Run.clock=10;
+                Navigate(PageId::Road);
+                if(Step==50)
+                {
+                    Run.health=65;
+                    Car.State.speed=17.;
+                    for(int I=0;I<30;++I) Run.Drive(Car.State,1./60,0,0,false,false,Run.profile.Specs().tune);
+                    bCheckOK&=Run.notice==RivWay::Notice::Repaired && Run.ServiceWait()>11.;
+                }
+                break;
+            }
             case 17: case 18:
             {
                 Car.State={};
                 const auto& Stop=RivWay::Roadside()[Step==17 ? RivWay::GarageCount : 0];
-                Stop.lane.Ahead(Step==17 ? -35. : -29.).Place(Car.State,2.5);
+                Stop.lane.Ahead(Step==17 ? -52. : -29.).Place(Car.State,2.5);
                 Run.Begin(0,Car.State,true);
                 Run.noticeTime=0; Run.clock=10;
                 break;
@@ -1170,7 +1187,7 @@ void FRivGame::Showcase(APadCar& Car)
             {
                 Car.State={};
                 const auto& Stop=RivWay::Roadside()[Step==44 ? RivWay::GarageCount+20 : 5];
-                Stop.lane.Ahead(-40.).Place(Car.State,2.5);
+                Stop.lane.Ahead(Step==44 ? -74. : -40.).Place(Car.State,Step==44 ? 5. : 2.5);
                 Run.Begin(0,Car.State,true);
                 Navigate(PageId::Road);
                 Run.noticeTime=0; Run.clock=10;

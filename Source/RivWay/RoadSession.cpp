@@ -597,7 +597,7 @@ void RoadSession::Service(const Car& player)
 {
     if(health<=0 || serviceDelay>0 || std::abs(player.speed)<1) return;
     for(const auto& stop:Roadside())
-        if(stop.garage<0 && PassedPoint(previous,player,stop.lane,16))
+        if(stop.Entered(previous,player))
         {
             Refill();
             serviceDelay=12;
