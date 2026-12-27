@@ -199,6 +199,7 @@ void ARivPad::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     const auto* Controller=GetWorld()->GetFirstPlayerController();
     if(!Controller || !Controller->GetViewTarget()) return;
+    UpdateWind(DeltaSeconds);
     ReflectScene(DeltaSeconds,*Controller);
     ClimateTime-=DeltaSeconds;
     if(ClimateTime>0.) return;
@@ -283,6 +284,7 @@ void ARivPad::BeginPlay()
         OnConstruction(GetActorTransform());
     }
     BindWater();
+    BindWind();
     FindComponentByClass<USkyLightComponent>()->RecaptureSky();
     UE_LOG(LogTemp,Display,TEXT("RivWay pad | partition=%d"),int(GetWorld()->GetWorldPartition()!=nullptr));
 }

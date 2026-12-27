@@ -111,7 +111,7 @@ struct Survey
         Point tilt{};
         if(type==Prefab::BusShelter || type==Prefab::ConeCluster || type==Prefab::CrashDrum)
             tilt=Gradient(p,s.main());
-        result={type,p,z,lane.Dir().heading(),tilt};
+        result={type,p,z,type==Prefab::WindCone ? .314159 : lane.Dir().heading(),tilt};
         return true;
     }
     bool Stand(const Lane& lane,Prefab type,double offset=1.44,double room=3.6)

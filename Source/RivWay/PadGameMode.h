@@ -37,12 +37,20 @@ public:
 private:
     TSharedPtr<struct FRivPlanarViews> Planar;
     double ClimateTime=0;
+    TWeakObjectPtr<class UInstancedStaticMeshComponent> Blades;
+    TArray<FTransform> RotorHubs,RotorCurrent,RotorPrevious;
+    double WindTime=0;
+    float WindScale=1;
+    void BindWind();
+    void UpdateWind(float DeltaSeconds);
 public:
 
     UPROPERTY(EditAnywhere,Category="Island|Layout")
     int32 ScenerySeed=392;
     UPROPERTY(EditAnywhere,Category="Island|Layout",meta=(ClampMin="0",ClampMax="2"))
     float PlantDensity=1;
+    UPROPERTY(EditAnywhere,Category="Island|Weather",meta=(ClampMin="0",ClampMax="1.65"))
+    float WindStrength=1;
     UPROPERTY(EditAnywhere,Category="Island|Layout")
     TMap<FName,TObjectPtr<class UStaticMesh>> PrefabOverrides;
     UPROPERTY(EditAnywhere,Category="Island|Layout")

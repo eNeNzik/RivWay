@@ -290,6 +290,64 @@ def pavement(name,map_name,tile):
         output('AMBIENT_OCCLUSION',orm,'R')
     finish()
 
+def breeze(vertex):
+    # Values are centimetres. The same field drives the branch mesh, the
+    # high silhouette and the far crown. Local Z is independent of elevation,
+    # scale and island origin. A vertex on the root plane never translates.
+    output('WORLD_POSITION_OFFSET',custom('Coastal wind, rooted flex and leaf flutter',"""
+        float z=max(LocalPoint.z,0.);
+        float2 loc=Position.xy*.01;
+        float2 wind=float2(.95106,.30902);
+        float2 side=float2(-wind.y,wind.x);
+        float reach=dot(loc,wind);
+        float across=dot(loc,side);
+        float phase=reach*.114-TimeSec*1.56;
+        float wave=sin(phase+.534*sin(across*.114+TimeSec*.59));
+        float rolling=sin(reach*.064-across*.042-TimeSec*.89);
+        float gust=saturate(.583+.266*rolling+.194*wave);
+        float d=distance(Camera,Position);
+        float rooted=smoothstep(1.8,31.,z);
+        float crown=min(30.,max(z-74.,0.)*.0137);
+        float2 bend=wind*(.21+.73*wave+.41*rolling)+side*(.211*rolling-.153*wave);
+        float2 sway=bend*(crown*gust);
+        float close=1.-smoothstep(4900.,17400.,d);
+        float tip=sin(phase*3.13+.712*across+.0117*z-TimeSec*1.857);
+        float rustle=sin(.879*reach-.192*across+.0174*z-4.185*TimeSec);
+        float flex=saturate(Flex)*rooted;
+        float spring=clamp(z*.122,.0,5.18);
+        float2 response=wind*(.33+.643*wave+.449*tip+.171*rustle)
+                       +side*(.31*rolling+.213*tip+.229*rustle);
+        float2 tendril=flex*close*spring*(.32+.94*gust)*response;
+        float distanceFade=1.-smoothstep(19000.,42700.,d);
+        float2 xy=sway+tendril;
+        float dz=-.43*dot(xy,xy)/max(9.,z)+.443*flex*close*rustle;
+        return float3(xy,dz)*distanceFade*WindStrength;
+    """,852,Position=node('WorldPosition',-1530,496),
+                   LocalPoint=node('PreSkinnedPosition',-1530,663),Flex=(vertex,'A'),
+                   TimeSec=node('Time',-1530,810),Camera=node('CameraPositionWS',-1530,948),
+                   WindStrength=scalar('WindStrength',1.,1157)))
+
+def wind_cloth():
+    material('WindCloth',two_sided=True)
+    vertex=node('VertexColor',-1500,-233)
+    paint=custom('Woven nylon','return pow(saturate(Pigment),2.2);',-785,Pigment=vertex)
+    output('BASE_COLOR',paint)
+    output('ROUGHNESS',scalar('Roughness',.69,-27))
+    output('EMISSIVE_COLOR',custom('Translucent sunlit fabric','return Pigment*.13;',-419,Pigment=paint))
+    output('WORLD_POSITION_OFFSET',custom('Wind sleeve with a fixed ring',"""
+        float along=max(0.,(LocalPoint.x-58.6)*.0025025);
+        float t=Seconds*3.74+Seed*6.283;
+        float ripple=sin(7.422*along-t);
+        float flap=sin(10.824*along-1.83*t);
+        float crosswind=sin(t*.53+Seed)+.361*ripple;
+        float lift=sin(t*.47-Seed)+.686*ripple+.219*flap;
+        return float3(-13.1*crosswind,39.43*crosswind,18.6*lift)
+                *along*along*Strength;
+    """,326,LocalPoint=node('PreSkinnedPosition',-1580,155),
+                   Seconds=node('Time',-1580,309),Seed=node('PerInstanceRandom',-1580,453),
+                   Strength=scalar('WindStrength',1.,673)))
+    finish()
+
 def foliage(name,sprays=False):
     material(name,instanced=True,two_sided=True)
     configure(mat,shading_model=u.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE,
@@ -317,6 +375,7 @@ def foliage(name,sprays=False):
         float f=pow(1.-saturate(abs(dot(Nrm,Look))),3.);
         return Pigment*(.044+.134*f);
     """,58,Pigment=tint,Look=node('CameraVectorWS',-1020,227),Nrm=node('PixelNormalWS',-1010,38)))
+    breeze(vertex)
     finish()
 
 def wood():
@@ -339,6 +398,7 @@ def wood():
                               -407,1,P=bark,Coat=grain))
     output('AMBIENT_OCCLUSION',custom('Trunk hollows','return saturate(Maps.r*AO.y);',
                                       -218,1,Maps=moss,AO=uv(2,23)))
+    breeze(node('VertexColor',-1512,981))
     finish()
 
 def crag():
@@ -663,8 +723,11 @@ if 'Botany' in TASK:
     import_textures([SOURCE/'T_Botany.png'])
 if 'Crowns' in TASK:
     import_textures([SOURCE/'T_Crowns.png'])
+if 'Wind' in TASK:
+    wind_cloth()
+if 'Crowns' in TASK or 'Wind' in TASK:
     foliage('Crown',True)
-if 'Plants' in TASK:
+if 'Plants' in TASK or 'Wind' in TASK:
     wood()
     foliage('Branches',True)
     foliage('Leaves')

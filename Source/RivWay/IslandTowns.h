@@ -249,8 +249,8 @@ public:
         Landmark(WaterTank,{800,738},.11);
         Landmark(TideHotel,{826,712},-.27);
         Landmark(Lookout,{324,365},.81);
-        for(int i=0;i<8;++i) Landmark(WindTower,{1150.+11*i,577.+3*i},-.566);
-        for(int i=0;i<6;++i) Landmark(WindTower,{1291.+8*i,668.-6*i},-.167);
+        for(int i=0;i<8;++i) Landmark(WindTower,{1150.+11*i,577.+3*i},-1.286);
+        for(int i=0;i<6;++i) Landmark(WindTower,{1291.+8*i,668.-6*i},-1.203);
         // The high blocks face a shared orthogonal grid. Leave the flyover
         // and ramps open all the way through the inner district.
         for(int y=-10;y<=10;++y) for(int x=-11;x<=11;++x)

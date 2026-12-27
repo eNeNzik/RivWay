@@ -548,13 +548,12 @@ def windsock(m):
     m.beam((0,0,5.441),(.594,0,6.061),.054,.047,iron)
     m.torus((.592,0,5.646),X,.479,.043,flange,18,6)
     for i in range(6):
-        a,b=.586+i*.666,.586+(i+1)*.666
         def ring(v):
             r=.482-(v-.586)*.063
             return [(v,r*cos(j*pi/7),5.646-.041*v*v+r*sin(j*pi/7)) for j in range(14)]
-        m.sheet([ring(a),ring(b)],orange if i%2==0 else white,ring=True)
-        if not m.lod:
-            m.sheet([ring(b),ring(a)],orange if i%2==0 else white,ring=True)
+        steps=4 if not m.lod else 2
+        fabric=coat(0xf15024 if i%2==0 else 0xeae8de,.68,slot='WindCloth')
+        m.sheet([ring(.586+(i+j/steps)*.666) for j in range(steps+1)],fabric,ring=True)
 
 ASSETS={
     'SignStop':(stop,2),'SignYield':(yield_mark,2),'BendPanel':(chevron,2),

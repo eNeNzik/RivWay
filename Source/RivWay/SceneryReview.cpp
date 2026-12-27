@@ -93,6 +93,57 @@ void FRivGame::InspectScenery(APadCar& Car)
         ShotTarget=FVector(0,0,150000)+D.Target;
         ShotFov=D.Fov;
     }
+    else if(Gallery==TEXT("Wind"))
+    {
+        constexpr int Samples=5;
+        const int Station=Step/Samples,Sample=Step%Samples;
+        if(Station>=5) { End(); return; }
+        if(!Frame && !Sample) { Launch(Car,0); Run.bots={}; }
+        const TCHAR* Names[]={TEXT("Shrub"),TEXT("Straw"),TEXT("Trees"),TEXT("Sock"),TEXT("Turbine")};
+        Label=FString::Printf(TEXT("Wind_%s_%d"),Names[Station],Sample);
+        if(Station<3)
+        {
+            const Point Maps[]={{327,659},{1171,563},{316,654}};
+            const Point Loc=Maps[Station];
+            const auto Road=Nearest(MapPosition(Loc.x,Loc.y));
+            const double Sign=Station==0 ? 1. : -1.;
+            const auto Anchor=Road.centre+Road.dir.normal()*(Road.halfWidth*Sign);
+            const FVector Eyes[]={{-1.,1.,.38},{-1.5,.93,.67},{-7.,-6.,1.62}};
+            const FVector Look[]={{2.1,2.6,.57},{5.92,2.01,.55},{8.3,16.,8.7}};
+            View(Anchor,Road.dir*Sign,Road.main(),Eyes[Station],Look[Station],Station==2 ? 52. : 65.);
+        }
+        else
+        {
+            auto Framing=[&](const Placement& P,FVector Eye,FVector Target)
+            {
+                const FRotator Orientation(0.,P.heading*180./Pi,0.);
+                const FVector Origin(P.position.x,P.position.y,P.height);
+                ShotEye=(Origin+Orientation.RotateVector(Eye))*100.;
+                ShotTarget=(Origin+Orientation.RotateVector(Target))*100.;
+                ShotFov=53.;
+            };
+            if(Station==3)
+            {
+                for(const auto& P:Street::Components())
+                    if(P.model==Prefab::WindCone)
+                    {
+                        Framing(P,{4.33,7.45,5.77},{2.04,0.,4.94});
+                        break;
+                    }
+            }
+            else
+            {
+                for(const auto& P:TownPlan::Settlements().Lots())
+                    if(P.model==Prefab::WindTower)
+                    {
+                        Framing(P,{54.,-152.,48.},{0.,0.,55.6});
+                        break;
+                    }
+            }
+        }
+        if(Frame==Hold-6)
+            UE_LOG(LogTemp,Display,TEXT("RivWay wind sample %s at %.3f"),*Label,Car.GetWorld()->GetTimeSeconds());
+    }
     else if(Gallery==TEXT("Street"))
     {
         using enum Prefab;
