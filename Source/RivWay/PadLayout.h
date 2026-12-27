@@ -88,8 +88,6 @@ template<class Emit> void BuildPad(Emit emit)
     emit(Part{0,-8100,SeaLevel-5,75000,75000,10,0x147e94});
     emit(Part{Lake.x,Lake.y,LakeLevel-4,2*LakeRadius,2*LakeRadius/LakeAspect,8,0x2f97af,1});
 
-    unsigned seed=392;
-    auto random=[&]() { seed=1664525*seed+1013904223; return (seed>>8)/16777216.; };
     // A sloping beam follows the same two end elevations as the road mesh.
     bool upper=false;
     auto beam=[&](Point a,Point b,double base,double width,double height,unsigned color,bool solid=false){
@@ -99,18 +97,6 @@ template<class Emit> void BuildPad(Emit emit)
             color,0,(b-a).heading()*180/Pi,std::atan2(zb-za,len)*180/Pi};
         part.barrier=solid;
         emit(part);
-    };
-    auto barn=[&](Point p,double z) {
-        emit(Part{p.x,p.y,z+2,18,11,7.6,0xaa4933});
-        for(int side:{-1,1})
-        {
-            emit(Part{p.x,p.y+side*2.85,z+7.05,19,6.7,.45,0x374956,0,0,0,side*24.});
-            emit(Part{p.x+side*9.,p.y,z+2,.3,5,4.5,wood});
-            for(int i=-1;i<2;i++)
-                emit(Part{p.x+i*5.,p.y+side*5.5,z+3,2,.24,1.8,0xbadeeb});
-        }
-        emit(Part{p.x+14,p.y,z+4,5,5,13,steel,1});
-        emit(Part{p.x+14,p.y,z+11.5,5.6,5.6,2,white,2});
     };
     int index=0;
     for(const auto& s:Roads())
@@ -237,11 +223,6 @@ template<class Emit> void BuildPad(Emit emit)
                 continue;
             }
             if(sea || junction<24 || s.bridge() || s.tunnel() || DeckRise(centre)>1) continue;
-            if((farm || (x>674 && x<874 && y>635 && y<732)) && index%22==0)
-            {
-                const Point p=centre+outward*(49+25*random());
-                if(Nearest(p).distance>30) barn(p,Ground(p));
-            }
             // Chevron boards on tight bends, set beyond the collision rail.
             const double bend=(s.rightJoin-s.leftJoin).dot(s.dir);
             if(index%3==0 && bend*side>.021)
@@ -343,28 +324,7 @@ template<class Emit> void BuildPad(Emit emit)
         emit(Part{lamp.x,lamp.y,z+7.54,.45,1.16,.08,0xffedba,0,yaw});
     }
 
-    auto lighthouse=[&](Point p) {
-        const double z=Ground(p);
-        emit(Part{p.x,p.y,z+1,17,17,5,0x546570,1});
-        for(int i=0;i<5;i++) emit(Part{p.x,p.y,z+6+i*5.,8-i*.4,8-i*.4,5,i%2?0xcc4836u:white,1});
-        emit(Part{p.x,p.y,z+29,8,8,1,dark,1});
-        emit(Part{p.x,p.y,z+31.5,5,5,4,0xffd278,1});
-        emit(Part{p.x,p.y,z+35,7,7,3,0xb63f2b,2});
-    };
-    lighthouse(MapPosition(727,756));
-    lighthouse(MapPosition(1388,735));
-    for(int i=0;i<5;i++)
-    {
-        const Point p=MapPosition(1150.+11*i,577.+i*3);
-        if(Nearest(p).distance<55) continue;
-        const double z=Ground(p);
-        emit(Part{p.x,p.y,z+32,3,3,68,white,1});
-        for(int j=0;j<3;j++)
-        {
-            const double a=i+2*Pi*j/3;
-            emit(Part{p.x-2,p.y+std::cos(a)*13,z+65+std::sin(a)*13,1.2,27,2.1,white,0,0,0,-a*180/Pi});
-        }
-    }
+
 }
 template<class Emit> void BuildCar(Emit emit)
 {

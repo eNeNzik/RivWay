@@ -87,3 +87,13 @@ RIV_PREFAB(Driftwood, Debris, 120, false)
 RIV_PREFAB(Snag, Debris, 460, true)
 RIV_PREFAB(Cairn, Debris, 460, true)
 RIV_PREFAB(MossPatch, Debris, 95, false)
+
+#define RIV_BUILDING(Mesh, Range, Radius) RIV_PREFAB(Mesh, Districts, Range, true)
+#include "DistrictList.inl"
+#undef RIV_BUILDING
+RIV_PREFAB(WindBlade, Districts, 2630, true)
+RIV_PREFAB(Walkway, Districts, 360, true)
+RIV_PREFAB(YardLane, Districts, 445, true)
+RIV_PREFAB(LetterBox, Districts, 158, true)
+RIV_PREFAB(Planter, Districts, 267, true)
+RIV_PREFAB(Pallets, Districts, 317, true)

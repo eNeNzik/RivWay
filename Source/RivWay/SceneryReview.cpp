@@ -56,6 +56,86 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         View(Socket.position,Stop.lane.Dir(),Stop.lane.Road().main(),Shot.Eye,Shot.Target,Shot.Lens);
     }
+    else if(Gallery==TEXT("Districts"))
+    {
+        struct LandmarkShot { Prefab Model; double Height,Lens; };
+        using enum Prefab;
+        const LandmarkShot Shots[]={
+            {LakeCottage,7,47},{Farmhouse,11,50},{AlpineInn,14,50},
+            {TimberHouse,12,45},{DuneHouse,6,49},{RedBarn,14,54},{PackingShed,7,53},
+            {GrainSilo,20,59},{HarborCafe,5,46},{Market,7,50},{RoadMotel,9,56},
+            {BrickLoft,21,61},{CityHall,32,67},{TideHotel,34,68},{Containers,8,53},
+            {Lookout,22,59},{LightHouse,37,61},{WaterTank,27,62},{WindTower,98,62},
+            {GlassTower,74,67},{NorthSpire,103,71}
+        };
+        const int Num=int(std::size(Shots));
+        if(Step>=Num+2) { End(); return; }
+        if(Frame==0) { Launch(Car,0); Run.bots={}; }
+        if(Step<Num)
+        {
+            const auto& Shot=Shots[Step];
+            Label=ANSI_TO_TCHAR(Prefabs[int(Shot.Model)].name);
+            if(Frame==0)
+            {
+                const auto& Homes=TownPlan::Settlements().Lots();
+                double Best=-1.e20;
+                for(const auto& Site:Homes)
+                {
+                    if(Site.model!=Shot.Model) continue;
+                    const auto Street=Nearest(Site.position);
+                    const Point F{std::cos(Site.heading),std::sin(Site.heading)};
+                    const double Facing=F.normal().dot(Site.position-Street.centre)/Street.distance;
+                    const double MinRange=std::max(30.,Shot.Height*Site.sz*1.87);
+                    const double Range=std::max(Limit(Street.distance,31.,41.),MinRange);
+                    for(double Angle:{-.367,.361,-.154,.194})
+                    {
+                        const Point D=F*Angle*Range-F.normal()*Range;
+                        const Point Eye=Site.position+D;
+                        const double H=Site.height+2.6+Shot.Height*(Shot.Model==WaterTank ? .59 : .206);
+                        double Cost=std::abs(Street.distance-Range)*.099+
+                            std::abs(Site.height-Surface(Street.centre,Street.main()))*.05;
+                        // Avoid placing the camera inside a neighbouring block.
+                        for(const auto& Neighbour:Homes)
+                        {
+                            if(&Site==&Neighbour) continue;
+                            const Point V=Neighbour.position-Site.position;
+                            const double T=Limit(V.dot(D)/D.dot(D),0.,1.);
+                            const double Radius=PlotSize(Neighbour.model);
+                            const double Distance=(V-D*T).length();
+                            if(Distance<Radius) Cost+=35.+Radius-Distance;
+                        }
+                        for(int I=1;I<=8;++I)
+                        {
+                            const auto Q=Site.position+D*(I/8.);
+                            if(Ground(Q)>H-1.6) Cost+=19.;
+                        }
+                        const double Score=Facing*13.-Cost+std::abs(Angle)*4.;
+                        if(Score<Best) continue;
+                        Best=Score;
+                        ShotEye=FVector(Eye.x,Eye.y,std::max(H,Ground(Eye)+2.1))*100;
+                        ShotTarget=FVector(Site.position.x,Site.position.y,Site.height+Shot.Height*Site.sz*.473)*100;
+                        ShotFov=Shot.Lens;
+                    }
+                }
+                if(Best<-1.e19)
+                {
+                    UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | no subject"));
+                    FPlatformMisc::RequestExit(false);
+                    return;
+                }
+            }
+        }
+        else if(Step==Num)
+        {
+            Label=TEXT("Village");
+            View({0,0},{1,0},true,{28,2,2.1},{-50,6,4.53},68);
+        }
+        else
+        {
+            Label=TEXT("Skyline");
+            View(CityHub,{1,0},true,{-240,-7,28},{50,13,33.3},74);
+        }
+    }
     else if(Gallery==TEXT("Nature"))
     {
         struct LandscapeShot { const TCHAR* Name; Point Map; int Side; FVector Eye,Target; double Lens; };

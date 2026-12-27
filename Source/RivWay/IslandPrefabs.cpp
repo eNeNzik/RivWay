@@ -22,8 +22,12 @@ void ARivPad::BuildScenery()
     AssembleIsland(LayoutSettings{uint32(ScenerySeed),FMath::Clamp(PlantDensity,0.f,2.f)},[&](const Placement& P)
     {
         const auto Pose=SocketTransform(P);
-        for(const auto& Box:Clearings)
-            if(Box.IsInsideOrOn(Pose.GetLocation()) && P.model>Prefab::Fuel) return;
+        if(P.model>Prefab::Fuel)
+        {
+            const FVector Anchor=FVector(P.anchor.x,P.anchor.y,P.base)*100;
+            for(const auto& Box:Clearings)
+                if(Box.IsInsideOrOn(Anchor) || Box.IsInsideOrOn(Pose.GetLocation())) return;
+        }
         Instances[int(P.model)].Add(Pose);
     });
     for(int32 I=0;I<Instances.Num();++I)

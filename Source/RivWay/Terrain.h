@@ -126,7 +126,10 @@ inline double TerrainVertex(Point p)
         +crest(y-736-23*std::cos(x/91),49)*89;
     // Keep the road corridor clear even along the diagonals of coarse triangles.
     const double cut=Smooth((hit.distance-59)/(mountain>.45 ? 163 : 248));
-    double z=base-(hit.segment->kind==RoadKind::Pass ? 3.8 : 2.3)+cut*relief;
+    // Keep the plaza under the interchange level. Distant desert ridges
+    // emerge beyond the urban blocks, gradually returning to full relief.
+    const double outsideTown=Smooth(((p-CityHub).length()-562)/351);
+    double z=base-(hit.segment->kind==RoadKind::Pass ? 3.8 : 2.3)+cut*relief*outsideTown;
     // Open the valley below each traverse, keeping a rock face above it.
     // Probe both sides of the contour so adjacent switchbacks blend together.
     const double face=PassFace(p);

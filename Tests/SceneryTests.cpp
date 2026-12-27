@@ -74,6 +74,7 @@ int main()
             assert(road.distance>=road.halfWidth+6.19);
             assert(!WithinSite(p.position,6) && Botany::DryLand(p.position));
             assert(std::abs(p.height-Ground(p.position))<.36);
+            assert(!TownPlan::Settlements().Occupied(p.position,5.9));
             ++wood;
         }
         else if(p.model>=Prefab::BentGrass && p.model<=Prefab::Fireweed)
@@ -86,6 +87,36 @@ int main()
             else ++flower;
         }
     });
+    const auto& town=TownPlan::Settlements();
+    assert(town.Lots().size()>500);
+    for(const auto& p:town.Lots())
+    {
+        const double r=PlotSize(p.model);
+        assert(r>0 && town.Occupied(p.position,0));
+        const auto road=Nearest(p.position);
+        assert(!WithinSite(p.position,r+6.2) && road.distance>road.halfWidth+r+6.);
+        for(const auto& q:town.Lots())
+            if(&p!=&q) assert((p.position-q.position).length()>=r+PlotSize(q.model)+2.599);
+    }
+    for(int i=int(Prefab::LakeCottage);i<=int(Prefab::Pallets);++i)
+    {
+        std::printf("%s %d ",Prefabs[i].name,counts[i]);
+        assert(counts[i]>0);
+    }
+    for(const auto& p:town.Details())
+    {
+        assert(town.Occupied(p.position,.6) && town.Occupied(p.anchor,0));
+        assert(std::abs(p.height-p.base)<12.);
+        if(p.model==Prefab::Walkway || p.model==Prefab::YardLane)
+        {
+            const Point front{std::sin(p.heading),-std::cos(p.heading)};
+            const Point end=p.position+front*(2.*p.sy/std::hypot(1.,p.grade.length()));
+            const auto road=Nearest(end);
+            assert(road.distance-road.halfWidth>=3.53);
+        }
+    }
+    assert(counts[int(Prefab::WindTower)]==counts[int(Prefab::WindBlade)]);
+    std::printf("\nTowns: %zu building sites\n",town.Lots().size());
     for(int i=int(Prefab::Fir);i<=int(Prefab::MossPatch);++i)
     {
         if(!counts[i]) std::printf("Missing vegetation: %s\n",Prefabs[i].name);

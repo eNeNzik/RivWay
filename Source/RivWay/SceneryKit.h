@@ -33,6 +33,9 @@ struct Placement
     double height,heading;
     Point grade{};
     double sx=1,sy=1,sz=1;
+    // Linked details use their parent's socket for editor clearings.
+    Point anchor=position;
+    double base=height;
 };
 struct LayoutSettings
 {

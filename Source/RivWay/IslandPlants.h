@@ -1,5 +1,5 @@
 #pragma once
-#include "SceneryKit.h"
+#include "IslandTowns.h"
 
 namespace RivWay
 {
@@ -67,7 +67,7 @@ inline bool DryLand(Point p)
 inline bool FreeSoil(Point p,double margin)
 {
     const auto road=Nearest(p);
-    if(road.distance<road.halfWidth+margin || WithinSite(p,margin)) return false;
+    if(road.distance<road.halfWidth+margin || WithinSite(p,margin) || TownPlan::Settlements().Occupied(p,margin)) return false;
     if(road.distance<road.halfWidth+margin+ServiceBay::Width && ServiceAt(*road.segment)) return false;
     return DryLand(p);
 }
@@ -225,7 +225,7 @@ template<class Emit> void Bank(const Segment& s,int side,Scatter& r,double densi
         }
         return;
     }
-    if(r.noise()<zone.rock*density)
+    if(r.noise()<zone.rock*density && !TownPlan::Settlements().Occupied(centre,16))
     {
         const double size=r.between(.85,3.18);
         const Point p=centre+n*(5+size*2.63)+s.dir*r.between(-4,4);
