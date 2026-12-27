@@ -437,7 +437,7 @@ void Dash::ChromeFrame(FString Title)
         }
     }
     Text(RivText::Upper(Title),130-28*(1-Sweep),63,30,White,0,650,false,.775);
-    const int Tab=G.Page==Page::Map ? 0 : G.Page==Page::Records ? 2 : G.Page==Page::Friends ? 3 : 1;
+    const int Tab=RivGarage::TabIndex(G.Page);
     if(G.InGarage() && G.Ask==ERivAsk::Nothing && FMath::Abs(G.Mouse.Y-90)<13)
     {
         if(G.Mouse.X>131 && G.Mouse.X<192) G.HotKey=EKeys::PageUp;
@@ -445,9 +445,9 @@ void Dash::ChromeFrame(FString Title)
     }
     Keycap(TEXT("Page Up"),135,90,53);
     Keycap(TEXT("Page Down"),288,90,66);
-    for(int I=0;I<4;++I)
+    for(int I=0;I<RivGarage::TabCount;++I)
     {
-        const double X=202+20*I;
+        const double X=232+20*(I-.5*(RivGarage::TabCount-1));
         if(I==Tab) Soft(X,84,11,11,2,White,White);
         else Round(X,84,11,11,2,Fade(White,.52f),1.16);
     }
@@ -470,8 +470,10 @@ void Dash::Home()
         RIV_TEXT("Поліпшення"),RIV_TEXT("Онлайн"),P.police ? RIV_TEXT("Стати гонщиком") : RIV_TEXT("Стати поліцейським")};
     Glow(34,343,477+L/K,315,Fade(Color::Black,.26f));
     constexpr int Icons[]={Exit,Cog,List,Auto,Tech,Style,Tune,Network,Law};
-    for(int I=0;I<9;++I)
+    static_assert(UE_ARRAY_COUNT(Icons)==int(RivGarage::Item::Count) && UE_ARRAY_COUNT(Rows)==UE_ARRAY_COUNT(Icons));
+    for(int I=0;I<RivGarage::RowCount;++I)
     {
+        const int Id=int(RivGarage::Rows[I]);
         const double Age=G.SelectionAge<G.PageAge-.001 ? 1.0 : G.PageAge-.074*I;
         if(Age<0) continue;
         const double Y=147+47*I;
@@ -482,10 +484,10 @@ void Dash::Home()
         Selection(X,Y,409,42,Active,G.Cursor==I);
         const float Sweep=float(1-RivWay::Smooth(Age/.265));
         if(Sweep>0) Soft(X,Y,432,42,2.5,Fade(White,.82f*Sweep),Fade(White,0));
-        const Color Base=I==8 ? P.police ? Amber : Color(.10f,.65f,.79f) : White;
+        const Color Base=RivGarage::Rows[I]==RivGarage::Item::SwitchRole ? P.police ? Amber : Color(.10f,.65f,.79f) : White;
         const Color Tint=Active ? Fade(White,A) : G.Cursor==I ? White : Fade(Base,A*.59f);
-        Badge(Icons[I],139+X-110,Y+21,Active ? 15 : 11.8,Tint);
-        Text(RivText::Upper(Rows[I]),X+(Active ? 56 : 49),Y+21,Active ? 27 : 21,Tint,0,293,false,.8);
+        Badge(Icons[Id],139+X-110,Y+21,Active ? 15 : 11.8,Tint);
+        Text(RivText::Upper(Rows[Id]),X+(Active ? 56 : 49),Y+21,Active ? 27 : 21,Tint,0,293,false,.8);
     }
     Objectives(899,238,268);
     Button(TEXT("M"),RIV_TEXT("Карта"),122,641);

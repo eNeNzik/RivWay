@@ -30,7 +30,10 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
     static const FKey Sequence[]={EKeys::Gamepad_DPad_Down,EKeys::Gamepad_FaceButton_Bottom,
         EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Left,EKeys::Gamepad_FaceButton_Right,
         EKeys::Gamepad_Special_Left,EKeys::Gamepad_FaceButton_Top,EKeys::Gamepad_FaceButton_Left,
-        EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_FaceButton_Left};
+        EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_RightShoulder,
+        EKeys::Gamepad_RightShoulder,EKeys::Gamepad_RightShoulder,EKeys::PageUp,EKeys::PageUp,EKeys::PageUp,
+        EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,
+        EKeys::Gamepad_FaceButton_Bottom,EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_FaceButton_Left};
     constexpr int End=4*int(UE_ARRAY_COUNT(Sequence));
     if(Step<End)
     {
@@ -45,7 +48,14 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
             case 5: Check(Page==P::Map,TEXT("map")); break;
             case 6: Check(Atlas.filter==1 && !bInvite,TEXT("next-filter")); break;
             case 7: Check(Atlas.filter==0 && !bLeave,TEXT("all-filter")); break;
-            case 9: Check(OnRoad(),TEXT("free-drive")); break;
+            case 9: case 13: Check(Page==P::Friends,TEXT("online-tab")); break;
+            case 10: case 12: Check(Page==P::Map,TEXT("map-tab")); break;
+            case 11: case 14: Check(Page==P::Garage,TEXT("garage-tab")); break;
+            case 16: Check(Home==6,TEXT("seven-rows-wrap")); break;
+            case 18: Check(Home==4,TEXT("skip-parked-rows")); break;
+            case 19: Check(Page==P::Performance,TEXT("garage-upgrades")); break;
+            case 20: Check(Page==P::Garage,TEXT("garage-back")); break;
+            case 21: Check(OnRoad(),TEXT("free-drive")); break;
         }
         return;
     }

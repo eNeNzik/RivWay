@@ -26,6 +26,27 @@ enum class ERivPage
 };
 enum class ERivAsk { Nothing, Buy, Improve, Research, Abandon, Forfeit, Exit };
 
+// Keep the stored loadout, paint and career data intact while their screens
+// are parked. Drawing, mouse hits and keyboard/pad navigation share this list.
+namespace RivGarage
+{
+    enum class Item { Drive, Settings, Goals, Cars, Equipment, Style, Performance, Online, SwitchRole, Count };
+    inline constexpr Item Rows[]={Item::Drive,Item::Settings,Item::Goals,Item::Cars,
+                                   Item::Performance,Item::Online,Item::SwitchRole};
+    inline constexpr ERivPage Tabs[]={ERivPage::Map,ERivPage::Garage,ERivPage::Friends};
+    constexpr int RowCount=UE_ARRAY_COUNT(Rows),TabCount=UE_ARRAY_COUNT(Tabs);
+    constexpr int Index(Item Target)
+    {
+        for(int I=0;I<RowCount;++I) if(Rows[I]==Target) return I;
+        return -1;
+    }
+    constexpr int TabIndex(ERivPage Page)
+    {
+        for(int I=0;I<TabCount;++I) if(Tabs[I]==Page) return I;
+        return 1;
+    }
+}
+
 struct FRivGame
 {
     static constexpr int OptionCount=6;
