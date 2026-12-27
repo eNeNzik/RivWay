@@ -135,10 +135,33 @@ bool VerifyProbe(const FString& Key,bool ReadBack,uint64 Available)
     Sample.token=FCString::Strtoui64(*Key,nullptr,16);
     Sample.number=1;
     Sample.driving=true;
+    auto& Profile=Sample.run.profile;
+    if(!Profile.Select(1)) return false;
+    Profile.Current().levels[3]=4;
+    Profile.Current().plate={'R','W','2','8',0,0,0,0};
+    Profile.settings={1,true,false,7};
+    for(int I=0;I<2;++I)
+    {
+        auto& Career=Profile.careers[I];
+        const bool Law=I!=0;
+        if(!Career.Choose(Law,0)) return false;
+        const auto Task=Career.lists.Card(Law,0);
+        for(const auto& Goal:Task.goals) Career.lists.Report(Law,Goal.kind,Goal.amount,Task.event);
+        if(!Career.lists.Done(Law,0) || !Career.Choose(Law,3)) return false;
+        Career.stars[Task.event]=3;
+        Career.bestMs[Task.event]=62536+I*1500;
+        Career.medals=1;
+        const auto Next=Career.lists.Card(Law,3);
+        Career.lists.Report(Law,Next.goals[1].kind,.5*Next.goals[1].amount,Next.event);
+    }
     Sample.run.Begin(2,Sample.car);
-    // Keep this check small enough to fit alongside an existing cloud file.
-    Sample.run.bots={};
-    Sample.run.profile.Current().levels[3]=4;
+    Sample.run.phase=RivWay::Phase::Running;
+    Sample.run.countdown=0;
+    Sample.run.elapsed=16.345;
+    Sample.run.cleared=1;
+    Sample.run.progress=Sample.run.route.Gate(1)+8;
+    Sample.run.route.At(Sample.run.progress).Place(Sample.car,1.5);
+    Sample.car.speed=44;
     Sample.run.unbanked=1660;
     const Bytes Expected=Sample.Encode();
     if(!Loaded.Decode(Expected.data(),Expected.size(),0)) return false;
@@ -148,6 +171,8 @@ bool VerifyProbe(const FString& Key,bool ReadBack,uint64 Available)
     if(!ReadBack)
     {
         const auto Packed=PackCloud(Sample.ForCloud());
+        UE_LOG(LogTemp,Display,TEXT("RivWay cloud test fixture | bytes=%d careers=2 gate=%d traffic=%d"),
+            int(Packed.size()),Sample.run.cleared,RivWay::BotCount);
         if(Client->FileExists(Name.Get()) || Packed.empty() || Packed.size()>Available) return false;
         const auto Handle=Client->FileWriteAsync(Name.Get(),Packed.data(),int32(Packed.size()));
         if(!Handle) return false;
@@ -472,8 +497,9 @@ bool FProgressStore::Verify(const FRivGame& Game,const APadCar& Car,bool Cloud)
     auto* Store=SteamRemoteStorage();
     uint64 Total=0,Available=0;
     Store->GetQuota(&Total,&Available);
-    UE_LOG(LogTemp,Display,TEXT("RivWay cloud quota bytes=%llu free=%llu existing_count=%d"),
-        Total,Available,Store->GetFileCount());
+    const int32 Existing=Store->FileExists(CloudFile) ? FMath::Max(0,Store->GetFileSize(CloudFile)) : 0;
+    UE_LOG(LogTemp,Display,TEXT("RivWay cloud quota bytes=%llu free=%llu existing_count=%d career_bytes=%d"),
+        Total,Available,Store->GetFileCount(),Existing);
     FString Probe;
     if(FParse::Value(FCommandLine::Get(),TEXT("-RivWayCloudProbe="),Probe))
         return IdentityOK && VerifyProbe(Probe,FParse::Param(FCommandLine::Get(),TEXT("RivWayReadProbe")),Available);
