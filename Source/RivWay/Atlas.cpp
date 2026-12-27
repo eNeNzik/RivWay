@@ -11,7 +11,8 @@ using Chart=RivWay::IslandGuide;
 using Event=RivWay::Event;
 constexpr double CentreX=620,CentreY=337;
 const Color Turf(.34f,.87f,.64f),Peach(1.f,.66f,.43f),Sand(.95f,.84f,.51f);
-int Symbol(int Id)
+}
+int EventSymbol(int Id)
 {
     if(Id>=RivWay::EventCount) return Pump;
     switch(RivWay::Events[Id].kind)
@@ -23,9 +24,11 @@ int Symbol(int Id)
         default: return House;
     }
 }
+namespace
+{
 Color PointColor(int Id,bool Cop)
 {
-    const int IconId=Symbol(Id);
+    const int IconId=EventSymbol(Id);
     if(IconId==House) return Peach;
     if(IconId==Pump) return Sand;
     return Cop ? Color(.27f,.74f,1.f) : Turf;
@@ -86,8 +89,8 @@ void Dash::MissionInfo(int Id,Vec Centre,double Animation)
     const double Tip=Above ? Y+Height : Y;
     Shade(X,Y,W,Height,.42*A,18);
     Round(X,Y,W,Height,2.5,Fade(White,A*.59f),.95);
-    Tri(Vec(Centre.X-13,Tip),Vec(Centre.X+13,Tip),Vec(Centre.X,Tip+(Above ? 14. : -14.)),Light);
-    Badge(Symbol(Id),X+33,Y+31,21,Tone);
+    Badge(TipDown,Centre.X,Tip+(Above ? 6.8 : -6.8),14,Light,Above ? 0 : 180);
+    Badge(EventSymbol(Id),X+33,Y+31,21,Tone);
     const FString Type=PumpStop ? TEXT("ЗАПРАВКА") : Free ? (P.police ? TEXT("ШТАБ") : TEXT("ГАРАЖ")) :
         FString(Kinds[int(E.kind)]).ToUpper();
     Text(Type,X+64,Y+21,24,Light,0,W-109,false,.77);
@@ -211,7 +214,7 @@ void Dash::Map()
         if(!Visible(Pos) || (Pos-Focus).Size()<23) continue;
         const bool ServicePoint=I>=RivWay::EventCount;
         const bool Garage=!ServicePoint && RivWay::Events[I].kind==Event::Cruise;
-        const double R=Garage ? 12.5 : ServicePoint ? 7.7 : 10.5;
+        const double R=Garage ? 14 : ServicePoint ? 9.75 : 12;
         const bool Clickable=Pos.Y>115 && Pos.Y<601 && (Pos.Y<552 || Pos.X<421 || Pos.X>857);
         if(Clickable) Hot(I,Pos.X-R-3,Pos.Y-R-3,2*R+6,2*R+6);
         const Color Hue=G.Cursor==I ? White : PointColor(I,P.police);
@@ -221,7 +224,7 @@ void Dash::Map()
             Dot(Pos.X,Pos.Y,R+3,Fade(Ink,.61f));
             Arc(Pos.X,Pos.Y,R+5,0,360,Fade(D.contract==I ? Gold : White,G.Cursor==I ? 1.f : .32f),1.35);
         }
-        Badge(Symbol(I),Pos.X,Pos.Y,R,Hue);
+        Badge(EventSymbol(I),Pos.X,Pos.Y,R,Hue);
         if(!ServicePoint && !Garage && Z>.92)
         {
             if(D.stars[I]) Badge(Star,Pos.X+13,Pos.Y,6,Medal(D.stars[I]));
@@ -242,14 +245,14 @@ void Dash::Map()
             const Vec Pos=Project(B.Pos());
             if(!Visible(Pos) || (Pos-Focus).Size()<18) continue;
             const double D1=B.body.heading*180/RivWay::Pi;
-            Tri(Pos+Polar(6,D1),Pos+Polar(5,D1+142),Pos+Polar(5,D1-142),B.Cop() ? Blue : Amber);
+            Badge(Arrow,Pos.X,Pos.Y,6.2,B.Cop() ? Blue : Amber,D1+90);
         }
         auto Driver=[&](const RivWay::Car& Car,Color Hue)
         {
             const Vec Pos=Project({Car.x,Car.y});
             const double A=Car.heading*180/RivWay::Pi;
             Glow(Pos.X,Pos.Y,21,21,Fade(Hue,.39f));
-            Tri(Pos+Polar(10,A),Pos+Polar(9,A+142),Pos+Polar(9,A-142),Hue);
+            Badge(Arrow,Pos.X,Pos.Y,10.4,Hue,A+90);
         };
         if(!View.atPlayer) Driver(Player.State,White);
         if(Player.Lobby) if(const auto* Peer=Player.Lobby->Other()) Driver(*Peer,Mint);
@@ -285,8 +288,8 @@ void Dash::Map()
         for(int J=0;J<2;++J) Arc(Focus.X,Focus.Y,R+5,J*180-19,J*180+19,White,4.3);
         Arc(Focus.X,Focus.Y,R+12,G.Clock*121,G.Clock*121+78,Fade(White,.56f),1.2);
         if(!View.atPlayer) Hot(View.pin,Focus.X-R,Focus.Y-R,R*2,R*2);
-        Badge(View.atPlayer ? Arrow : Symbol(View.pin),Focus.X,Focus.Y,14,
-            View.atPlayer ? White : PointColor(View.pin,P.police));
+        Badge(View.atPlayer ? Arrow : EventSymbol(View.pin),Focus.X,Focus.Y,14,
+            View.atPlayer ? White : PointColor(View.pin,P.police),View.atPlayer ? 90+Player.State.heading*180/RivWay::Pi : 0);
         const auto Action=View.atPlayer || G.Solo ? TEXT("Назад") : View.pin>=RivWay::EventCount ? TEXT("Маршрут") : TEXT("Старт тут");
         if((Focus-Vec(CentreX,CentreY)).Size()<85)
         {
@@ -310,7 +313,7 @@ void Dash::Map()
         Hot(Id,X-19,571,38,37);
         Rect(X-17,576,34,27,Fade(White,Active ? .21f : .08f));
         Round(X-17,576,34,27,3,Active || G.Cursor==Id ? White : Fade(White,.18f),1);
-        Badge(Icons[I],X,589,10,I==5 ? Peach : I>=6 ? Sand : P.police ? Blue : Turf);
+        Badge(Icons[I],X,589,11.8,I==5 ? Peach : I>=6 ? Sand : P.police ? Blue : Turf);
     }
     Button(TEXT("Esc"),TEXT("Назад"),125,640);
     if(G.bMapFromRoad) Button(TEXT("Tab"),TEXT("До авто"),274,640);

@@ -57,6 +57,7 @@ void FRivGame::Open(APadCar& Car,bool Capture)
 {
     bCapture=Capture;
     bDemo=FParse::Param(FCommandLine::Get(),TEXT("RivWayShowcase"));
+    if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayProof"))) ReplayFrame=25*76;
     bCheck=FParse::Param(FCommandLine::Get(),TEXT("RivWayGameTest"));
     bLobbyCheck=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
     Run.Begin(0,Car.State);
@@ -164,7 +165,7 @@ void FRivGame::Navigate(PageId Next)
 {
     Row=0;
     Choice=0;
-    PageAge=Slide=Repeat=0;
+    PageAge=SelectionAge=Slide=Repeat=0;
     bPlate=false;
     bPanning=false;
     Ask=AskId::Nothing;
@@ -254,6 +255,7 @@ void FRivGame::Move(int Direction,int Vertical)
 {
     const int Step=Vertical ? Vertical : Direction;
     if(!Step) return;
+    SelectionAge=0;
     if(Ask!=AskId::Nothing) { bYes=!bYes; return; }
     auto& P=Run.profile;
     switch(Page)
@@ -672,9 +674,9 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
     }
     if(InGarage() && (Press(EKeys::PageUp) || Press(EKeys::PageDown)))
     {
-        constexpr PageId Tabs[]={PageId::Garage,PageId::Map,PageId::Records,PageId::Friends};
-        int Index=0;
-        for(int I=1;I<4;++I) if(Page==Tabs[I]) Index=I;
+        constexpr PageId Tabs[]={PageId::Map,PageId::Garage,PageId::Records,PageId::Friends};
+        int Index=1;
+        for(int I=0;I<4;++I) if(Page==Tabs[I]) Index=I;
         ReturnTo=PageId::Garage;
         const auto Tab=Tabs[Cycle(Index,Press(EKeys::PageDown) ? 1 : -1,4)];
         if(Tab==PageId::Map) OpenMap(false); else Navigate(Tab);
@@ -760,6 +762,9 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     if(bDemo) Dt=1.f/60;
     Clock+=Dt;
     PageAge+=Dt;
+    SelectionAge+=Dt;
+    const bool Pursued=Run.pursuit || Run.suspects || (Run.RacePolice() && Run.phase==RivWay::Phase::Running);
+    Alert=RivWay::Approach(Alert,Pursued ? 1 : 0,Dt*(Pursued ? 3.5 : 2.2));
     LastPose=Car.State;
     if(Page==PageId::Map) Atlas.Update(Dt);
     else if(Page==PageId::Road && !Solo && Run.phase==RivWay::Phase::Drive && GPS.Active())
@@ -820,12 +825,13 @@ void FRivGame::Showcase(APadCar& Car)
     const TCHAR* Labels[]={TEXT("Garage"),TEXT("Cars"),TEXT("Upgrade"),TEXT("Paint"),
         TEXT("Gear"),TEXT("Map"),TEXT("Grid"),TEXT("Pursuit"),TEXT("Pause"),
         TEXT("Police"),TEXT("Intercept"),TEXT("Goals"),TEXT("Records"),TEXT("Help"),
-        TEXT("Slide"),TEXT("Impact"),TEXT("Return"),TEXT("Fuel"),TEXT("Hideout"),TEXT("Beacon"),TEXT("Goal"),TEXT("Siren"),TEXT("MapZoom"),TEXT("MapWide"),TEXT("GPS")};
+        TEXT("Slide"),TEXT("Impact"),TEXT("Return"),TEXT("Fuel"),TEXT("Hideout"),TEXT("Beacon"),TEXT("Goal"),TEXT("Siren"),TEXT("MapZoom"),TEXT("MapWide"),TEXT("GPS"),
+        TEXT("Symbols")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
         {
-            UE_LOG(LogTemp,Display,TEXT("RivWay showcase %s"),Visuals->Ready() ? TEXT("PASS") : TEXT("FAIL"));
+            UE_LOG(LogTemp,Display,TEXT("RivWay showcase %s"),Visuals->Ready() && bCheckOK ? TEXT("PASS") : TEXT("FAIL"));
             FPlatformMisc::RequestExit(false);
         }
         return;
@@ -833,6 +839,7 @@ void FRivGame::Showcase(APadCar& Car)
     auto Menu=[&](int Id) { Navigate(PageId::Garage); Home=Id; Enter(Car); };
     if(Frame==0)
     {
+        ProofSheet=0;
         switch(Step)
         {
             case 1: Menu(3); Move(-1,0); break;
@@ -889,6 +896,10 @@ void FRivGame::Showcase(APadCar& Car)
             case 24:
                 Filter(6); RouteTo(Car); NoteLife=0;
                 break;
+            case 25:
+                Navigate(PageId::Garage);
+                ProofSheet=1;
+                break;
             case 21:
                 Run.profile.police=true;
                 Launch(Car,0);
@@ -923,11 +934,13 @@ void FRivGame::Showcase(APadCar& Car)
             Run.Drive(Car.State,1./60,1,(Error>.01)-(Error<-.01),false,Frame>49,Run.profile.Specs().tune);
         }
     }
-    if(Frame==69)
+    const bool PulseSample=Step==7 && (Frame==13 || Frame==30 || Frame==48);
+    if(Frame==69 || PulseSample)
     {
         FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Screenshots/Showcase"));
         IFileManager::Get().MakeDirectory(*Root,true);
-        FScreenshotRequest::RequestScreenshot(Root/(FString(Labels[Step])+TEXT(".png")),false,false);
+        const auto File=FString(Labels[Step])+(PulseSample ? FString::FromInt(Frame) : FString())+TEXT(".png");
+        FScreenshotRequest::RequestScreenshot(Root/File,false,false);
         if(Step==14 || Step==15 || Step==16)
             UE_LOG(LogTemp,Display,TEXT("RivWay showcase %s | drift=%d slip=%.2f impact=%d speed=%.1f"),
                 Labels[Step],int(Car.State.Drifting()),Car.State.slip,int(Run.crash.Active()),Car.State.speed*3.6);

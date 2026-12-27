@@ -10,6 +10,7 @@ class UCanvas;
 class UTexture2D;
 class FFleetView;
 class FProgressStore;
+struct FRivSymbols;
 struct FSoloDrive;
 
 // The workshop is a camera on the same level. Opening a menu never travels
@@ -25,6 +26,7 @@ struct FRivGame
 {
     RivWay::RoadSession Run;
     TSharedPtr<FFleetView> Visuals;
+    TSharedPtr<FRivSymbols> Symbols;
     TSharedPtr<FProgressStore> Storage;
     TSharedPtr<FSoloDrive> Solo;
     FString LobbyStatus;
@@ -36,9 +38,12 @@ struct FRivGame
     int Row=0, Home=0, Choice=0, Slot=0, Destination=0, Path=0, PauseRow=0;
     int ReplayFrame=0, MoveDir=0;
     double Clock=0, PageAge=0, Slide=0, NoteLife=0, Repeat=0;
+    double Alert=0;
+    double SelectionAge=0;
     bool bMapFromRoad=false, bDemo=false, bCapture=false, bResume=false;
     bool bPlate=false, bYes=false, bLookBack=false;
     bool bCheck=false,bCheckOK=true;
+    int ProofSheet=0;
     int LastGarage=0;
     FString Note, Plate, Driver=TEXT("ВОДІЙ"), SteamId, SyncText;
     RivWay::IslandGuide Atlas;

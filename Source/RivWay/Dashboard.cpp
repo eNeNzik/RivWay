@@ -193,6 +193,33 @@ void Dash::Dot(double X,double Y,double R,Color Tint)
     }
     Shapes(C,Faces);
 }
+void Dash::Halo(double X,double Y,double R,Color Tint)
+{
+    if(Tint.A<=0 || R<=0) return;
+    const double Stops[]={.28,.48,.65,.78,.87,.935,.966,.992,1.,1.035};
+    const double Intensities[]={0,.028,.085,.177,.324,.57,.82,1.,.83,0};
+    constexpr int Rings=UE_ARRAY_COUNT(Stops);
+    const int N=FMath::Clamp(int(15*std::sqrt(R*K)),72,320);
+    const Vec Centre=Screen(X,Y);
+    TArray<FCanvasUVTri> Faces;
+    Faces.Reserve(N*(Rings-1)*2);
+    Vec Prev(R*K,0);
+    for(int I=1;I<=N;++I)
+    {
+        const Vec Next=Polar(R*K,360.*I/N);
+        for(int J=1;J<Rings;++J)
+        {
+            const Color Inner=Fade(Tint,float(Tint.A*Intensities[J-1]));
+            const Color Outer=Fade(Tint,float(Tint.A*Intensities[J]));
+            const Vec A=Centre+Prev*Stops[J-1],B=Centre+Next*Stops[J-1];
+            const Vec E=Centre+Prev*Stops[J],F=Centre+Next*Stops[J];
+            Faces.Add(Face(A,E,F,Inner,Outer,Outer));
+            Faces.Add(Face(A,F,B,Inner,Outer,Inner));
+        }
+        Prev=Next;
+    }
+    Shapes(C,Faces);
+}
 void Dash::Text(FString Value,double X,double Y,double Size,Color Tint,double Anchor,double Max,bool Heavy,double Stretch)
 {
     if(Value.IsEmpty() || Tint.A<=0) return;
@@ -231,13 +258,51 @@ void Dash::Glow(double X,double Y,double Radius,double Height,Color Tint)
     }
     Shapes(C,Vert);
 }
+void Dash::Soft(double X,double Y,double W,double Height,double R,Color Start,Color End,bool Vertical)
+{
+    if(W<.1 || Height<.1 || (Start.A<.001f && End.A<.001f)) return;
+    R=RivWay::Limit(R,.05,FMath::Min(W,Height)*.5);
+    const Vec Centre=Screen(X+W/2,Y+Height/2);
+    const Vec Centres[]={Screen(X+W-R,Y+R),Screen(X+W-R,Y+Height-R),Screen(X+R,Y+Height-R),Screen(X+R,Y+R)};
+    const int N=FMath::Clamp(int(R*K*.72+1),4,32);
+    TArray<FCanvasUVTri> Faces;
+    Faces.Reserve((N+1)*12);
+    auto Tone=[&](double U) { const float A=float(RivWay::Limit(U,0,1)); return Start*(1-A)+End*A; };
+    const auto Mid=Tone(.5);
+    Vec A,B;
+    Color Prior=Mid;
+    for(int I=0;I<=4*(N+1);++I)
+    {
+        const int Corner=(I/(N+1))%4;
+        const Vec Dir=Polar(1,-90+Corner*90+90.*(I%(N+1))/N);
+        const Vec D1=Centres[Corner]+Dir*FMath::Max(.0,K*R-.62);
+        const Vec E=Centres[Corner]+Dir*(K*R+.62);
+        const auto New=Tone(.5+(Vertical ? (D1.Y-Centre.Y)/(Height*K) : (D1.X-Centre.X)/(W*K)));
+        if(I)
+        {
+            Faces.Add(Face(Centre,A,D1,Mid,Prior,New));
+            Faces.Add(Face(A,B,E,Prior,Fade(Prior,0),Fade(New,0)));
+            Faces.Add(Face(A,E,D1,Prior,Fade(New,0),New));
+        }
+        Prior=New; A=D1; B=E;
+    }
+    Shapes(C,Faces);
+}
+void Dash::Keycap(const FString& Key,double X,double Y,double W)
+{
+    const Color Cap=Fade(White,.88f);
+    if(Key==TEXT("Enter")) { Badge(ReturnKey,X+W*.5,Y,11.8,Cap); return; }
+    Soft(X,Y-8.7,W,17.4,2.4,White,Cap,true);
+    Text(Key,X+W*.5,Y-.25,14.5,Ink,.5,W-4,true,.79);
+}
 void Dash::Button(FString Key,FString Label,double X,double Y,bool Right)
 {
-    const double W=FMath::Max(24.,11.+Key.Len()*7.3);
-    const double Start=Right ? X-W-Label.Len()*6.8-6 : X;
-    Rect(Start,Y-8,W,16,Fade(White,.89f));
-    Text(Key,Start+W*.5,Y,13,Ink,.5,W-3,true);
-    Text(Label,Start+W+8,Y,16,White,0,Right ? X-Start-W-5 : 0);
+    const bool Pair=Key==TEXT("A  D") || Key==TEXT("A   D") || Key==TEXT("W  S") || Key==TEXT("+  –");
+    const double W=Pair ? 48 : Key==TEXT("Enter") ? 24 : FMath::Max(23.,11.+Key.Len()*7.15);
+    const double Start=Right ? X-W-Label.Len()*7.2-9 : X;
+    if(Pair) { Keycap(Key.Left(1),Start,Y,22); Keycap(Key.Right(1),Start+26,Y,22); }
+    else Keycap(Key,Start,Y,W);
+    Text(Label,Start+W+9,Y-.2,16,White,0,Right ? X-Start-W-9 : 0);
 }
 void Dash::Hot(int Id,double X,double Y,double W,double Height)
 {
@@ -254,173 +319,64 @@ void Dash::Bar(double X,double Y,double W,double Ratio,Color Tint,double Height)
 }
 void Dash::Selection(double X,double Y,double W,double Height,bool Focused,bool Hover)
 {
-    if(Focused)
+    if(!Focused && !Hover) return;
+    const double A=Focused ? 1-std::pow(1-RivWay::Limit(G.SelectionAge/.18,0,1),3.) : 1.;
+    const double H1=Height*(.075+.925*A), Top=Y+(Height-H1)*.5;
+    const float Intensity=Focused ? float(.32+.15*(1-A)) : .16f;
+    Soft(X,Top,W,H1,2.75,Fade(White,Intensity),Fade(White,0));
+    if(!Focused) return;
+    Gradient(X+3,Top,W-4,1.17,Fade(White,.92f),Fade(White,0));
+    Gradient(X+3,Top+H1-1,W-4,1.17,Fade(White,.90f),Fade(White,0));
+    if(H1>7)
     {
-        Gradient(X,Y,W,Height,Color(.39f,.50f,.60f,.81f),Color(.08f,.12f,.16f,.02f));
-        Gradient(X,Y,W,1,White,Fade(White,0));
-        Gradient(X,Y+Height-1,W,1,White,Fade(White,0));
-        Rect(X,Y,2,Height,White);
+        Line(X+.5,Top+3,X+.5,Top+H1-3,White,1.22);
+        Arc(X+3,Top+3,2.5,180,270,White,1.2);
+        Arc(X+3,Top+H1-3,2.5,90,180,White,1.2);
     }
-    else if(Hover) Gradient(X,Y,W,Height,Fade(White,.22f),Fade(White,0));
 }
 
-void Dash::Badge(int Kind,double X,double Y,double R,Color Tint)
-{
-    const double W=FMath::Max(1.35,R*.115);
-    auto V=[&](double A,double B){return Vec(X+A*R,Y+B*R);};
-    auto Pen=[&](double A,double B,double E,double F){Line(V(A,B),V(E,F),Tint,W);};
-    auto Ring=[&](double A,double B,double Rad){Arc(X+A*R,Y+B*R,R*Rad,0,360,Tint,W);};
-    auto Square=[&](double A,double B,double Wide,double High){Box(X+A*R,Y+B*R,R*Wide,R*High,Tint,W);};
-    auto Solid=[&](double A,double B,double Wide,double High){Rect(X+A*R,Y+B*R,R*Wide,R*High,Tint);};
-    switch(Kind)
-    {
-        case Exit:
-            Round(X-.82*R,Y-.88*R,R*1.58,R*1.76,R*.08,Tint,W);
-            Pen(-.86,0,.22,0); Pen(-.86,0,-.39,-.46); Pen(-.86,0,-.39,.46); break;
-        case House:
-            Pen(-1,-.09,0,-.8); Pen(0,-.8,1,-.09);
-            Tri(V(-.8,-.05),V(0,-.67),V(.8,-.05),Tint);
-            Solid(-.76,-.08,1.52,.23);
-            Solid(-.76,.12,.32,.58); Solid(.44,.12,.32,.58);
-            Pen(-.3,.31,.3,.31); break;
-        case Pump:
-            Round(X-R*.71,Y-R*.83,.96*R,1.56*R,R*.09,Tint,W);
-            Solid(-.52,-.62,.57,.44); Pen(-.85,.8,.39,.8);
-            Pen(.24,-.05,.47,-.05); Pen(.48,-.05,.48,.44); Pen(.81,.44,.81,-.42);
-            Arc(X+R*.645,Y+R*.44,.165*R,0,180,Tint,W);
-            Pen(.51,-.76,.8,-.44); Pen(.66,-.57,.66,-.26); break;
-        case Twin:
-            for(int Sg:{-1,1})
-            {
-                Pen(-Sg*.27,.84,Sg*.43,-.79);
-                const auto Top=V(Sg*.43,-.76),End=V(Sg*1.1,-.43),Base=V(Sg*.14,-.06);
-                Tri(Top,End,Base,Tint); Tri(End,Base,V(Sg*.83,.19),Tint);
-            }
-            break;
-        case Flare:
-            Arc(X,Y,R*.72,65,290,Tint,W*1.25); Pen(-.13,-1,.23,-1);
-            Tri(V(.58,-.78),V(-.05,.15),V(.38,.15),Tint);
-            Tri(V(.06,.97),V(.84,-.17),V(.34,-.17),Tint); break;
-        case Chevron:
-            for(int J:{-1,1}) { Pen(-.69,J*.23+.27,0,J*.23-.19); Pen(.69,J*.23+.27,0,J*.23-.19); }
-            break;
-        case Cog:
-            Arc(X,Y,.67*R,0,360,Tint,W*1.8); Ring(0,0,.29);
-            for(int J=0;J<8;++J) Line(Vec(X,Y)+Polar(.7*R,J*45),Vec(X,Y)+Polar(.97*R,J*45),Tint,W*2.2);
-            break;
-        case Network:
-            Ring(0,0,.88);
-            for(int A=0;A<2;++A)
-            {
-                TArray<Vec> Outline;
-                for(int J=0;J<=32;++J)
-                {
-                    const Vec Q=Polar(.88*R,J*11.25);
-                    Outline.Add(Vec(X,Y)+Vec(A ? Q.X*.45 : Q.X,A ? Q.Y : Q.Y*.31));
-                }
-                Stroke(Outline,Tint,W*.74);
-            }
-            break;
-        case Grid:
-            for(int I=0;I<9;++I) Square(-.84+.6*(I%3),-.84+.6*(I/3),.41,.41);
-            Solid(-.24,-.24,.41,.41); break;
-        case List:
-            for(int I=-1;I<=1;++I) { Solid(-.85,I*.55-.1,.2,.2); Solid(-.42,I*.55-.1,1.25,.2); } break;
-        case Auto:
-            Square(-.84,-.17,1.68,.63); Pen(-.84,-.17,-.54,-.62); Pen(.84,-.17,.54,-.62);
-            Pen(-.54,-.62,.54,-.62); Solid(-.8,.48,.32,.23); Solid(.5,.48,.32,.23);
-            Pen(-.64,.05,-.32,.12); Pen(.64,.05,.32,.12); break;
-        case Tech: case Wave:
-            Ring(0,0,.73); Ring(0,0,.34);
-            for(int I=0;I<4;++I) Line(Vec(X,Y)+Polar(R*.56,I*90),Vec(X,Y)+Polar(R*1.05,I*90),Tint,W); break;
-        case Style:
-            Pen(-.94,.5,-.26,-.18); Pen(-.76,.66,-.11,0); Pen(-.4,-.4,.4,.4);
-            Pen(-.4,-.4,.15,-.95); Pen(.15,-.95,.95,-.15); Pen(.95,-.15,.4,.4); break;
-        case Tune: case Motor:
-            for(int Side:{-1,1}) { Pen(.1*Side,.27,.7*Side,-.4); Pen(.36*Side,-.67,.95*Side,-.15);
-                Pen(.5*Side,-.82,1*Side,-.38); }
-            Ring(0,.49,.31); break;
-        case Law: case Shield: case Armor:
-            Pen(0,-.97,-.76,-.65); Pen(0,-.97,.76,-.65);
-            for(int Sign:{-1,1}) { Pen(Sign*.76,-.65,Sign*.62,.35); Pen(Sign*.62,.35,0,.93); }
-            if(Kind==Armor) { Pen(-.36,-.08,.36,-.08); Pen(0,-.45,0,.29); }
-            else Pen(0,-.6,0,.58);
-            break;
-        case Flag:
-            Pen(-.68,-.88,-.68,.92);
-            for(int I=0;I<15;++I) if(I%2==0) Solid(-.65+.31*(I%5),-.84+.30*(I/5),.31,.30);
-            break;
-        case Speed: case Clock:
-            Arc(X,Y,R*.8,140,Kind==Speed ? 397 : 500,Tint,W);
-            Pen(0,0,.48,-.49); if(Kind==Clock) Pen(0,0,-.38,-.18); else { Pen(-.47,.1,-.66,.1); Pen(0,-.54,0,-.83); }
-            break;
-        case Arrow: Tri(V(0,-1),V(-.77,.8),V(0,.44),Tint); Tri(V(0,-1),V(.77,.8),V(0,.44),Tint); break;
-        case Service:
-            Pen(-.68,.7,.33,-.28); Ring(-.69,.69,.18); Arc(X+.38*R,Y-.38*R,R*.45,0,270,Tint,W); break;
-        case Person:
-            Dot(X,Y-.36*R,R*.35,Tint); Solid(-.32,.07,.64,.51);
-            Tri(V(-.29,.08),V(-.77,.62),V(.77,.62),Tint); Tri(V(.29,.08),V(-.77,.62),V(.77,.62),Tint);
-            break;
-        case Lock: Square(-.68,-.12,1.36,1); Arc(X,Y-.12*R,.46*R,180,360,Tint,W); break;
-        case Handling:
-            Ring(0,0,.9); Ring(0,0,.22); Pen(-.8,-.28,-.16,-.04); Pen(.8,-.28,.16,-.04); Pen(0,.24,0,.85); break;
-        case Disc:
-            Ring(0,0,.85); Ring(0,0,.27); Square(.54,-.46,.31,.92);
-            for(int I=2;I<10;++I) { const Vec A=Vec(X,Y)+Polar(R*.57,34*I); Dot(A.X,A.Y,.065*R,Tint); } break;
-        case Bottle:
-            Square(-.4,-.56,.8,1.48); Square(-.19,-.92,.38,.36); Pen(-.4,-.24,.4,-.24); Pen(-.4,.6,.4,.6);
-            Pen(-.18,.39,-.18,-.05); Pen(-.18,-.05,.18,.39); Pen(.18,.39,.18,-.05); break;
-        case Boost:
-            for(int I:{-1,0,1}) { Pen(.47*I-.25,-.57,.47*I+.2,0); Pen(.47*I+.2,0,.47*I-.25,.57); } break;
-        case Bolt: case Heat:
-            Tri(V(.33,-.98),V(-.59,.12),V(.06,.15),Tint); Tri(V(-.33,.98),V(.59,-.12),V(-.06,-.15),Tint); break;
-        case Signal:
-            for(int I=1;I<=3;++I) Arc(X,Y+.55*R,I*.45*R,222,318,Tint,W);
-            Pen(-.65,-.74,.68,.54); break;
-        case Mine:
-            Ring(0,0,.62);
-            for(int I=0;I<8;++I) Line(Vec(X,Y)+Polar(R*.62,I*45),Vec(X,Y)+Polar(R*.85,I*45),Tint,W); break;
-        case Spikes:
-            Pen(-1,.44,1,.44);
-            for(int I:{-1,0,1}) Tri(V(I*.64-.24,.4),V(I*.64,-.65),V(I*.64+.24,.4),Tint); break;
-        case Check: Pen(-.78,0,-.23,.6); Pen(-.23,.6,.84,-.58); break;
-        case Star:
-            for(int I=0;I<5;++I) Line(Vec(X,Y)+Polar(R,-90+I*72),Vec(X,Y)+Polar(R,-90+I*72+144),Tint,W); break;
-        case Place:
-            Ring(0,-.29,.54); Pen(-.5,-.08,0,.96); Pen(.5,-.08,0,.96); break;
-        default: break;
-    }
-}
 void Dash::ChromeFrame(FString Title)
 {
-    Gradient(-L/K,-T/K,C.SizeX/K,T/K+128,Fade(Ink,.81f),Fade(Ink,0),true);
-    Gradient(-L/K,525,C.SizeX/K,195+T/K,Fade(Ink,0),Fade(Ink,.95f),true);
+    Gradient(-L/K,-T/K,C.SizeX/K,T/K+132,Fade(Color::Black,.50f),Fade(Color::Black,0),true);
+    Gradient(-L/K,523,C.SizeX/K,197+T/K,Fade(Color::Black,0),Fade(Color::Black,.64f),true);
+    const double Sweep=RivWay::Smooth(G.PageAge/.235);
     for(double Y:{108.,611.})
     {
-        Line(111,Y,1169,Y,Chrome);
-        const double DY=Y<400 ? -40 : 40;
-        Line(111,Y,70,Y+DY,Fade(Chrome,.26f));
-        Line(1169,Y,1210,Y+DY,Fade(Chrome,.26f));
+        const double R=19.5,Sign=Y<400 ? -1 : 1;
+        const Color Tint=Fade(White,float(.58*Sweep));
+        Line(640-527*Sweep,Y,640+527*Sweep,Y,Tint,1.24);
+        for(int Side:{-1,1})
+        {
+            const double X=640+Side*527*Sweep;
+            const double Start=Sign<0 ? 90. : -90.;
+            const double End=Start+45*Sign*Side;
+            Arc(X,Y+Sign*R,R,FMath::Min(End,Start),FMath::Max(End,Start),Tint,1.24);
+            const auto Bend=Vec(X,Y+Sign*R)+Polar(R,End);
+            for(int J=0;J<18;++J)
+                Line(Bend+Vec(Side,Sign)*(J*2.44),Bend+Vec(Side,Sign)*((J+1)*2.44),
+                     Fade(Tint,float(.49*Sweep*(1-J/18.))),1.07);
+        }
     }
-    Text(Title.ToUpper(),125,63,29,White,0,650,false,.795);
-    const int Tab=G.Page==Page::Map ? 1 : G.Page==Page::Records ? 2 : G.Page==Page::Friends ? 3 : 0;
-    Rect(128,82,43,14,White); Text(TEXT("PgUp"),149,89,13,Ink,.5,40,true);
-    Rect(255,82,46,14,White); Text(TEXT("PgDn"),278,89,13,Ink,.5,42,true);
+    Text(Title.ToUpper(),130-28*(1-Sweep),63,30,White,0,650,false,.775);
+    const int Tab=G.Page==Page::Map ? 0 : G.Page==Page::Records ? 2 : G.Page==Page::Friends ? 3 : 1;
+    Keycap(TEXT("Page Up"),135,90,53);
+    Keycap(TEXT("Page Down"),288,90,66);
     for(int I=0;I<4;++I)
     {
-        const double X=182+18*I;
-        if(I==Tab) Rect(X,84,10,10,White); else Box(X,84,10,10);
+        const double X=202+20*I;
+        if(I==Tab) Soft(X,84,11,11,2,White,White);
+        else Round(X,84,11,11,2,Fade(White,.52f),1.16);
     }
-    Text(Vehicle(P.selected),1036,58,20,White,1,244);
-    Badge(P.police ? Law : Heat,1057,58,10,Accent);
-    Text(FString::FromInt(FMath::Max(1,S.heat)),1074,58,18,Accent,.5);
+    Text(Vehicle(P.selected),1036,59,20,White,1,235);
+    Badge(P.police ? Law : Heat,1057,59,11.5,Accent);
+    Text(FString::FromInt(FMath::Max(1,S.heat)),1075,59,18,Accent,.5);
     Text(Money(P.bank),1079,81,21,Gold,1,194);
-    Box(1091,48,41,42,White,1.3);
-    Badge(Person,1111,69,19,White);
-    Arc(1159,69,18,0,360,Accent,2);
-    for(int I=0;I<24;++I) Line(Vec(1159,69)+Polar(19,15*I),Vec(1159,69)+Polar(I%3 ? 20 : 22,15*I),Accent,1);
-    Text(FString::FromInt(D.Rank(P.police)),1159,69,17,White,.5);
-    Text(G.Driver,874,82,15,Muted,1,194);
+    Soft(1086,50,41,41,2,Fade(White,.05f),Fade(White,.16f),true);
+    Round(1086,50,41,41,2,White,1.33);
+    Badge(Person,1106.5,72,19.5,Fade(White,.91f));
+    Badge(RankRing,1151,70,20.5,Accent);
+    Text(FString::FromInt(D.Rank(P.police)),1151,70,18,White,.5,25);
+    Text(G.Driver,869,82,15,Fade(White,.75f),1,174);
 }
 void Dash::Home()
 {
@@ -823,6 +779,7 @@ void Dash::Overlay()
 }
 void Dash::Paint()
 {
+    if(G.ProofSheet) { Proof(); return; }
     if(G.Page==Page::Road && S.crash.Active())
     {
         const double Seconds=S.crash.Time();

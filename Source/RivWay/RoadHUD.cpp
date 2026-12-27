@@ -90,47 +90,87 @@ void Dash::Meters()
 
 void Dash::Radar()
 {
-    constexpr double CX=159,CY=573,R=84;
+    constexpr double CX=165,CY=583,R=84;
     const Vec Middle(CX,CY);
     const auto& Car=Player.State;
     const Point Centre{Car.x,Car.y},Forward{std::cos(Car.heading),std::sin(Car.heading)},Right=Forward.normal();
-    const double Scale=R/(235+std::abs(Car.speed)*2.6);
+    const double Scale=(R-9)/(242+std::abs(Car.speed)*2.6);
     auto Transform=[&](Point A)
     {
-        const auto D1=A-Centre;
-        return Vec(D1.dot(Right),-D1.dot(Forward))*Scale;
+        const auto Delta=A-Centre;
+        return Vec(Delta.dot(Right),-Delta.dot(Forward))*Scale;
     };
-    auto Stroke=[&](Vec A,Vec B,Color Tint,double W)
+    // Merge connected segments before drawing. Each bend then has a single
+    // join instead of a series of overlapping, sparkling line ends.
+    TArray<Vec> Path;
+    Path.Reserve(128);
+    constexpr double Clip=R-10;
+    auto Trail=[&](Vec A,Vec B,auto&& Flush)
     {
-        // Clip segments to the disc, including a road crossing the viewport
-        // when both endpoints lie outside.
         const auto V=B-A;
-        const double Len=V.SizeSquared();
-        if(Len<.0001) return;
-        const double M=FVector2D::DotProduct(A,V);
-        const double Disc=M*M-Len*(A.SizeSquared()-(R-3)*(R-3));
+        const double Length=V.SizeSquared();
+        if(Length<.00001) return;
+        const double M=Vec::DotProduct(A,V);
+        const double Disc=M*M-Length*(A.SizeSquared()-Clip*Clip);
         if(Disc<0) return;
-        const double In=FMath::Max(0.,(-M-std::sqrt(Disc))/Len);
-        const double Out=FMath::Min(1.,(-M+std::sqrt(Disc))/Len);
-        if(Out>In) Line(Middle+A+V*In,Middle+A+V*Out,Tint,W);
+        const double Root=std::sqrt(Disc);
+        const double In=FMath::Max(0.,(-M-Root)/Length);
+        const double Out=FMath::Min(1.,(-M+Root)/Length);
+        if(Out<=In) return;
+        const Vec Start=Middle+A+V*In;
+        if(Path.Num() && (Path.Last()-Start).SizeSquared()>.01) Flush();
+        if(!Path.Num()) Path.Add(Start);
+        const Vec Next=Middle+A+V*Out;
+        if((Path.Last()-Next).SizeSquared()>.012) Path.Add(Next);
+        if(Out<1) Flush();
     };
-    Dot(CX,CY,R+1,Fade(Ink,.87f));
+    Dot(CX,CY,R+1,Fade(Color::Black,.26f));
+    bool Main=false;
+    auto DrawStreet=[&] {
+        if(Path.Num()>1)
+        {
+            Stroke(Path,Fade(Color::Black,.39f),Main ? 6.2 : 4.7);
+            Stroke(Path,Fade(White,Main ? .52f : .39f),Main ? 4.2 : 2.8);
+        }
+        Path.Reset();
+    };
     for(const auto& Segment:RivWay::Roads())
     {
         const auto Delta=Segment.a-Centre;
-        const auto Reach=R/Scale+Segment.length;
+        const double Reach=Clip/Scale+Segment.length;
         if(Delta.dot(Delta)>Reach*Reach) continue;
-        Stroke(Transform(Segment.a),Transform(Segment.b),Color(.24f,.29f,.33f),Segment.main()?4:3);
+        if(Main!=Segment.main()) { DrawStreet(); Main=Segment.main(); }
+        Trail(Transform(Segment.a),Transform(Segment.b),DrawStreet);
     }
-    if(S.Mission().gates && S.cleared<S.Mission().gates)
+    DrawStreet();
+    if(G.Alert>.001)
+    {
+        // Pink-red light inside the rim. All stops join in one translucent
+        // mesh. The road, GPS route and car stay readable through the pulse.
+        const double Pulse=.5-.5*std::cos(2*RivWay::Pi*G.Clock/1.17);
+        const double Level=RivWay::Smooth(G.Alert)*(.26+.49*Pulse);
+        Halo(CX,CY,R-10,Color(1.f,.034f,.098f,float(Level)));
+    }
+    auto DrawGPS=[&] {
+        if(Path.Num()>1)
+        {
+            Stroke(Path,Fade(Color::Black,.48f),5.2);
+            Stroke(Path,Fade(Mint,.24f),7);
+            Stroke(Path,Color(.18f,1,.33f),2.7);
+        }
+        Path.Reset();
+    };
+    if(S.Mission().gates && S.cleared<S.Mission().gates && S.Kind()!=RivWay::Event::Duel)
     {
         Vec Last=Transform(S.route.At(S.progress).Centre());
-        for(double U=S.progress+12;U<S.progress+600 && U<=S.route.length;U+=12)
+        const double End=FMath::Min(S.progress+745,S.route.length);
+        for(double U=S.progress;U<End;U+=10)
         {
-            const auto Next=Transform(S.route.At(U).Centre());
-            Stroke(Last,Next,Mint,3);
+            const auto Next=Transform(S.route.At(FMath::Min(U+10,End)).Centre());
+            Trail(Last,Next,DrawGPS);
             Last=Next;
         }
+        DrawGPS();
     }
     else if(G.GPS.Active() && !G.Solo)
     {
@@ -138,65 +178,82 @@ void Dash::Radar()
         for(const auto Pt:G.GPS.path)
         {
             const auto Next=Transform(Pt);
-            if(Last.SizeSquared()<(R+18)*(R+18)) Stroke(Last,Next,Mint,3.2);
+            if(Last.SizeSquared()<(R+24)*(R+24)) Trail(Last,Next,DrawGPS);
+            else if(Path.Num()) DrawGPS();
             Last=Next;
         }
-        if(Last.SizeSquared()<(R-7)*(R-7)) Badge(Place,Middle.X+Last.X,Middle.Y+Last.Y,8,Mint);
+        DrawGPS();
     }
-    auto Pin=[&](Point A,int Symbol,Color Tint)
+    auto Pin=[&](Point A,int Symbol,Color Tint,bool AtEdge=false)
     {
-        const auto Offset=Transform(A);
-        if(Offset.Size()>R-8) return;
+        auto Offset=Transform(A);
+        if(Offset.Size()>R-7)
+        {
+            if(!AtEdge) return;
+            Offset=Offset.GetSafeNormal()*(R-8);
+        }
         const Vec Pos=Middle+Offset;
-        Dot(Pos.X,Pos.Y,7,Ink);
-        Badge(Symbol,Pos.X,Pos.Y,5.5,Tint);
+        Glow(Pos.X,Pos.Y,13,13,Fade(Ink,.8f));
+        Badge(Symbol,Pos.X,Pos.Y,Symbol==Flag ? 9 : 8,Tint);
     };
     for(const auto& Site:RivWay::Roadside())
         if(Site.OnLevel(Car))
             Pin(Site.Centre(),Site.garage>=0 ? House : Pump,
-                Site.garage>=0 ? White : S.ServiceWait()>0 ? Muted : Mint);
+                Site.garage>=0 ? White : S.ServiceWait()>0 ? Muted : Color(1,.85f,.5f));
     if(!S.Mission().gates)
     {
         for(int I=0;I<RivWay::EventCount;++I)
         {
             const auto& E=RivWay::Events[I];
-            if((E.start-Centre).length()>700) continue;
-            const auto L1=E.Line();
-
-            if(E.Available(P.police) && E.kind!=RivWay::Event::Cruise) Pin(L1.Centre(),Flag,Accent);
+            if((E.start-Centre).length()>780) continue;
+            if(E.Available(P.police) && E.kind!=RivWay::Event::Cruise)
+                Pin(RivWay::IslandGuide::At(I).Centre(),EventSymbol(I),Mint);
         }
+        if(G.GPS.Active() && !G.Solo) Pin(G.GPS.path.back(),Place,Mint,true);
     }
     else if(S.cleared<S.Mission().gates)
     {
         const int N=S.cleared+1;
-        const double U=S.route.Gate(N);
-
-        Pin(S.route.At(U).Centre(),Flag,Mint);
+        const auto Gate=S.route.At(S.route.Gate(N)).Centre();
+        if(N==S.Mission().gates) Pin(Gate,Flag,White,true);
+        else
+        {
+            const Vec Spot=Transform(Gate);
+            if(Spot.Size()<R-9)
+            {
+                Glow(CX+Spot.X,CY+Spot.Y,9,9,Fade(Mint,.52f));
+                Dot(CX+Spot.X,CY+Spot.Y,3.5,Mint);
+            }
+        }
     }
     for(const auto& B:S.bots)
     {
-        if(!B.active || B.finished) continue;
-        auto Offset=Transform(B.Pos());
-        if(Offset.Size()>R-4) continue;
+        if(!B.active || B.finished || (B.body.mainRoad!=Car.mainRoad && RivWay::DeckRise(Centre)>4)) continue;
+        const auto Offset=Transform(B.Pos());
+        if(Offset.Size()>R-6) continue;
         const Vec At=Middle+Offset;
-        if(B.role==RivWay::Role::Civilian) { Dot(At.X,At.Y,1.8,Muted); continue; }
-        const double A=(B.body.heading-Car.heading)*180/RivWay::Pi-90;
-        Tri(At+Polar(5,A),At+Polar(4,A+136),At+Polar(4,A-136),
-            B.Cop() ? (B.Responding() && int(G.Clock*6)%2 ? Red : Blue) : Amber);
+        if(B.role==RivWay::Role::Civilian) { Dot(At.X,At.Y,1.55,Fade(White,.56f)); continue; }
+        const double Angle=(B.body.heading-Car.heading)*180/RivWay::Pi;
+        const auto Hue=B.Cop() ? (B.Responding() && std::sin(G.Clock*16)>0 ? Red : Blue) : Amber;
+        Badge(Arrow,At.X,At.Y,6.7,Fade(Color::Black,.7f),Angle);
+        Badge(Arrow,At.X,At.Y,5.4,Hue,Angle);
     }
     if(Player.Lobby)
-        if(const auto* Friend=Player.Lobby->Other()) Pin({Friend->x,Friend->y},Person,Mint);
-    Dot(CX,CY,8,Ink);
-    Badge(Arrow,CX,CY,7,White);
-    Arc(CX,CY,R+3,0,360,Chrome,1.35);
-    if(S.pursuit)
+        if(const auto* Friend=Player.Lobby->Other()) Pin({Friend->x,Friend->y},Person,Mint,true);
+    Glow(CX,CY,15,14,Fade(Ink,.57f));
+    Badge(Arrow,CX,CY,11,Fade(Color::Black,.85f));
+    Badge(Arrow,CX,CY,8.8,White);
+    const double N=-Car.heading*180/RivWay::Pi-180;
+    for(int I=0;I<4;++I)
     {
-        Arc(CX,CY,R-6,0,360,Fade(Red,float(.32+.18*std::sin(G.Clock*6))),11);
-        Arc(CX,CY,R-1,0,360,Red,2);
+        const double A=N+I*90;
+        Arc(CX,CY,R,A+6,A+84,Fade(White,.83f),1.24);
+        for(int Sign:{-1,1}) Line(Middle+Polar(R,A+Sign*6),Middle+Polar(R+4,A+Sign*6),Fade(White,.69f),1.2);
+        for(int J=1;J<=5;++J)
+            Line(Middle+Polar(R+1,A+J*15),Middle+Polar(R+(J==3 ? 4.5 : 2.3),A+J*15),Fade(White,.5f));
+        if(I) Dot(CX+Polar(R+1,A).X,CY+Polar(R+1,A).Y,1.25,White);
     }
-    for(int I=0;I<8;++I)
-        Line(Middle+Polar(R+3,I*45),Middle+Polar(R+7,I*45),White,1.5);
-    const Vec North=Middle+Polar(R+17,-Car.heading*180/RivWay::Pi-180);
+    const Vec North=Middle+Polar(R+2,N);
     Text(TEXT("N"),North.X,North.Y,13,White,.5);
 }
 

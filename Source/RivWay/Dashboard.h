@@ -72,7 +72,9 @@ inline Vec Polar(double R,double Degrees)
 }
 enum Icon { Exit,Grid,List,Auto,Tech,Style,Tune,Law,Flag,Clock,Arrow,Service,Person,Lock,
             Speed,Motor,Handling,Disc,Armor,Bottle,Wave,Boost,Bolt,Signal,Mine,Shield,Spikes,Check,Star,Heat,Place,
-            House,Pump,Twin,Flare,Chevron,Cog,Network,ControlsIcon };
+            House,Pump,Twin,Flare,Chevron,Cog,Network,ControlsIcon,ReturnKey,TipDown,MarkerTip,MouseWheel,WayTurn,RankRing,Rim,
+            BadgeCount };
+int EventSymbol(int Id);
 
 struct Dash
 {
@@ -100,11 +102,17 @@ struct Dash
     void Round(double X,double Y,double W,double Height,double R,Color Tint,double Thickness=1);
     void Arc(double X,double Y,double R,double From,double To,Color Tint,double W=1);
     void Dot(double X,double Y,double R,Color Tint);
+    void Halo(double X,double Y,double R,Color Tint);
     void Glow(double X,double Y,double Radius,double Height,Color Tint);
     void Text(FString Value,double X,double Y,double Size=18,Color Tint=White,double Anchor=0,double Max=0,
               bool Heavy=false,double Stretch=.87);
     void Button(FString Key,FString Label,double X,double Y,bool Right=false);
-    void Badge(int Kind,double X,double Y,double R,Color Tint=White);
+    void Soft(double X,double Y,double W,double Height,double R,Color Start,Color End,bool Vertical=false);
+    void Keycap(const FString& Key,double X,double Y,double W);
+    void Graphic(int Kind,double X,double Y,double Width,double Height,Color Tint=White,double Angle=0);
+    void Badge(int Kind,double X,double Y,double R,Color Tint=White,double Angle=0)
+        { Graphic(Kind,X,Y,2*R,2*R,Tint,Angle); }
+    void Proof();
     void Hot(int Id,double X,double Y,double W,double Height);
     void Bar(double X,double Y,double W,double Ratio,Color Tint,double Height=4);
     void Selection(double X,double Y,double W,double Height,bool Focus,bool Hover=false);
