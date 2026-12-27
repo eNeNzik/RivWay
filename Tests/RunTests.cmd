@@ -20,5 +20,10 @@ if errorlevel 1 exit /b 1
 Saved\Tests\RoadTests.exe
 if not errorlevel 0 exit /b 1
 if errorlevel 1 exit /b 1
+cl /nologo /EHsc /std:c++20 /utf-8 /W4 /O2 /Fe:Saved\Tests\SaveTests.exe /Fo:Saved\Tests\SaveTests.obj Tests\SaveTests.cpp Saved\Tests\RoadSession.obj Saved\Tests\Traffic.obj
+if errorlevel 1 exit /b 1
+Saved\Tests\SaveTests.exe
+if not errorlevel 0 exit /b 1
+if errorlevel 1 exit /b 1
 popd
 exit /b 0
