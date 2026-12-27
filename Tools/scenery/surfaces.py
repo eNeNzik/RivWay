@@ -128,8 +128,9 @@ def pavement(name,map_name,tile):
     normal = sample(map_name+'_N',coords,424)
     orm = sample(map_name+'_ORM',coords,-405)
     macro = custom('Break the grid',"""
-        float2 p=World.xy*.00051;
-        return p*float2(.81,.94)+p.yx*float2(-.34,.34)+.031*sin(p*.71);
+        float2 p=World.xy*.00046+World.zz*float2(.00011,.00027);
+        float2 k=float2(.79,.97)*p+p.yx*float2(-.29,.242);
+        return k+.171*sin(p*.677)+.124*sin(k.yx*1.341);
     """,-839,2,x=-1340,World=world)
     detail = sample(map_name+'_ORM',macro,-860)
     tint = colour('Color',(.11,.14,.16,1),-520)
@@ -146,53 +147,119 @@ def pavement(name,map_name,tile):
             float patches=smoothstep(.20,.54,Tar.b);
             return smoothstep(.1,1.,d)*wheel*patches;
         """,0,1,x=-810,RoadUV=channels,Tar=detail)
+        # A continuous sheen forms along the flanks of each tyre path.
+        # Large wet regions bend around patches of exposed aggregate.
+        damp_coords=custom('Passing showers',"""
+            float2 p=World.xy*.000216;
+            return p+float2(.061,-.032)*sin(8.7*p.yx+sin(9.*p.xy));
+        """,355,2,x=-1520,World=world)
+        rain=sample('Loam_ORM',damp_coords,630,x=-1100)
+        water=custom('Surface moisture',"""
+            float2 p=World.xy*.01;
+            float span=.164*sin(p.x*.0107+cos(p.y*.0173))+.227*sin(p.y*.0118+p.x*.0076);
+            float shower=.528+span+.273*sin((p.x-p.y)*.043);
+            float textureMask=Soil.b*.68+Tar.b*.36;
+            return smoothstep(.274,.821,shower*.78+.883*(textureMask-.273)+.082*Track);
+        """,79,1,x=-509,World=world,Soil=rain,Tar=detail,Track=stripe)
+        aggregate=custom('Anisotropic wheel wear',"""
+            float2 xy=Micro.xy*(1.01-.418*Wet-.179*Track);
+            return normalize(float3(xy,Micro.z));
+        """,490,Micro=normal,Wet=water,Track=stripe)
         output('BASE_COLOR',custom('Dry aggregate and worn tracks',"""
-            float value=.93+.84*(Grit.b-.49)+.85*(Tar.b-.5)-Polish*.11;
-            return C*max(.16,value);
-        """,-748,C=tint,Grit=orm,Tar=detail,Polish=stripe))
+            float value=.907+1.39*(Grit.b-.49)+.721*(Tar.b-.5)-Polish*.157;
+            value-=.072*(1.-smoothstep(.35,.62,Grit.r));
+            float3 weather=lerp(float3(1.083,1.024,.989),float3(.684,.707,.734),Wet);
+            return C*max(.112,value)*weather;
+        """,-748,C=tint,Grit=orm,Tar=detail,Polish=stripe,Wet=water))
         output('ROUGHNESS',custom('Asphalt and tyre tracks',"""
-            return clamp(.75*Grit.g+.32*(Tar.b-.48)-Polish*.17,.24,.95);
-        """,-412,1,Grit=orm,Tar=detail,Polish=stripe))
+            float height=(Grit.b-.42)+.38*(Tar.b-.465);
+            float wet=Wet*(1.-smoothstep(.051,.281,height));
+            return clamp(.71*Grit.g+.22*(Tar.b-.48)-wet*.207-Polish*.096,.236,.96);
+        """,-412,1,Grit=orm,Tar=detail,Polish=stripe,Wet=water))
+        output('SPECULAR',custom('Water film and stone',"""
+            return lerp(.296,.513,Wet);
+        """,-236,1,Wet=water))
+        output('NORMAL',aggregate)
     else:
-        # Two vertical projections plus the soil's XY projection.
-        # World space keeps the layering continuous across landscape tiles.
+        # A smooth tangent frame from the same height samples as the tree
+        # sockets. Project the mineral strata independently onto each face.
+        configure(mat,tangent_space_normal=False)
+        vertex_n=node('VertexInterpolator',-1770,825)
+        input_pin(node('VertexNormalWS',-2110,825),vertex_n,'')
         sx=custom('North strata',"""
             float2 u=float2(Position.x,Position.z+.177*Position.x-.084*Position.y);
-            return u/2170.+.015*sin(u*.00089);
+            return u/2660.+.123*sin(u.yx*.000739)+.071*sin(u*.000598);
         """,-1446,2,x=-1290,Position=world)
         sy=custom('East strata',"""
             float2 u=float2(Position.y,Position.z+.177*Position.x-.084*Position.y);
-            return u/2170.+.015*sin(u*.00089);
+            return u/2260.+.143*sin(u.yx*.000852)+.041*sin(u*.000532);
         """,-1670,2,x=-1290,Position=world)
         north=sample('Strata_ORM',sx,-1455)
         east=sample('Strata_ORM',sy,-1715)
-        face=custom('Pick the facing of the mountain',"""
-            float3 weights=abs(Normals);
-            float slope=smoothstep(.18,.846,1.-weights.z);
+        macro_north=custom('Eroded western face',"""
+            float2 q=Position.xz+Position.yy*float2(.237,.126);
+            return q/22846.+.051*sin(q.yx*.000166);
+        """,1152,2,x=-1438,Position=world)
+        macro_east=custom('Eroded eastern face',"""
+            float2 q=Position.yz+Position.xx*float2(-.226,-.168);
+            return q/18754.+.045*sin(q.yx*.000213);
+        """,1498,2,x=-1438,Position=world)
+        nx=sample('Erosion_N',macro_north,1138)
+        ny=sample('Erosion_N',macro_east,1418)
+        rgbx=sample('Erosion_ORM',macro_north,1755)
+        rgby=sample('Erosion_ORM',macro_east,2002)
+        output('NORMAL',custom('Orient eroded channels along the cliff',"""
+            float3 n=normalize(Raw);
+            float cliff=smoothstep(.143,.731,1.-abs(n.z));
+            float2 proj=n.xy*n.xy;
+            float k=proj.x/max(.0001,proj.x+proj.y);
+            float3 flutes=lerp(float3(A.x,0.,A.y),float3(0.,B.x,B.y),k);
+            float3 surface=lerp(float3(Grain.xy,0.)*.92,flutes*1.39,cliff);
+            surface-=n*dot(surface,n);
+            return normalize(n+surface);
+        """,725,A=nx,B=ny,Grain=normal,Raw=vertex_n))
+        face=custom('Select mineral layer and soil',"""
+            float3 weights=abs(normalize(Normals));
+            float slope=smoothstep(.113,.693,1.-weights.z);
             float2 nx=weights.xy*weights.xy;
-            float3 ledge=lerp(A,B,nx.x/max(.001,nx.x+nx.y));
+            float k=nx.x/max(.001,nx.x+nx.y);
+            float3 ledge=lerp(A,B,k);
+            float3 large=lerp(WideN,WideE,k);
             float3 local=lerp(Grain,ledge,slope);
-            local.b+=(ledge.b-.48)*.44*slope;
+            local.r*=lerp(1.,large.r,slope);
+            local.g=lerp(local.g,large.g,slope*.469);
+            local.b+=(ledge.b-.48)*.35*slope+(large.b-.498)*(.32+.726*slope);
             return local;
-        """,-1250,x=-685,A=north,B=east,Grain=orm,Normals=node('PixelNormalWS',-1024,-1111))
-        output('BASE_COLOR',custom('Weather and soil variation',"""
+        """,-1250,x=-685,A=north,B=east,WideN=rgbx,WideE=rgby,Grain=orm,Normals=vertex_n)
+        cover_uv=custom('Organic ground cover',"""
+            float2 q=World.xy/67991.+World.zz*float2(-.00000721,.0000131);
+            return q+.028*sin(q.yx*16.32);
+        """,2305,2,x=-1438,World=world)
+        peat=sample('Loam_ORM',cover_uv,2225)
+        if name=='Land':
+            contact=(node('VertexColor',-1202,511),'A')
+        else:
+            contact=scalar('RockShade',1.,431)
+        output('BASE_COLOR',custom('Runoff, snow shelves and soil variation',"""
             float3 p=World*.01;
             float vein=sin(dot(p,float3(.042,.011,.29))+.81*sin(p.x*.08)+2.4*Grain.b);
-            float erosion=sin(p.y*.023+p.x*.029+sin(p.z*.091)+2.71*Coarse.b);
             float d=Coarse.b-.49;
-            float slope=smoothstep(.18,.85,1.-abs(Normals.z));
-            float t=1.+d*1.34+(Grain.b-.5)*1.34+.119*erosion+.101*slope*vein;
-            float3 soil=C*float3(1.+d*.22,1.,1.-d*.23);
-            float3 igneous=lerp(soil,dot(soil,float3(.32,.41,.27))*float3(.93,.963,1.024),
-                                  .644*saturate((soil.g-soil.r)*42)*slope);
-            return igneous*clamp(t,.216,1.92);
-        """,-855,C=tint,Coarse=detail,Grain=face,World=world,Normals=node('PixelNormalWS',-940,-176)))
+            float patch=Peat.b-.484;
+            float slope=smoothstep(.109,.664,1.-abs(normalize(Normals).z));
+            float t=1.+d*.754+(Grain.b-.511)*1.61+.48*patch+.075*slope*vein;
+            float3 soil=C*float3(1.+patch*.482,1.-patch*.093,1.-patch*.24);
+            float3 gray=dot(soil,float3(.32,.41,.27))*float3(.925,.969,1.015);
+            float3 igneous=lerp(soil,gray,.871*saturate((soil.g-soil.r)*42)*slope);
+            float snow=smoothstep(1064.,1233.,p.z+103.*d+138.*patch);
+            float ledge=1.-smoothstep(.247,.68,slope+.973*(Grain.b-.435));
+            igneous=lerp(igneous,float3(.734,.816,.879),snow*ledge);
+            return igneous*clamp(t,.215,1.92)*lerp(.47,1.,Horizon);
+        """,-855,C=tint,Coarse=detail,Grain=face,World=world,Normals=vertex_n,Peat=peat,Horizon=contact))
         output('ROUGHNESS',custom('Rock and soil roughness','return Layer.g;',-452,1,Layer=face))
+        output('AMBIENT_OCCLUSION',custom('Horizon and bank shadows','return Layer.r*Horizon;',
+                                          -183,1,Layer=face,Horizon=contact))
     if name=='Road':
         output('AMBIENT_OCCLUSION',orm,'R')
-    else:
-        output('AMBIENT_OCCLUSION',custom('Bank shadows','return Layer.r;',-183,1,Layer=face))
-    output('NORMAL',normal)
     finish()
 
 def foliage(name,sprays=False):
@@ -476,6 +543,8 @@ def waterways():
     world=node('WorldPosition',-2610,-750)
     eye=node('CameraVectorWS',-2610,385)
     clock=node('Time',-2610,-465)
+    point=colour('PlaneOrigin',(0,0,0,1),-1545)
+    plane=colour('PlaneNormal',(0,0,1,1),-1734)
     # 0 = ocean, 1 = alpine lake, 2 = river, following the local grade.
     mode=scalar('Body',0,-1284)
     uv0=custom('Long wind waves',"""
@@ -526,17 +595,21 @@ def waterways():
     """,658,2,x=-1760,Wave=slope,V=eye)
     reflection=mirror.projected(mat,world,distort,-880,759)
     output('EMISSIVE_COLOR',custom('Fresnel reflection and moving caustics',"""
-        float3 normalWS=normalize(float3(Wave,1.));
+        float3 normalWS=normalize(N+float3(Wave,0.));
+        float3 drift=P-O;
+        float fit=1.-smoothstep(71.,423.,abs(dot(drift,N)));
         float grazing=pow(1.-saturate(dot(normalWS,V)),4.);
         float reflectance=.074+.687*grazing;
-        float3 offView=lerp(float3(.09,.194,.245),float3(.519,.725,.89),grazing);
-        float3 sheen=lerp(offView,min(3.,ViewMap.rgb),ViewMap.a);
+        float3 offView=lerp(float3(.061,.157,.19),float3(.291,.435,.516),grazing);
+        float3 sheen=lerp(offView,min(3.,ViewMap.rgb),ViewMap.a*fit);
         float focus=max(A.b*B.b*3.96,(A.b+B.b)*.41);
         float amount=exp(-.25*max(0.,FloorDepth.x))*(1.-grazing);
         return sheen*reflectance+float3(.236,.521,.363)*(focus*amount);
-    """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection))
+    """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection,P=world,O=point,N=plane))
     finish()
 
+if 'Erosion' in TASK:
+    import_textures([SOURCE/'T_Erosion_N.png',SOURCE/'T_Erosion_ORM.png'])
 if 'Clouds' in TASK:
     import_textures([SOURCE/'T_Sky_ORM.png'])
 if 'Sky' in TASK:

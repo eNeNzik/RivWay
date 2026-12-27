@@ -123,6 +123,26 @@ def water():
     waves=ripple+.37*f.noise(16,39)+.24*curl+.2*f.noise(41)
     f.write('Swell',waves,.16+.035*waves+.015*ripple,.89*spray**2+.08*dist,.99)
 
+def erosion():
+    # A metre-scale channel network over a whole face, plus broken bedding
+    # and long talus streaks. Use a separate, compact atlas on the cliffs.
+    f=Field(2048,714)
+    def fluting(n,m):
+        return np.abs(f.noise(n,m))-.651
+    watercourse=.33*f.noise(7,9)+.216*f.noise(15,8)+.072*f.noise(35,21)
+    ridges=(.46*fluting(7,4)+.33*fluting(18,7)+.259*fluting(51,12)+
+            .114*fluting(96,21)+.086*fluting(115,44)+.079*fluting(291,108))
+    beds=f.grains(23,.29)[1]
+    meander=f.y+.026*f.noise(4)+.005*f.noise(14)+.001*f.noise(332)
+    plate=.118*np.cos(meander*2*np.pi*21)+.044*f.noise(59,246)
+    runoff=.37*fluting(144,26)+.22*fluting(286,43)+.157*fluting(614,63)
+    fine=.052*f.noise(327)+.037*f.noise(759)+.024*f.noise(1244)
+    cracks=np.exp(-beds*33)
+    rock=ridges+.43*runoff+plate+watercourse+fine-.45*cracks
+    albedo=.53+.41*ridges+.186*runoff+.197*plate+.181*watercourse+.87*fine-.281*cracks
+    f.write('Erosion',rock,.728+.062*runoff-.14*plate+.17*fine+.084*watercourse,
+            albedo,1.34,.2*cracks+.09*np.clip(-rock,0.,1.))
+
 def clouds():
     # Wind-sheared, periodic density field. Pre-integrate sunlight through
     # successive ridges of the cumulus layer, leaving cirrus independent.
@@ -150,6 +170,6 @@ def clouds():
     print('Cloud cover',round(float(cover.mean()),3))
 
 if __name__=='__main__':
-    for recipe in (grit,road,soil,strata,water,clouds):
+    for recipe in (grit,road,soil,strata,water,erosion,clouds):
         if len(sys.argv)==1 or recipe.__name__ in sys.argv:
             recipe()

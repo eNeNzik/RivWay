@@ -110,7 +110,7 @@ class Town
         const auto road=Nearest(p);
         if(road.distance<road.halfWidth+r+(ServiceAt(*road.segment) ? ServiceBay::Width+4.7 : 6.1)) return false;
         if(road.segment->tunnel() || (road.segment->kind==RoadKind::Pass && road.distance<71)) return false;
-        if(LakeDistance(p)<LakeRadius+19+r*1.54 || RiverDistance(p)<92+r) return false;
+        if((LakeDistance(p)<LakeRadius+245 && Relief::Shoulder(p)<19+r*1.54) || RiverDistance(p)<116+r) return false;
         const auto coast=Nearest(p,-1,true);
         if((p-coast.centre).dot(coast.dir.normal())>-(r+7.)) return false;
         double low=Ground(p),high=low;

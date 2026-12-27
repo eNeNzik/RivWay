@@ -156,7 +156,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         Tile->SetupAttachment(GetRootComponent());
         Tile->SetMobility(EComponentMobility::Static);
         Tile->SetCanEverAffectNavigation(false);
-        Tile->SetCastShadow(Elevated);
+        Tile->SetCastShadow(Elevated || Sections.Contains(GroundKey));
         if(Asphalt)
         {
             Tile->bUseComplexAsSimpleCollision=true;
@@ -298,7 +298,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Tile->SetCanEverAffectNavigation(false);
             Tile->SetCastShadow(false);
             Tile->SetHiddenInSceneCapture(true);
-            if(Body<2) Tile->ComponentTags.Add(Body ? FName(TEXT("Lake")) : FName(TEXT("Ocean")));
+            Tile->ComponentTags.Add(Body==0 ? FName(TEXT("Ocean")) : Body==1 ? FName(TEXT("Lake")) : FName(TEXT("River")));
             Tile->CreateMeshSection(0,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,{},{},false);
             if(!Bodies[Body])
             {
@@ -317,39 +317,57 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         Wave.Strip({X0,Y0,SeaLevel},{X0,Y1,SeaLevel},{X1,Y1,SeaLevel},{X1,Y0,SeaLevel});
         for(int I=0;I<6;++I) Wave.Coordinates.Emplace(20.,0.);
     };
-    constexpr double Extent=N*Grid;
+    constexpr double Extent=2*N*Grid;
     Shelf(-52000.,-52000.,52000.,-5*Extent);
     Shelf(-52000.,2*Extent,52000.,52000.);
     Shelf(-52000.,-5*Extent,-5*Extent,2*Extent);
     Shelf(5*Extent,-5*Extent,52000.,2*Extent);
     PublishWater();
     TArray<FVector> Points;
-    TArray<FVector> SmoothNormals;
-    TArray<FColor> SoilColors;
     constexpr int Pitch=N+3;
     Points.SetNumUninitialized(Pitch*Pitch);
-    SmoothNormals.SetNumUninitialized(Pitch*Pitch);
-    SoilColors.SetNumUninitialized(Pitch*Pitch);
-    for(int TY=-5;TY<=1;TY++)
-    for(int TX=-5;TX<=4;TX++)
+    for(int TY=-10;TY<=3;TY++)
+    for(int TX=-10;TX<=9;TX++)
     {
         // Overlap by one sample. Normals and soil weights match on both
         // sides of a tile seam, including the steep cut below the summit.
+        bool OpenSea=true;
         for(int J=-1;J<=N+1;++J)
         for(int I=-1;I<=N+1;++I)
         {
             const Point P{(TX*N+I)*Grid,(TY*N+J)*Grid};
-            Points[(J+1)*Pitch+I+1]=FVector(P.x,P.y,TerrainSample(TX*N+I,TY*N+J));
+            const double Bed=TerrainSample(TX*N+I,TY*N+J);
+            Points[(J+1)*Pitch+I+1]=FVector(P.x,P.y,Bed);
+            OpenSea&=Bed<=SeaLevel-19.99;
         }
+        if(OpenSea)
+        {
+            Shelf(TX*N*Grid,TY*N*Grid,(TX+1)*N*Grid,(TY+1)*N*Grid);
+            PublishWater();
+            continue;
+        }
+        // Shared indices replace the old six vertices per cell. The 16 m
+        // survey adds four times as many height samples while keeping the
+        // visible vertex buffers smaller than the original 32 m tiles.
+        auto& Soil=Sections.FindOrAdd(GroundKey);
+        const int Stride=N+1;
+        Soil.Positions.Reserve(Stride*Stride);
+        Soil.Normals.Reserve(Stride*Stride);
+        Soil.Tints.Reserve(Stride*Stride);
+        Soil.Indices.Reserve(6*N*N);
         for(int J=0;J<=N;++J)
         for(int I=0;I<=N;++I)
         {
             const int K=(J+1)*Pitch+I+1;
             const FVector P=Points[K];
             const FVector V=((Points[K+1]-Points[K-1])^(Points[K+Pitch]-Points[K-Pitch])).GetSafeNormal();
-            SmoothNormals[K]=V;
             const uint32 Tint=TerrainColor({P.X,P.Y},P.Z,V.Size2D());
-            SoilColors[K]=FColor(Tint>>16,(Tint>>8)&255,Tint&255);
+            Soil.Positions.Add(P*100);
+            Soil.Normals.Add(V);
+            const double Ridge=(Points[K+1].Z+Points[K-1].Z+Points[K+Pitch].Z+
+                                Points[K-Pitch].Z-4.*P.Z)/(4.*Grid);
+            const uint8 Visibility=uint8(255.-116.*Smooth((Ridge+.04)*1.52));
+            Soil.Tints.Emplace(Tint>>16,(Tint>>8)&255,Tint&255,Visibility);
         }
         auto Face=[&](int U,int V,int W)
         {
@@ -357,16 +375,11 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Wet(0,A,B,C,SeaLevel,SeaLevel,SeaLevel);
             if(FMath::Max3(A.Z,B.Z,C.Z)<SeaLevel) return;
             const FVector Centre=(A+B+C)/3;
-            auto& Soil=Sections.FindOrAdd(GroundKey);
-            const int Start=Soil.Positions.Num();
-            Soil.Triangle(A,B,C);
-            Soil.Normals[Start]=SmoothNormals[U];
-            Soil.Normals[Start+1]=SmoothNormals[V];
-            Soil.Normals[Start+2]=SmoothNormals[W];
-            Soil.Tints.Append({SoilColors[U],SoilColors[V],SoilColors[W]});
-            if(LakeDistance({Centre.X,Centre.Y})<LakeRadius+76.)
+            auto Index=[](int K) { return (K/Pitch-1)*Stride+(K%Pitch-1); };
+            Soil.Indices.Append({Index(U),Index(V),Index(W)});
+            if(LakeDistance({Centre.X,Centre.Y})<LakeRadius+120.)
                 Wet(1,A,B,C,LakeLevel,LakeLevel,LakeLevel);
-            if(RiverDistance({Centre.X,Centre.Y})<138)
+            if(RiverDistance({Centre.X,Centre.Y})<162)
             {
                 auto Flow=[](FVector V) { return Surface({V.X,V.Y},false)-14.; };
                 Wet(2,A,B,C,Flow(A),Flow(B),Flow(C));
@@ -379,6 +392,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Face(K,K+Pitch,K+Pitch+1);
             Face(K,K+Pitch+1,K+1);
         }
+        if(Soil.Indices.IsEmpty()) Sections.Remove(GroundKey);
         PublishWater();
         Flush();
     }

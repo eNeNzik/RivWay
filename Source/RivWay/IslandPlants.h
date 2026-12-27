@@ -1,5 +1,5 @@
 #pragma once
-#include "IslandTowns.h"
+#include "IslandShore.h"
 
 namespace RivWay
 {
@@ -59,7 +59,7 @@ inline const Habitat& Zone(Point p,bool maritime=false)
 
 inline bool DryLand(Point p)
 {
-    if(LakeDistance(p)<LakeRadius+19 || RiverDistance(p)<84) return false;
+    if((LakeDistance(p)<LakeRadius+145 && Relief::Shoulder(p)<12) || RiverDistance(p)<117) return false;
     const auto rim=Nearest(p,-1,true);
     return (p-rim.centre).dot(rim.dir.normal())<-4;
 }
@@ -85,7 +85,7 @@ template<class Emit> void Outcrops(unsigned seed,Emit& emit)
     for(int y=-238;y<=65;y+=2) for(int x=-271;x<=257;x+=2)
     {
         Scatter r(seed+133u,(y+250)*601+x+293);
-        const Point p=Point{x+r.between(-.87,.87),y+r.between(-.87,.87)}*Grid;
+        const Point p=Point{x+r.between(-.87,.87),y+r.between(-.87,.87)}*32.;
         const auto soil=SampleGround(p);
         const double slope=soil.grade.length();
         if(slope<.772 || soil.height>1135 || soil.height<SeaLevel+12.) continue;
@@ -96,17 +96,30 @@ template<class Emit> void Outcrops(unsigned seed,Emit& emit)
         const bool warm=b<465 && a>495 && a<1023;
         const auto ledge=warm ? Prefab::SandCut : soil.height>517 ?
             (sig>.56 ? Prefab::SlateCut : Prefab::PaleCut) : Prefab::BasaltCut;
-        const double angle=normal.heading()-Pi*.5+r.between(-.274,.274);
-        const double reach=r.between(1.58,3.77);
-        const double lift=r.between(1.53,3.09)*std::min(1.9,slope);
-        emit(Placement{ledge,p,soil.height-lift*.54,angle,{},reach,reach*.693,lift});
-        if(r.noise()<.62)
+        if(r.noise()>.53+.228*sig) continue;
+        // Fractures follow a contour in short weathered bands. Bury the
+        // feet and break the edges with increasingly small talus blocks.
+        const double reach=r.between(1.94,3.831);
+        const double lift=r.between(1.167,2.094)*std::min(1.62,slope);
+        const int count=1+int(r.noise()*2.6);
+        for(int i=-count;i<=count;++i)
         {
-            const auto q=p+normal.normal()*(reach*5.7)+normal*r.between(-13,13);
-            if(!FreeSoil(q,41)) continue;
-            const double size=r.between(6.19,13.66);
-            emit(Placement{warm ? Prefab::RedRock : Prefab::Granite,q,Ground(q),r.noise()*2*Pi,
-                           {},size,size*.924,size*1.687});
+            const auto step=normal.normal()*(reach*10.63*i);
+            const auto q=p+step+normal*r.between(-6,4);
+            const auto sub=SampleGround(q);
+            if(!FreeSoil(q,52) || sub.grade.dot(normal)<.572 || sub.grade.length()>2.04) continue;
+            const double angle=sub.grade.heading()-Pi*.5+r.between(-.134,.134);
+            const double taper=1.-.437*std::abs(i)/count;
+            const double h=lift*taper*r.between(.663,1.32);
+            emit(Placement{ledge,q,sub.height-h*3.023,angle,{},reach,reach*.97,h});
+            for(int j=0;j<2;++j)
+            {
+                const auto toe=q+normal.normal()*r.between(-14,14)-normal*r.between(1.,13.);
+                const double size=r.between(3.23,8.92)*taper;
+                if(!FreeSoil(toe,size*2.14+12) || SampleGround(toe).grade.length()>1.11) continue;
+                emit(Placement{warm ? Prefab::RedRock : Prefab::Granite,toe,Ground(toe)-size*.23,
+                           r.noise()*2*Pi,{},size*1.342,size,size*1.113});
+            }
         }
     }
 }
@@ -121,7 +134,8 @@ template<class Emit> void Woodland(Point p,const Habitat& zone,Scatter& r,Emit& 
     if(lane.distance<120 && lane.segment->tunnel()) return;
     const auto bed=SampleGround(p);
     const double slope=bed.grade.length();
-    if(slope>1.12 || bed.height<SeaLevel+1.2 || bed.height>1055 || (far && lane.distance<62)) return;
+    if(slope>(far ? 1.33 : 1.12) || bed.height<SeaLevel+1.2 || bed.height>1085 ||
+       (far && lane.distance<61)) return;
     const auto species=r.choose(zone.trees);
     const double width=r.between(.751,1.164)*(far ? 1.24 : 1.);
     const double h=width*r.between(.843,1.183);
@@ -251,6 +265,7 @@ template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& emit)
 {
     using namespace Botany;
     Outcrops(layout.seed,emit);
+    Shore::ScatterBanks(layout,emit);
     if(layout.density<=0) return;
     unsigned index=0;
     for(const auto& s:Roads())
@@ -271,10 +286,11 @@ template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& emit)
         const Point p=MapPosition(x,y)+Point{r.between(-17,17),r.between(-17,17)};
         const auto& zone=Zone(p);
         if(r.noise()>zone.canopy*GroveCover(p)*layout.density || !DryLand(p)) continue;
-        const int trees=2+int(r.noise()*5*layout.density);
+        const double understorey=Smooth((zone.canopy-.36)/.39);
+        const int trees=2+int((r.noise()*6+understorey*(5+r.noise()*9))*layout.density);
         for(int i=0;i<trees;++i)
         {
-            const Point q=p+Point{r.between(-21,21),r.between(-21,21)};
+            const Point q=p+Point{r.between(-25,25),r.between(-25,25)};
             Woodland(q,zone,r,emit,true);
         }
     }

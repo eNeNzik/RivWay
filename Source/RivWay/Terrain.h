@@ -3,7 +3,7 @@
 
 namespace RivWay
 {
-constexpr double Grid=32;
+constexpr double Grid=16;
 
 // Each hill is centred between the actual portals. Its longer axis runs
 // across the road, so the ridge continues well beyond both sides of the bore.
@@ -69,7 +69,7 @@ constexpr Point River[]={{596,396},{563,416},{559,461},{541,482},{524,507},{466,
     {450,545},{441,561},{417,561},{350,550},{316,557},{279,580},{286,594},{312,608},
     {314,619},{286,644},{293,660},{320,665},{398,652},{421,663},{426,677},{401,713},
     {413,731},{442,753},{468,760},{503,757},{524,769},{506,799},{531,822},{540,868}};
-inline double RiverDistance(Point p)
+inline double RiverDistance(Point p,Point* closest=nullptr)
 {
     const Point q=Plan(p);
     if(q.x<250 || q.x>616 || q.y<370 || q.y>880) return 10000;
@@ -80,7 +80,12 @@ inline double RiverDistance(Point p)
         const Point d=River[i]-start;
         const Point offset=q-start;
         const Point lateral=offset-d*Limit(offset.dot(d)/d.dot(d),0,1);
-        best=std::min(best,lateral.dot(lateral));
+        const double distance=lateral.dot(lateral);
+        if(distance<best)
+        {
+            if(closest) *closest=p-lateral*Scale;
+            best=distance;
+        }
         start=River[i];
     }
     return std::sqrt(best)*Scale;
@@ -98,11 +103,63 @@ inline Point HillsideGradient(Point p)
             (Elevation({p.x,p.y+2})-Elevation({p.x,p.y-2}))*.25};
 }
 
-inline double TerrainVertex(Point p)
+// The relief is deterministic at every LOD. Broad warped divides split
+// into small ridges without moving the level beds beneath the roads.
+namespace Relief
+{
+inline double Seed(int x,int y)
+{
+    unsigned h=unsigned(x)*0x8da6b343u+unsigned(y)*0xd8163841u;
+    h^=h>>16;
+    h*=0x7feb352du;
+    h^=h>>15;
+    h*=0x846ca68bu;
+    return double((h^(h>>16))&0x00ffffffu)/8388607.5-1.;
+}
+inline double Noise(Point p)
+{
+    const int x=int(std::floor(p.x)),y=int(std::floor(p.y));
+    const double a=Smooth(p.x-x),b=Smooth(p.y-y);
+    return (1-b)*((1-a)*Seed(x,y)+a*Seed(x+1,y))+
+        b*((1-a)*Seed(x,y+1)+a*Seed(x+1,y+1));
+}
+inline Point Warp(Point p)
+{
+    return {p.x+Noise(p*(1./187))*43,p.y+Noise(p*(1./211)+Point{56,81})*49};
+}
+inline double Flutes(Point p)
+{
+    Point v=Warp(p)*(1./261);
+    double sum=0,weight=1;
+    for(int i=0;i<4;++i)
+    {
+        const double ridge=1.-std::abs(Noise(v));
+        sum+=weight*(ridge*ridge-.443);
+        v={v.x*1.71+v.y*1.11+51,v.y*1.71-v.x*1.11+33};
+        weight*=.51;
+    }
+    return sum;
+}
+inline double Shoulder(Point p)
+{
+    return LakeDistance(p)-LakeRadius+45*Noise(p*(1./232))+29*Noise(p*(1./97))+
+           12*Noise(p*(1./49));
+}
+inline double Rise(double open,double maxGrade,double height)
+{
+    if(open<=0 || height<=0) return 0.;
+    const double front=open*maxGrade*Smooth(open/82.);
+    const double r=front/height;
+    return front/std::sqrt(std::sqrt(1.+r*r*r*r));
+}
+}
+
+inline double TerrainVertex(Point p,double* displacement=nullptr)
 {
     const auto coast=Nearest(p,-1,true);
     const double outside=(p-coast.centre).dot(coast.dir.normal());
-    if(outside>64) return SeaLevel-20;
+    if(displacement) *displacement=0;
+    if(outside>96) return SeaLevel-20;
     const auto hit=Nearest(p);
     const auto [x,y]=Plan(p);
     const double mountain=Smooth((565-x)/125)*Smooth((524-y)/95);
@@ -124,12 +181,18 @@ inline double TerrainVertex(Point p)
     const double base=Elevation(p);
     const double relief=rolling+divide*(215+66*std::sin(x/51))+spur*266+bluff*192
         +crest(y-736-23*std::cos(x/91),49)*89;
-    // Keep the road corridor clear even along the diagonals of coarse triangles.
-    const double cut=Smooth((hit.distance-59)/(mountain>.45 ? 163 : 248));
-    // Keep the plaza under the interchange level. Distant desert ridges
-    // emerge beyond the urban blocks, gradually returning to full relief.
+    // Eroded buttresses have broad toes. Avoid making a vertical wall
+    // around the entire valley just because the local summit is high.
+    const double distance=hit.distance-59.;
+    const double flutes=distance>0 ? Relief::Flutes(p) : 0.;
+    const double grade=.55+mountain*1.031+canyon*.98+.21*forest;
+    const double shaped=Relief::Rise(distance,grade*(1.+.379*flutes),
+        relief*std::max(.24,.807+.411*flutes));
+    // Keep the plaza under the interchange level.
     const double outsideTown=Smooth(((p-CityHub).length()-562)/351);
-    double z=base-(hit.segment->kind==RoadKind::Pass ? 3.8 : 2.3)+cut*relief*outsideTown;
+    const double raised=shaped*outsideTown;
+    double amplitude=Smooth((raised-4)/111.)*(3.1+mountain*9.34+canyon*6.67+forest*2.43);
+    double z=base-(hit.segment->kind==RoadKind::Pass ? 3.8 : 2.3)+raised;
     // Open the valley below each traverse, keeping a rock face above it.
     // Probe both sides of the contour so adjacent switchbacks blend together.
     const double face=PassFace(p);
@@ -140,36 +203,80 @@ inline double TerrainVertex(Point p)
         const double exposure=Smooth((Nearest(p-step).distance-Nearest(p+step).distance+18)/65);
         const double apron=Smooth((595-hit.distance)/362);
         const double cutback=Smooth((hit.distance-15)/115)*(104+14*stone);
-        z-=face*apron*((.89+.11*exposure)*cut*relief+exposure*cutback);
+        z-=face*apron*((.89+.11*exposure)*raised+exposure*cutback);
+        amplitude*=1.-face*apron;
     }
     const double lake=LakeDistance(p);
-    if(lake<LakeRadius+380)
+    if(lake<LakeRadius+850)
     {
-        const double shore=LakeLevel-23+Smooth((lake-LakeRadius+85)/140)*37;
-        z-=std::max(0.,z-shore)*Smooth((LakeRadius+380-lake)/321);
+        const double reach=Relief::Shoulder(p);
+        const double shore=LakeLevel-23+Smooth((reach+83)/141)*37;
+        const double bank=Smooth((reach-31)/675);
+        const double high=std::min(z,shore);
+        z=high+(z-high)*bank;
+        amplitude*=bank;
     }
     const double river=RiverDistance(p);
-    if(river<146) z-=(z-base+32)*Smooth((146-river)/99);
+    if(river<178)
+    {
+        const double width=Relief::Noise(p*(1./236.))*15.+Relief::Noise(p*(1./83.))*8.;
+        const double depth=Smooth((149+width-river)/117);
+        z-=(z-base+32)*depth;
+        amplitude*=1.-depth;
+    }
     // The portal mesh fills the centre. Keep the coarse grid below the
     // open lanes, even when a second road passes near the hillside.
     const double hill=TunnelRelief(p);
     if(hill>0) z=std::max(z,base-2.3+hill*Smooth((hit.distance-59)/53));
-    if(outside>12) z+=(SeaLevel-20-z)*Smooth((outside-12)/52);
+    if(outside>12)
+    {
+        const double reach=64.+22*Relief::Noise(p*(1./103.));
+        const double blend=Smooth((outside-12)/reach);
+        z+=(SeaLevel-20-z)*blend;
+        amplitude=std::max(amplitude*(1.-blend),blend*(1.-blend)*16.);
+    }
+    if(displacement) *displacement=amplitude;
     return z;
 }
 
-// Share the sampled elevation grid between landscape tiles and all their
-// sockets. The one-sample overlap is used to blend normals across tile edges.
+// Grading roads is the expensive part. Survey it at 32 m, then refine
+// to a 16 m indexed mesh, including small-scale ridges on exposed faces.
+// Interpolate the displacement limit too, so an adjacent knife edge never
+// pushes a vertex up through a neighbouring carriageway.
 inline double TerrainSample(int x,int y)
 {
-    constexpr int left=-321,top=-321,w=643,h=451;
+    constexpr int left=-641,top=-641,w=1283,h=899;
     if(x<left || y<top || x>=left+w || y>=top+h)
         return TerrainVertex({x*Grid,y*Grid});
     static const auto samples=[] {
+        struct Survey { double height=0,amplitude=0; };
+        constexpr int firstX=-321,firstY=-321,pitch=643,rows=451;
+        std::vector<Survey> coarse(pitch*rows);
+        auto at=[&](int i,int j)->Survey& { return coarse[(j-firstY)*pitch+i-firstX]; };
+        for(int j=firstY;j<firstY+rows;++j) for(int i=firstX;i<firstX+pitch;++i)
+        {
+            auto& v=at(i,j);
+            v.height=TerrainVertex({i*2*Grid,j*2*Grid},&v.amplitude);
+        }
         std::vector<double> values;
         values.reserve(w*h);
         for(int j=top;j<top+h;++j) for(int i=left;i<left+w;++i)
-            values.push_back(TerrainVertex({i*Grid,j*Grid}));
+        {
+            const int a=int(std::floor(i*.5)),b=int(std::floor(j*.5));
+            const int c=a+(i&1),d=b+(j&1);
+            const auto p=at(a,b),q=at(c,b),r=at(a,d),s=at(c,d);
+            const double amount=(p.amplitude+q.amplitude+r.amplitude+s.amplitude)*.25;
+            double z=(p.height+q.height+r.height+s.height)*.25;
+            if(amount>0.)
+            {
+                const Point world{i*Grid,j*Grid};
+                const double talus=Relief::Noise(world*(1./61.))*.722+
+                    Relief::Noise(world*(1./31.)+Point{14,76})*.44+
+                    Relief::Seed(i,j)*.229;
+                z+=amount*talus;
+            }
+            values.push_back(z);
+        }
         return values;
     }();
     return samples[(y-top)*w+x-left];
@@ -201,12 +308,15 @@ inline unsigned TerrainColor(Point p,double z,double slope)
     const auto [x,y]=Plan(p);
     const double variation=std::sin(x/12+y/5+.9*std::cos(x/18))+std::sin(y/16-x/8+std::sin(y/6))
         +.52*std::sin(x/4.7+y/3.6);
-    if(z<SeaLevel+4) return 0xbfa57b;
+    if(z<SeaLevel+3.7+variation) return 0xbfa57b;
+    if(z<LakeLevel+6.5+1.21*variation && LakeDistance(p)<LakeRadius+110) return 0x988f7d;
+    if(z<LakeLevel+21. && LakeDistance(p)<LakeRadius+205+39*variation) return 0x536748;
     if(slope>.81) return x>510 && x<983 && y<435 ? 0x8e4631 : 0x596268;
     if(x<502+24*std::cos(y/60)+5*variation && y<482+18*std::sin(x/65))
     {
-        if(z>1080+variation*55 && slope<.69) return 0xe2eced;
-        return z>575 ? 0x768492 : 0x3f6052;
+        if(z>1157+variation*45 && slope<.593) return 0xb6c3ce;
+        if(z>899+variation*56 || slope>.577) return variation>.184 ? 0x676c6c : 0x596467;
+        return variation>.586 ? 0x486149 : 0x3d5747;
     }
     if(y<416-31*std::cos(x/94) && x>488)
     {
@@ -221,6 +331,6 @@ inline unsigned TerrainColor(Point p,double z,double slope)
         constexpr unsigned fields[]={0x87963b,0xb39b4a,0x748743,0xc8a45b,0x939c42};
         return fields[(int((x+y*.06)/43)*7+int((y-x*.03)/26)*3)%5];
     }
-    return variation>.65 ? 0x507542 : (x<668 ? 0x2a573e : 0x54733b);
+    return variation>.65 ? 0x4f663e : (x<668 ? 0x2e4939 : 0x445937);
 }
 }

@@ -115,7 +115,11 @@ void FRivGame::InspectScenery(APadCar& Car)
         case 4: Label=TEXT("Upstream"); SurfaceView(RiverBank,Elevation(RiverBank)-14,{29,74,6},{-18,-39,12},76); break;
         case 5: Label=TEXT("Shoals"); SurfaceView(Lake,LakeLevel,{-LakeRadius+26,0,3.75},{-LakeRadius-3,7,0},72); break;
         case 6: Label=TEXT("Overlook"); SurfaceView(Span,LakeLevel,{190,57,70},{-285,-565,74},73); break;
-        case 7: Label=TEXT("AlpineAir"); View(PassSummit,{1,0},false,{-6,5,22},{-138,164,26},69); break;
+        case 7: Label=TEXT("AlpineAir"); {
+            const auto Summit=Nearest(PassSummit);
+            View(Summit.centre,Summit.dir,false,{3,3,31},{113,-128,49},69);
+            break;
+        }
         case 8: Label=TEXT("Grove"); View({0,0},{1,0},true,{28,2,2.1},{-50,6,4.53},68); break;
         default: End(); return;
         }
