@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=9;
+    static constexpr uint32_t Version=10;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -217,6 +217,12 @@ private:
               b.progress,b.lateral,b.preferred,b.goal,b.cruise,b.health,b.impact,b.stun,
               b.tech,b.lock,b.decision,b.held,b.retired);
         }
+    }
+
+    template<class A> void TrafficData(A& f)
+    {
+        for(auto& b:run.bots)
+            if(b.active) f(b.nitro,b.recharge,b.waiting,b.commit,b.grade,b.boosting,b.queued,b.emergency);
     }
 
     template<class A> void Lists(A& f)
@@ -323,9 +329,11 @@ private:
                 b.progress<0 || b.progress>s.Mission().metres+300 ||
                 (b.quarry!=-1 && (!b.Cop() || b.quarry<CivilCount || b.quarry>=CivilCount+RivalCount))) return false;
             if(b.active && ((i<CivilCount)!=(b.role==Role::Civilian) ||
-                (i>=CivilCount+RivalCount)!=b.Cop() || b.body.speed<0 ||
+                (i>=CivilCount+RivalCount)!=b.Cop() || b.body.speed< -TrafficReverse-.001 ||
                 (b.role==Role::Civilian && (b.chasing || b.body.speed>CivilMax+.001)) ||
-                (b.competitor && (!s.Mission().gates || b.role!=Role::Racer)))) return false;
+                b.nitro<0 || b.nitro>10.01 || b.recharge<0 || b.recharge>2.0 ||
+               b.waiting<0 || b.waiting>60 || b.commit<0 || b.commit>8 || std::abs(b.grade)>1.0 ||
+               (b.competitor && (!s.Mission().gates || b.role!=Role::Racer)))) return false;
         }
         return true;
     }
@@ -348,6 +356,7 @@ private:
         TaskVersions(f);
         IslandRecords(f);
         f(prefs.effects);
+        TrafficData(f);
         if(masks)
         {
             f(masks->vehicles,masks->completed[0],masks->completed[1]);
@@ -424,6 +433,7 @@ public:
         }
         if(version>=8) temp.IslandRecords(f);
         if(version>=9) f(temp.run.profile.settings.effects);
+        if(version>=10) temp.TrafficData(f);
         if(version<5 && temp.run.event==5 && temp.run.cleared>=0 && temp.run.cleared<=6)
             temp.run.cleared=temp.run.cleared==6 ? 1 : 0;
         if(compact)
@@ -465,6 +475,17 @@ public:
             }
         }
         if(!f.Finished() || !temp.Valid(user,start)) return false;
+        if(version<10)
+        {
+            // Carry damage over as a fraction of the old durability pool.
+            for(auto& b:temp.run.bots) if(b.active)
+            {
+                const auto specs=b.Specs(temp.run.profile);
+                const double prior=b.role==Role::Enforcer ? 125 : b.Cop() ? 85 : 75;
+                b.health=Limit(b.health/prior,0.,1.)*specs.armour;
+                b.nitro=specs.nitro;
+            }
+        }
         // Earlier builds issued a free Veneno. Open an untouched old garage
         // on the Cayman. Keep purchases, upgrades and active events intact.
         auto& p=temp.run.profile;

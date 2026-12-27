@@ -103,10 +103,20 @@ struct ScenarioBot
                     pace=std::min(pace,std::sqrt(lateral*20/std::max(.001,curve.length())+2*braking*room));
                 }
                 aimLane=0;
-                if(game.profile.police && target>=0 && distance<45)
+                if(game.profile.police && target>=0 && distance<85)
                 {
                     aimLane=game.bots[target].lateral;
-                    pace=std::min(pace,game.bots[target].body.speed+distance*.65+2.);
+                    const auto& suspect=game.bots[target];
+                    const double legalStop=std::sqrt(suspect.body.speed*suspect.body.speed+
+                        1.6*specs.tune.brake*std::max(0.,distance-5.5));
+                    pace=std::min(pace,legalStop);
+                    if(distance<20 && (suspect.Pos()-before).dot(ahead)<0)
+                    {
+                        // An immobilised target behind another car cannot
+                        // drive into arrest range. Leave the queue an exit.
+                        if(distance<8.8 || suspect.body.speed>1.) pace=0;
+                        else { aimLane=0; pace=std::min(12.,pace); }
+                    }
                 }
                 else
                 {
@@ -172,7 +182,8 @@ struct ScenarioBot
                 if(b.role==Role::Civilian)
                 {
                     maxCivil=std::max(maxCivil,b.body.speed*3.6);
-                    if(b.body.speed>CivilMax+.001 || b.body.speed<0 || b.chasing) return Fail("civilian");
+                    if(b.body.speed>CivilMax+.001 || b.body.speed< -TrafficReverse-.001 ||
+                       (b.body.speed<-.06 && b.waiting<1. && b.held<0) || b.chasing) return Fail("civilian");
                 }
             }
         }

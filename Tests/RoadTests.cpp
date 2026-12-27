@@ -26,7 +26,8 @@ void TrafficAudit(const RoadSession& s)
         if(!b.active) continue;
         const auto& car=b.body;
         const auto p=b.Pos();
-        assert(std::isfinite(car.speed) && car.speed>=0);
+        assert(std::isfinite(car.speed) && car.speed>=-TrafficReverse);
+        if(car.speed<0) assert(!b.boosting && b.held>=-TrafficReverse);
         assert(std::isfinite(car.heading));
         const double error=(b.lane.Centre()-p).length();
         if(error>b.lane.Road().startWidth-.5)
@@ -217,12 +218,26 @@ int main()
     assert(s.grid==1 && s.profile.police);
     s.profile.Current().tech[2]=4;
     s.profile.Current().Equip(1,Gadget::Emp);
+    auto& suspect=s.bots[CivilCount];
+    const auto armour=suspect.Specs(s.profile).armour;
+    assert(suspect.health==armour);
     s.Activate(1,c);
-    for(int i=0;i<240 && s.phase==Phase::Running;++i)
+    assert(suspect.active && suspect.health==armour-70 && suspect.stun>0);
+    // One pulse and one EMP cannot destroy an undamaged production car.
+    // Stay on the actual route, close the gap and brake for an arrest.
+    const auto spec=s.profile.Specs();
+    for(int i=0;i<60*s.Mission().gold && s.phase==Phase::Running;++i)
     {
-        if(s.NearbyRival(c,26)>=0) s.Activate(0,c);
-        s.Drive(c,1./60,1,0,false,true,s.profile.Specs().tune);
+        const double gap=(suspect.Pos()-Point{c.x,c.y}).length();
+        if(gap<26 && s.cooldown[0]<=0) s.Activate(0,c);
+        if(gap<155 && s.cooldown[1]<=0) s.Activate(1,c);
+        const auto aim=s.route.At(s.progress+std::max(8.,c.speed*.59)).At(suspect.lateral);
+        const double error=std::remainder((aim-Point{c.x,c.y}).heading()-c.Course(),2*Pi);
+        const double v=std::sqrt(suspect.body.speed*suspect.body.speed+spec.tune.brake*1.6*std::max(0.,gap-5.5));
+        const bool behind=(suspect.Pos()-Point{c.x,c.y}).dot(c.Direction())>0;
+        s.Drive(c,1./60,behind && c.speed<v,Limit(3.4*error,-1.,1.),!behind || c.speed>v+1,gap>32,spec.tune);
     }
+    std::printf("Interception %.2f s, health %.1f, arrests %d\n",s.elapsed,suspect.health,s.busts);
     s.Tick(1./60,c);
     assert(s.busts==1 && s.phase==Phase::Results && s.result.medal==3);
     Start(s,c,14);

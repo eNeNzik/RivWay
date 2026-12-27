@@ -1,5 +1,6 @@
 #include "Dashboard.h"
 #include "DriveLobby.h"
+#include "SharedRoad.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 
@@ -351,6 +352,9 @@ void Dash::Markers()
                 RIV_TEXT("Приєднання…   /   L   вийти"),640,180,480,1,1);
         }
     }
+    // Traffic runs on the host. Its upgrades can differ from the visitor's.
+    const auto RoadSetup=G.Solo && Player.Lobby && Player.Lobby->Other()
+        ? Player.Lobby->Style().Look() : P.Current();
     for(int I=RivWay::CivilCount;I<RivWay::BotCount;++I)
     {
         const auto& B=S.bots[I];
@@ -361,7 +365,7 @@ void Dash::Markers()
         if(!Project(B.Pos(),B.body.mainRoad,2.15,Spot) || Spot.Y<115) continue;
         const Color Tint=B.Cop() ? Blue : S.Suspect(I) ? Red : Amber;
         const double R=RivWay::Limit(80-D1*.75,14,74);
-        const double Health=B.role==RivWay::Role::Enforcer ? 125 : B.Cop() ? 85 : 75;
+        const double Health=RivWay::BuildPerformance(B.model,RoadSetup).armour;
         const float Visible=float(RivWay::Smooth((155-D1)/56.));
         const double Life=RivWay::Limit(B.health/Health,0,1);
         Glow(Spot.X,Spot.Y,R*.85,10,Fade(Color::Black,.46f*Visible));

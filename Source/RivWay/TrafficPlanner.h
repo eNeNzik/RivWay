@@ -1,0 +1,320 @@
+#pragma once
+#include "RoadSession.h"
+#include "VehicleContact.h"
+
+namespace RivWay::Traffic
+{
+// A short strip along the actual branch the driver will take. A bend can
+// hide a stationary car from a straight ray and a bridge can look blocked
+// from above. Work in metres along and across the chosen road.
+struct Preview
+{
+    struct Sample { Point pos,axis; bool deck; };
+    static constexpr int Count=33;
+    static constexpr double Step=16.;
+    Sample track[Count];
+    int count=1;
+    double pace,margin;
+    Preview(const Motorist& b,const Performance& spec,double requested,const Point* target,int variant)
+        :pace(requested),margin(8.6)
+    {
+        Lane l=b.lane;
+        const bool civil=b.role==Role::Civilian;
+        const double v=b.body.speed;
+        const double lateral=civil ? 3.6 : 9.81*spec.handling*(b.Responding() ? .96 : .88);
+        const double braking=spec.tune.brake*(civil ? .50 : .79);
+        const double range=civil ? 128 : Limit(160+v*3.8,208.,512.);
+        track[0]={l.Centre(),l.Dir(),l.Road().main()};
+        for(int j=1;j<Count;++j)
+        {
+            const auto& segment=l.Road();
+            const double d=(j-1)*Step;
+            if(d<40+v*.92)
+                margin=std::min(margin,std::min(segment.startWidth,segment.endWidth)-1.96);
+            l.Advance(Step,target,variant);
+            track[j]={l.Centre(),l.Dir(),l.Road().main()};
+            ++count;
+            const double bend=(track[j].axis-track[j-1].axis).length()/Step;
+            if(bend>.00028)
+            {
+                const double room=std::max(0.,d-v*.30);
+                pace=std::min(pace,std::sqrt(lateral/bend+2*braking*room));
+            }
+            if(j*Step>=range) break;
+        }
+    }
+
+    struct Relative { double along,across; Point axis; bool deck; };
+    Relative Project(Point p) const
+    {
+        const Point origin=track[0].pos;
+        const double first=(p-origin).dot(track[0].axis);
+        if(first<8) return {first,(p-origin).dot(track[0].axis.normal()),track[0].axis,track[0].deck};
+        int at=0;
+        double best=1.e12;
+        for(int i=0;i<count;++i)
+        {
+            const Point d=p-track[i].pos;
+            const double distance=d.dot(d);
+            if(distance<best) { best=distance; at=i; }
+        }
+        const auto& sample=track[at];
+        const Point delta=p-sample.pos;
+        return {Step*at+delta.dot(sample.axis),delta.dot(sample.axis.normal()),sample.axis,sample.deck};
+    }
+};
+
+struct Obstacle
+{
+    double ahead,side,forward,drift,halfLength,halfWidth;
+    // Predicted lateral offset includes both actual movement and the next
+    // occupied lane of a merging vehicle. Do not extrapolate a turn forever.
+    double destination;
+    bool cross;
+    double Lateral(double seconds) const
+    {
+        return side+Limit(drift*std::min(1.,seconds),-3.,3.);
+    }
+};
+
+struct Survey
+{
+    const Motorist& self;
+    const Preview& road;
+    bool civil;
+    double v,desired,pace,brake;
+    Obstacle seen[BotCount+2]{};
+    struct Hazard { double side,radius; };
+    Hazard hazards[std::tuple_size_v<decltype(RoadSession::traps)>];
+    int danger=0;
+    int n=0;
+    bool yielding=false,stopped=false,holdRight=false,stopNow=false,makeRoom=false;
+    double frontRoom=1.e5,backRoom=1.e5;
+    double yieldTo=0;
+    Survey(const Motorist& b,const Preview& r,const Performance& spec,double offset)
+        :self(b),road(r),civil(b.role==Role::Civilian),v(b.body.speed),desired(offset),
+         pace(r.pace),brake(spec.tune.brake*(civil ? .48 : .80)) {}
+
+    void Observe(const Car& body,int model,const Motorist* other=nullptr)
+    {
+        const Point pos{body.x,body.y},delta=pos-self.Pos();
+        const double horizon=civil ? 315. : Limit(155+v*3.1,215.,415.);
+        if(delta.dot(delta)>horizon*horizon) return;
+        const auto [x,y,axis,deck]=road.Project(pos);
+        if((deck!=body.mainRoad && DeckRise(pos)>3.1) || x< -170 || x>horizon) return;
+        const Point right=axis.normal();
+        const double side=y-self.lateral;
+        const Point forward=body.Direction();
+        const double dot=axis.dot(forward),sine=right.dot(forward);
+        double vx=body.speed*dot,vy=body.speed*sine;
+        double intent=y;
+        if(other && std::abs(dot)>.68 && other->body.speed>1.5)
+            intent=y+Limit((other->goal-other->lateral)*dot,-4.5,4.5);
+        const double width=.01*HalfWidthCm[self.model]+.01*(HalfWidthCm[model]*std::abs(dot)+HalfLengthCm[model]*std::abs(sine));
+        const double length=.01*HalfLengthCm[self.model]+.01*(HalfLengthCm[model]*std::abs(dot)+HalfWidthCm[model]*std::abs(sine));
+        const bool crossing=std::abs(dot)<.70 && std::abs(vy)>1.5;
+        // A car boxed in at its bumper needs room to turn. Check the rear
+        // corridor as well as the lane a normal overtake would use.
+        if(x<0 && std::abs(side)<width+(std::abs(vx)<1. ? .65 : 1.25))
+            backRoom=std::min(backRoom,-x-length-std::max(0.,vx)*1.6);
+        if(x>0 && std::abs(side)<width+.3 && !crossing)
+        {
+            const double closing=v-vx;
+            const double room=x-length;
+            // A last-second obstruction cannot be dodged by simply choosing
+            // another lane. Brake first if the front wheels cannot clear it.
+            const double collisionTime=Limit(room/std::max(.5,closing),0.,1.);
+            const double separation=side+(vy-v*self.body.Direction().dot(right))*collisionTime;
+            if(v>1. && closing>2. && std::abs(separation)<width+.2 &&
+               ((vx< -1 && room<closing*.97) ||
+                (!civil && v>5.25 && std::abs(vx)<1 && room<closing*.85 && room<1.5+.5*v*v/brake+.14*v)))
+                stopNow=true;
+            if(other && dot>.6 && x<16)
+            {
+                // A tightly packed queue must release from its tail. Leave
+                // a reversing driver room before attempting an overtake.
+                if(other->held<0) holdRight=true;
+                if(other->queued && other->waiting>2. && std::abs(vx)<2.8 && room<7.)
+                    makeRoom=true;
+            }
+        }
+        if(x>=0 && std::abs(side)<width+.35 && std::abs(vx)<2.8 && !crossing)
+        {
+            frontRoom=std::min(frontRoom,x-length);
+            // In a stand-off the driver on the wrong side retreats first.
+            if(other && dot<-.68 && self.lateral>.3 && other->lateral<-.3 &&
+               x<32 && (other->held<0 || other->waiting<6.5 || vx>0))
+                holdRight=true;
+        }
+        if(crossing)
+        {
+            const double when=-side/vy,at=x+vx*when;
+            if(when>0 && when<3.6 && at>0 && at<std::max(20.,v*4.2) &&
+               std::abs(at-v*when)<length+v*(civil ? 1.2 : .62))
+            {
+                // Yield before the conflict point, never swerve across the
+                // path of an approaching car to race it to the intersection.
+                const double safe=std::sqrt(2*brake*std::max(0.,at-length-4));
+                pace=std::min(pace,std::min(safe,std::max(0.,at-length-3)/(when+1.1)));
+            }
+        }
+        if(std::abs(y)>road.margin+width+3.5) return;
+        if(civil && !crossing)
+        {
+            const bool behind=x< -length && vx>v+4 && -x<std::max(24.,(vx-v)*3.6);
+            const bool incoming=x>0 && vx< -1 && x<std::max(36.,(v-vx)*3.2);
+            if((behind || incoming) && std::abs(side)<width+1.8)
+            {
+                // An approaching emergency vehicle or a faster driver gets
+                // a clear line. Move away from their path, favouring right.
+                const double moveRight=y+width+.95;
+                yieldTo=(incoming && other) || moveRight<road.margin+.12 ? road.margin : std::max(.45,y-width-1.1);
+                yielding=true;
+            }
+        }
+        if(x>0 && x<25 && std::abs(side)<width+.56 && std::abs(vx)<1.75 && !crossing)
+            stopped=true;
+        if(n<BotCount+2) seen[n++]={x,y,vx,vy,length,width,intent,crossing};
+    }
+
+    void Observe(const Trap& t)
+    {
+        if(t.remaining<=0 || danger>=int(std::size(hazards))) return;
+        const auto p=road.Project(t.pos);
+        // A trap just dropped at speed is still dangerous. Detect it at
+        // visual range and prefer a clear lane without rear-ending traffic.
+        if(p.along< -t.Radius() || p.along>std::min(105.,std::max(45.,1.95*v)) ||
+           p.along>t.remaining*std::max(6.,v) || std::abs(p.across)>road.margin+t.Radius() ||
+           (p.deck!=t.main && DeckRise(t.pos)>3.1)) return;
+        hazards[danger++]={p.across,t.Radius()+.68};
+    }
+
+    struct Choice { double offset,speed,score; };
+    Choice Choose() const
+    {
+        if(stopNow || (holdRight && !makeRoom && v<3.)) return {self.lateral,0,0};
+        const bool retreat=self.held<0;
+        const double stopDistance=std::max(0.,-v)*.18+v*v/(2*brake);
+        if((retreat || (self.waiting>(civil ? 1.65 : .8) && v>=0 && v<.25)) &&
+           frontRoom<(retreat ? 7.4 : makeRoom ? 6.9 : 4.65) && backRoom>stopDistance+1.25 &&
+           self.body.Direction().dot(self.lane.Dir())>.77)
+            return {self.lateral,-TrafficReverse,0};
+        if((frontRoom<4.65 || holdRight) && v<.55) return {self.lateral,0,0};
+        const double home=Limit(yielding ? yieldTo : desired,-road.margin,road.margin);
+        Choice best{self.lateral,0,-1.e9};
+        // A stationary queue gets a chance to move. Only a driver who has
+        // actually waited may pull out, and only after checking the return.
+        const bool passing=civil && stopped && (self.waiting>=1.85 || (self.commit>0 && self.goal<1.4));
+        const double paceLimit=yielding ? std::min(pace,std::max(6.,v*.82)) : pace;
+        auto tryLine=[&](double offset)
+        {
+            offset=Limit(offset,-road.margin,road.margin);
+            const double shift=offset-self.lateral,travel=std::abs(shift);
+            const bool changing=travel>.90;
+            const double time=Limit(std::sqrt(travel*(civil ? .92 : .44)),.45,3.);
+            double speed=paceLimit;
+            double risk=0;
+            for(int j=0;j<danger;++j)
+                if(std::abs(offset-hazards[j].side)<hazards[j].radius) risk+=38;
+            for(int j=0;j<n;++j)
+            {
+                const auto& car=seen[j];
+                const double gap=car.ahead;
+                const double clearance=car.halfWidth+(civil ? .56 : .45);
+                const double closure=v-car.forward;
+                const double until=closure>.1 ? Limit(gap/closure,0.,5.) : 2.5;
+                const double predicted=car.Lateral(until);
+                const bool line=std::abs(offset-car.side)<clearance || std::abs(offset-predicted)<clearance;
+                const bool here=std::abs(self.lateral-car.side)<clearance;
+                const bool sweeps=(car.side-offset)*(car.side-self.lateral)<0;
+                const bool crosses=sweeps || line || std::abs(offset-car.destination)<clearance;
+                if(gap<0)
+                {
+                    // Include fast vehicles approaching in the blind spot.
+                    if(changing && crosses && !here &&
+                       -gap<car.halfLength+2.+std::max(0.,-closure)*(time+.9)) return;
+                    if(changing && line && gap> -car.halfLength-2.5 && !here) return;
+                    continue;
+                }
+                if(car.cross && std::abs(car.side-self.lateral)>clearance && until>1.) continue;
+                if(changing && !here && crosses && gap<car.halfLength+2.4) return;
+                const double room=gap-car.halfLength;
+                if(car.forward< -1.)
+                {
+                    // Reserve enough time for an entire pass, including the
+                    // merge back in front of the stationary convoy.
+                    const double exposure=passing ? 6.5 : civil ? 3.9 : 2.0;
+                    if(passing && offset<1.4 && car.side<1. && gap<10+std::max(closure,8.-car.forward)*exposure) return;
+                    if(crosses && !here && gap<9+std::max(closure,8.-car.forward)*exposure && changing) return;
+                    if(line && gap<10+closure*3.3)
+                    {
+                        risk+=125;
+                        speed=std::min(speed,std::max(0.,(room-2)*.44));
+                    }
+                    if(sweeps && !here && gap<closure*(time+.32)+8) return;
+                    continue;
+                }
+                if(changing && !here && sweeps && gap<car.halfLength+3+std::max(0.,closure)*time) return;
+                // Plan now if the other driver's braking distance fits within
+                // ours, even when the road curves around the obstruction.
+                const double lead=std::max(0.,car.forward);
+                const double buffer=civil ? (lead<1.75 ? 9.3 : 4.5) : 2.55;
+                const double headway=civil ? .86 : .36;
+                const double safe=std::sqrt(lead*lead+2*brake*std::max(0.,room-buffer-v*.20));
+                const double follow=std::max(0.,lead+(room-buffer-v*headway)*(civil ? .84 : 1.12));
+                if(line || (std::abs(offset-car.destination)<clearance && until<1.55 && !here))
+                {
+                    speed=std::min({speed,safe,follow});
+                    if(civil && lead<.5 && room<buffer+1.3) speed=0;
+                    if(gap<std::max(12.,closure*1.65) && closure>1) risk+=8;
+                    if(changing && !here && gap<car.halfLength+v*.56 && lead<v+1.) return;
+                }
+                else if(here && passing && room>1.1)
+                    speed=std::min(speed,5.);
+                else if(here && closure>0 && room<closure*(time+.30)+2)
+                {
+                    // Leave braking room until the front bumper actually clears.
+                    const double needed=std::max(.28,time*.74);
+                    speed=std::min(speed,std::max(0.,lead+(room-.5)/needed));
+                    if(room<1.1 && std::abs(self.lateral-car.side)<car.halfWidth) speed=0;
+                }
+                if(!line && gap<20+v*1.4 && std::abs(offset-predicted)<clearance+.5) risk+=2.;
+            }
+            // Hysteresis discourages weaving between equally open gaps.
+            const double homeCost=std::abs(offset-home)*(yielding ? 6.5 : passing ? .52 : civil ? 1.8 : .74);
+            const double commitment=std::abs(offset-self.goal)>.9 && self.commit>0 ? (civil ? 10. : 4.5) : 0.;
+            const double wrongSide=offset<0 && home>=0 ? (civil ? 2.2 : .65) : 0.;
+            const double value=speed-risk-homeCost-.27*travel-commitment-wrongSide;
+            if(value>best.score) best={offset,speed,value};
+        };
+        tryLine(home);
+        tryLine(self.goal);
+        tryLine(self.lateral);
+        if(!civil || passing || (self.commit>0 && self.goal<1.))
+        {
+            // The two centre lines and the outer passing lanes. On a narrow
+            // road the candidate positions collapse to the usable shoulder.
+            for(double side:{1.,-1.})
+            {
+                tryLine(3.15*side);
+                tryLine(road.margin*side);
+                if(road.margin>7.2) tryLine(5.8*side);
+            }
+            // Fit non-standard gaps beside a vehicle that stopped off centre.
+            double near=1e6,side=0;
+            for(int j=0;j<n;++j)
+            {
+                const auto& car=seen[j];
+                if(car.ahead>0 && car.ahead<near && std::abs(self.lateral-car.side)<3.2)
+                {
+                    near=car.ahead;
+                    side=car.side;
+                }
+            }
+            if(near<1e5) { tryLine(side+3.2); tryLine(side-3.2); }
+        }
+        if(passing && std::abs(best.offset-self.lateral)>1.4) best.speed=std::min(8.5,best.speed);
+        return best;
+    }
+};
+}

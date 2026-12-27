@@ -182,16 +182,25 @@ static void GuestWreck()
     // The guest sees the wheels turn through a heading wrap, without
     // interpreting the wrap as a 360-degree steering input.
     Motorist bot;
-    bot.active=true; bot.model=1; bot.role=Role::Racer;
+    bot.active=true; bot.model=1; bot.role=Role::Racer; bot.boosting=true;
     bot.body.heading=Pi-.003;
     TrafficPose frame=TrafficPose::Pack(bot);
+    bot.boosting=false;
+    assert(frame.Valid(CivilCount));
     frame.speed=14;
     frame.heading=float(-Pi+.003);
     frame.Apply(bot,.02,true);
-    assert(bot.body.steer>0 && bot.body.steer<.05);
+    assert(bot.boosting && bot.body.steer>0 && bot.body.steer<.05);
     frame.x=600;
     frame.Apply(bot,.02,true);
     assert(bot.body.steer==0);
+    frame.speed=-2;
+    frame.heading+=.002f;
+    assert(frame.Valid(CivilCount));
+    frame.Apply(bot,.02,true);
+    assert(bot.body.steer<0 && bot.body.speed==-2);
+    frame.speed=-3;
+    assert(!frame.Valid(CivilCount));
     std::puts("Guest PASS: wreck lock, explicit rejoin, host SP preserved and interpolated steering");
 }
 

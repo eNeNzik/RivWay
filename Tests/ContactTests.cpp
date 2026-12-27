@@ -86,11 +86,27 @@ static void Scene(int id)
 }
 static void Traffic()
 {
+    {
+        // A rear corner brushes the rail while backing away from a pile-up.
+        const auto lane=Lane::From(Nearest(MapPosition(1222.020311,628.188828)),-3.119);
+        Car wedged;
+        lane.Place(wedged,lane.Road().startWidth-1.34);
+        wedged.heading-=.24;
+        wedged.speed=-.07;
+        wedged.Confine(1./120);
+        assert(wedged.contact && wedged.speed<-.04);
+        for(int k=0;k<60;++k) wedged.Update(1./120,-1,0,false,Profile{}.Specs().tune);
+        assert(wedged.speed<-1.5);
+    }
     RoadSession s;
     Car car;
     s.Begin(0,car); Empty(s);
     Place(s,0,{pad.x-5,pad.y,0,19});
     Place(s,1,{pad.x+5,pad.y,Pi,19});
+    // Keep the contact in the player's streaming radius. At the cruise
+    // start FillRoad would replace both test cars before their first tick.
+    s.bots[0].lane.Ahead(74).Place(car,3.);
+    const double initial=s.bots[0].health;
     for(int i=0;i<60;++i)
     {
         s.Tick(1./60,car);
@@ -98,6 +114,7 @@ static void Traffic()
         assert(a.active && b.active && a.body.speed<=CivilMax && b.body.speed<=CivilMax);
         assert(Contact::Sweep(BodyBox(a.body,10),BodyBox(b.body,10),0).depth<.01);
     }
+    assert(s.bots[0].health<initial && s.bots[1].health<initial && !s.unbanked);
     s.health=.5; s.unbanked=3200; s.multiplier=4;
     car.contact=true; car.railSpeed=55;
     s.Tick(1./60,car);
@@ -162,7 +179,7 @@ static void Strikes()
         s.boosting=boost;
         s.Tick(.005,car);
         assert(rival.impact>0 && s.health<s.profile.Specs().armour);
-        if(civilian) assert(!s.unbanked && !s.lastAward && rival.health==100);
+        if(civilian) assert(!s.unbanked && !s.lastAward && rival.health>0 && rival.health<100);
         else
         {
             assert(s.lastAward==(side ? 250 : 175)+(boost ? 175 : 0));
@@ -177,6 +194,6 @@ static void Strikes()
         assert(s.unbanked==total && (civilian || !side || rival.lateral>lateral));
         assert(!civilian || rival.body.speed<=CivilMax);
     }
-    std::puts("Strikes PASS: centred hit, torque, rear ram, side slam, boost bonus, civilian exclusion, cooldown");
+    std::puts("Strikes PASS: centred hit, torque, rear ram, side slam, boost bonus, civilian damage without SP, cooldown");
 }
 int main() { Boxes(); Scene(0); Scene(2); Traffic(); Wrecks(); Strikes(); }

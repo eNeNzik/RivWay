@@ -107,6 +107,7 @@ void RoadSession::Begin(int id,Car& player,bool rolling)
         {
             b.model=other.model; b.paint=other.paint;
             b.health=other.health; b.body.speed=other.body.speed;
+            b.nitro=other.nitro; b.recharge=other.recharge;
             b.cruise=std::min(b.cruise,Fleet[b.model].top/3.6);
         }
     }
@@ -207,18 +208,19 @@ void RoadSession::Damage(double amount)
     health=std::max(0.,health-amount);
     hitFlash=.46;
 }
-void RoadSession::Hit(int i,double amount,double seconds)
+void RoadSession::Hit(int i,double amount,double seconds,bool credit)
 {
     auto& b=bots[i];
-    if(!b.active || b.role==Role::Civilian || b.finished) return;
-    if(profile.police && b.role==Role::Racer) Mark(i);
+    if(!b.active || b.finished) return;
+    if(credit && profile.police && b.role==Role::Racer) Mark(i);
     b.stun=std::max(seconds,b.stun);
-    b.health-=amount;
+    b.health=std::max(0.,b.health-amount);
     b.lock=0;
     if(b.health>0) return;
     b.active=false;
     b.retired=8;
     if(Suspect(i)) suspects&=~(1<<(i-CivilCount));
+    if(!credit) return;
     if(profile.police && b.role==Role::Racer)
     {
         ++busts;
@@ -395,7 +397,7 @@ void RoadSession::Collision(double dt,Car& player)
         if(b.role!=Role::Civilian && !(profile.police && b.Cop()))
             for(auto& t:traps)
                 if(t.remaining>0 && (t.main==b.body.mainRoad || DeckRise(at)<4) &&
-                    (at-t.pos).length()<(t.spikes ? 4.8 : 3.4))
+                    (at-t.pos).length()<t.Radius())
                 {
                     Hit(i,(t.spikes ? 22 : 34)+t.level*6,(t.spikes ? 2.8 : 1.5)+t.level*.15);
                     t.remaining=0;
@@ -427,7 +429,8 @@ void RoadSession::Collision(double dt,Car& player)
         if(b.impact<=0 && closing>1.5)
         {
             if(Kind()==Event::Response) { penalty+=3; Say(Notice::Penalty,3); }
-            Damage(Limit(1.5+closing*.34,2,49));
+            const double damage=Limit(1.5+closing*.34,2,49);
+            Damage(damage);
             if(!profile.police && b.Cop() && !pursuit && grace<=0) HeatUp();
             if(empowered && b.role!=Role::Civilian) Award(200,Notice::TechHit);
             if(ramming && !b.finished && (attack || (!profile.police && b.role!=Role::Civilian)))
@@ -437,19 +440,13 @@ void RoadSession::Collision(double dt,Car& player)
                 Award((sideHit ? 250 : 175)+(power ? 175 : 0),type);
             }
             const double contactDamage=ramming ? (sideHit ? 10 : 5)+(power ? 14 : 0) : 0;
-            Hit(i,(attack ? 26 : 9)+closing*.39+contactDamage+(empowered ? 40 : 0),attack ? .7 : .22);
+            Hit(i,damage+(attack && ramming ? 26 : 0)+contactDamage+(empowered ? 40 : 0),attack ? .7 : .22);
             b.impact=b.Cop() ? 3.8 : 1.3;
         }
         const auto push=hit.normal*(hit.depth+.01);
         const auto impulse=hit.normal*(closing*(1+Contact::Restitution(closing)));
         Contact::PushDriver(player,push*(-split),impulse*(-split),hit.Rotation(driver,object,impulse*(-split)));
         Shift(b,push*(1-split),impulse*(1-split),hit.Rotation(object,driver,impulse*(1-split)));
-        if(b.role==Role::Civilian && driver.axis.dot(object.axis)<-.5 && player.speed<10 && b.body.speed<6)
-        {
-            b.impact=std::max(.6,b.impact);
-            const double pushSide=object.side.dot(b.Pos()-Point{player.x,player.y})>=0 ? 1. : -1.;
-            Shift(b,object.side*(pushSide*dt*1.6),{});
-        }
         if(b.active)
         {
             // A rail or lane edge may have limited one partner's displacement.
@@ -541,7 +538,7 @@ void RoadSession::CopAI(double dt,Car& player)
         if(id>=0 && std::abs(player.speed)<6 && bots[id].body.speed<6)
         {
             arrest+=dt;
-            if(arrest>=1.6) { Hit(id,200,0); arrest=0; }
+            if(arrest>=1.6) { Hit(id,bots[id].health,0); arrest=0; }
         }
         else arrest=0;
         return;
@@ -715,7 +712,7 @@ void RoadSession::Finish(bool busted,bool failure)
 }
 
 void RoadSession::Drive(Car& player,double dt,int gas,double steering,bool brake,bool nitrous,const Tuning& base,
-                        bool handbrake,double pedal)
+                        bool handbrake,double pedal,const Car* guest,int guestModel)
 {
     // Integrate the player and traffic on the same short steps. A pair of
     // oncoming cars can otherwise pass through one another at low frame rates.
@@ -732,11 +729,11 @@ void RoadSession::Drive(Car& player,double dt,int gas,double steering,bool brake
                 BeginCrash(player,std::max(30.,std::abs(player.speed)),1,true);
             else player.Update(h,gas,steering,brake,Controls(h,nitrous,gas,base),handbrake,pedal);
         }
-        Tick(h,player);
+        Tick(h,player,guest,guestModel);
     }
 }
 
-void RoadSession::Tick(double dt,Car& player)
+void RoadSession::Tick(double dt,Car& player,const Car* guest,int guestModel)
 {
     if(dt<=0 || phase==Phase::Results) return;
     if(phase==Phase::Intro)
@@ -762,7 +759,7 @@ void RoadSession::Tick(double dt,Car& player)
     for(double* v:{&taskTime,&grace,&impact,&hitFlash,&noticeTime,&awardTime,&zoneDelay,&serviceDelay,&empDelay,
         &pulse,&turbo,&jammer,&shield,&disabled,&cooldown[0],&cooldown[1]}) reduce(*v);
     for(auto& t:traps) reduce(t.remaining);
-    MoveTraffic(dt,player);
+    MoveTraffic(dt,player,guest,guestModel);
     Collision(dt,player);
     if(crash.Active()) return;
     if(health<=0) { BeginCrash(player,42,1); return; }

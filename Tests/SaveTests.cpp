@@ -73,12 +73,27 @@ int main()
         bytes[i]=old;
     }
     assert(recovered.Encode()==bytes);
+    {
+        auto manoeuvre=saved;
+        auto& reverse=manoeuvre.run.bots[0];
+        assert(reverse.active);
+        reverse.waiting=2.2f;
+        reverse.queued=true;
+        reverse.held=-TrafficReverse;
+        reverse.body.speed=-2.3;
+        manoeuvre.run.bots[1].emergency=true;
+        assert(Read(recovered,manoeuvre.ForCloud()) && recovered.Encode()==manoeuvre.Encode());
+        reverse.body.speed=-TrafficReverse-1;
+        assert(!Read(recovered,manoeuvre.Encode()));
+    }
     // Version 1 predates the drift controller. Upgrade it in memory while
     // keeping the earlier career, AI state and exact checkpoint.
-    for(int version=1;version<=8;++version)
+    auto old=saved;
+    for(auto& b:old.run.bots) if(b.active) b.health=b.role==Role::Enforcer ? 125 : b.Cop() ? 85 : 75;
+    for(int version=1;version<=9;++version)
     {
-        auto legacy=bytes;
-        const size_t length[]={0,7440,7464,7496,9212,9224,9235,9363,10579};
+        auto legacy=old.Encode();
+        const size_t length[]={0,7440,7464,7496,9212,9224,9235,9363,10579,10583};
         legacy.resize(length[version]);
         legacy[4]=static_cast<unsigned char>(version);
         const auto check=Archive::Check(legacy.data(),legacy.size()-4);

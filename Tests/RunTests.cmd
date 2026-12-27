@@ -20,7 +20,7 @@ if errorlevel 1 exit /b 1
 Saved\Tests\RoadTests.exe
 if not errorlevel 0 exit /b 1
 if errorlevel 1 exit /b 1
-for %%T in (SaveTests DriftTests ContactTests TrafficMotionTests ConvoyTests SpeedlistTests RoadsideTests PursuitTests GuideTests) do (
+for %%T in (SaveTests DriftTests ContactTests TrafficMotionTests TrafficFlowTests ConvoyTests SpeedlistTests RoadsideTests PursuitTests GuideTests) do (
     cl /nologo /EHsc /std:c++20 /utf-8 /W4 /O2 /Fe:Saved\Tests\%%T.exe /Fo:Saved\Tests\%%T.obj Tests\%%T.cpp Saved\Tests\RoadSession.obj Saved\Tests\Traffic.obj
     if errorlevel 1 exit /b 1
     Saved\Tests\%%T.exe

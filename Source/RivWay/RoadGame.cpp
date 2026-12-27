@@ -4,6 +4,7 @@
 #include "RivText.h"
 #include "FleetView.h"
 #include "DriveLobby.h"
+#include "SharedRoad.h"
 #include "ProgressStore.h"
 #include "ScenarioBot.h"
 #include "PadGameMode.h"
@@ -906,7 +907,8 @@ void FRivGame::Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     for(int I=0;I<Steps;++I)
     {
         const double H=double(Dt)/Steps;
-        Run.Drive(State,H,Keys.gas,Keys.Steering(),Keys.brake,Keys.nitro,Tune,Keys.brake,Keys.pedal);
+        Run.Drive(State,H,Keys.gas,Keys.Steering(),Keys.brake,Keys.nitro,Tune,Keys.brake,Keys.pedal,
+                  bSharedStep ? Car.Lobby->Other() : nullptr,bSharedStep ? Car.Lobby->Style().model : 0);
         if(bSharedStep) Car.Lobby->Play(Run,State,{},H,false);
     }
     if(Run.phase==RivWay::Phase::Results)

@@ -62,14 +62,14 @@ struct TrafficPose
     {
         return {float(b.body.x),float(b.body.y),float(b.body.heading),float(b.body.speed),float(b.progress),
             float(b.health),uint8_t(b.role),uint8_t(b.model),uint8_t(b.paint),
-            uint8_t(int(b.active) | b.competitor<<1 | b.chasing<<2 | b.finished<<3 | b.body.mainRoad<<4 | b.Responding()<<5)};
+            uint8_t(int(b.active) | b.competitor<<1 | b.chasing<<2 | b.finished<<3 | b.body.mainRoad<<4 | b.Responding()<<5 | b.boosting<<6)};
     }
     bool Valid(int slot) const
     {
-        if(role>uint8_t(Role::Enforcer) || paint>=PaintCount || flags>=64 ||
+        if(role>uint8_t(Role::Enforcer) || paint>=PaintCount || flags>=128 ||
             model>=CarCount+(role==0 ? 3 : 0)) return false;
         if((flags&1) && ((slot<CivilCount)!=(role==0) || (slot>=CivilCount+RivalCount)!=(role>=2))) return false;
-        return std::abs(x)<25000 && std::abs(y)<25000 && std::abs(heading)<6.4 && speed>=0 &&
+        return std::abs(x)<25000 && std::abs(y)<25000 && std::abs(heading)<6.4 && speed>=-TrafficReverse-.001 &&
             speed<=145 && progress>=0 && progress<50000 && std::abs(hp)<1500;
     }
     void Apply(Motorist& b,double dt,bool snap) const
@@ -83,7 +83,8 @@ struct TrafficPose
         {
             const double yaw=std::remainder(heading-b.body.heading,2*Pi)*a;
             const double axle=model<CarCount ? Fleet[model].wheelbase : 2.7;
-            const double steer=std::atan(axle*yaw/(std::max(1.,double(speed))*dt));
+            const double travel=std::copysign(std::max(1.,std::abs(double(speed))),double(speed))*dt;
+            const double steer=std::atan(axle*yaw/travel);
             b.body.steer+=(Limit(steer,-.64,.64)-b.body.steer)*(1-std::exp(-15*dt));
         }
         b.body.x+=(x-b.body.x)*a; b.body.y+=(y-b.body.y)*a;
@@ -93,6 +94,7 @@ struct TrafficPose
         b.progress=progress; b.health=hp;
         b.role=Role(role); b.model=model; b.paint=paint;
         b.active=(flags&1)!=0; b.competitor=(flags&2)!=0; b.chasing=(flags&4)!=0; b.finished=(flags&8)!=0;
+        b.boosting=(flags&64)!=0;
         b.quarry=(flags&32) && !b.chasing ? CivilCount : -1;
     }
 };
@@ -194,7 +196,10 @@ struct MotionBuffer
                 q.speed=float(p.speed+t*(q.speed-p.speed));
             }
             const auto& latest=ring[size-1].traffic[k];
-            if(latest.model!=q.model || latest.flags!=q.flags) q=latest;
+            // A changing siren or boost is not a teleport. Keep the buffered
+            // position and apply only the newest presentation flags.
+            if(latest.model!=q.model || ((latest.flags^q.flags)&1)) q=latest;
+            else q.flags=latest.flags;
             q.Apply(scene.bots[k],(b.flags&4) ? 0. : dt,true);
         }
     }

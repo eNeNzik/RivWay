@@ -257,6 +257,7 @@ inline int NearbyGarage(const Car& car,double range=42)
 }
 constexpr int CivilCount=16, RivalCount=5, UnitCount=4, BotCount=CivilCount+RivalCount+UnitCount;
 constexpr double CivilMax=72/3.6;
+constexpr double TrafficReverse=2.55;
 enum class Role { Civilian, Racer, Patrol, Interceptor, Enforcer };
 struct Motorist
 {
@@ -269,6 +270,17 @@ struct Motorist
     bool active=false, competitor=false, chasing=false, finished=false, passed=false;
     double progress=0,lateral=0,preferred=0,goal=0,cruise=0,health=100;
     double impact=0,stun=0,tech=0,lock=0,decision=0,held=0,retired=0;
+    // Tactical decisions survive a save/restore mid-overtake, including the
+    // reason to stay out until the rear bumper is clear of the obstacle.
+    double nitro=0;
+    float recharge=0,waiting=0,commit=0,grade=0;
+    bool boosting=false,queued=false,emergency=false;
+    Performance Specs(const Profile& driver) const
+    {
+        // Civil meshes have no garage entry. Use the driver's performance
+        // profile and constrain the driver behaviour in traffic instead.
+        return model<CarCount ? BuildPerformance(model,driver.Current()) : driver.Specs();
+    }
     bool Cop() const { return role!=Role::Racer && role!=Role::Civilian; }
     bool Responding() const { return chasing || quarry>=0; }
     Point Pos() const { return {body.x,body.y}; }
@@ -293,6 +305,7 @@ struct Trap
     double remaining=0;
     int level=0;
     bool main=false,spikes=false;
+    double Radius() const { return spikes ? 4.8 : 3.4; }
 };
 struct CrashShot
 {
@@ -316,9 +329,9 @@ class RoadSession
     Point previous;
     void Spawn(int i,Lane lane,double lateral,double speed,bool rival=false);
     void FillRoad(const Car& player,bool initial);
-    void Think(int i,const Car& player);
+    void Think(int i,const Car& player,const Car* guest,int guestModel);
     void Patrol(int i);
-    void MoveTraffic(double dt,const Car& player);
+    void MoveTraffic(double dt,const Car& player,const Car* guest,int guestModel);
     void Shift(Motorist& bot,Point separation,Point impulse,double rotation=0);
     void SeparateTraffic(double dt);
     void Collision(double dt,Car& player);
@@ -329,7 +342,7 @@ class RoadSession
     void CopAI(double dt,Car& player);
     void HeatUp();
     void Damage(double amount);
-    void Hit(int i,double amount,double seconds);
+    void Hit(int i,double amount,double seconds,bool credit=true);
     void Track(Objective goal,double number=1);
     void Service(const Car& player);
     void Awards(double dt,const Car& player);
@@ -388,7 +401,7 @@ public:
     void Activate(int which,const Car& player);
     Tuning Controls(double dt,bool nitrous,int gas,const Tuning& base);
     void Drive(Car& player,double dt,int gas,double steering,bool brake,bool nitrous,const Tuning& base,
-               bool handbrake=false,double pedal=1.);
-    void Tick(double dt,Car& player);
+               bool handbrake=false,double pedal=1.,const Car* guest=nullptr,int guestModel=0);
+    void Tick(double dt,Car& player,const Car* guest=nullptr,int guestModel=0);
 };
 }

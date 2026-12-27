@@ -1,0 +1,323 @@
+#include "../Source/RivWay/SaveBlob.h"
+#include "../Source/RivWay/ScenarioBot.h"
+#include "../Source/RivWay/VehicleContact.h"
+#include <cassert>
+#include <cstdio>
+using namespace RivWay;
+
+namespace
+{
+// A straight, two-way local road followed by a gentle bend, away from
+// branch points. Use real lane geometry, collision boxes and driving inputs.
+struct Scene
+{
+    Lane road;
+    RoadSession sim;
+    Car player;
+    int hz;
+    explicit Scene(int rate):hz(rate)
+    {
+        road=Lane::From(Nearest(MapPosition(1222.020311,628.188828)),-3.119);
+        sim.Begin(0,player);
+        for(auto& car:sim.bots) { car={}; car.retired=300; }
+        Park(-80,-3.);
+    }
+    void Park(double s,double y)
+    {
+        player={};
+        road.Ahead(s).Place(player,y);
+    }
+    Motorist& Bot(int index,double metres,double side,double speed,double desired,bool reverse=false)
+    {
+        auto& b=sim.bots[index];
+        b={};
+        b.active=true;
+        b.role=index<CivilCount ? Role::Civilian : index<CivilCount+RivalCount ? Role::Racer : Role::Interceptor;
+        b.model=index<CivilCount ? CarCount : 0;
+        b.lane=road.Ahead(metres);
+        if(reverse) b.lane.Reverse();
+        b.preferred=b.lateral=b.goal=side;
+        b.lane.Place(b.body,side);
+        b.body.speed=speed;
+        b.cruise=b.held=desired;
+        b.health=b.Specs(sim.profile).armour;
+        b.nitro=b.Specs(sim.profile).nitro;
+        return b;
+    }
+    double Along(const Motorist& b) const { return (b.Pos()-road.Centre()).dot(road.Dir()); }
+    void Tick() { sim.Tick(1./hz,player); }
+};
+
+static bool ok=true;
+void Check(bool value,const char* why)
+{
+    if(!value) { std::printf("FAIL %s\n",why); ok=false; }
+}
+
+void Blocked(int hz,bool oncoming)
+{
+    Scene scene(hz);
+    scene.Park(63,3.25);
+    auto& a=scene.Bot(0,0,3.25,16,16);
+    if(oncoming) scene.Bot(1,235,3.25,18,18,true);
+    const auto hp=scene.sim.health;
+    double stopped=0,when=-1,near=1e6,pass=1e6;
+    bool early=false;
+    for(int tick=0;tick<19*hz;++tick)
+    {
+        scene.Tick();
+        double pos=scene.Along(a);
+        near=std::min(near,(a.Pos()-Point{scene.player.x,scene.player.y}).length());
+        if(a.body.speed<.5 && pos<63) stopped+=1./hz;
+        if(a.lateral<1.45 && pos<63)
+        {
+            if(when<0) when=scene.sim.clock;
+            if(oncoming && scene.Along(scene.sim.bots[1])>pos-5) early=true;
+        }
+        if(std::abs(pos-63)<2) pass=std::min(pass,std::abs(a.lateral-3.25));
+        if(pos>125) break;
+    }
+    std::printf("Civil %d Hz opposing=%d wait=%.2f pull-out=%.2f gap=%.2f pass=%.2f s=%.1f line=%.2f early=%d\n",
+        hz,oncoming,stopped,when,near,pass,scene.Along(a),a.lateral,early);
+    Check(stopped>1.15 && !early,"must wait, including for opposing traffic");
+    Check(scene.Along(a)>105 && a.lateral>2.5 && pass>2.38 && pass<12,"pass and merge");
+    Check(scene.sim.health==hp && a.health==a.Specs(scene.sim.profile).armour,"no civilian impact");
+}
+
+void Queue(int hz)
+{
+    Scene s(hz);
+    s.Park(108,3.25);
+    for(int i=0;i<4;++i) s.Bot(i,58-i*18,3.25,13,13);
+    double clearance=1e6;
+    const double hp=s.sim.health;
+    for(int t=0;t<37*hz;++t)
+    {
+        s.Tick();
+        for(int i=0;i<4;++i) for(int j=i+1;j<4;++j)
+        {
+            const auto& a=s.sim.bots[i]; const auto& b=s.sim.bots[j];
+            clearance=std::min(clearance,(a.Pos()-b.Pos()).length());
+        }
+        if(s.Along(s.sim.bots[3])>160) break;
+    }
+    std::printf("Queue %d Hz closest %.2f front %.1f last %.1f HP %.1f\n",hz,clearance,s.Along(s.sim.bots[0]),s.Along(s.sim.bots[3]),s.sim.health);
+    for(int i=0;i<4;++i)
+    {
+        const auto& b=s.sim.bots[i];
+        Check(s.Along(b)>145 && b.health==b.Specs(s.sim.profile).armour,"queue must drain without collision");
+    }
+    Check(s.sim.health==hp,"queue avoids parked car");
+}
+
+void Overtake(int hz,bool law)
+{
+    Scene s(hz);
+    auto& fast=s.Bot(law ? BotCount-1 : CivilCount,0,3.25,45,67);
+    auto& slow=s.Bot(0,101,3.25,13,13);
+    auto& inside=s.Bot(1,101,.35,13,13);
+    inside.decision=30;
+    double minSide=10,maxSpeed=0,clearance=1e6;
+    for(int n=0;n<hz*8;++n)
+    {
+        s.Tick();
+        const double at=s.Along(fast);
+        minSide=std::min(minSide,fast.lateral);
+        maxSpeed=std::max(maxSpeed,fast.body.speed);
+        for(auto* bot:{&slow,&inside})
+            if(std::abs(s.Along(*bot)-at)<4.7) clearance=std::min(clearance,std::abs(fast.lateral-bot->lateral));
+        if(at>350) break;
+    }
+    std::printf("Pass %d Hz law=%d %.1f km/h left %.2f minGap %.2f pos %.1f line %.2f\n",
+                hz,law,maxSpeed*3.6,minSide,clearance,s.Along(fast),fast.lateral);
+    Check(minSide< -1.7 && clearance>2.25 && clearance<12 && s.Along(fast)>270,"fast safe pass via opposing lane");
+    Check(fast.lateral>1.8 && fast.health==fast.Specs(s.sim.profile).armour && maxSpeed>50,"merge back at speed");
+}
+
+void Yield(int hz)
+{
+    Scene s(hz);
+    // An approaching player does not need to change lanes to pass.
+    auto& a=s.Bot(0,86,2.7,15,15);
+    s.Park(0,2.7);
+    const double hp=a.health;
+    double room=1.e5;
+    for(int k=0;k<hz*6;++k)
+    {
+        s.Park(42.*k/hz,2.7);
+        s.player.speed=42;
+        s.Tick();
+        if(std::abs(s.Along(a)-42.*k/hz)<5)
+            room=std::min(room,std::abs(a.lateral-2.7));
+    }
+    std::printf("Yield %d Hz gap %.2f hp %.1f\n",hz,room,a.health);
+    Check(room>2.3 && room<3.5 && a.health==hp,"yield to faster vehicle behind");
+}
+
+void Closed(int hz)
+{
+    Scene s(hz);
+    s.Park(68,3.25);
+    auto& a=s.Bot(0,0,3.25,15,15);
+    // With an occupied oncoming lane a gap beside the lead car is not
+    // permission to overtake. Once the last vehicle passes the lane opens.
+    for(int j=1;j<=5;++j)
+    {
+        auto& b=s.Bot(j,158+j*39,3.2,18.,18.,true);
+        b.decision=28;
+    }
+    bool crossed=false;
+    int clearAt=-1;
+    for(int t=0;t<30*hz;++t)
+    {
+        s.Tick();
+        if(s.Along(s.sim.bots[5])>s.Along(a)-4.5) crossed|=a.lateral<1.5;
+        else if(clearAt<0) clearAt=t;
+        if(clearAt>=0 && t>=clearAt+8*hz) break;
+    }
+    std::printf("Traffic stream %d Hz crossed %d pos %.2f HP %.2f\n",hz,crossed,s.Along(a),s.sim.health);
+    Check(clearAt>0 && !crossed && s.Along(a)>99 && s.sim.health==s.sim.profile.Specs().armour,"wait for the entire stream");
+}
+
+void GuestLane(int hz)
+{
+    Scene s(hz);
+    auto& a=s.Bot(0,0,3.25,16,16);
+    Car guest;
+    s.road.Ahead(55).Place(guest,3.25);
+    double minimum=1.e5;
+    for(int k=0;k<hz*17;++k)
+    {
+        s.sim.Tick(1./hz,s.player,&guest,1);
+        if(std::abs(s.Along(a)-55)<4.8) minimum=std::min(minimum,std::abs(a.lateral-3.25));
+    }
+    Check(minimum>2.35 && minimum<10 && s.Along(a)>95,"visitor must occupy space in the planner");
+}
+
+void AvoidTrap(int hz,bool spikes)
+{
+    Scene s(hz);
+    auto& b=s.Bot(spikes ? CivilCount+RivalCount : CivilCount,0,3.2,42,45);
+    const Lane spot=s.road.Ahead(112);
+    auto& trap=s.sim.traps[0];
+    trap={spot.At(3.2),12,1,spot.Road().main(),spikes};
+    double nearest=1.e6;
+    for(int t=0;t<hz*6;++t)
+    {
+        s.Tick();
+        nearest=std::min(nearest,(b.Pos()-trap.pos).length());
+        if(s.Along(b)>208) break;
+    }
+    std::printf("Obstacle %d Hz spikes=%d nearest %.2f pos %.1f\n",hz,spikes,nearest,s.Along(b));
+    Check(nearest>trap.Radius() && trap.remaining>0 && b.lateral>1.9 &&
+          s.Along(b)>180 && b.health==b.Specs(s.sim.profile).armour,"avoid visible pursuit equipment in an open lane");
+}
+
+void StandOff(int hz,double start,bool rear)
+{
+    Scene s(hz);
+    s.Park(-90,-3.);
+    auto& a=s.Bot(0,0,3.25,0,15);
+    auto& b=s.Bot(1,start,-3.25,0,15,true);
+    if(rear) s.Bot(2,-12,3.25,0.,13);
+    double gap=1000.,reverse=0;
+    const double hp=a.health;
+    for(int t=0;t<23*hz;++t)
+    {
+        s.Tick();
+        gap=std::min(gap,(a.Pos()-b.Pos()).length());
+        reverse=std::min({reverse,a.body.speed,b.body.speed});
+        if(s.Along(a)>35 && s.Along(b)<-32) break;
+    }
+    std::printf("Stand-off %d Hz start %.1f rear %d, gap %.2f, reverse %.2f, pos %.1f/%.1f HP %.1f/%.1f\n",
+                hz,start,rear,gap,reverse,s.Along(a),s.Along(b),a.health,b.health);
+    Check(s.Along(a)>26 && s.Along(b)<-25 && a.health==hp && b.health==hp,"head-on standstill must clear under power");
+    if(start<6.) Check(reverse<-.6 && reverse>=-TrafficReverse-.001,"limited reverse");
+}
+
+void RearClear(int hz)
+{
+    Scene s(hz);
+    s.Park(5.4,3.25);
+    auto& a=s.Bot(0,0,3.25,0,15);
+    auto& rear=s.Bot(1,-5.7,3.25,0,0);
+    rear.decision=20;
+    const double hp=a.health;
+    double retreat=0;
+    for(int t=0;t<24*hz;++t)
+    {
+        if(t==4*hz) { rear.active=false; rear.retired=50; }
+        s.Tick();
+        if(t<4*hz) Check(a.body.speed==0 && s.Along(a)>-.03,"no backing into occupied space");
+        else retreat=std::min(retreat,s.Along(a));
+        if(s.Along(a)>45) break;
+    }
+    std::printf("Rear check %d Hz retreat %.2f pos %.1f HP %.1f\n",hz,retreat,s.Along(a),a.health);
+    Check(retreat< -3 && s.Along(a)>40 && a.health==hp && rear.health==hp,"wait until clear before backing out");
+}
+
+void Parity()
+{
+    for(int model=0;model<CarCount;++model)
+    {
+        Scene s(60);
+        auto& p=s.sim.profile;
+        p.selected=model;
+        p.Current().levels.fill(model%2 ? 4 : 0);
+        const auto stats=p.Specs();
+        auto& racer=s.Bot(CivilCount,0,3.,0,stats.top/3.6);
+        racer.model=model;
+        racer.health=racer.Specs(p).armour;
+        for(const int id:{0,model,CarCount,CarCount+1,CarCount+2})
+        {
+            Motorist b;
+            b.model=id;
+            const auto result=b.Specs(p);
+            const auto reference=id<CarCount ? BuildPerformance(id,p.Current()) : stats;
+            for(int part=0;part<StatCount;++part) Check(result.Stat(part)==reference.Stat(part),"six stats parity");
+        }
+        Car driver=racer.body;
+        for(int j=0;j<6*60 && driver.speed<100/3.6;++j)
+        {
+            s.Tick();
+            driver.Update(1./60,1,0,false,stats.tune);
+        }
+        std::printf("0-100 %s AI %.2f player %.2f HP %.0f\n",Fleet[model].mesh,racer.body.speed*3.6,driver.speed*3.6,racer.health);
+        Check(std::abs(racer.body.speed-driver.speed)<.35 && racer.health==stats.armour,"acceleration and health match");
+    }
+}
+}
+int main()
+{
+    std::setvbuf(stdout,nullptr,_IONBF,0);
+    for(int hz:{30,60,120})
+    {
+        Blocked(hz,false);
+        Blocked(hz,true);
+        Queue(hz);
+        Yield(hz);
+        Closed(hz);
+        GuestLane(hz);
+        StandOff(hz,5.,false);
+        StandOff(hz,5.,true);
+        StandOff(hz,9.,false);
+        RearClear(hz);
+        Overtake(hz,false);
+        Overtake(hz,true);
+        AvoidTrap(hz,false);
+        AvoidTrap(hz,true);
+    }
+    Parity();
+    // Pile-ups recorded on the full island. Replay the actual test driver,
+    // including continuous contacts at a barrier and two retreating cars.
+    for(int id:{16,187,1305,1717,3421,4269,4617,5503,5851,5976})
+    {
+        ScenarioBot bot(id);
+        while(!bot.done) bot.Drive();
+        if(bot.error) std::printf("FAIL traffic replay %d %s\n",id,bot.error);
+        Check(!bot.error,"traffic replay");
+    }
+    if(!ok) return 1;
+    std::puts("Traffic flow PASS: yielding, queue recovery, opposing traffic, free lanes, six stats and 10 accelerations");
+    return 0;
+}

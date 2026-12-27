@@ -18,6 +18,53 @@ struct Tuning
     double lateral=1, boost=0, axle=Wheelbase;
     bool production=false;
 
+    double SteeringLock(double v) const { return lock*Pi/180/(1+fade*.01*v); }
+    double CornerGrip(double v) const
+    {
+        return (12.8-.032*drift)*lateral*(1+.59*Smooth((v-15)/55));
+    }
+
+    // Both human and AI inputs use the same torque, braking, drag, grade
+    // and speed limiter. A driver chooses a pedal position, never a speed.
+    double Roll(double speed,double h,int gas,bool braking,double pedal,double gravity) const
+    {
+        const double v=std::abs(speed);
+        const double vmax=(gas<0 ? reverse : top+4*boost)/3.6;
+        const bool stopping=braking || speed*gas<0;
+        if(stopping)
+        {
+            const double force=braking ? 1. : pedal;
+            const double resistance=force*brake+(1.-force)*(coast+.0012*v*v);
+            const double decel=resistance-std::copysign(1.,speed)*gravity;
+            if(decel>=0) speed=Approach(speed,0,decel*h);
+            else if(v>.03) speed+=std::copysign(-decel*h,speed);
+        }
+        else if(!gas)
+        {
+            // Engine braking, rolling resistance and aerodynamic drag.
+            if(v>.03) speed=Approach(speed+gravity*h,0,(coast+.0012*v*v)*h);
+            else speed=0;
+        }
+        else
+        {
+            const double drive=Thrust(v);
+            if(pedal>=1 || v>vmax)
+            {
+                const double rate=v>vmax ? coast+.0009*v*v : std::max(.25,drive+gas*gravity);
+                speed=Approach(speed,gas*vmax,rate*h);
+            }
+            else
+            {
+                // Blend wheel thrust and coast resistance, not speed
+                // limits. Lifting a trigger must never snap the car back.
+                const double drag=coast*Smooth(v/4.)+.0012*v*v;
+                const double rate=pedal*drive+gas*gravity-(1.-pedal)*drag;
+                speed=gas*Limit(v+rate*h,0.,vmax);
+            }
+        }
+        return speed;
+    }
+
     double Thrust(double v) const
     {
         if(!production) return Limit(acceleration/(1+v*.021)-.00048*v*v,-brake,acceleration);
@@ -101,7 +148,9 @@ struct Car
         if(into<=0) return;
         const Point tangent=velocity-normal*into;
         const double along=tangent.length();
-        if(along<.18 || along<.22*into)
+        // The first 120 Hz step out of a standstill is often below .1 m/s.
+        // Keep a glancing launch along the rail, including in reverse.
+        if(along<.001 || along<.22*into)
         {
             speed=slip=yawRate=driftSide=brakeWindow=coastWindow=0;
             return;
@@ -136,15 +185,13 @@ struct Car
     }
     void Corner(double h,double turn,bool stopping,double v,double ds,const Tuning& tune)
     {
-        const double lock=tune.lock*Pi/180/(1+tune.fade*.01*v);
+        const double lock=tune.SteeringLock(v);
         const double slide=std::abs(driftSide);
         const bool counter=driftSide*turn<0;
         const double rate=std::min(tune.response*Pi/180,lock*(turn!=0 ? 8. : 11.));
         steer=Approach(steer,turn*lock,h*rate*(counter ? 1.65 : 1.));
         const double input=Limit(steer/std::max(.001,lock),-1,1);
-        const double mechanical=(12.8-.032*tune.drift)*tune.lateral;
-        const double downforce=1+.59*Smooth((v-15)/55);
-        const double grip=mechanical*(downforce+slide*(.96+.48*Smooth((v-20)/45)));
+        const double grip=tune.CornerGrip(v)+(12.8-.032*tune.drift)*tune.lateral*slide*(.96+.48*Smooth((v-20)/45));
         const double cap=grip/std::max(1.,v)*(stopping && slide<.12 ? .89 : 1.);
         const double demand=speed*std::tan(lock)/tune.axle;
         const double factor=input*(1-.28*slide)+driftSide*.28;
@@ -182,40 +229,9 @@ struct Car
             const double gravity=-9.81*grade*incline;
             const double old=speed;
             const double v=std::abs(speed);
-            const double vmax=(gas<0 ? tune.reverse : tune.top+4*tune.boost)/3.6;
             if(tune.production) DriftInput(h,pedal>.18 ? gas : 0,turn,handbrake,tune);
             const bool stopping=brake || handbrake || speed*gas<0;
-            if(stopping)
-            {
-                const double force=brake || handbrake ? 1. : pedal;
-                const double resistance=force*tune.brake+(1.-force)*(tune.coast+.0012*v*v);
-                const double decel=resistance-std::copysign(1.,speed)*gravity;
-                if(decel>=0) speed=Approach(speed,0,decel*h);
-                else if(v>.03) speed+=std::copysign(-decel*h,speed);
-            }
-            else if(!gas)
-            {
-                // Engine braking, rolling resistance and aerodynamic drag.
-                if(v>.03) speed=Approach(speed+gravity*h,0,(tune.coast+.0012*v*v)*h);
-                else speed=0;
-            }
-            else
-            {
-                const double drive=tune.Thrust(v);
-                if(pedal>=1 || v>vmax)
-                {
-                    const double rate=v>vmax ? tune.coast+.0009*v*v : std::max(.25,drive+gas*gravity);
-                    speed=Approach(speed,gas*vmax,rate*h);
-                }
-                else
-                {
-                    // Blend wheel thrust and coast resistance, not speed
-                    // limits. Lifting a trigger must never snap the car back.
-                    const double drag=tune.coast*Smooth(v/4.)+.0012*v*v;
-                    const double rate=pedal*drive+gas*gravity-(1.-pedal)*drag;
-                    speed=gas*Limit(v+rate*h,0.,vmax);
-                }
-            }
+            speed=tune.Roll(speed,h,gas,brake || handbrake,pedal,gravity);
             if(tune.production)
             {
                 const double loss=std::abs(driftSide);
@@ -231,7 +247,7 @@ struct Car
                 wheelAngle=std::remainder(wheelAngle+speed*h/WheelRadius,2*Pi);
                 continue;
             }
-            const double steering=tune.lock*Pi/180/(1+tune.fade*.01*v);
+            const double steering=tune.SteeringLock(v);
             steer=Approach(steer,turn*steering,tune.response*Pi/180*h);
             // Bicycle model with a finite lateral grip budget. The body and
             // velocity settle separately, most noticeably when braking in a turn.
