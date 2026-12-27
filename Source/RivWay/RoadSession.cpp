@@ -69,7 +69,7 @@ void RoadSession::Begin(int id,Car& player,bool rolling)
     pursuit=Kind()==Event::Pursuit || Kind()==Event::Escape;
     heat=profile.police ? 0 : pursuit ? Mission().tier+1 : 1;
     grace=pursuit ? 0 : Kind()==Event::Race ? 9 : 4;
-    const Lane start=rolling ? Lane::Under(player) : StartLine(id);
+    const Lane start=rolling ? Lane::Under(player) : StartLine(id,profile.police);
     if(!rolling)
     {
         player={};

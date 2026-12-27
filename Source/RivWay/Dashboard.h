@@ -101,7 +101,12 @@ enum Icon { Exit,Grid,List,Auto,Tech,Style,Tune,Law,Flag,Clock,Arrow,Service,Per
             Speed,Motor,Handling,Disc,Armor,Bottle,Wave,Boost,Bolt,Signal,Mine,Shield,Spikes,Check,Star,Heat,Place,
             House,Pump,Twin,Flare,Chevron,Cog,Network,ControlsIcon,ReturnKey,TipDown,MarkerTip,MouseWheel,WayTurn,RankRing,Rim,
             AwardMedal, ScorePlate, Speaker, BadgeCount };
-int EventSymbol(int Id);
+int EventSymbol(int Id,bool Cop=false);
+inline FString LocationName(int Id,bool Cop)
+{
+    return Cop && RivWay::Events[Id].kind==RivWay::Event::Cruise
+        ? RivText::Format(TEXT("ДІЛЬНИЦЯ %02d"),RivWay::Precinct(Id)) : FString(Events[Id]);
+}
 
 struct Dash
 {

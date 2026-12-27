@@ -263,10 +263,13 @@ void FFleetView::Sites(UWorld* World)
     auto* Glass=Material(0x13212c);
     auto* Trim=Material(0xf4f3e9,.25f);
     auto* Aqua=Material(0x25f3ab,1.6f);
-    auto* Orange=Material(0xff8123,.92f);
+    auto* Fire=Material(0xff8123,.92f);
+    auto* Police=Material(0x1585ff,1.6f);
     auto* Light=Material(0xe5faff,2.9f);
-    for(const auto& Site:RivWay::Roadside())
+    for(bool Patrol:{false,true}) for(const auto& Site:RivWay::Roadside(Patrol))
     {
+        if(Patrol && Site.bay) continue;
+        auto* Orange=Patrol ? Police : Fire;
         RivWay::Car Anchor;
         Site.lane.Place(Anchor,0);
         if(Site.bay)

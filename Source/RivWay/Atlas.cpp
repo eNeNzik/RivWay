@@ -12,7 +12,7 @@ using Event=RivWay::Event;
 constexpr double CentreX=620,CentreY=337;
 const Color Turf(.34f,.87f,.64f),Peach(1.f,.66f,.43f),Sand(.95f,.84f,.51f);
 }
-int EventSymbol(int Id)
+int EventSymbol(int Id,bool Cop)
 {
     if(Id>=RivWay::EventCount) return Pump;
     switch(RivWay::Events[Id].kind)
@@ -21,14 +21,14 @@ int EventSymbol(int Id)
         case Event::Trial: case Event::Response: return Flare;
         case Event::Escape: return Boost;
         case Event::Intercept: case Event::Sweep: case Event::Pursuit: return Tech;
-        default: return House;
+        default: return Cop ? Law : House;
     }
 }
 namespace
 {
 Color PointColor(int Id,bool Cop)
 {
-    const int IconId=EventSymbol(Id);
+    const int IconId=EventSymbol(Id,Cop);
     if(IconId==House) return Peach;
     if(IconId==Pump) return Sand;
     return Cop ? Color(.27f,.74f,1.f) : Turf;
@@ -90,12 +90,12 @@ void Dash::MissionInfo(int Id,Vec Centre,double Animation)
     Shade(X,Y,W,Height,.42*A,18);
     Round(X,Y,W,Height,2.5,Fade(White,A*.59f),.95);
     Badge(TipDown,Centre.X,Tip+(Above ? 6.8 : -6.8),14,Light,Above ? 0 : 180);
-    Badge(EventSymbol(Id),X+33,Y+31,21,Tone);
+    Badge(EventSymbol(Id,P.police),X+33,Y+31,21,Tone);
     const FString Type=PumpStop ? RIV_TEXT("ЗАПРАВКА") : Free ? (P.police ? RIV_TEXT("ШТАБ") : RIV_TEXT("ГАРАЖ")) :
         RivText::Upper(Kinds[int(E.kind)]);
     Text(Type,X+64,Y+21,24,Light,0,W-109,false,.77);
     const auto Title=PumpStop ? FString(RIV_TEXT("Ремонт, нітро й заряди техніки")) :
-        Free ? FString(Events[Id]) : FString::Printf(TEXT("[%s]  %s"),Levels[E.tier],Events[Id]);
+        Free ? LocationName(Id,P.police) : FString::Printf(TEXT("[%s]  %s"),Levels[E.tier],Events[Id]);
     Text(Title,X+64,Y+47,16,Light,0,W-85);
     Line(X+1,Y+64,X+W-1,Y+64,Fade(White,.37f*A));
     if(Free)
@@ -184,7 +184,7 @@ void Dash::Map()
         PaintRoad();
     };
     for(const auto& Line1:MapLines()) Road(Line1);
-    const Vec Focus=View.atPlayer ? Project({Player.State.x,Player.State.y}) : Project(Chart::Location(View.pin));
+    const Vec Focus=View.atPlayer ? Project({Player.State.x,Player.State.y}) : Project(Chart::Location(View.pin,P.police));
     const auto Pins=View.Arrange(P,{Focus.X-Pivot.X,Focus.Y-Pivot.Y});
     const double PX=113-70*(1-RivWay::Smooth((G.PageAge-.11)/.32))-Wide*(430+L/K);
     const double GoalsX=897+Wide*(424+L/K);
@@ -307,7 +307,7 @@ void Dash::Map()
             Dot(Pos.X,Pos.Y,R+2,Fade(Ink,.61f*Alpha));
             Arc(Pos.X,Pos.Y,R+3.5,0,360,Fade(D.contract==I ? Gold : White,Alpha*(Hover==I ? 1.f : .38f)),1.25);
         }
-        Badge(EventSymbol(I),Pos.X,Pos.Y,R,Hue);
+        Badge(EventSymbol(I,P.police),Pos.X,Pos.Y,R,Hue);
         if(!ServicePoint && !Garage && Z>.91 && Alpha>.8f)
         {
             const float Reveal=float(RivWay::Smooth((Z-.91)/.16));
@@ -377,7 +377,7 @@ void Dash::Map()
         for(int J=0;J<2;++J) Arc(Focus.X,Focus.Y,R+5,J*180-19,J*180+19,White,4.3);
         Arc(Focus.X,Focus.Y,R+12-5*Wide,G.Clock*121,G.Clock*121+78,Fade(White,.56f),1.2);
         if(!View.atPlayer) Hot(View.pin,Focus.X-R,Focus.Y-R,R*2,R*2);
-        Badge(View.atPlayer ? Arrow : EventSymbol(View.pin),Focus.X,Focus.Y,14-2*Wide,
+        Badge(View.atPlayer ? Arrow : EventSymbol(View.pin,P.police),Focus.X,Focus.Y,14-2*Wide,
             View.atPlayer ? White : PointColor(View.pin,P.police),View.atPlayer ? 90+Player.State.heading*180/RivWay::Pi : 0);
         const auto Action=View.atPlayer || G.Solo ? RIV_TEXT("Назад") : View.RouteOnly() ? RIV_TEXT("Маршрут") : RIV_TEXT("Старт тут");
         if(Centred)
@@ -389,7 +389,7 @@ void Dash::Map()
     Shade(427,565,416,49,.68,8);
     Round(427,565,416,49,2.8,Fade(White,.52f),1);
     const int Icons[]={Grid,P.police ? Tech : Twin,P.police ? Law : Tech,Flare,
-        P.police ? Star : Boost,House,Pump,Chevron};
+        P.police ? Star : Boost,P.police ? Law : House,Pump,Chevron};
     const TCHAR* Types[]={RIV_TEXT("Усі точки"),P.police ? RIV_TEXT("Перехоплення") : RIV_TEXT("Гонки й дуелі"),
         P.police ? RIV_TEXT("Облави") : RIV_TEXT("Гарячі погоні"),P.police ? RIV_TEXT("Виклики") : RIV_TEXT("На час"),
         P.police ? RIV_TEXT("Складні події") : RIV_TEXT("Втечі"),P.police ? RIV_TEXT("Штаби") : RIV_TEXT("Гаражі"),
@@ -402,7 +402,7 @@ void Dash::Map()
         Hot(Id,X-19,571,38,37);
         Rect(X-17,576,34,27,Fade(White,Active ? .21f : .08f));
         Round(X-17,576,34,27,3,Active || G.Cursor==Id ? White : Fade(White,.18f),1);
-        Badge(Icons[I],X,589,11.8,I==5 ? Peach : I>=6 ? Sand : P.police ? Blue : Turf);
+        Badge(Icons[I],X,589,11.8,I==5 ? (P.police ? Blue : Peach) : I>=6 ? Sand : P.police ? Blue : Turf);
     }
     Button(TEXT("Esc"),RIV_TEXT("Назад"),125,640);
     if(G.bMapFromRoad) Button(TEXT("Tab"),RIV_TEXT("До авто"),274,640);

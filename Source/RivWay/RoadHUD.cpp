@@ -191,7 +191,7 @@ void Dash::Radar()
     }
     // Draw service lanes below the route, just like the through roads.
     Main=false;
-    for(const auto& Site:RivWay::Roadside())
+    for(const auto& Site:RivWay::Roadside(P.police))
         if(Site.OnLevel(Car))
             if(Site.bay && (Site.Centre()-Centre).length()<610)
             {
@@ -250,11 +250,11 @@ void Dash::Radar()
         Glow(Pos.X,Pos.Y,13,13,Fade(Ink,.8f));
         Badge(Symbol,Pos.X,Pos.Y,Symbol==Flag ? 9 : 8,Tint);
     };
-    for(const auto& Site:RivWay::Roadside())
+    for(const auto& Site:RivWay::Roadside(P.police))
         if(Site.OnLevel(Car))
         {
-            Pin(Site.Centre(),Site.garage>=0 ? House : Pump,
-                Site.garage>=0 ? White : S.ServiceWait()>0 ? Muted : Color(1,.85f,.5f));
+            Pin(Site.Centre(),Site.garage>=0 ? (P.police ? Law : House) : Pump,
+                Site.garage>=0 ? (P.police ? Blue : White) : S.ServiceWait()>0 ? Muted : Color(1,.85f,.5f));
         }
     if(!S.Mission().gates)
     {
@@ -395,10 +395,10 @@ void Dash::Markers()
             if(Dist<90) WorldTag(Distance(Dist),A+Vec(0,29),51,15);
         }
     };
-    for(const auto& Stop:RivWay::Roadside())
+    for(const auto& Stop:RivWay::Roadside(P.police))
         if((Stop.Centre()-Here).length()<230 && Stop.OnLevel(Car))
-            IconAt(Stop.lane,Stop.garage<0 ? Pump : House,
-                   Stop.garage<0 ? S.ServiceWait()>0 ? Muted : Mint : White,Stop.bay);
+            IconAt(Stop.lane,Stop.garage<0 ? Pump : P.police ? Law : House,
+                   Stop.garage<0 ? S.ServiceWait()>0 ? Muted : Mint : P.police ? Blue : White,Stop.bay);
     if(!S.Mission().gates)
     {
         for(int I=0;I<RivWay::EventCount;++I)
@@ -504,11 +504,11 @@ void Dash::Navigator()
         if(G.GPS.Active() && !G.Solo)
             Cue(G.GPS.Ahead(RivWay::Limit(44.+1.55*std::abs(Player.State.speed),44.,178.)));
         const int Id=S.NearbyEvent(Player.State,80);
-        const int Garage=RivWay::NearbyGarage(Player.State);
+        const int Garage=RivWay::NearbyGarage(Player.State,42,P.police);
         if(Garage>=0 && !G.Solo)
         {
             Shade(46,398,240,62,.28,21);
-            Text(Events[Garage],58,417,17,White,0,226);
+            Text(LocationName(Garage,P.police),58,417,17,White,0,226);
             Button(TEXT("E"),P.police ? RIV_TEXT("У штаб") : RIV_TEXT("У гараж"),58,443);
         }
         else if(!S.pursuit && Id>0 && !G.Solo)

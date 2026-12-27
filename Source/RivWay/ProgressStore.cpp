@@ -222,8 +222,8 @@ void FProgressStore::Load(FRivGame& Game,APadCar& Car,const Blob& Data)
     if(Data.gps!=-1 && Game.Run.phase==RivWay::Phase::Drive)
     {
         const int Target=Data.gps>=0 ? Data.gps : RivWay::EventCount-2-Data.gps;
-        const auto Start=Data.driving || Data.resume ? RivWay::Lane::Under(Car.State) : RivWay::Events[Data.garage].Line();
-        Game.GPS.Build(Start,Target);
+        const auto Start=Data.driving || Data.resume ? RivWay::Lane::Under(Car.State) : RivWay::StartLine(Data.garage,Game.Run.profile.police);
+        Game.GPS.Build(Start,Target,Game.Run.profile.police);
     }
     LastGate=Game.Run.cleared;
     Game.bResume=Data.resume;

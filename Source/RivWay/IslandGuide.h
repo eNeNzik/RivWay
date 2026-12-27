@@ -8,19 +8,13 @@ struct IslandGuide
 {
     static constexpr int Count=EventCount+StationCount;
     static constexpr int Filters=8;
-    static Lane At(int id)
+    static Lane At(int id,bool police=false)
     {
-        static const auto markers=[] {
-            std::array<Lane,Count> out;
-            for(int i=0;i<EventCount;++i) out[i]=StartLine(i);
-            for(int i=0;i<StationCount;++i) out[EventCount+i]=Roadside()[GarageCount+i].lane;
-            return out;
-        }();
-        return markers[id];
+        return id<EventCount ? StartLine(id,police) : Roadside()[GarageCount+id-EventCount].lane;
     }
-    static Point Location(int id)
+    static Point Location(int id,bool police=false)
     {
-        return id>=EventCount ? ServiceBays()[id-EventCount].Pump() : At(id).Centre();
+        return id>=EventCount ? ServiceBays()[id-EventCount].Pump() : At(id,police).Centre();
     }
     static bool Matches(const Profile& p,int filter,int id)
     {
@@ -43,7 +37,7 @@ struct IslandGuide
     int pin=0,filter=0;
     Point centre{},target{};
     double zoom=1.22,desired=1.22,age=0;
-    bool atPlayer=false;
+    bool atPlayer=false,patrol=false;
     bool RouteOnly() const { return pin>=EventCount || Events[pin].kind==Event::Cruise; }
     // Offsets are display-only. Navigation, trigger radii and GPS stay on
     // the exact centreline. Compute the same layout for drawing and picking.
@@ -65,7 +59,7 @@ struct IslandGuide
         for(int id=0;id<Count;++id)
         {
             if(!Matches(p,filter,id) || (id==pin && !atPlayer)) continue;
-            const auto centreline=(Plan(Location(id))-centre)*zoom;
+            const auto centreline=(Plan(Location(id,p.police))-centre)*zoom;
             if(atPlayer && (centreline-focus).length()<16) continue;
             const bool service=id>=EventCount;
             const bool house=!service && Events[id].kind==Event::Cruise;
@@ -111,11 +105,12 @@ struct IslandGuide
         if(id<0 || id>=Count) return;
         pin=id;
         atPlayer=false;
-        target=Plan(Location(id));
+        target=Plan(Location(id,patrol));
         age=0;
     }
-    void Open(int id,const Car* car)
+    void Open(int id,const Car* car,bool police=false)
     {
+        patrol=police;
         filter=0;
         Focus(id);
         if(car) { atPlayer=true; target=Plan({car->x,car->y}); }
@@ -130,7 +125,7 @@ struct IslandGuide
         double distance=1e9;
         for(int i=0;i<Count;++i) if(Matches(p,next,i))
         {
-            const double d=(Plan(Location(i))-target).length();
+            const double d=(Plan(Location(i,p.police))-target).length();
             if(d<distance) { distance=d; best=i; }
         }
         if(best<0) return false;
@@ -174,14 +169,16 @@ struct Guidance
     std::vector<Point> path;
     int goal=-1;
     double length=0,refresh=0;
-    bool Build(Lane origin,int destination)
+    bool patrol=false;
+    bool Build(Lane origin,int destination,bool police=false)
     {
+        patrol=police;
         path.clear();
         length=0;
         goal=-1;
         refresh=1.4;
         if(destination<0 || destination>=IslandGuide::Count) return false;
-        const auto end=IslandGuide::At(destination);
+        const auto end=IslandGuide::At(destination,patrol);
         const auto finish=end.Centre();
         const int count=int(Roads().size())*2;
         std::vector<int> parent(count,-1);
@@ -220,7 +217,7 @@ struct Guidance
                     {
                         // Coming from beside the splitter, follow the road to
                         // the near end of the fence before returning via the bay.
-                        const auto lane=IslandGuide::At(destination);
+                        const auto lane=IslandGuide::At(destination,patrol);
                         const double sign=bay.Along(begin)>0 ? 1. : -1.;
                         path={begin,lane.Ahead(sign*52).Centre(),lane.Ahead(sign*71).At(bay.edge+1),
                               lane.Ahead(sign*48).At(bay.edge+6),bay.Pump()};
@@ -272,9 +269,9 @@ struct Guidance
         if(!Active()) return;
         refresh-=dt;
         const auto p=Point{driver.x,driver.y};
-        const auto end=IslandGuide::At(goal);
+        const auto end=IslandGuide::At(goal,patrol);
         const bool bay=goal>=EventCount;
-        const double gapToEnd=(p-IslandGuide::Location(goal)).length();
+        const double gapToEnd=(p-IslandGuide::Location(goal,patrol)).length();
         if(bay ? Roadside()[GarageCount+goal-EventCount].AtPump(driver)
                : gapToEnd<33 && (driver.mainRoad==end.Road().main() || DeckRise(p)<4))
         {
@@ -291,7 +288,7 @@ struct Guidance
                 return;
             }
         }
-        if(refresh<=0) { Build(Lane::Under(driver),goal); return; }
+        if(refresh<=0) { Build(Lane::Under(driver),goal,patrol); return; }
         // Keep the ribbon attached to the road below the car between A* runs.
         // Search a short prefix only, so a later crossing cannot skip a loop.
         double nearest=20,used=0,walk=0;

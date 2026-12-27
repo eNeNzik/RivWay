@@ -45,9 +45,9 @@ constexpr Destination Events[]={
     {Event::Race,MapPosition(758,54),2.7,6900,18,3,0,19000,true},
     {Event::Trial,MapPosition(502,473),-.5,3300,10,2,82,12000},
     {Event::Escape,MapPosition(249,126),2.8,0,0,3,30,16000,true},
-    {Event::Cruise,MapPosition(400,191),0,0,0,0,0,0},
+    {Event::Cruise,MapPosition(320.098436,183.686029),.48663,0,0,0,0,0},
     {Event::Cruise,MapPosition(1193,177),-.4,0,0,0,0,0},
-    {Event::Cruise,MapPosition(90,618),-.5,0,0,0,0,0},
+    {Event::Cruise,MapPosition(86.200020,627.704288),-.88379,0,0,0,0,0},
     {Event::Intercept,MapPosition(875,678),0,3600,10,1,38,9500},
     {Event::Response,MapPosition(455,718),-.4,2360,8,1,55,8500},
     {Event::Sweep,MapPosition(1353,353),0,4400,14,2,0,16000},
@@ -182,14 +182,47 @@ constexpr int EventTotal(bool police)
 }
 constexpr int RecordsPerPage=8;
 constexpr int RecordPages(bool police) { return (EventTotal(police)+RecordsPerPage-1)/RecordsPerPage; }
-inline const Lane& StartLine(int id)
+// A district owns two independent entrances. Keep the original cruise
+// key for saves, contracts and GPS while changing the spawn with the role.
+struct DistrictPost { int key; double x,y,heading; };
+constexpr DistrictPost PolicePosts[]={
+    {0,817.367615,805.033666,0.69563},
+    {10,337.719241,129.26825,2.88072},
+    {11,1106.489767,229.608836,-0.5947},
+    {12,111.830867,733.377406,2.31941},
+    {40,1328.899509,802.679777,-0.73126},
+    {41,815.926499,140.543373,0.19451},
+    {42,210.532406,823.621382,-2.75642},
+    {43,1167.935556,491.853863,-0.75621},
+    {44,1378.287285,389.196805,1.2939},
+    {45,750.170088,464.66008,-0.39412},
+    {46,181.024126,256.615758,2.56166},
+    {47,1129.517581,840.500477,-3.11783},
+    {48,519.892972,496.268659,-2.21149},
+    {49,908.608891,383.691181,-2.92441},
+    {50,1438.909136,237.547828,1.30956},
+    {51,495.508464,833.31798,0.59086},
+};
+inline int Precinct(int key)
+{
+    for(int n=0;n<int(std::size(PolicePosts));++n) if(PolicePosts[n].key==key) return n+1;
+    return 0;
+}
+inline const Lane& StartLine(int id,bool police=false)
 {
     static const auto lanes=[] {
         std::array<Lane,EventCount> out;
         for(int i=0;i<EventCount;++i) out[i]=Events[i].Line();
         return out;
     }();
-    return lanes[id];
+    if(!police || Events[id].kind!=Event::Cruise) return lanes[id];
+    static const auto patrol=[] {
+        auto out=lanes;
+        for(const auto& post:PolicePosts)
+            out[post.key]=Lane::From(Nearest(MapPosition(post.x,post.y)),post.heading);
+        return out;
+    }();
+    return patrol[id];
 }
 struct RoadStop
 {
@@ -228,26 +261,28 @@ struct RoadStop
 };
 constexpr int GarageCount=EventCount-EventTotal(false)-EventTotal(true);
 static_assert(GarageCount==16 && EventTotal(false)==53 && EventTotal(true)==47);
-inline const std::array<RoadStop,GarageCount+StationCount>& Roadside()
+static_assert(std::size(PolicePosts)==GarageCount);
+inline const std::array<RoadStop,GarageCount+StationCount>& Roadside(bool police=false)
 {
     // Fixed locations shared by race sessions, free roam, host and visitor.
     // Survey each approach once and avoid siting a canopy inside a tunnel,
     // on an interchange or across the exit of a junction.
-    static const auto places=[] {
+    auto build=[](bool patrol) {
         std::array<RoadStop,GarageCount+StationCount> all;
         int n=0;
         for(int id=0;id<EventCount;++id)
-            if(Events[id].kind==Event::Cruise) all[n++]={StartLine(id),id};
+            if(Events[id].kind==Event::Cruise) all[n++]={StartLine(id,patrol),id};
         for(const auto& bay:ServiceBays())
             all[n++]={Lane::From(Nearest(bay.origin),bay.forward.heading()),-1,&bay};
         return all;
-    }();
-    return places;
+    };
+    static const auto places=build(false),units=build(true);
+    return police ? units : places;
 }
-inline int NearbyGarage(const Car& car,double range=42)
+inline int NearbyGarage(const Car& car,double range=42,bool police=false)
 {
     int result=-1;
-    for(const auto& stop:Roadside())
+    for(const auto& stop:Roadside(police))
         if(stop.garage>=0 && stop.OnLevel(car))
         {
             const auto distance=(stop.Centre()-Point{car.x,car.y}).length();

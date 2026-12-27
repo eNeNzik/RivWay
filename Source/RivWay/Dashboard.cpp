@@ -759,7 +759,7 @@ void Dash::Pause()
     Fill(Fade(Ink,.58f));
     ChromeFrame(RIV_TEXT("ПАУЗА"));
     const TCHAR* Items[]={RIV_TEXT("Продовжити"),RIV_TEXT("Карта"),S.phase==RivWay::Phase::Drive ? RIV_TEXT("На дорогу") : RIV_TEXT("Рестарт"),
-        S.phase==RivWay::Phase::Drive ? RIV_TEXT("GPS до сховища") : RIV_TEXT("Завершити заїзд"),RIV_TEXT("Онлайн"),RIV_TEXT("Керування"),RIV_TEXT("Налаштування"),RIV_TEXT("Вийти з гри")};
+        S.phase==RivWay::Phase::Drive ? (P.police ? RIV_TEXT("GPS до штабу") : RIV_TEXT("GPS до сховища")) : RIV_TEXT("Завершити заїзд"),RIV_TEXT("Онлайн"),RIV_TEXT("Керування"),RIV_TEXT("Налаштування"),RIV_TEXT("Вийти з гри")};
     for(int I=0;I<8;++I)
     {
         const double Y=145+54*I;
@@ -768,7 +768,7 @@ void Dash::Pause()
         Text(RivText::Upper(Items[I]),143,Y+24,23,G.PauseRow==I ? White : Muted);
     }
     Panel(836,152,327,92);
-    Text(Events[S.event],1147,178,21,White,1,297);
+    Text(LocationName(S.event,P.police),1147,178,21,White,1,297);
     Text(Kinds[int(S.Kind())],1147,215,18,Accent,1,274);
     Objectives(871,269,292);
     Text(Money(S.unbanked),1147,497,23,Gold,1);
@@ -788,7 +788,7 @@ void Dash::Controls()
     const TCHAR* Info[]={RIV_TEXT("Газ, гальма та задній хід"),RIV_TEXT("Кермо"),RIV_TEXT("Ручник у повороті для дрифту  /  виїзд"),
         RIV_TEXT("Нітро"),RIV_TEXT("Лівий та правий пристрої"),RIV_TEXT("Змінити камеру  /  дивитися назад"),RIV_TEXT("Повернути авто на дорогу"),
         RIV_TEXT("Карта подій"),RIV_TEXT("Почати подію поряд"),RIV_TEXT("Дуель або перехоплення на ходу"),
-        RIV_TEXT("GPS до сховища  /  в’їхати й зберегти SP"),RIV_TEXT("Запросити у Steam  /  покинути лобі"),
+        P.police ? RIV_TEXT("GPS до штабу  /  в’їхати й зберегти SP") : RIV_TEXT("GPS до сховища  /  в’їхати й зберегти SP"),RIV_TEXT("Запросити у Steam  /  покинути лобі"),
         RIV_TEXT("Пауза або назад"),RIV_TEXT("Керування  /  лічильник FPS"),RIV_TEXT("Вкладки гаража"),RIV_TEXT("Поліпшити пристрій")};
     for(int I=0;I<16;++I)
     {
@@ -934,7 +934,7 @@ void Dash::Conflict()
         Text(Money(Profile.bank),X+25,379,20,Gold);
         Text(RivText::Format(TEXT("Медалі   %d   /   Ранг   %d"),Profile.Driver().medals,Profile.Driver().Rank(Profile.police)),
              X+25,416,19);
-        Text(A.driving ? FString(Events[A.run.event]) : RIV_TEXT("Гараж"),X+25,459,18,Accent,0,359);
+        Text(A.driving ? LocationName(A.run.event,A.run.profile.police) : A.run.profile.police ? RIV_TEXT("ШТАБ") : RIV_TEXT("Гараж"),X+25,459,18,Accent,0,359);
         if(A.driving) Text(Time(A.run.elapsed),X+25,490,16,White);
     }
     Button(TEXT("A   D"),RIV_TEXT("Обрати"),239,607);
@@ -966,7 +966,7 @@ void Dash::Finish()
     if(Result.record) Text(RIV_TEXT("ОСОБИСТИЙ РЕКОРД"),885,372,18,Fade(Mint,Reveal),.5);
     const int Value=FMath::RoundToInt((Result.busted ? Result.lost : Result.payout)*RivWay::Smooth((Age-.26)/.68));
     Text(FString(Result.busted ? TEXT("– ") : TEXT("+ "))+Money(Value),640,439,37,Fade(Result.busted ? Red : Gold,Reveal),.5);
-    if(!Result.busted && S.unbanked>0) Text(RIV_TEXT("Дістаньтеся сховища, щоб зберегти SP."),640,493,18,Fade(White,Reveal),.5);
+    if(!Result.busted && S.unbanked>0) Text(P.police ? RIV_TEXT("Дістаньтеся штабу, щоб зберегти SP.") : RIV_TEXT("Дістаньтеся сховища, щоб зберегти SP."),640,493,18,Fade(White,Reveal),.5);
     if(Age<.31) return;
     const double Y=590+21*(1-Reveal);
     Shade(293,Y-22,693,44,.25*Reveal,17);

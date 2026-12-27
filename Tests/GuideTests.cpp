@@ -11,7 +11,7 @@ int main()
     for(bool cop:{false,true})
     {
         p.police=cop;
-        g.Open(0,&car);
+        g.Open(0,&car,cop);
         g.Update(.5);
         assert(g.atPlayer && g.zoom>1.1);
         for(int i=0;i<IslandGuide::Filters;++i)
@@ -33,6 +33,7 @@ int main()
     for(bool police:{false,true})
     {
         p.police=police;
+        g.Open(0,nullptr,police);
         g.filter=0;
         for(double z:{.48,.52,.62,.85,1.,1.25,2.,3.7})
         {
@@ -41,6 +42,7 @@ int main()
             {
                 if(!g.Matches(p,0,id)) continue;
                 g.Focus(id);
+                assert((g.target-Plan(IslandGuide::Location(id,police))).length()<.001);
                 g.centre=g.target;
                 const auto plan=g.Arrange(p,{});
                 assert(plan.count==GarageCount+StationCount+EventTotal(police)-1);
@@ -74,16 +76,23 @@ int main()
     assert((route.Ahead(65)-Point{45,25}).length()<.001);
     assert((route.Ahead(160)-Point{15,90}).length()<.001);
     assert((route.Ahead(200)-Point{5,90}).length()==0);
-    for(int id=0;id<EventCount;++id)
+    for(bool police:{false,true}) for(int id=0;id<EventCount;++id)
     {
         if(Events[id].kind!=Event::Cruise) continue;
-        const auto at=Events[id].Line();
+        const auto at=StartLine(id,police);
+        assert(!at.Road().bridge() && !at.Road().tunnel() && !ServiceAt(at.Road()));
+        assert(Nearest(at.Centre(),at.Road().route).distance>80);
+        assert(Precinct(id)>0);
+        at.Place(car,2.4);
+        assert(NearbyGarage(car,42,police)==id && NearbyGarage(car,42,!police)==-1);
+        for(const auto& other:Roadside(!police))
+            assert((at.Centre()-other.Centre()).length()>410);
         for(int to=0;to<IslandGuide::Count;++to)
         {
-            assert(route.Build(at,to) && route.goal==to && route.Active());
-            const auto end=IslandGuide::At(to);
+            assert(route.Build(at,to,police) && route.goal==to && route.Active());
+            const auto end=IslandGuide::At(to,police);
             assert((route.path.front()-at.Centre()).length()<.01);
-            assert((route.path.back()-IslandGuide::Location(to)).length()<.01);
+            assert((route.path.back()-IslandGuide::Location(to,police)).length()<.01);
             double total=0;
             for(size_t i=1;i<route.path.size();++i)
             {
@@ -97,8 +106,8 @@ int main()
                 assert((route.Ahead(look)-at.Centre()).length()<=look+.01);
                 assert((route.Ahead(look+1)-route.Ahead(look)).length()<1.001);
             }
-            assert((route.Ahead(total+2)-IslandGuide::Location(to)).length()<.01);
-            if(total>400 && route.path.size()>3 && (route.path[2]-IslandGuide::Location(to)).length()>40)
+            assert((route.Ahead(total+2)-IslandGuide::Location(to,police)).length()<.01);
+            if(total>400 && route.path.size()>3 && (route.path[2]-IslandGuide::Location(to,police)).length()>40)
             {
                 const auto next=route.path[2];
                 car.x=next.x; car.y=next.y;
@@ -116,7 +125,7 @@ int main()
                 car.x=shoulder.x; car.y=shoulder.y;
                 route.Update(car,.1);
                 assert(route.Active());
-                auto pump=IslandGuide::Location(to);
+                auto pump=IslandGuide::Location(to,police);
                 car.x=pump.x; car.y=pump.y;
             }
             route.Update(car,.1);
@@ -124,6 +133,6 @@ int main()
             ++n;
         }
     }
-    assert(n==GarageCount*IslandGuide::Count);
+    assert(n==2*GarageCount*IslandGuide::Count);
     std::printf("Guide PASS: %d routed trips, both careers, filters, drag, zoom, arrival\n",n);
 }

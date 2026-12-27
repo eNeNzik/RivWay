@@ -298,7 +298,7 @@ void FRivGame::OpenMap(bool FromRoad)
     const int Goal=MapCard>=0 ? Destination : Run.profile.Driver().contract;
     Navigate(PageId::Map);
     SelectDestination(FromRoad ? Run.event : Goal>0 ? Goal : LastGarage);
-    Atlas.Open(Destination,FromRoad ? &LastPose : nullptr);
+    Atlas.Open(Destination,FromRoad ? &LastPose : nullptr,Run.profile.police);
 }
 void FRivGame::Filter(int Next)
 {
@@ -320,8 +320,8 @@ void FRivGame::RouteTo(APadCar& Car)
         Notify(RIV_TEXT("Маршрут прибрано"));
         return;
     }
-    const auto From=bMapFromRoad || bResume ? RivWay::Lane::Under(Car.State) : RivWay::Events[LastGarage].Line();
-    if(!GPS.Build(From,Atlas.pin)) { Notify(RIV_TEXT("Не вдалося прокласти маршрут")); return; }
+    const auto From=bMapFromRoad || bResume ? RivWay::Lane::Under(Car.State) : RivWay::StartLine(LastGarage,Run.profile.police);
+    if(!GPS.Build(From,Atlas.pin,Run.profile.police)) { Notify(RIV_TEXT("Не вдалося прокласти маршрут")); return; }
     if(bMapFromRoad) Navigate(PageId::Road); else Resume(Car);
     Run.dirty=true;
     Notify(RIV_TEXT("Маршрут побудовано"));
@@ -413,7 +413,7 @@ void FRivGame::Launch(APadCar& Car,int Id,bool Rolling)
     Run.Begin(Id,Car.State,Rolling);
     Dials={};
     if(Run.Kind()!=RivWay::Event::Cruise) GPS={};
-    else if(GPS.Active()) GPS.Build(RivWay::Lane::Under(Car.State),GPS.goal);
+    else if(GPS.Active()) GPS.Build(RivWay::Lane::Under(Car.State),GPS.goal,Run.profile.police);
     if(Run.Kind()==RivWay::Event::Cruise) LastGarage=Id;
     bResume=false;
     bMapFromRoad=false;
@@ -425,7 +425,7 @@ void FRivGame::Launch(APadCar& Car,int Id,bool Rolling)
 }
 void FRivGame::Workshop(APadCar& Car)
 {
-    const int Nearby=RivWay::NearbyGarage(Car.State);
+    const int Nearby=RivWay::NearbyGarage(Car.State,42,Run.profile.police);
     if(!OnRoad() || Solo || Run.phase!=RivWay::Phase::Drive || Run.crash.Active() || Run.health<=0 || Nearby<0) return;
     LastGarage=Nearby;
     Run.pursuit=false;
@@ -449,14 +449,14 @@ void FRivGame::GuideHome(APadCar& Car)
     const auto& Pose=Car.State;
     if(Solo || Run.phase!=RivWay::Phase::Drive || Run.crash.Active()) return;
     if(Page==PageId::Pause) Navigate(PageId::Road);
-    const int Id=RivWay::NearbyGarage(Pose,1.e9);
-    if(Id<0 || !GPS.Build(RivWay::Lane::Under(Pose),Id))
+    const int Id=RivWay::NearbyGarage(Pose,1.e9,Run.profile.police);
+    if(Id<0 || !GPS.Build(RivWay::Lane::Under(Pose),Id,Run.profile.police))
     {
         Notify(RIV_TEXT("Не вдалося прокласти маршрут"));
         return;
     }
     Run.dirty=true;
-    Notify(RIV_TEXT("Маршрут до найближчого сховища"));
+    Notify(Run.profile.police ? RIV_TEXT("Маршрут до найближчого штабу") : RIV_TEXT("Маршрут до найближчого сховища"));
 }
 void FRivGame::Resume(APadCar& Car)
 {
@@ -534,8 +534,14 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
                 case HomeItem::Online: ReturnTo=PageId::Garage; Navigate(PageId::Friends); break;
                 case HomeItem::SwitchRole:
                     P.police=!P.police;
-                    if(GPS.goal>=0 && GPS.goal<RivWay::EventCount && !RivWay::Events[GPS.goal].Available(P.police))
-                        GPS={};
+                    // Switching careers from a banked workshop session uses
+                    // the district's other entrance on the next departure.
+                    bResume=false;
+                    if(GPS.Active())
+                    {
+                        if(GPS.goal<RivWay::EventCount && !RivWay::Events[GPS.goal].Available(P.police)) GPS={};
+                        else GPS.Build(RivWay::StartLine(LastGarage,P.police),GPS.goal,P.police);
+                    }
                     SelectDestination(P.police ? 13 : 1);
                     Run.dirty=true;
                     Home=0;
@@ -708,7 +714,7 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
         if(Press(EKeys::SpaceBar) && !Atlas.atPlayer) { RouteTo(Car); return; }
         if(Press(EKeys::Tab) && bMapFromRoad)
         {
-            Atlas.Open(Run.event,&Car.State);
+            Atlas.Open(Run.event,&Car.State,Run.profile.police);
             return;
         }
         if(Click && Cursor>=RivWay::IslandGuide::Count)
@@ -719,7 +725,7 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
         if(Click && Cursor>=0)
         {
             if(Cursor!=Atlas.pin || Atlas.atPlayer || Solo ||
-               (RivWay::Plan(RivWay::IslandGuide::At(Cursor).Centre())-Atlas.centre).length()*Atlas.zoom>85)
+               (RivWay::Plan(RivWay::IslandGuide::Location(Cursor,Run.profile.police))-Atlas.centre).length()*Atlas.zoom>85)
             {
                 if(Atlas.desired<.7) Atlas.desired=1.2;
                 Atlas.Focus(Cursor);
@@ -869,7 +875,7 @@ void FRivGame::Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     auto Held=[PC](FKey K){ return PC->IsInputKeyDown(K); };
     const bool Debug=Hud && Hud->bTuning;
     if(!Run.crash.Active() && !Debug && Run.phase==RivWay::Phase::Drive &&
-       (Press(EKeys::G) || Press(EKeys::E)) && RivWay::NearbyGarage(Car.State)>=0)
+       (Press(EKeys::G) || Press(EKeys::E)) && RivWay::NearbyGarage(Car.State,42,Run.profile.police)>=0)
     {
         Workshop(Car);
         return;
@@ -1369,6 +1375,10 @@ void FRivGame::CheckGame(APadCar& Car)
         Launch(Car,0); Workshop(Car);
         Menu(HomeItem::SwitchRole);
         Check(P.police && P.bank==3000 && P.Driver().contract==13,TEXT("police"));
+        Resume(Car);
+        Check(RivWay::NearbyGarage(Car.State,42,true)==0 && RivWay::NearbyGarage(Car.State)<0,TEXT("post-spawn"));
+        Workshop(Car);
+        Check(InGarage(),TEXT("post-bank"));
         Menu(HomeItem::Drive); Enter(Car);
         Check(Run.event==13 && Run.RacePolice() && Run.grid==1,TEXT("intercept"));
     }
