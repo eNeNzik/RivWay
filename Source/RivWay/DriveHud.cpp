@@ -1,4 +1,7 @@
 #include "Terrain.h"
+#include "Camera/CameraActor.h"
+#include "Engine/Texture2D.h"
+#include "Async/ParallelFor.h"
 #include "PadGameMode.h"
 #include "SprintPhysics.h"
 #include "Engine/Canvas.h"
@@ -15,8 +18,49 @@ constexpr RivWay::Setting ChaosSettings[]={
 };
 }
 
+void APadHud::UpdateFlight(float Dt)
+{
+#if !UE_BUILD_SHIPPING
+    if(PlayerOwner->WasInputKeyJustPressed(EKeys::F4))
+    {
+        bMap=bTuning=false;
+        if(FlightCamera)
+        {
+            PlayerOwner->SetViewTarget(PlayerOwner->GetPawn());
+            FlightCamera->Destroy();
+            FlightCamera=nullptr;
+            return;
+        }
+        FVector Pos;
+        FRotator Rot;
+        PlayerOwner->GetPlayerViewPoint(Pos,Rot);
+        Rot.Roll=0;
+        FlightCamera=GetWorld()->SpawnActor<ACameraActor>(Pos,Rot);
+        if(FlightCamera) PlayerOwner->SetViewTarget(FlightCamera);
+    }
+    if(!FlightCamera || bMap) return;
+    const int Steps=int(PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollUp))
+        -int(PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollDown));
+    FlightSpeed=FMath::Clamp(FlightSpeed*FMath::Pow(1.4f,float(Steps)),1.f,1500.f);
+    float Dx=0,Dy=0;
+    PlayerOwner->GetInputMouseDelta(Dx,Dy);
+    FRotator R=FlightCamera->GetActorRotation();
+    R.Yaw+=Dx*.15;
+    R.Pitch=FMath::Clamp(R.Pitch+Dy*.15,-89.,89.);
+    auto Axis=[this](FKey Positive,FKey Negative) {
+        return int(PlayerOwner->IsInputKeyDown(Positive))-int(PlayerOwner->IsInputKeyDown(Negative));
+    };
+    const FVector Move=R.Vector()*Axis(EKeys::W,EKeys::S)
+        +FRotator(0,R.Yaw,0).RotateVector(FVector::RightVector)*Axis(EKeys::D,EKeys::A)
+        +FVector::UpVector*Axis(EKeys::E,EKeys::Q);
+    FlightCamera->SetActorLocationAndRotation(FlightCamera->GetActorLocation()+
+        Move.GetSafeNormal()*(100*FlightSpeed*Dt),R);
+#endif
+}
+
 bool APadHud::HandlePanel(float Dt,bool Chaos,bool Guest)
 {
+    UpdateFlight(Dt);
     auto Press=[this](FKey Key){return PlayerOwner->WasInputKeyJustPressed(Key);};
     if(Press(EKeys::Escape))
     {
@@ -26,7 +70,7 @@ bool APadHud::HandlePanel(float Dt,bool Chaos,bool Guest)
     }
     if(Press(EKeys::M)) { bMap=!bMap; bTuning=false; }
 #if !UE_BUILD_SHIPPING
-    if(Press(EKeys::F5)) { bTuning=!bTuning; bMap=false; Repeat=0; }
+    if(!Flying() && Press(EKeys::F5)) { bTuning=!bTuning; bMap=false; Repeat=0; }
 #endif
     bReadOnly=Guest;
     if(!bTuning || Guest) return false;
@@ -48,60 +92,15 @@ void APadHud::DrawPanel()
 {
     const APawn* Pawn=PlayerOwner->GetPawn();
     const FLinearColor Ink(.008f,.02f,.031f,.96f),Lime(.64f,1.f,.025f),White=FLinearColor::White;
-    if(bMap)
+    if(bMap) { DrawIsland(); return; }
+    if(Flying())
     {
-        const float K=FMath::Min(Canvas->SizeX/940.f,Canvas->SizeY/740.f);
-        const float X=Canvas->SizeX*.5f,Y=Canvas->SizeY*.5f;
-        DrawRect(Ink,X-453*K,Y-352*K,906*K,704*K);
-        auto Project=[&](RivWay::Point P){return FVector2D(X-100*K+P.x*K*.037,Y+(P.y+8000)*K*.037);};
-        const auto LakePos=Project(RivWay::Lake);
-        for(int row=-10;row<=10;++row)
-        {
-            const double t=row/10.;
-            const double dx=.037*K*RivWay::LakeRadius*std::sqrt(1-t*t);
-            const double y=LakePos.Y+.037*K*RivWay::LakeRadius/RivWay::LakeAspect*t;
-            DrawLine(LakePos.X-dx,y,LakePos.X+dx,y,FLinearColor(.08f,.60f,.79f),2.3f*K);
-        }
-        const auto& Roads=RivWay::Roads();
-        for(int I=0;I<int(Roads.size());)
-        {
-            const auto& S=Roads[I];
-            int J=I;
-            while(J+1<int(Roads.size()) && J<I+5 && Roads[J+1].route==S.route) ++J;
-            const auto A=Project(S.a),B=Project(Roads[J].b);
-            DrawLine(A.X,A.Y,B.X,B.Y,S.route ? White : Lime,S.route ? 2.f : 3.5f);
-            I=J+1;
-        }
-        auto Label=[&](const TCHAR* Text,double East,double South){
-            const auto At=Project(RivWay::MapPosition(East,South));
-            DrawText(Text,FLinearColor(.6f,.82f,.76f),At.X,At.Y,GEngine->GetSmallFont(),K);
-        };
-        Label(TEXT("LAKE"),RivWay::Lake.x/RivWay::ScaleEast-26,RivWay::Lake.y/RivWay::ScaleSouth+19);
-        Label(TEXT("RIDGE"),-672,-563);
-        Label(TEXT("CANYON"),-286,-610);
-        Label(TEXT("DESERT"),395,-601);
-        Label(TEXT("FOREST"),-344,-302);
-        Label(TEXT("FARMS"),521,-378);
-        Label(TEXT("COAST"),-74,-81);
-        const FVector Pos=Pawn->GetActorLocation(),Dir=Pawn->GetActorForwardVector();
-        const auto Marker=Project({Pos.X*.01,Pos.Y*.01});
-        const FVector2D Forward(Dir.X,Dir.Y),Right(-Dir.Y,Dir.X);
-        for(int Side:{-1,1})
-        {
-            const auto Tip=Marker+Forward*12,Base=Marker-Forward*8+Right*(Side*8);
-            DrawLine(Tip.X,Tip.Y,Base.X,Base.Y,FLinearColor::Black,10);
-            DrawLine(Tip.X,Tip.Y,Base.X,Base.Y,FLinearColor(1,.21f,.03f),6);
-        }
-        const float Left=X+242*K;
-        DrawText(TEXT("RIVWAY"),White,Left,Y-290*K,GEngine->GetMediumFont(),1.55f*K);
-        DrawText(TEXT("M    /    CLOSE"),Lime,Left,Y-253*K,GEngine->GetSmallFont(),K);
-        DrawText(TEXT("16 x 16 km"),White,Left,Y-120*K,GEngine->GetMediumFont(),K);
-        DrawText(TEXT("166 km of roads"),White,Left,Y-92*K,GEngine->GetMediumFont(),K);
-        DrawText(TEXT("Coastal loop"),Lime,Left,Y-26*K,GEngine->GetMediumFont(),K);
-        DrawText(TEXT("Other roads"),White,Left,Y+2*K,GEngine->GetMediumFont(),K);
-        DrawText(FString::Printf(TEXT("%.0f m  /  ALT"),Pos.Z*.01-RivWay::SeaLevel),White,Left,Y+221*K,GEngine->GetMediumFont(),K);
-        DrawLine(Left,Y+285*K,Left+74*K,Y+285*K,White,2);
-        DrawText(TEXT("2 km"),White,Left,Y+257*K,GEngine->GetSmallFont(),K);
+        DrawRect(Ink,24,Canvas->SizeY-84,510,60);
+        DrawText(FString::Printf(TEXT("F4   /   FREE CAMERA     %.1f m/s     ALT  %.0f m"),
+            FlightSpeed,FlightCamera->GetActorLocation().Z*.01-RivWay::SeaLevel),
+            Lime,40,Canvas->SizeY-76,GEngine->GetMediumFont(),1.15f);
+        DrawText(TEXT("WASD   Move     Q / E   Down / Up     Wheel   Speed     M   Map     F4   Return"),
+            White,40,Canvas->SizeY-51,GEngine->GetSmallFont(),1.f);
         return;
     }
     if(!bTuning) return;
@@ -131,4 +130,131 @@ void APadHud::DrawPanel()
     }
     Text(TEXT("UP / DOWN   Select       LEFT / RIGHT   Adjust"),20,H-57,White,.85f);
     Text(TEXT("BACKSPACE   Defaults                F5   Close"),20,H-32,Lime,.85f);
+}
+
+// Shaded relief from the playable height field. Cache the raster and draw
+// the route overlay in screen space so secondary roads remain legible.
+void APadHud::DrawIsland()
+{
+    using namespace RivWay;
+    constexpr int W=768,H=512;
+    if(!IslandMap)
+    {
+        TArray<float> Heights;
+        Heights.SetNumUninitialized(W*H);
+        ParallelFor(H,[&](int Row) {
+            for(int Col=0;Col<W;++Col)
+                Heights[Row*W+Col]=TerrainVertex(MapPosition(2*Col,2*Row));
+        });
+        TArray<FColor> Pixels;
+        Pixels.SetNumUninitialized(W*H);
+        ParallelFor(H,[&](int Row) {
+            for(int Col=0;Col<W;++Col)
+            {
+                const Point P=MapPosition(Col*2,Row*2);
+                const int I=Row*W+Col;
+                const float Z=Heights[I];
+                const float Dx=(Z-Heights[I-(Col>0)])/(Scale*2);
+                const float Dy=(Z-Heights[I-(Row>0 ? W : 0)])/(Scale*2);
+                const uint32 Grain=(uint32(I)*2654435761u)^(uint32(I*7+Row)*1597334677u);
+                const float Texture=(float(Grain>>24)/255.f-.5f)*.18f;
+                const float Shade=FMath::Clamp(.78f+Texture+.55f*(Dx+Dy),.23f,1.35f);
+                const auto Color=TerrainColor(P,Z,0);
+                auto Channel=[&](int C) { return uint8(FMath::Min(255.f,(C&255)*Shade)); };
+                FColor Pixel(Channel(Color>>16),Channel(Color>>8),Channel(Color));
+                if(Z<SeaLevel)
+                {
+                    const double Distance=Nearest(P,-1,true).distance;
+                    const double Foam=RivWay::Smooth((132-Distance)/129);
+                    Pixel=FColor(4+Foam*26,29+Foam*132,38+Foam*139);
+                }
+                else if((LakeDistance(P)<LakeRadius && Z<LakeLevel) || RiverDistance(P)<63)
+                {
+                    const double Depth=RivWay::Smooth((LakeDistance(P)-420)/672);
+                    Pixel=FColor(5+Depth*7,48+Depth*67,67+Depth*70);
+                }
+                Pixels[I]=Pixel;
+            }
+        });
+        IslandMap=UTexture2D::CreateTransient(W,H,PF_B8G8R8A8,NAME_None,
+            TConstArrayView64<uint8>(reinterpret_cast<const uint8*>(Pixels.GetData()),Pixels.Num()*sizeof(FColor)));
+        IslandMap->UpdateResource();
+    }
+    const float K=FMath::Min(Canvas->SizeX/1536.f,Canvas->SizeY/1024.f);
+    const float X=(Canvas->SizeX-1536*K)*.5f,Y=(Canvas->SizeY-1024*K)*.5f;
+    const FLinearColor White=FLinearColor::White,Ink(.003f,.012f,.018f);
+    DrawRect(Ink,0,0,Canvas->SizeX,Canvas->SizeY);
+    DrawTextureSimple(IslandMap,X,Y,2*K);
+    auto Project=[=](Point P) {
+        const auto Q=Plan(P);
+        return FVector2D(X+K*Q.x,Y+K*Q.y);
+    };
+    const auto& Network=Roads();
+    for(int Layer=0;Layer<4;++Layer)
+    {
+        const bool Highway=Layer>=2;
+        const bool Edge=Layer%2==0;
+        for(int I=0;I<int(Network.size());)
+        {
+            const auto& S=Network[I];
+            int J=I;
+            while(J+1<int(Network.size()) && J<I+4 && Network[J+1].route==S.route) ++J;
+            if(S.main()==Highway)
+            {
+                const auto A=Project(S.a),B=Project(Network[J].b);
+                const auto Paint=S.tunnel() ? FLinearColor(1,.43f,.06f) :
+                    (S.bridge() ? FLinearColor(.32f,.86f,1.f) : White);
+                const float Width=(Highway?9:3.7f)+(Edge?4:0);
+                DrawLine(A.X,A.Y,B.X,B.Y,Edge?Ink:Paint,K*Width);
+            }
+            I=J+1;
+        }
+    }
+    auto Label=[&](const TCHAR* Name,float Cx,float Cy,float Size=1.f)
+    {
+        UFont* Font=GEngine->GetMediumFont();
+        float Width,Height;
+        const float Zoom=1.7f*Size*K;
+        GetTextSize(Name,Width,Height,Font,Zoom);
+        const float Left=X+Cx*K-Width*.5f,Top=Y+Cy*K-Height*.5f;
+        for(int Side:{-1,1})
+        {
+            DrawText(Name,Ink,Left+Side,Top-1,Font,Zoom);
+            DrawText(Name,Ink,Left+Side,Top+2,Font,Zoom);
+        }
+        DrawText(Name,White,Left,Top,Font,Zoom);
+    };
+    Label(TEXT("RIVWAY"),106,38,1.45f);
+    Label(TEXT("ОЗЕРО ЛУНА"),421,147,.84f);
+    Label(TEXT("СРІБНІ ГОРИ"),197,348);
+    Label(TEXT("ЗМІЇНИЙ"),463,378,.77f);
+    Label(TEXT("ПЕРЕВАЛ"),463,402,.77f);
+    Label(TEXT("ЧЕРВОНИЙ КАНЬЙОН"),741,223);
+    Label(TEXT("ПУСТЕЛЯ"),1224,270,1.2f);
+    Label(TEXT("ФЕРМИ"),1160,580,1.1f);
+    Label(TEXT("ХВОЙНИЙ ЛІС"),423,603);
+    Label(TEXT("ПЕРЕДМІСТЯ"),770,680,.9f);
+    Label(TEXT("УЗБЕРЕЖЖЯ"),720,877);
+    const AActor* Focus=Flying() ? static_cast<AActor*>(FlightCamera.Get()) : PlayerOwner->GetPawn();
+    const auto Location=Focus->GetActorLocation();
+    const auto At=Project({Location.X*.01,Location.Y*.01});
+    const FVector Facing=FRotator(0,Focus->GetActorRotation().Yaw,0).Vector();
+    const FVector2D Forward(Facing.X,Facing.Y),Right(-Facing.Y,Facing.X);
+    for(int Side:{-1,1})
+    {
+        const auto Tip=At+Forward*14,Base=At-Forward*8+Right*(Side*10);
+        DrawLine(Tip.X,Tip.Y,Base.X,Base.Y,Ink,11);
+        DrawLine(Tip.X,Tip.Y,Base.X,Base.Y,FLinearColor(1,.12f,.01f),6);
+    }
+    auto Key=[&](float Left,FLinearColor Color,float Width,const TCHAR* Text)
+    {
+        DrawLine(X+Left*K,Y+970*K,X+(Left+55)*K,Y+970*K,Color,Width*K);
+        DrawText(Text,White,X+(Left+72)*K,Y+953*K,GEngine->GetMediumFont(),1.45f*K);
+    };
+    Key(40,White,9,TEXT("Головні дороги"));
+    Key(351,White,3.7f,TEXT("Інші дороги"));
+    Key(615,FLinearColor(.32f,.86f,1.f),8,TEXT("Мости"));
+    Key(832,FLinearColor(1,.43f,.06f),8,TEXT("Тунелі"));
+    DrawText(FString::Printf(TEXT("%.0f м      M   Закрити"),Location.Z*.01-SeaLevel),
+        White,X+1220*K,Y+953*K,GEngine->GetMediumFont(),1.45f*K);
 }

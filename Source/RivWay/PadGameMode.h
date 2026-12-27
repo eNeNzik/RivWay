@@ -15,6 +15,7 @@ class RIVWAY_API ARivPad : public AActor
     GENERATED_BODY()
 public:
     ARivPad();
+    virtual void Tick(float DeltaSeconds) override;
     void BuildSurface(class UMaterialInterface* Base);
     virtual void OnConstruction(const FTransform& Transform) override;
     virtual void BeginPlay() override;
@@ -51,6 +52,7 @@ private:
     bool bFpsChecked=false;
     bool bPanelChecked=false;
     bool bDriveChecked=false;
+    FVector FlightStart=FVector::ZeroVector;
     bool bLobbyTest=false;
     double TestStart=0;
     bool bHighView = false;
@@ -81,7 +83,13 @@ public:
     RivWay::Tuning Tune;
     bool bTuning=false;
     bool bMap=false;
+    bool Flying() const { return FlightCamera!=nullptr; }
+    float FlightSpeed=35.f;
 private:
+    UPROPERTY() TObjectPtr<class ACameraActor> FlightCamera;
+    UPROPERTY() TObjectPtr<class UTexture2D> IslandMap;
+    void UpdateFlight(float Dt);
+    void DrawIsland();
     void DrawPanel();
     int32 Row=0;
     float Repeat=0;

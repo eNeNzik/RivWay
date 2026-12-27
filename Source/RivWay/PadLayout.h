@@ -20,7 +20,8 @@ template<class Emit> void RoadEdges(const Segment& s,int side,Emit emit)
 {
     const Point a=s.a+s.leftJoin*(side*s.startWidth), b=s.b+s.rightJoin*(side*s.endWidth);
     const double span=(b-a).length();
-    if(Nearest((a+b)*.5,s.route).distance>RoadHalf+2.4+span*.5)
+    const int layer=DeckRise((a+b)*.5)>4 ? int(s.main()) : -1;
+    if(Nearest((a+b)*.5,s.route,false,layer).distance>HighwayHalf+2.4+span*.5)
     {
         emit(a,b);
         return;
@@ -31,7 +32,7 @@ template<class Emit> void RoadEdges(const Segment& s,int side,Emit emit)
     int start=-1;
     for(int i=0;i<=n;++i)
     {
-        const auto crossing=Nearest(a+(b-a)*((i+.5)/n),s.route);
+        const auto crossing=Nearest(a+(b-a)*((i+.5)/n),s.route,false,layer);
         const bool open=i==n || crossing.distance<crossing.halfWidth-.01;
         if(!open && start<0) start=i;
         if(open && start>=0)
@@ -50,8 +51,9 @@ template<class Emit> void BuildPad(Emit emit)
     unsigned seed=392;
     auto random=[&]() { seed=1664525*seed+1013904223; return (seed>>8)/16777216.; };
     // A sloping beam follows the same two end elevations as the road mesh.
+    bool upper=false;
     auto beam=[&](Point a,Point b,double base,double width,double height,unsigned color,bool solid=false){
-        const double za=Elevation(a),zb=Elevation(b),len=(b-a).length();
+        const double za=Surface(a,upper),zb=Surface(b,upper),len=(b-a).length();
         const Point mid=(a+b)*.5;
         Part part{mid.x,mid.y,base+(za+zb)*.5,std::hypot(len,zb-za)+(solid?.14:.035),width,height,
             color,0,(b-a).heading()*180/Pi,std::atan2(zb-za,len)*180/Pi};
@@ -109,21 +111,50 @@ template<class Emit> void BuildPad(Emit emit)
         ++index;
         const Point centre=(s.a+s.b)*.5;
         const bool coast=s.route==0;
-        const bool farm=centre.x>2450 && centre.y>-8100;
-        const bool desert=centre.y<-8250 && centre.x>-3100;
-        const bool mountain=centre.x<-2900 && centre.y<-7000;
-        const bool forest=centre.x<-1700 && !mountain;
-        const double junction=Nearest(centre,s.route).distance;
-        if(junction>RoadHalf+3)
+        const auto [x,y]=Plan(centre);
+        const bool farm=x>986 && y>440;
+        const bool desert=y<425 && x>531;
+        const bool mountain=x<510 && y<495;
+        const bool forest=x<965 && !mountain && !desert;
+        upper=s.main();
+        const int layer=DeckRise(centre)>4 ? int(upper) : -1;
+        const double junction=Nearest(centre,s.route,false,layer).distance;
+        if(junction>HighwayHalf+3)
         {
             const Point dash=s.dir*std::min(s.length*.25,2.4);
-            beam(centre-dash,centre+dash,.033,.16,.016,0xffc34e);
+            if(upper)
+            {
+                for(double side:{-1.,1.})
+                {
+                    const Point shift=s.dir.normal()*(side*5.35);
+                    beam(centre+shift-dash,centre+shift+dash,.045,.17,.018,white);
+                    beam(s.a+s.leftJoin*(side*.19),s.b+s.rightJoin*(side*.19),.045,.15,.018,0xffc34e);
+                }
+            }
+            else if(s.kind!=RoadKind::Circle) beam(centre-dash,centre+dash,.033,.16,.016,0xffc34e);
+        }
+        if(s.bridge() && index%6==0 && Nearest(centre,s.route).distance>24)
+        {
+            const double deck=Surface(centre,upper)-1;
+            const double foot=Ground(centre)-4;
+            const double yaw=s.dir.heading()*180/Pi;
+            emit(Part{centre.x,centre.y,(foot+deck)*.5,3.4,s.startWidth,deck-foot,0x817e78,0,yaw});
+            emit(Part{centre.x,centre.y,deck-1.1,4,s.startWidth*1.8,2.4,0xb4b1a4,0,yaw});
+        }
+        if(s.tunnel() && index%2==0)
+        {
+            const double z=Elevation(centre);
+            for(double side:{-1.,1.})
+            {
+                const Point lamp=centre+s.dir.normal()*(s.startWidth*.61*side);
+                emit(Part{lamp.x,lamp.y,z+7.35,4.8,.48,.21,0xffe9aa,0,s.dir.heading()*180/Pi});
+            }
         }
         for(int side:{-1,1})
         {
             const Point outward=s.dir.normal()*side;
             const bool sea=coast && side==1;
-            const bool fence=!sea && farm;
+            const bool fence=!sea && farm && !s.bridge() && !s.tunnel();
             RoadEdges(s,side,[&](Point a,Point b){
                 const double length=(b-a).length(),angle=(b-a).heading()*180/Pi;
                 beam(a-outward*.75,b-outward*.75,.032,.16,.017,white);
@@ -142,12 +173,12 @@ template<class Emit> void BuildPad(Emit emit)
                 for(int i=0;i<count;++i)
                 {
                     const Point p=a+(b-a)*(double(i)/count);
-                    const double z=Elevation(p);
+                    const double z=Surface(p,upper);
                     if(!sea) emit(Part{p.x,p.y,z+(fence?.44:.28),.19,.22,fence?1.5:1.18,fence?wood:dark,0,angle});
                     if(i==0) emit(Part{p.x,p.y,z+(sea?.82:(fence?1.11:.88)),.32,sea?.47:.28,.09,0xff7419,0,angle});
                 }
             });
-            if(sea || junction<24) continue;
+            if(sea || junction<24 || s.bridge() || s.tunnel() || DeckRise(centre)>1) continue;
             // Trees in groups with clearings for longer views.
             const double density=desert?.035:(mountain?.29:(farm?.21:(forest?.92:.6)));
             if(random()<density && std::sin(centre.x/120+centre.y/175)>-.75)
@@ -156,23 +187,21 @@ template<class Emit> void BuildPad(Emit emit)
                 for(int i=0;i<trees;i++)
                 {
                     const Point p=centre+outward*(15+i*13+random()*10)+s.dir*(random()-.5)*13;
-                    if(Nearest(p).distance<13) continue;
-                    // Leave a lakeside opening between the two stands of pines.
-                    if((centre-Point{-5376,-14594}).length()<250 && outward.dot(Lake-centre)>0) continue;
+                    if(Nearest(p).distance<16 || LakeDistance(p)<LakeRadius+18 || RiverDistance(p)<85) continue;
                     tree(p,Ground(p),7+random()*12,forest || mountain || random()<.42);
                 }
             }
             if(random()<(desert?.36:.16))
             {
                 const Point p=centre+outward*(15+random()*8);
-                if(Nearest(p).distance>14)
+                if(Nearest(p).distance>18)
                     outcrop(p,Ground(p),2+random()*4,desert?0xad5b39:0x6d7b80);
             }
             if(!desert && index%3==0)
             {
                 // Low shrubs break up the long banks behind the rail.
-                const Point p=centre+outward*(13.6+std::sin(centre.x));
-                if(Nearest(p).distance>12)
+                const Point p=centre+outward*(16.6+std::sin(centre.x));
+                if(Nearest(p).distance>16)
                 {
                     const double z=Ground(p);
                     emit(Part{p.x,p.y,z+.48,3.6,2.3,2.45,0x466e38,3,centre.x,13});
@@ -180,7 +209,7 @@ template<class Emit> void BuildPad(Emit emit)
                     emit(Part{q.x,q.y,Ground(q)+.32,2.1,1.9,1.78,0x6f8e39,3,centre.x});
                 }
             }
-            if((farm || (std::abs(centre.x)<1300 && centre.y<-2000 && centre.y>-4700)) && index%22==0)
+            if((farm || (x>674 && x<874 && y>635 && y<732)) && index%22==0)
             {
                 const Point p=centre+outward*(49+25*random());
                 if(Nearest(p).distance>30) barn(p,Ground(p));
@@ -199,15 +228,32 @@ template<class Emit> void BuildPad(Emit emit)
         }
     }
 
+    // Pine groves extend into the valley, beyond the roadside tree line.
+    for(int y=466;y<860;y+=9)
+    for(int x=175;x<931;x+=9)
+    {
+        const Point p=MapPosition(x+random()*8,y+random()*8);
+        const auto coast=Nearest(p,-1,true);
+        if((p-coast.centre).dot(coast.dir.normal())>-55 || Nearest(p).distance<78 ||
+            RiverDistance(p)<115 || (x>665 && y>622 && y<744)) continue;
+        const double cover=std::sin(x/47.)+std::cos(y/28.)+.6*std::sin((x+y)/16.);
+        if(cover<-.55) continue;
+        for(int i=0;i<5;++i)
+        {
+            const Point q=p+Point{random()-.5,random()-.5}*55;
+            tree(q,Ground(q),12+random()*15,true);
+        }
+    }
+
     // Roadside lamps around the village and the lighthouse approach.
     for(const auto& s:Roads())
     {
-        const bool village=s.route==7 && std::abs(s.a.x)<1150;
+        const bool village=s.route==6;
         const bool harbour=s.route==0 && std::abs(s.a.x)<640 && s.a.y>-280;
         if(!village && !harbour) continue;
         if(std::floor(s.a.x/68)==std::floor(s.b.x/68)) continue;
-        const Point n=s.dir.normal(),p=s.a-n*8.9;
-        if(Nearest(p).distance<8.7) continue;
+        const Point n=s.dir.normal(),p=s.a-n*(s.startWidth+1.8);
+        if(Nearest(p).distance<s.startWidth+1.) continue;
         const double yaw=s.dir.heading()*180/Pi,z=Elevation(s.a);
         emit(Part{p.x,p.y,z+3,.19,.19,8.5,dark,1});
         emit(Part{p.x,p.y,z+.5,.36,.36,2.9,steel,1});
@@ -217,8 +263,18 @@ template<class Emit> void BuildPad(Emit emit)
         emit(Part{lamp.x,lamp.y,z+7.54,.45,1.16,.08,0xffedba,0,yaw});
     }
 
-    // Coastal landmarks and a few sea stacks visible from the start.
-    for(Point p:{Point{-520,174},Point{-149,250},Point{380,153},Point{843,195}})
+    // Planted islands and tall markers distinguish the three roundabouts.
+    for(Point centre:{MapPosition(671,138),MapPosition(975,389),MapPosition(956,610)})
+    {
+        for(int i=0;i<65;i++)
+        {
+            const double a=random()*2*Pi;
+            const Point p=centre+Point{std::cos(a),std::sin(a)}*(random()*156);
+            tree(p,Ground(p),9+random()*15,true);
+        }
+    }
+    // Coastal landmarks.
+    for(Point p:{MapPosition(156,818),MapPosition(217,879),MapPosition(455,889),MapPosition(1344,852)})
         outcrop(p,SeaLevel,24+random()*50,0x60737a);
     auto lighthouse=[&](Point p) {
         const double z=Ground(p);
@@ -228,11 +284,11 @@ template<class Emit> void BuildPad(Emit emit)
         emit(Part{p.x,p.y,z+31.5,5,5,4,0xffd278,1});
         emit(Part{p.x,p.y,z+35,7,7,3,0xb63f2b,2});
     };
-    lighthouse({165,-42});
-    lighthouse(MapPosition(472,-82));
+    lighthouse(MapPosition(727,756));
+    lighthouse(MapPosition(1388,735));
     for(int i=0;i<5;i++)
     {
-        const Point p{3200.+115*i,-4750.+i*35};
+        const Point p=MapPosition(1150.+11*i,577.+i*3);
         if(Nearest(p).distance<55) continue;
         const double z=Ground(p);
         emit(Part{p.x,p.y,z+32,3,3,68,white,1});

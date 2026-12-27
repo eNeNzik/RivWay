@@ -41,13 +41,16 @@ struct Car
     bool contact = false;
     double slip=0, yawRate=0, lateralG=0, longitudinalG=0;
 
+    bool mainRoad=false;
+
     void Recover(const RoadHit& hit)
     {
         const double facing=hit.facing(heading);
         *this=Car{};
+        mainRoad=hit.main();
         x=hit.centre.x; y=hit.centre.y; heading=facing;
     }
-    void ResetToRoad() { Recover(Nearest({x,y})); }
+    void ResetToRoad() { Recover(DrivingRoad({x,y},mainRoad)); }
 
     void Confine(double dt)
     {
@@ -59,7 +62,7 @@ struct Car
         for(double offset:{-1.1,0.,1.1})
         {
             const Point p=Point{x,y}+axis*offset;
-            const auto hit=Nearest(p);
+            const auto hit=DrivingRoad(p,mainRoad);
             const double depth=hit.distance-(hit.halfWidth-1.24);
             if(depth<=deepest) continue;
             deepest=depth;
@@ -88,8 +91,9 @@ struct Car
     void Update(double dt,int gas,int turn,bool brake,const Tuning& tune={})
     {
         if(dt<=0) return;
-        const auto road=Nearest({x,y});
+        const auto road=DrivingRoad({x,y},mainRoad);
         if(road.distance>RecoveryDistance) { Recover(road); return; }
+        mainRoad=road.main();
         dt=std::min(dt,.25);
         const int steps=int(std::ceil(dt*120));
         const double h=dt/steps;
@@ -97,7 +101,7 @@ struct Car
         for(int i=0;i<steps;i++)
         {
             const Point forward{std::cos(heading),std::sin(heading)};
-            const double grade=Gradient({x,y}).dot(forward);
+            const double grade=Gradient({x,y},mainRoad).dot(forward);
             const double incline=1/std::sqrt(1+grade*grade);
             const double gravity=-9.81*grade*incline;
             const double old=speed;

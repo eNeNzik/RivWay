@@ -3,14 +3,15 @@
 #include <algorithm>
 #include <vector>
 #include <initializer_list>
+#include "IslandRoutes.h"
 
 namespace RivWay
 {
 constexpr double Pi = 3.14159265358979323846;
 constexpr double RoadHalf = 7.5;
-constexpr double ScaleEast=10.3, ScaleSouth=17.5;
+constexpr double Scale=11.5, HighwayHalf=11.5;
 constexpr double RecoveryDistance=RoadHalf+22, FallDepth=12;
-constexpr double SeaLevel=-19;
+constexpr double SeaLevel=-41;
 inline double Limit(double v, double lo, double hi)
 {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -27,28 +28,69 @@ struct Point
     double heading() const { return std::atan2(y,x); }
 };
 
-inline Point MapPosition(double x,double y) { return {x*ScaleEast,y*ScaleSouth}; }
+constexpr Point MapPosition(double x,double y) { return {(x-770)*Scale,(y-725)*Scale}; }
+inline Point Plan(Point p) { return {770+p.x/Scale,725+p.y/Scale}; }
 
-// A shared height field keeps every branch at the same level at junctions.
+inline double Smooth(double x)
+{
+    const double t=Limit(x,0,1);
+    return t*t*(3-2*t);
+}
+constexpr Point Lake=MapPosition(421,151);
+constexpr double LakeLevel=518, LakeRadius=92*Scale, LakeAspect=1.45;
+inline double LakeDistance(Point p)
+{
+    const Point d=p-Lake;
+    return Point{d.x,d.y*LakeAspect}.length();
+}
+
+// Elevation in metres. The pass traverses a sloping face with two rock spurs.
 inline double Elevation(Point p)
 {
-    const double x=p.x, y=p.y;
+    const auto [x,y]=Plan(p);
     auto hill=[&](double cx,double cy,double rx,double ry) {
         const double u=(x-cx)/rx,v=(y-cy)/ry;
         return std::exp(-u*u-v*v);
     };
-    const double ridge=570*hill(-4800,-11600,4150,4760)+210*hill(2300,-12300,3700,4400);
-    const double rolls=12*std::sin(x/370+y/480)+8*std::sin(y/267-x/552)
-        +4*std::sin(x/156+y/315)+4*std::sin(y/180);
-    const double inland=Limit((-y+600)/4800,0,1);
-    return 52*hill(-5376,-14594,900,1000)+36*hill(-3650,-10100,1900,1700)-24*hill(-5800,-10400,1700,1900)
-        +32*hill(4300,-4700,2000,1600)-16*hill(1100,-4200,1300,1600)+ridge+inland*inland*(3-2*inland)*67 + rolls*(.65+inland*.35)
-        +22*hill(1950,-1200,1050,1500)-2.3;
+    const double alpine=608*hill(312,259,308,262)+142*hill(428,245,172,236);
+    const double plateau=199*hill(826,213,285,230)+101*hill(1250,212,221,200);
+    const double rolling=14*std::sin(p.x/420+p.y/470)+9*std::sin(p.y/245-p.x/574)
+        +4*std::sin(p.x/183-p.y/165);
+    const double uplands=Smooth((700-y)/260);
+    const double pass=hill(373,357,123,148)*(31*std::sin((x-300)/54+(y-390)/110)-42);
+    double z=alpine+plateau+pass+rolling*(.42+.58*uplands)+uplands*42
+        +45*hill(1085,527,210,117)+36*hill(575,533,175,94)-24*Smooth((y-733)/103);
+    // Level the water crossing and ease into the climbing lakeside roads.
+    const double bank=.87*std::max(0.,LakeDistance(p)-LakeRadius-60);
+    const double change=.146*bank*bank/(bank+220);
+    const double delta=z-(LakeLevel+18);
+    const double blend=std::pow(std::pow(std::abs(delta),6)+std::pow(change,6)+1,1./6);
+    z=LakeLevel+18+delta*change/blend;
+    z-=5.05*hill(770,725,150,58);
+    return z;
 }
-inline Point Gradient(Point p)
+
+// Elevated main roads cross local roads at four independent interchanges.
+constexpr Point Overpasses[]={MapPosition(230,532),MapPosition(592,664),
+    MapPosition(942,667),MapPosition(1088,196)};
+inline double DeckRise(Point p)
 {
-    return {(Elevation({p.x+1,p.y})-Elevation({p.x-1,p.y}))*.5,
-            (Elevation({p.x,p.y+1})-Elevation({p.x,p.y-1}))*.5};
+    for(const auto centre:Overpasses)
+    {
+        const Point d=p-centre;
+        if(std::abs(d.x)<435 && std::abs(d.y)<435)
+            return 17*Smooth((430-d.length())/285);
+    }
+    return 0;
+}
+inline double Surface(Point p,bool main)
+{
+    return Elevation(p)+(main ? DeckRise(p) : 0.);
+}
+inline Point Gradient(Point p,bool main=false)
+{
+    return {(Surface({p.x+1,p.y},main)-Surface({p.x-1,p.y},main))*.5,
+            (Surface({p.x,p.y+1},main)-Surface({p.x,p.y-1},main))*.5};
 }
 
 struct Segment
@@ -56,7 +98,22 @@ struct Segment
     Point a,b,dir,leftJoin,rightJoin; // Offset vectors at the start and end.
     double length;
     int route;
+    RoadKind kind;
+    bool main() const { return kind==RoadKind::Main || kind==RoadKind::RiverBridge; }
     double startWidth=RoadHalf,endWidth=RoadHalf;
+    bool bridge() const
+    {
+        return kind==RoadKind::LakeBridge || kind==RoadKind::RiverBridge || (main() && DeckRise(a)>1);
+    }
+    // Each bore follows the curve and slope of its road.
+    int tunnel() const
+    {
+        const auto [x,y]=Plan((a+b)*.5);
+        if(kind==RoadKind::Local && x>562 && x<588 && y>388 && y<409) return 1;
+        if(kind==RoadKind::Main && x>942 && x<978 && y>416 && y<442) return 2;
+        if(kind==RoadKind::Main && x>1180 && x<1220 && y>841 && y<875) return 3;
+        return 0;
+    }
     Point project(Point p) const { return a+dir*Limit((p-a).dot(dir),0,length); }
 };
 
@@ -66,7 +123,7 @@ inline const std::vector<Segment>& Roads()
     static const auto roads=[] {
         std::vector<Segment> result;
         int route=0;
-        auto path=[&](std::initializer_list<Point> nodes,bool loop=false) {
+        auto path=[&](RoadKind kind,bool loop,std::initializer_list<Point> nodes) {
             std::vector<Point> pts;
             const int n=int(nodes.size());
             std::vector<Point> k;
@@ -77,19 +134,17 @@ inline const std::vector<Segment>& Roads()
                 const Point before=i ? k[i-1] : (loop?k[n-1]:a*2-b);
                 const Point after=i+2<n ? k[i+2] : (loop?k[(i+2)%n]:b*2-a);
                 // Cubic Hermite pieces passing exactly through each junction.
-                const Point u=(b-before)*.5, v=(after-a)*.5;
+                const double span=(b-a).length();
+                auto tangent=[&](Point first,Point second) {
+                    const Point sum=first*(1/first.length())+second*(1/second.length());
+                    return sum*(span/std::max(.4,sum.length()));
+                };
+                const Point u=tangent(a-before,b-a),v=tangent(b-a,after-b);
                 const int count=int(std::ceil((b-a).length()/11));
                 for(int j=0;j<count;j++)
                 {
                     const double t=double(j)/count;
                     Point p=a+(b-a)*(t*t*(3-2*t))+u*(t*(1-t)*(1-t))-v*(t*t*(1-t));
-                    // Secondary bends on long runs fade out with zero slope at both ends.
-                    const double span=(b-a).length();
-                    if(span>920 && !(route==0 && i<=3))
-                    {
-                        const double w=std::sin(Pi*t);
-                        p=p+(b-a).normal()*(.024*w*w*std::sin(3*Pi*t+i));
-                    }
                     pts.push_back(p);
                 }
             }
@@ -105,48 +160,24 @@ inline const std::vector<Segment>& Roads()
                 const Point p=dir((i+size-1)%size),q=dir(i);
                 return (p+q).normal()*(1/(1+p.dot(q)));
             };
+            const double half=kind==RoadKind::Main || kind==RoadKind::RiverBridge ? HighwayHalf :
+                (kind==RoadKind::Circle ? 10. : RoadHalf);
             auto width=[&](int i) {
-                if(!loop && (i==0 || i==size-1)) return RoadHalf;
+                if(!loop && (i==0 || i==size-1)) return half;
                 const int prev=(i+size-1)%size;
                 const double curvature=(dir(i)-dir(prev)).length()/
                     (.5*((pts[i]-pts[prev]).length()+(pts[(i+1)%size]-pts[i]).length()));
                 const double t=Limit((curvature-.0023)/.0024,0,1);
-                return RoadHalf+2.4*t*t*(3-2*t);
+                return half+2.4*t*t*(3-2*t);
             };
             for(int i=0;i<(loop?size:size-1);i++)
             {
                 const int j=(i+1)%size;
-                result.push_back({pts[i],pts[j],dir(i),join(i),join(j),(pts[j]-pts[i]).length(),route,width(i),width(j)});
+                result.push_back({pts[i],pts[j],dir(i),join(i),join(j),(pts[j]-pts[i]).length(),route,kind,width(i),width(j)});
             }
             ++route;
         };
-        // Coast, eastern farmland, desert, northern ridge, western cliffs.
-        path({{-210,-30},{-105,0},{-22,0},{12,0},{31,0},{55,-6},{78,-5},{110,0},{205,-48},{330,-28},
-            {470,-70},{615,-52},{690,-160},{760,-255},{725,-355},{785,-470},
-            {730,-585},{750,-720},{660,-820},{535,-875},{415,-840},{275,-890},
-            {130,-853},{-20,-916},{-200,-865},{-340,-900},{-480,-848},{-610,-800},
-            {-690,-695},{-755,-620},{-715,-528},{-790,-440},{-720,-340},
-            {-735,-242},{-630,-175},{-550,-75},{-425,-90},{-340,-14}},true);
-        // Cross-island highway.
-        path({{-790,-440},{-628,-424},{-475,-377},{-300,-403},{-150,-460},
-            {5,-435},{198,-495},{365,-453},{550,-490},{730,-585}});
-        // Forest and the switchback climb to the lake.
-        path({{-425,-90},{-450,-200},{-382,-290},{-475,-377},{-417,-443},
-            {-540,-490},{-560,-535},{-390,-552},{-352,-603},{-500,-635},
-            {-492,-692},{-336,-727},{-340,-900}});
-        path({{-690,-695},{-594,-737},{-492,-692}});
-        // Canyon and desert.
-        path({{-336,-727},{-195,-765},{-43,-702},{115,-754},{270,-695},
-            {440,-737},{595,-684},{730,-585}});
-        path({{-150,-460},{-112,-593},{-43,-702},{-20,-916}});
-        path({{198,-495},{250,-594},{270,-695},{415,-840}});
-        // South loop with a village and farm links.
-        path({{-630,-175},{-450,-200},{-274,-164},{-133,-228},{12,-198},
-            {160,-260},{308,-223},{476,-303},{625,-268},{760,-255}});
-        path({{110,0},{99,-120},{160,-260},{125,-378},{198,-495}});
-        path({{470,-70},{407,-172},{476,-303},{550,-490}});
-        path({{-133,-228},{-96,-326},{5,-435}});
-        path({{-274,-164},{-210,-30}});
+        TraceIsland(path);
         return result;
     }();
     return roads;
@@ -156,6 +187,8 @@ struct RoadHit
 {
     Point centre,dir;
     double distance,halfWidth=RoadHalf;
+    const Segment* segment=nullptr;
+    bool main() const { return segment && segment->main(); }
     double facing(double yaw) const
     {
         return std::remainder(dir.heading()+(std::cos(yaw-dir.heading())<0 ? Pi : 0),2*Pi);
@@ -199,45 +232,49 @@ class RoadIndex
         nodes[index]=n;
         return index;
     }
-    void query(int index, Point p,int skip,bool ring,RoadHit& hit,double& best) const
+    void query(int index, Point p,int skip,bool ring,int layer,RoadHit& hit,double& best) const
     {
         const auto& n=nodes[index];
         if((skip>=0 && n.route==skip) || (ring && n.route>0) || n.distance2(p)>=best) return;
         if(n.left>=0)
         {
             const bool left=nodes[n.left].distance2(p)<nodes[n.right].distance2(p);
-            query(left?n.left:n.right,p,skip,ring,hit,best);
-            query(left?n.right:n.left,p,skip,ring,hit,best);
+            query(left?n.left:n.right,p,skip,ring,layer,hit,best);
+            query(left?n.right:n.left,p,skip,ring,layer,hit,best);
             return;
         }
         for(int i=n.first;i<n.last;i++)
         {
             const Segment& s=roads[i];
-            if(s.route==skip || (ring && s.route!=0)) continue;
+            if(s.route==skip || (ring && s.route!=0) || (layer>=0 && int(s.main())!=layer)) continue;
             const Point c=s.project(p),d=p-c;
             const double r=d.dot(d);
-            if(r<best) { best=r; hit.centre=c; hit.dir=s.dir;
+            if(r<best) { best=r; hit.segment=&s; hit.centre=c; hit.dir=s.dir;
                 hit.halfWidth=s.startWidth+(s.endWidth-s.startWidth)*Limit((c-s.a).dot(s.dir)/s.length,0,1); }
         }
     }
 public:
     RoadIndex() { build(0,int(roads.size())); }
-    RoadHit nearest(Point p,int skip,bool ring) const
+    RoadHit nearest(Point p,int skip,bool ring,int layer) const
     {
         double best=1e60;
         RoadHit hit{};
-        query(0,p,skip,ring,hit,best);
+        query(0,p,skip,ring,layer,hit,best);
         hit.distance=std::sqrt(best);
         return hit;
     }
 };
-inline RoadHit Nearest(Point p,int skipRoute=-1,bool ringOnly=false)
+inline RoadHit Nearest(Point p,int skipRoute=-1,bool ringOnly=false,int layer=-1)
 {
     static const RoadIndex index;
-    return index.nearest(p,skipRoute,ringOnly);
+    return index.nearest(p,skipRoute,ringOnly,layer);
+}
+inline RoadHit DrivingRoad(Point p,bool main)
+{
+    return Nearest(p,-1,false,DeckRise(p)>4 ? int(main) : -1);
 }
 inline bool FarFromRoad(const RoadHit& hit,double z)
 {
-    return hit.distance>RecoveryDistance || z<Elevation(hit.centre)-FallDepth;
+    return hit.distance>RecoveryDistance || z<Surface(hit.centre,hit.main())-FallDepth;
 }
 }

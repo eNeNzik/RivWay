@@ -117,6 +117,8 @@ struct FPadBuilder
 
 ARivPad::ARivPad()
 {
+    PrimaryActorTick.bCanEverTick=true;
+    PrimaryActorTick.TickInterval=.25f;
     auto* Base=CreateDefaultSubobject<USceneComponent>(TEXT("Pad"));
     SetRootComponent(Base);
     Base->SetMobility(EComponentMobility::Static);
@@ -134,11 +136,24 @@ ARivPad::ARivPad()
     Fill->SetIntensity(1.15f);
     auto* Haze=CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("Haze"));
     Haze->SetupAttachment(Base);
-    Haze->SetFogDensity(.012f);
-    Haze->SetFogHeightFalloff(.003f);
+    Haze->SetFogDensity(.019f);
+    Haze->SetFogHeightFalloff(.001f);
     Haze->SetStartDistance(8000);
     Haze->SetFogMaxOpacity(.985f);
     Haze->SetFogInscatteringColor(FLinearColor(.50f,.66f,.76f));
+}
+void ARivPad::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    const auto* Controller=GetWorld()->GetFirstPlayerController();
+    if(!Controller || !Controller->GetViewTarget()) return;
+    const FVector Eye=Controller->GetViewTarget()->GetActorLocation();
+    const auto [X,Y]=RivWay::Plan({Eye.X*.01,Eye.Y*.01});
+    const double Lowlands=RivWay::Smooth((X-930)/180);
+    const double Water=RivWay::Smooth(1-RivWay::LakeDistance({Eye.X*.01,Eye.Y*.01})/2080);
+    const double Open=FMath::Max(Lowlands*RivWay::Smooth((866-Y)/105),Water*.78);
+    auto* Fog=FindComponentByClass<UExponentialHeightFogComponent>();
+    Fog->SetFogDensity(float(.021-.012*Open));
 }
 void ARivPad::OnConstruction(const FTransform& Xform)
 {
@@ -267,13 +282,16 @@ void APadCar::BeginPlay()
     if(bCapture && FParse::Value(FCommandLine::Get(),TEXT("RivWayView="),Spot))
     {
         RivWay::Point P{};
-        if(Spot==TEXT("ridge")) P=RivWay::MapPosition(-433,-720);
-        if(Spot==TEXT("junction")) P=RivWay::MapPosition(-492,-692);
-        if(Spot==TEXT("farm")) P=RivWay::MapPosition(370,-259);
-        if(Spot==TEXT("canyon")) P=RivWay::MapPosition(21,-715);
-        if(Spot==TEXT("forest")) P=RivWay::MapPosition(-421,-240);
-        if(Spot==TEXT("lake")) P=RivWay::Lake;
+        if(Spot==TEXT("ridge")) P=RivWay::MapPosition(320,288);
+        if(Spot==TEXT("junction")) P=RivWay::MapPosition(592,664);
+        if(Spot==TEXT("farm")) P=RivWay::MapPosition(1220,455);
+        if(Spot==TEXT("canyon")) P=RivWay::MapPosition(861,162);
+        if(Spot==TEXT("forest")) P=RivWay::MapPosition(611,543);
+        if(Spot==TEXT("lake")) P=RivWay::MapPosition(421,191);
+        if(Spot==TEXT("tunnel")) P=RivWay::MapPosition(563,405);
+        if(Spot==TEXT("circle")) P=RivWay::MapPosition(952,389);
         State.Recover(RivWay::Nearest(P));
+        if(Spot==TEXT("tunnel")) State.heading=(RivWay::MapPosition(588,395)-RivWay::Point{State.x,State.y}).heading();
         if(Spot==TEXT("lake")) State.heading=(RivWay::Lake-RivWay::Point{State.x,State.y}).heading();
         bHighView=FParse::Param(FCommandLine::Get(),TEXT("RivWayHigh"));
     }
@@ -315,13 +333,13 @@ void APadCar::UpdateSteam()
 }
 namespace
 {
-FVector RoadLocation(RivWay::Point P,double Lift=0)
+FVector RoadLocation(RivWay::Point P,double Lift=0,bool Main=false)
 {
-    return FVector(P.x,P.y,RivWay::Elevation(P)+Lift)*100;
+    return FVector(P.x,P.y,RivWay::Surface(P,Main)+Lift)*100;
 }
-FRotator RoadRotation(RivWay::Point P,double Yaw)
+FRotator RoadRotation(RivWay::Point P,double Yaw,bool Main=false)
 {
-    const auto G=RivWay::Gradient(P);
+    const auto G=RivWay::Gradient(P,Main);
     const RivWay::Point F{std::cos(Yaw),std::sin(Yaw)};
     return FRotationMatrix::MakeFromXZ(FVector(F.x,F.y,G.dot(F)),FVector(-G.x,-G.y,1)).Rotator();
 }
@@ -331,8 +349,8 @@ void APadCar::SyncPose()
 {
     constexpr double Deg = 180.0/RivWay::Pi;
     const RivWay::Point P{State.x,State.y};
-    const FRotator Rotation=RoadRotation(P,State.heading);
-    SetActorLocationAndRotation(RoadLocation(P),Rotation);
+    const FRotator Rotation=RoadRotation(P,State.heading,State.mainRoad);
+    SetActorLocationAndRotation(RoadLocation(P,0,State.mainRoad),Rotation);
     if(BodyMesh) BodyMesh->SetRelativeRotation(FRotator(State.longitudinalG*1.65,0,-State.lateralG*2.1));
     for(int32 I=0; I<Hubs.Num(); ++I)
         Hubs[I]->SetRelativeRotation(FRotator(-Deg*State.wheelAngle,I<2 ? Deg*State.steer : 0,0));
@@ -341,7 +359,7 @@ void APadCar::SyncPose()
     if (Other)
     {
         const RivWay::Point Q{Other->x,Other->y};
-        FriendCar->SetActorLocationAndRotation(RoadLocation(Q),RoadRotation(Q,Other->heading));
+        FriendCar->SetActorLocationAndRotation(RoadLocation(Q,0,Other->mainRoad),RoadRotation(Q,Other->heading,Other->mainRoad));
         for(int32 I=0; I<FriendHubs.Num(); ++I)
             FriendHubs[I]->SetRelativeRotation(FRotator(-Deg*Other->wheelAngle,I<2 ? Deg*Other->steer : 0,0));
     }
@@ -408,10 +426,23 @@ void APadCar::Tick(float DeltaSeconds)
         if(TestFrame==15) KeyEvent(EKeys::Right,IE_Released);
         if(TestFrame==23) KeyEvent(EKeys::BackSpace,IE_Pressed);
         if(TestFrame==24) KeyEvent(EKeys::BackSpace,IE_Released);
+        if(TestFrame==154 || TestFrame==161) KeyEvent(EKeys::F4,IE_Pressed);
+        if(TestFrame==155 || TestFrame==162) KeyEvent(EKeys::F4,IE_Released);
+        if(TestFrame==156) KeyEvent(EKeys::MouseScrollUp,IE_Pressed);
+        if(TestFrame==157) KeyEvent(EKeys::MouseScrollUp,IE_Released);
+        if(TestFrame==158) KeyEvent(EKeys::W,IE_Pressed);
+        if(TestFrame==160) KeyEvent(EKeys::W,IE_Released);
     }
+    if(bCapture && (TestFrame==7 || TestFrame==8) && FParse::Param(FCommandLine::Get(),TEXT("RivWayAerial")))
+        KeyEvent(EKeys::F4,TestFrame==7 ? IE_Pressed : IE_Released);
     if(Hud) Hud->HandlePanel(DeltaSeconds,false,Lobby && Lobby->Other() && !Lobby->Hosting());
     if(bCapture && TestFrame==10 && Hud)
     {
+        if(Hud->Flying())
+        {
+            const FRotator Downhill(-32,34,0);
+            PC->GetViewTarget()->SetActorLocationAndRotation(GetActorLocation()-Downhill.Vector()*29500,Downhill);
+        }
         Hud->bMap=FParse::Param(FCommandLine::Get(),TEXT("RivWayMap"));
         Hud->bTuning=FParse::Param(FCommandLine::Get(),TEXT("RivWaySetup"));
     }
@@ -457,9 +488,10 @@ void APadCar::Tick(float DeltaSeconds)
         return int(PC->IsInputKeyDown(Key) || ((!Hud || !Hud->bTuning) && PC->IsInputKeyDown(Alt)));
     };
     const auto Tune=Hud ? Hud->Tune : RivWay::Tuning{};
-    const bool ManualReset=PC->WasInputKeyJustPressed(EKeys::R);
+    const bool Flying=Hud && Hud->Flying();
+    const bool ManualReset=!Flying && PC->WasInputKeyJustPressed(EKeys::R);
     const FVector Location=GetActorLocation();
-    const auto Hit=RivWay::Nearest({Location.X*.01,Location.Y*.01});
+    const auto Hit=RivWay::DrivingRoad({Location.X*.01,Location.Y*.01},State.mainRoad);
     if((ManualReset || RivWay::FarFromRoad(Hit,Location.Z*.01)) && (!Lobby || !Lobby->Other() || Lobby->Hosting()))
     {
         UE_LOG(LogRivWayDrive,Display,TEXT("RECOVER reason=%s x=%.1f y=%.1f road_distance_m=%.1f"),
@@ -469,11 +501,11 @@ void APadCar::Tick(float DeltaSeconds)
     if (bTestDrive && TestFrame>=150)
     {
         // Exercise the real input and world-height recovery paths far from spawn.
-        const auto Ridge=RivWay::Nearest(RivWay::MapPosition(-433,-720));
-        const auto Farm=RivWay::Nearest(RivWay::MapPosition(370,-259));
+        const auto Ridge=RivWay::Nearest(RivWay::MapPosition(320,288));
+        const auto Farm=RivWay::Nearest(RivWay::MapPosition(1220,455));
+        const auto P=Ridge.centre+Ridge.dir.normal()*3;
         if(TestFrame==150)
         {
-            const auto P=Ridge.centre+Ridge.dir.normal()*3;
             State=RivWay::Car{P.x,P.y,Ridge.dir.heading()};
             KeyEvent(EKeys::R,IE_Pressed);
         }
@@ -481,7 +513,7 @@ void APadCar::Tick(float DeltaSeconds)
         SyncPose();
         if(TestFrame==152)
         {
-            const bool ResetOK=GetActorLocation().Equals(RoadLocation(Ridge.centre),10.) && State.speed==0;
+            const bool ResetOK=GetActorLocation().Equals(RoadLocation(RivWay::Nearest(P).centre),1.) && State.speed==0;
             bDriveChecked=bDriveChecked && ResetOK;
             UE_LOG(LogTemp,Display,TEXT("RivWay ridge R=%d"),int(ResetOK));
             SetActorLocation(RoadLocation(Farm.centre,-18));
@@ -489,8 +521,22 @@ void APadCar::Tick(float DeltaSeconds)
         if(TestFrame==153)
         {
             const bool FallOK=GetActorLocation().Equals(RoadLocation(Farm.centre),10.) && State.speed==0;
-            UE_LOG(LogTemp,Display,TEXT("RivWay engine test %s fall=%d x=%.2f y=%.2f"),
-                bDriveChecked && FallOK ? TEXT("PASS") : TEXT("FAIL"),int(FallOK),State.x,State.y);
+            bDriveChecked=bDriveChecked && FallOK;
+            UE_LOG(LogTemp,Display,TEXT("RivWay fall=%d"),int(FallOK));
+        }
+        if(TestFrame==157) FlightStart=PC->GetViewTarget()->GetActorLocation();
+        if(TestFrame==160)
+        {
+            const bool FlightOK=Flying && PC->GetViewTarget()!=this && Hud->FlightSpeed>35.f &&
+                FVector::Dist(FlightStart,PC->GetViewTarget()->GetActorLocation())>0.1;
+            bDriveChecked=bDriveChecked && FlightOK;
+            UE_LOG(LogTemp,Display,TEXT("RivWay F4=%d wheel=%.1f"),int(FlightOK),Hud ? Hud->FlightSpeed : 0.f);
+        }
+        if(TestFrame==163)
+        {
+            bDriveChecked=bDriveChecked && !Flying && PC->GetViewTarget()==this;
+            UE_LOG(LogTemp,Display,TEXT("RivWay engine test %s x=%.2f y=%.2f"),
+                bDriveChecked ? TEXT("PASS") : TEXT("FAIL"),State.x,State.y);
             bTestDrive=false;
             FPlatformMisc::RequestExit(false);
         }
@@ -527,10 +573,11 @@ void APadCar::Tick(float DeltaSeconds)
         }
         return;
     }
-    if (PC->WasInputKeyJustPressed(EKeys::C)) bHighView = !bHighView;
+    if (!Flying && PC->WasInputKeyJustPressed(EKeys::C)) bHighView = !bHighView;
     RivWay::Input Keys{Down(EKeys::W,EKeys::Up)-Down(EKeys::S,EKeys::Down),
         Down(EKeys::D,EKeys::Right)-Down(EKeys::A,EKeys::Left),PC->IsInputKeyDown(EKeys::SpaceBar),
         ManualReset,Tune};
+    if(Flying) Keys={0,0,true,false,Tune};
     if (Lobby) Lobby->Tick(State,Keys,DeltaSeconds,PC->WasInputKeyJustPressed(EKeys::I),
         PC->WasInputKeyJustPressed(EKeys::L),false);
     else if (!Keys.reset) State.Update(DeltaSeconds,Keys.gas,Keys.turn,Keys.brake,Tune);
@@ -540,13 +587,14 @@ void APadHud::DrawHUD()
 {
     Super::DrawHUD();
     if(!Canvas) return;
+    if(bMap || Flying()) { DrawPanel(); return; }
     if(auto* Solo=PlayerOwner ? Cast<ASprintPhysics>(PlayerOwner->GetPawn()) : nullptr)
     {
         DrawRect(FLinearColor(.012f,.021f,.034f,.89f),24,24,424,68);
         DrawRect(FLinearColor(1,.25f,.04f),24,24,5,68);
         DrawText(FString::Printf(TEXT("CHAOS    /    SOLO    /    %02d km/h"),
             FMath::RoundToInt32(Solo->GetVelocity().Size()*.036)),FLinearColor::White,42,34,GEngine->GetMediumFont(),1.1f);
-        DrawText(TEXT("WASD   Space brake   C view   R reset   M map   F5 setup"),FLinearColor::White,42,63,GEngine->GetSmallFont(),1.f);
+        DrawText(TEXT("WASD   Space brake   C view   R reset   M map   F4 fly   F5 setup"),FLinearColor::White,42,63,GEngine->GetSmallFont(),1.f);
         if(Solo->bShowFPS && Canvas)
         {
             DrawRect(FLinearColor(.012f,.021f,.034f,.89f),Canvas->SizeX-156.f,24,132,44);
@@ -584,7 +632,7 @@ void APadHud::DrawHUD()
     const FString Line = FString::Printf(TEXT("%02d km/h    %s    /    M  MAP"),
         FMath::RoundToInt32(std::abs(S.speed)*3.6),S.contact ? TEXT("EDGE") : (S.speed < 0 ? TEXT("R") : TEXT("D")));
     DrawText(Line,FLinearColor::White,42,Y+8,GEngine->GetMediumFont(),1.35f);
-    DrawText(TEXT("WASD    SPACE brake    C view    R reset    F5 setup"),FLinearColor::White,
+    DrawText(TEXT("WASD    SPACE brake    C view    R reset    F4 fly    F5 setup"),FLinearColor::White,
         42,Y+48,GEngine->GetSmallFont(),1.f);
     DrawPanel();
 }
@@ -710,12 +758,13 @@ void ASprintPhysics::Tick(float Dt)
         }
     }
     const auto Down=[PC,Hud](FKey A,FKey B){
+        if(Hud && Hud->Flying()) return 0;
         return int(PC->IsInputKeyDown(A)||((!Hud || !Hud->bTuning) && PC->IsInputKeyDown(B)));
     };
     const bool LimitSpeed=Hud && Drive->GetForwardSpeed()*.036>Hud->Tune.top;
     Drive->SetThrottleInput(bTest ? float(Elapsed>1) : (!LimitSpeed && Down(EKeys::W,EKeys::Up)));
     Drive->SetBrakeInput(LimitSpeed ? .25f : Down(EKeys::S,EKeys::Down));
-    Drive->SetHandbrakeInput(PC->IsInputKeyDown(EKeys::SpaceBar));
+    Drive->SetHandbrakeInput((Hud && Hud->Flying()) || PC->IsInputKeyDown(EKeys::SpaceBar));
     Drive->SetSteeringInput(Down(EKeys::D,EKeys::Right)-Down(EKeys::A,EKeys::Left));
     const FVector Pos=GetActorLocation();
     if(bTest && Elapsed>=4)
@@ -729,12 +778,14 @@ void ASprintPhysics::Tick(float Dt)
         FPlatformMisc::RequestExit(false);
         bTest=false;
     }
-    const auto Hit=RivWay::Nearest({Pos.X*.01,Pos.Y*.01});
+    const RivWay::Point GroundPos{Pos.X*.01,Pos.Y*.01};
+    const bool OnDeck=Pos.Z*.01>RivWay::Elevation(GroundPos)+RivWay::DeckRise(GroundPos)*.5;
+    const auto Hit=RivWay::DrivingRoad(GroundPos,OnDeck);
     const bool Reset=PC->WasInputKeyJustPressed(EKeys::R);
     if(Reset || RivWay::FarFromRoad(Hit,Pos.Z*.01))
     {
         const auto Yaw=Hit.facing(FMath::DegreesToRadians(GetActorRotation().Yaw));
-        SetActorLocationAndRotation(RoadLocation(Hit.centre,.35),RoadRotation(Hit.centre,Yaw),false,nullptr,ETeleportType::ResetPhysics);
+        SetActorLocationAndRotation(RoadLocation(Hit.centre,.35,Hit.main()),RoadRotation(Hit.centre,Yaw,Hit.main()),false,nullptr,ETeleportType::ResetPhysics);
         GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);
         GetMesh()->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
     }

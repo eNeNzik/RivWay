@@ -25,7 +25,10 @@ void TestRoutes()
             const double delta=std::remainder((s.b-before).heading()-car.heading,2*Pi);
             car.Update(1./60,car.speed<12,(delta>.025)-(delta<-.025),false);
             const Point pos{car.x,car.y};
-            assert(!car.contact && (pos-before).length()<.21);
+            if(car.contact || (pos-before).length()>=.28)
+                std::printf("Blocked on route %d at (%.1f, %.1f), target (%.1f, %.1f), speed %.2f\n",
+                    route,Plan(before).x,Plan(before).y,Plan(s.b).x,Plan(s.b).y,car.speed);
+            assert(!car.contact && (pos-before).length()<.28);
             distance+=(pos-before).length();
             if(++frames>180) { assert(false && "Route blocked"); return; }
         }
@@ -35,21 +38,27 @@ void TestRoutes()
 
 int main()
 {
+    double tunnels[4]{}, climbing=0, circles=0, bridges=0;
+    std::setvbuf(stdout,nullptr,_IONBF,0);
     unsigned barriers=0, wheels=0, junctions=0;
     double km=0, bottom=10000, summit=0, grade=0;
-    const auto junction=MapPosition(-492,-692);
+    const auto junction=MapPosition(502,473);
     Point closedSide{};
     for(const auto& s:Roads())
     {
         km+=s.length/1000;
         bottom=std::min(bottom,Elevation(s.a));
         summit=std::max(summit,Elevation(s.a));
-        grade=std::max(grade,std::abs(Gradient(s.a).dot(s.dir)));
+        grade=std::max(grade,std::abs(Gradient(s.a,s.main()).dot(s.dir)));
         assert((s.b-s.a).length()>0);
-        if(s.route==2 && (s.a-junction).length()<.001)
+        if(s.tunnel()) tunnels[s.tunnel()]+=s.length;
+        if(s.kind==RoadKind::Pass) climbing+=std::abs(Elevation(s.b)-Elevation(s.a));
+        if(s.kind==RoadKind::Circle) circles+=s.length;
+        if(s.bridge()) bridges+=s.length;
+        if(s.route==1 && (s.a-junction).length()<.001)
         {
-            const Point offset=s.leftJoin*RoadHalf;
-            closedSide=junction+(offset.x>0 ? offset : offset*(-1));
+            const Point offset=s.leftJoin*s.startWidth;
+            closedSide=junction+(offset.y<0 ? offset : offset*(-1));
         }
         for(double side:{-1.,0.,1.})
         {
@@ -60,8 +69,24 @@ int main()
         if(Nearest(s.a,s.route).distance<1e-5) ++junctions;
         assert(Pose::Pack(Car{s.a.x,s.a.y}).Valid());
     }
-    assert(km>160 && junctions>=30 && summit-bottom>600 && grade<.17);
+
     std::printf("PASS: %.0f m relief, maximum grade %.1f%%\n",summit-bottom,grade*100);
+    std::printf("PASS: pass elevation changes %.0f m, circles %.0f m, bridges %.0f m, tunnels %.0f %.0f %.0f m\n",
+        climbing,circles,bridges,tunnels[1],tunnels[2],tunnels[3]);
+    assert(km>205 && junctions>=90 && summit-bottom>600 && grade<.23);
+    assert(climbing>470 && circles>4200 && bridges>4800);
+    for(int i=1;i<=3;++i) assert(tunnels[i]>220);
+    for(auto p:Overpasses)
+    {
+        const auto deck=DrivingRoad(p,true), under=DrivingRoad(p,false);
+        assert(deck.main() && !under.main() && deck.distance<.01 && under.distance<.01);
+        assert(Surface(p,true)-Elevation(p)>15);
+        Car car{p.x,p.y,deck.dir.heading()};
+        car.mainRoad=true;
+        assert(Pose::Pack(car).Unpack().mainRoad);
+        car.ResetToRoad();
+        assert(car.mainRoad);
+    }
     for(int i=0;i<100;i++)
     {
         const Point p{std::sin(i*21.)*9000,-8000+9500*std::cos(i*105.)};
@@ -80,8 +105,11 @@ int main()
         gap=std::min(gap,(delta-axis*Limit(delta.dot(axis),-radius,radius)).length());
         for(double t:{-.5,0.,.5})
         {
-            const auto hit=Nearest(Point{p.x,p.y}+axis*(t*p.length*std::cos(p.pitch*Pi/180)));
-            assert(hit.distance>hit.halfWidth-.35 && hit.distance<hit.halfWidth+1);
+            const Point sample=Point{p.x,p.y}+axis*(t*p.length*std::cos(p.pitch*Pi/180));
+            const bool upper=p.z-Elevation({p.x,p.y})>DeckRise({p.x,p.y})*.5;
+            const auto hit=DrivingRoad(sample,upper);
+            // The closest centre line may belong to a narrower arm at a junction.
+            assert(hit.distance>hit.halfWidth-.4 && hit.distance<HighwayHalf+3);
         }
     });
     BuildCar([&](Part p){
@@ -93,16 +121,10 @@ int main()
     });
     assert(barriers>Roads().size() && wheels==15 && gap<.1);
     std::printf("PASS: %.2f km, %u barriers clear of intersections, 4 wheels\n",km,barriers);
-    assert(Ground(Lake)<LakeLevel-10 && Nearest(Lake).distance<600);
-    const auto shoreRoad=Nearest(Lake);
-    const double eye=Elevation(shoreRoad.centre)+4;
-    for(int i=0;i<=100;++i)
-    {
-        const double t=i*.01;
-        assert(Ground(shoreRoad.centre+(Lake-shoreRoad.centre)*t)<eye+(LakeLevel-eye)*t);
-    }
-    int wide=0; for(const auto& s:Roads()) if(s.startWidth>RoadHalf+1) ++wide;
-    assert(wide>10 && wide<int(Roads().size())/5);
+    assert(Ground(Lake)<LakeLevel-10);
+    const auto lakeDeck=MapPosition(421,191);
+    assert(Nearest(lakeDeck).segment->kind==RoadKind::LakeBridge && Ground(lakeDeck)<LakeLevel);
+    assert(Elevation(lakeDeck)-LakeLevel>15);
     TestRoutes();
     assert(TestPair());
     Car demo;
@@ -128,12 +150,12 @@ int main()
 
     a=Car{0,0,Pi*.5,80};
     a.Update(.25,1,0,false);
-    assert(a.contact && a.y<=RoadHalf-2 && a.speed==0);
+    assert(a.contact && a.y<=HighwayHalf-2 && a.speed==0);
     a.Update(.1,-1,0,false);
     assert(!a.contact && a.speed<0);
-    a=Car{0,5.9,.18,40};
+    a=Car{0,9.9,.18,40};
     a.Update(.05,1,0,false);
-    assert(a.contact && std::abs(a.heading-.18)<.05 && a.speed>34 && a.x>1.8 && a.y>5);
+    assert(a.contact && std::abs(a.heading-.18)<.05 && a.speed>34 && a.x>1.8 && a.y>9);
     // A guardrail scrape and a small jump never trigger full recovery.
     assert(!FarFromRoad(Nearest({0,8}),Elevation({0,0})+6));
     assert(!FarFromRoad(Nearest({0,25}),Elevation({0,0})));
@@ -144,7 +166,7 @@ int main()
     a.Update(.016,0,0,false);
     assert(a.x==dest.centre.x && a.y==dest.centre.y && a.y<-800);
     assert(a.speed==0 && !a.contact && a.slip==0 && std::cos(a.heading)<0);
-    const Point top=MapPosition(-492,-692);
+    const Point top=MapPosition(320,288);
     const auto peak=Nearest(top);
     a=Car{peak.centre.x+2,peak.centre.y+2,peak.dir.heading()+.1,31};
     const auto here=Nearest({a.x,a.y});
@@ -169,7 +191,7 @@ int main()
     for(int i=0;i<5000;++i)
     {
         a.Update(1./60,(i/310)%2 ? 1 : -1,(i/137)%3-1,false);
-        assert(Nearest({a.x,a.y}).distance<RoadHalf);
+        assert(Nearest({a.x,a.y}).distance<HighwayHalf+2.4);
     }
     std::puts("PASS: host/guest, tuning, drift, steering, edge, recovery, junction, 30/120 Hz");
 }

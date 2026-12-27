@@ -25,9 +25,58 @@ struct FIslandSection
     }
 };
 
-FVector RoadVertex(RivWay::Point P,double Offset=0)
+FVector RoadVertex(RivWay::Point P,double Offset=0,bool Main=false)
 {
-    return {P.x,P.y,RivWay::Elevation(P)+Offset};
+    return {P.x,P.y,RivWay::Surface(P,Main)+Offset};
+}
+
+// Build the lining, stone end faces and mantle from identical portal sections.
+// Offsets follow the road joins, keeping the bore continuous through bends.
+void TunnelSegment(TMap<uint32,FIslandSection>& Sections,const RivWay::Segment& S,
+                   bool First,bool Last,int Index)
+{
+    using namespace RivWay;
+    const int Slices=12;
+    FVector A[Slices+1],B[Slices+1],RockA[Slices+1],RockB[Slices+1];
+    auto Profile=[](Point P,Point Join,double Width,int I,FVector& Inner,FVector& Outer)
+    {
+        const double T=Pi*I/Slices;
+        const double Across=std::cos(T);
+        const double Arch=std::sin(T);
+        const Point Wall=P+Join*(Across*(Width+1.4));
+        const Point Cap=P+Join*(Across*65);
+        const double Z=I==0 || I==Slices ? -3 : 3.9+5.6*Arch;
+        Inner=RoadVertex(Wall,Z);
+        const double Noise=std::sin(Cap.x/26+Cap.y/35)*3+std::cos(Cap.y/48)*4;
+        Outer=RoadVertex(Cap,Arch*(39+Noise)-9);
+    };
+    for(int I=0;I<=Slices;++I)
+    {
+        Profile(S.a,S.leftJoin,S.startWidth,I,A[I],RockA[I]);
+        Profile(S.b,S.rightJoin,S.endWidth,I,B[I],RockB[I]);
+    }
+    auto Panel=[&](FVector P,FVector Q,FVector R,FVector T,uint32 Color)
+    {
+        auto& Mesh=Sections.FindOrAdd(Color);
+        Mesh.Strip(P,Q,R,T);
+        Mesh.Strip(T,R,Q,P);
+    };
+    for(int I=0;I<Slices;++I)
+    {
+        const bool Foot=I==0 || I==Slices-1;
+        const uint32 Lining=Index%4==0 ? 0x464d52 : (Foot ? 0x878684 : 0x333a42);
+        Panel(A[I],B[I],B[I+1],A[I+1],Lining);
+        Panel(RockA[I],RockA[I+1],RockB[I+1],RockB[I],Foot ? 0x616350 : 0x4b683d);
+        auto Mouth=[&](FVector* Wall,FVector* Rock)
+        {
+            const FVector L=FMath::Lerp(Wall[I],Rock[I],.075);
+            const FVector R=FMath::Lerp(Wall[I+1],Rock[I+1],.075);
+            Panel(Wall[I],Wall[I+1],R,L,0xb4b0a6);
+            Panel(L,R,Rock[I+1],Rock[I],I%3==0 ? 0x726b5e : 0x615c51);
+        };
+        if(First) Mouth(A,RockA);
+        if(Last) Mouth(B,RockB);
+    }
 }
 }
 
@@ -73,26 +122,46 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     auto& Road=Sections.FindOrAdd(0x414950);
     for(const auto& S:Roads())
     {
-        Road.Strip(RoadVertex(S.a-S.leftJoin*S.startWidth),RoadVertex(S.a+S.leftJoin*S.startWidth),
-                   RoadVertex(S.b+S.rightJoin*S.endWidth),RoadVertex(S.b-S.rightJoin*S.endWidth));
+        Road.Strip(RoadVertex(S.a-S.leftJoin*S.startWidth,0,S.main()),RoadVertex(S.a+S.leftJoin*S.startWidth,0,S.main()),
+                   RoadVertex(S.b+S.rightJoin*S.endWidth,0,S.main()),RoadVertex(S.b-S.rightJoin*S.endWidth,0,S.main()));
     }
     Flush(true);
-    for(const auto& S:Roads())
+    const auto& Routes=Roads();
+    for(int I=0;I<int(Routes.size());++I)
     {
+        const auto& S=Routes[I];
+        if(S.tunnel())
+        {
+            TunnelSegment(Sections,S,I==0 || Routes[I-1].tunnel()!=S.tunnel(),
+                I+1==int(Routes.size()) || Routes[I+1].tunnel()!=S.tunnel(),I);
+        }
+        if(S.bridge())
+        {
+            const auto A=RoadVertex(S.a-S.leftJoin*S.startWidth,-.015,S.main());
+            const auto B=RoadVertex(S.a+S.leftJoin*S.startWidth,-.015,S.main());
+            const auto C=RoadVertex(S.b+S.rightJoin*S.endWidth,-.015,S.main());
+            const auto D=RoadVertex(S.b-S.rightJoin*S.endWidth,-.015,S.main());
+            const FVector Drop(0,0,1.45);
+            auto& Deck=Sections.FindOrAdd(0x98988e);
+            Deck.Strip(D,D-Drop,A-Drop,A);
+            Deck.Strip(B,B-Drop,C-Drop,C);
+            Deck.Strip(D-Drop,C-Drop,B-Drop,A-Drop);
+            continue;
+        }
         for(int Side:{-1,1})
         {
             const Point A=S.a+S.leftJoin*(S.startWidth*Side),B=S.b+S.rightJoin*(S.endWidth*Side);
             const Point C=S.b+S.rightJoin*((S.endWidth+3.5)*Side),D=S.a+S.leftJoin*((S.startWidth+3.5)*Side);
-            const FVector V0=RoadVertex(A,-.045),V1=RoadVertex(B,-.045);
-            const FVector V2=RoadVertex(C,-.55),V3=RoadVertex(D,-.55);
+            const FVector V0=RoadVertex(A,-.045,S.main()),V1=RoadVertex(B,-.045,S.main());
+            const FVector V2=RoadVertex(C,-.55,S.main()),V3=RoadVertex(D,-.55,S.main());
             const bool Coast=S.route==0 && Side>0;
-            const double Drop=Coast ? 850. : 4.;
+            const double Drop=Coast ? 850. : 7.;
             auto& Verge=Sections.FindOrAdd(Coast ? 0x776e60 : 0x7b7955);
             if(Side>0) Verge.Strip(V0,V3,V2,V1);
             else Verge.Strip(V1,V2,V3,V0);
             // Retaining slope hides the gap between the fine road and the coarser ground.
-            FVector LowerA=RoadVertex(S.a+S.leftJoin*(17.*Side),-Drop);
-            FVector LowerB=RoadVertex(S.b+S.rightJoin*(17.*Side),-Drop);
+            FVector LowerA=RoadVertex(S.a+S.leftJoin*(23.*Side),-Drop);
+            FVector LowerB=RoadVertex(S.b+S.rightJoin*(23.*Side),-Drop);
             if(Side>0) Verge.Strip(V3,LowerA,LowerB,V2);
             else Verge.Strip(V2,LowerB,LowerA,V3);
         }
@@ -104,7 +173,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     constexpr int N=64;
     TArray<FVector> Points;
     Points.SetNumUninitialized((N+1)*(N+1));
-    for(int TY=-9;TY<=0;TY++)
+    for(int TY=-5;TY<=1;TY++)
     for(int TX=-5;TX<=4;TX++)
     {
         for(int J=0;J<=N;J++)
@@ -120,6 +189,11 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             const FVector Normal=((C-A)^(B-A)).GetSafeNormal();
             const auto Color=TerrainColor({Centre.X,Centre.Y},Centre.Z,Normal.Size2D());
             Sections.FindOrAdd(Color).Triangle(A,B,C);
+            if(RiverDistance({Centre.X,Centre.Y})<138)
+            {
+                auto Water=[](FVector V) { return RoadVertex({V.X,V.Y},-14); };
+                Sections.FindOrAdd(0x1c91a4).Triangle(Water(A),Water(B),Water(C));
+            }
         };
         for(int J=0;J<N;J++)
         for(int I=0;I<N;I++)
