@@ -426,12 +426,25 @@ void APadCar::Tick(float DeltaSeconds)
         if(TestFrame==15) KeyEvent(EKeys::Right,IE_Released);
         if(TestFrame==23) KeyEvent(EKeys::BackSpace,IE_Pressed);
         if(TestFrame==24) KeyEvent(EKeys::BackSpace,IE_Released);
-        if(TestFrame==154 || TestFrame==161) KeyEvent(EKeys::F4,IE_Pressed);
-        if(TestFrame==155 || TestFrame==162) KeyEvent(EKeys::F4,IE_Released);
+        if(TestFrame==150) KeyEvent(EKeys::SpaceBar,IE_Released);
+        if(TestFrame==154 || TestFrame==167) KeyEvent(EKeys::F4,IE_Pressed);
+        if(TestFrame==155 || TestFrame==168) KeyEvent(EKeys::F4,IE_Released);
         if(TestFrame==156) KeyEvent(EKeys::MouseScrollUp,IE_Pressed);
         if(TestFrame==157) KeyEvent(EKeys::MouseScrollUp,IE_Released);
         if(TestFrame==158) KeyEvent(EKeys::W,IE_Pressed);
-        if(TestFrame==160) KeyEvent(EKeys::W,IE_Released);
+        if(TestFrame==160) KeyEvent(EKeys::SpaceBar,IE_Pressed);
+        if(TestFrame==162)
+        {
+            KeyEvent(EKeys::W,IE_Released);
+            KeyEvent(EKeys::SpaceBar,IE_Released);
+            KeyEvent(EKeys::LeftShift,IE_Pressed);
+        }
+        if(TestFrame==164)
+        {
+            KeyEvent(EKeys::LeftShift,IE_Released);
+            KeyEvent(EKeys::RightShift,IE_Pressed);
+        }
+        if(TestFrame==166) KeyEvent(EKeys::RightShift,IE_Released);
     }
     if(bCapture && (TestFrame==7 || TestFrame==8) && FParse::Param(FCommandLine::Get(),TEXT("RivWayAerial")))
         KeyEvent(EKeys::F4,TestFrame==7 ? IE_Pressed : IE_Released);
@@ -531,8 +544,19 @@ void APadCar::Tick(float DeltaSeconds)
                 FVector::Dist(FlightStart,PC->GetViewTarget()->GetActorLocation())>0.1;
             bDriveChecked=bDriveChecked && FlightOK;
             UE_LOG(LogTemp,Display,TEXT("RivWay F4=%d wheel=%.1f"),int(FlightOK),Hud ? Hud->FlightSpeed : 0.f);
+            FlightStart=PC->GetViewTarget()->GetActorLocation();
         }
-        if(TestFrame==163)
+        if(TestFrame==162 || TestFrame==164 || TestFrame==166)
+        {
+            const FVector Position=PC->GetViewTarget()->GetActorLocation();
+            const FVector Delta=Position-FlightStart;
+            const bool Moved=TestFrame==162 ? Delta.Z>0 && Delta.Size2D()>0 : Delta.Z<0;
+            bDriveChecked=bDriveChecked && Flying && Moved;
+            UE_LOG(LogTemp,Display,TEXT("RivWay flight %s dz=%.2f cm"),
+                TestFrame==162 ? TEXT("W+Space") : TestFrame==164 ? TEXT("LeftShift") : TEXT("RightShift"),Delta.Z);
+            FlightStart=Position;
+        }
+        if(TestFrame==169)
         {
             bDriveChecked=bDriveChecked && !Flying && PC->GetViewTarget()==this;
             UE_LOG(LogTemp,Display,TEXT("RivWay engine test %s x=%.2f y=%.2f"),

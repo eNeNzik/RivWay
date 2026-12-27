@@ -50,9 +50,15 @@ void APadHud::UpdateFlight(float Dt)
     auto Axis=[this](FKey Positive,FKey Negative) {
         return int(PlayerOwner->IsInputKeyDown(Positive))-int(PlayerOwner->IsInputKeyDown(Negative));
     };
-    const FVector Move=R.Vector()*Axis(EKeys::W,EKeys::S)
-        +FRotator(0,R.Yaw,0).RotateVector(FVector::RightVector)*Axis(EKeys::D,EKeys::A)
-        +FVector::UpVector*Axis(EKeys::E,EKeys::Q);
+    const bool Up=PlayerOwner->IsInputKeyDown(EKeys::SpaceBar) || PlayerOwner->IsInputKeyDown(EKeys::E);
+    const bool Down=PlayerOwner->IsInputKeyDown(EKeys::LeftShift) ||
+        PlayerOwner->IsInputKeyDown(EKeys::RightShift) || PlayerOwner->IsInputKeyDown(EKeys::Q);
+    // Give explicit altitude input priority over camera pitch when flying forward.
+    const FRotator Level(0,R.Yaw,0);
+    const FVector Forward=(Up || Down) ? Level.Vector() : R.Vector();
+    const FVector Move=Forward*Axis(EKeys::W,EKeys::S)
+        +Level.RotateVector(FVector::RightVector)*Axis(EKeys::D,EKeys::A)
+        +FVector::UpVector*(int(Up)-int(Down));
     FlightCamera->SetActorLocationAndRotation(FlightCamera->GetActorLocation()+
         Move.GetSafeNormal()*(100*FlightSpeed*Dt),R);
 #endif
@@ -99,7 +105,7 @@ void APadHud::DrawPanel()
         DrawText(FString::Printf(TEXT("F4   /   FREE CAMERA     %.1f m/s     ALT  %.0f m"),
             FlightSpeed,FlightCamera->GetActorLocation().Z*.01-RivWay::SeaLevel),
             Lime,40,Canvas->SizeY-76,GEngine->GetMediumFont(),1.15f);
-        DrawText(TEXT("WASD   Move     Q / E   Down / Up     Wheel   Speed     M   Map     F4   Return"),
+        DrawText(TEXT("WASD  Move    Space  Up    Shift  Down    Wheel  Speed    M  Map    F4  Return"),
             White,40,Canvas->SizeY-51,GEngine->GetSmallFont(),1.f);
         return;
     }
