@@ -10,23 +10,28 @@ struct Input
     int gas=0, turn=0;
     bool brake=false, reset=false;
     Tuning tune{};
+    bool nitro=false, first=false, second=false;
 };
 struct Pose
 {
-    float x,y,heading,speed,steer,angle;
+    float x,y,heading,speed,steer,angle,slip,yaw;
     uint32_t edge;
     static Pose Pack(const Car& c)
     {
-        return {float(c.x),float(c.y),float(c.heading),float(c.speed),float(c.steer),float(c.wheelAngle),unsigned(c.contact) | (unsigned(c.mainRoad)<<1)};
+        return {float(c.x),float(c.y),float(c.heading),float(c.speed),float(c.steer),float(c.wheelAngle),
+            float(c.slip),float(c.yawRate),unsigned(c.contact) | (unsigned(c.mainRoad)<<1)};
     }
     bool Valid() const
     {
         return std::abs(x)<=9000 && std::abs(y)<=17000 && Nearest({x,y}).distance<=RecoveryDistance && std::abs(heading)<=3.15f &&
-            speed>=-17 && speed<=89 && std::abs(steer)<=1.f && std::abs(angle)<=3.15f && edge<=3;
+            speed>=-17 && speed<=145 && std::abs(steer)<=1.f && std::abs(angle)<=3.15f &&
+            std::abs(slip)<=3.15f && std::abs(yaw)<30 && edge<=3;
     }
     Car Unpack() const
     {
         Car car{x,y,heading,speed,steer,angle,(edge&1)!=0};
+        car.slip=slip;
+        car.yawRate=yaw;
         car.mainRoad=(edge&2)!=0;
         return car;
     }
@@ -40,10 +45,10 @@ struct Packet
     Pose host, guest;
     uint32_t reserved;
 };
-static_assert(sizeof(Packet)==96);
+static_assert(sizeof(Packet)==112);
 struct Pair
 {
-    static constexpr uint32_t version=0x44313005;
+    static constexpr uint32_t version=0x52570006;
     uint64_t lobby;
     bool host;
     Car other, localTarget, otherTarget;
@@ -86,6 +91,7 @@ struct Pair
         c.heading=std::remainder(c.heading+a*std::remainder(goal.heading-c.heading,2*Pi),2*Pi);
         c.wheelAngle+=a*std::remainder(goal.wheelAngle-c.wheelAngle,2*Pi);
         c.speed=goal.speed; c.steer=goal.steer; c.contact=goal.contact; c.mainRoad=goal.mainRoad;
+        c.slip=goal.slip; c.yawRate=goal.yawRate;
     }
     void Step(Car& local,Input keys,double dt)
     {

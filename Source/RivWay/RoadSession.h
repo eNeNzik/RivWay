@@ -99,6 +99,7 @@ struct Trap
 class RoadSession
 {
     friend struct SaveBlob;
+    friend struct Convoy;
     unsigned seed=19551;
     unsigned Random() { seed=seed*1664525u+1013904223u; return seed>>8; }
     double unit() { return double(Random()%10000)/10000.; }

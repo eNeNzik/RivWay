@@ -200,6 +200,28 @@ void Dash::Markers()
         Out=(ScreenPoint-Vec(L,T))/K;
         return Out.X>=-120 && Out.X<=1400 && Out.Y>-200 && Out.Y<760;
     };
+    if(Player.Lobby)
+    {
+        if(const auto* Friend=Player.Lobby->Other())
+        {
+            const Point At{Friend->x,Friend->y};
+            Vec Spot;
+            const double Range=(At-Here).length();
+            if(Range<260 && Project(At,Friend->mainRoad,2.65,Spot))
+            {
+                Rect(Spot.X-90,Spot.Y-27,180,22,Glass);
+                Text(Player.Lobby->FriendName(),Spot.X,Spot.Y-16,16,Mint,.5,166);
+                Tri(Spot+Vec(-6,-3),Spot+Vec(6,-3),Spot+Vec(0,4),Mint);
+            }
+            Text(Player.Lobby->FriendName()+TEXT("   /   ")+Distance(Range),75,96,17,Mint,0,264);
+        }
+        if(Player.Lobby->Waiting() || (G.Solo && S.phase==RivWay::Phase::Results))
+        {
+            Rect(430,161,420,37,Glass);
+            Text(Player.Lobby->Other() ? TEXT("Чекаємо на господаря   /   L   соло") :
+                TEXT("Приєднання…   /   L   вийти"),640,180,18,White,.5);
+        }
+    }
     for(int I=RivWay::CivilCount;I<RivWay::BotCount;++I)
     {
         const auto& B=S.bots[I];

@@ -10,6 +10,7 @@ class UCanvas;
 class UTexture2D;
 class FFleetView;
 class FProgressStore;
+struct FSoloDrive;
 
 // The workshop is a camera on the same level. Opening a menu never travels
 // or destroys a car, so an interrupted drive can be resumed in place.
@@ -25,6 +26,10 @@ struct FRivGame
     RivWay::RoadSession Run;
     TSharedPtr<FFleetView> Visuals;
     TSharedPtr<FProgressStore> Storage;
+    TSharedPtr<FSoloDrive> Solo;
+    FString LobbyStatus;
+    double LobbyTestStart=0;
+    bool bLobbyCheck=false,bInvite=false,bLeave=false;
     ERivPage Page=ERivPage::Garage, ReturnTo=ERivPage::Garage;
     ERivAsk Ask=ERivAsk::Nothing;
     int Row=0, Home=0, Choice=0, Slot=0, Destination=0, Path=0, PauseRow=0;
@@ -62,6 +67,10 @@ struct FRivGame
     void Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt);
     void Showcase(APadCar& Car);
     void CheckGame(APadCar& Car);
+    void Visit(APadCar& Car);
+    void Restore(APadCar& Car);
+    void Network(APadCar& Car,APlayerController* PC);
+    void CoDrive(APadCar& Car,APlayerController* PC,float Dt);
     void ReadInput(APadCar& Car,APlayerController* PC,float Dt);
     void Save(APadCar& Car);
     void Notify(FString Text,double Seconds=2.5) { Note=MoveTemp(Text); NoteLife=Seconds; }

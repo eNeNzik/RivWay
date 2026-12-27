@@ -2,6 +2,7 @@
 #include "FleetView.h"
 #include "DriveLobby.h"
 #include "ProgressStore.h"
+#include "ScenarioBot.h"
 #include "PadGameMode.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -22,11 +23,20 @@ constexpr int Styles[]={RivWay::PaintCount,6,4,1};
 const FKey Digits[]={EKeys::Zero,EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,
                       EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
 }
+struct FSoloDrive
+{
+    RivWay::RoadSession Run;
+    RivWay::Car Pose;
+    ERivPage Page=PageId::Garage,Back=PageId::Garage;
+    bool Resume=false,High=false,FromRoad=false;
+    int Destination=0;
+};
 void FRivGame::Open(APadCar& Car,bool Capture)
 {
     bCapture=Capture;
     bDemo=FParse::Param(FCommandLine::Get(),TEXT("RivWayShowcase"));
     bCheck=FParse::Param(FCommandLine::Get(),TEXT("RivWayGameTest"));
+    bLobbyCheck=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
     Run.Begin(0,Car.State);
     Run.profile.Driver().contract=1;
     Run.profile.careers[1].contract=13;
@@ -45,12 +55,78 @@ void FRivGame::Open(APadCar& Car,bool Capture)
 }
 void FRivGame::Close(APadCar& Car)
 {
+    if(Solo) Restore(Car);
     if(Storage) Storage->Save(*this,Car,true);
     if(Visuals) Visuals->Destroy();
 }
 void FRivGame::Save(APadCar& Car)
 {
-    if(Storage) Storage->Save(*this,Car);
+    if(Storage && !Solo) Storage->Save(*this,Car);
+}
+void FRivGame::Visit(APadCar& Car)
+{
+    if(Solo) return;
+    if(bTestDrive) Workshop(Car);
+    Save(Car);
+    Solo=MakeShared<FSoloDrive>();
+    Solo->Run=Run; Solo->Pose=Car.State; Solo->High=Car.bHighView;
+    Solo->Page=Page; Solo->Back=ReturnTo; Solo->Resume=bResume;
+    Solo->Destination=Destination; Solo->FromRoad=bMapFromRoad;
+    Run=RivWay::RoadSession();
+    Run.profile=Solo->Run.profile;
+    Run.Begin(0,Car.State);
+    bResume=false;
+    bMapFromRoad=false;
+    Navigate(PageId::Road);
+    Notify(TEXT("Їдемо разом   /   L   повернутися до свого заїзду"),5);
+}
+void FRivGame::Restore(APadCar& Car)
+{
+    if(!Solo) return;
+    Run=MoveTemp(Solo->Run);
+    Car.State=Solo->Pose; Car.bHighView=Solo->High;
+    ReturnTo=Solo->Back; bResume=Solo->Resume; bMapFromRoad=Solo->FromRoad;
+    const auto Where=Solo->Page;
+    Navigate(Where==PageId::Road ? PageId::Pause : Where);
+    SelectDestination(Solo->Destination);
+    Solo.Reset();
+    bLookBack=false;
+    Notify(TEXT("Ваш заїзд відновлено"),4);
+    Car.SyncPose();
+}
+void FRivGame::Network(APadCar& Car,APlayerController* PC)
+{
+    if(Page==PageId::Conflict) return;
+    const bool Invite=bInvite || (!bPlate && PC->WasInputKeyJustPressed(EKeys::I));
+    const bool Leave=bLeave || (!bPlate && PC->WasInputKeyJustPressed(EKeys::L));
+    bInvite=bLeave=false;
+    if(Car.Lobby) Car.Lobby->Control(Invite,Leave);
+    const FString Next=Car.Lobby ? Car.Lobby->Status() : TEXT("Steam поза мережею");
+    if(Invite || Leave || (!LobbyStatus.IsEmpty() && LobbyStatus!=Next && Page!=PageId::Friends))
+        Notify(Next,3.5);
+    LobbyStatus=Next;
+    if(Car.Lobby && Car.Lobby->Visiting()) Visit(Car);
+    else if(Solo) Restore(Car);
+}
+void FRivGame::CoDrive(APadCar& Car,APlayerController* PC,float Dt)
+{
+    if(!Car.Lobby) return;
+    RivWay::Input Keys;
+    if(Solo && OnRoad())
+    {
+        auto Held=[PC](FKey Key){ return PC->IsInputKeyDown(Key); };
+        auto Press=[PC](FKey Key){ return PC->WasInputKeyJustPressed(Key); };
+        if(Press(EKeys::C)) Car.bHighView=!Car.bHighView;
+        bLookBack=Held(EKeys::B);
+        Keys.gas=int(Held(EKeys::W)||Held(EKeys::Up))-int(Held(EKeys::S)||Held(EKeys::Down));
+        Keys.turn=int(Held(EKeys::D)||Held(EKeys::Right))-int(Held(EKeys::A)||Held(EKeys::Left));
+        Keys.brake=Held(EKeys::SpaceBar);
+        Keys.nitro=Held(EKeys::LeftShift)||Held(EKeys::RightShift);
+        Keys.first=Press(EKeys::Q); Keys.second=Press(EKeys::X); Keys.reset=Press(EKeys::R);
+    }
+    else Keys.brake=true;
+    Car.Lobby->Play(Run,Car.State,Keys,Dt,!OnRoad());
+    if(Solo && !Car.Lobby->Visiting()) Restore(Car);
 }
 bool FRivGame::InGarage() const
 {
@@ -412,6 +488,20 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
         if(Accept && Storage) Storage->Resolve(*this,Car,Choice);
         return;
     }
+    if(Page==PageId::Friends && Click && (Cursor==0 || Cursor==1))
+    {
+        bInvite=Cursor==0; bLeave=Cursor==1; return;
+    }
+    if(Solo)
+    {
+        if(Exit || Accept || Press(EKeys::M) || Press(EKeys::F1))
+        {
+            if(!OnRoad()) Navigate(PageId::Road);
+            else if(Press(EKeys::M)) OpenMap(true);
+            else if(!Accept) { ReturnTo=PageId::Road; Navigate(Press(EKeys::F1) ? PageId::Help : PageId::Friends); }
+        }
+        return;
+    }
     if(Exit) { Back(Car); return; }
     if(bPlate)
     {
@@ -554,13 +644,17 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     Slide*=std::exp(-18*Dt);
     NoteLife-=Dt;
     bool Debug=false;
-    if(Hud && OnRoad() && (Hud->Flying() || Hud->bTuning || Hud->bMap ||
+    if(!Solo && Hud && OnRoad() && (Hud->Flying() || Hud->bTuning || Hud->bMap ||
         PC->WasInputKeyJustPressed(EKeys::F4) || PC->WasInputKeyJustPressed(EKeys::F5)))
     {
         if(!Hud->bTuning) Hud->Tune=Run.profile.Specs().tune;
         Hud->HandlePanel(Dt,false);
         Debug=true;
-        if(Hud->Flying() || Hud->bMap) return;
+        if(Hud->Flying() || Hud->bMap)
+        {
+            if(Car.Lobby && Car.Lobby->Hosting()) Car.Lobby->Play(Run,Car.State,{},Dt,true);
+            return;
+        }
     }
     if(Hud && !OnRoad()) Hud->bTuning=false;
     const bool OnScreen=!OnRoad() && !bDemo && !bCheck && !bCapture;
@@ -580,12 +674,15 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     if(OnScreen && PC->GetMousePosition(X,Y))
         Mouse=FVector2D((X-UiLeft)/UiScale,(Y-UiTop)/UiScale);
     else Mouse=FVector2D(-1,-1);
+    const bool Live=!bCheck && !bDemo && !bCapture;
+    if(Live) Network(Car,PC);
     const bool WasOnRoad=OnRoad();
     if(bCheck) CheckGame(Car);
     else if(bDemo) Showcase(Car);
     else if(!bCapture && !Debug) ReadInput(Car,PC,Dt);
-    if(!bDemo && !bCheck && WasOnRoad && OnRoad()) Drive(Car,Hud,PC,Dt);
-    if(Storage) Storage->Tick(*this,Car,Dt);
+    if(Live && !Solo && WasOnRoad && OnRoad()) Drive(Car,Hud,PC,Dt);
+    if(Live && Car.Lobby && Car.Lobby->Active()) CoDrive(Car,PC,Dt);
+    if(Storage && !Solo) Storage->Tick(*this,Car,Dt);
     Car.SyncPose();
     Visuals->Update(Car,*this,Dt);
 }
@@ -737,6 +834,49 @@ void FRivGame::CheckGame(APadCar& Car)
         P.police=RivWay::Events[Id].Police();
         Launch(Car,Id);
         Check(Run.event==Id && OnRoad() && Run.health==P.Specs().armour,TEXT("start"));
+    }
+    else if(N==16+RivWay::EventCount)
+    {
+        RivWay::ScenarioBot Bot(2);
+        for(int Frame=0;Frame<4000 && !Bot.done && Bot.game.cleared<2;++Frame) Bot.Drive();
+        Run=Bot.game; Car.State=Bot.player;
+        Navigate(PageId::Road);
+        Check(Run.cleared>=2 && Run.phase==RivWay::Phase::Running && Car.State.speed>1,TEXT("mid-event"));
+        auto Compare=[&]()
+        {
+            RivWay::SaveBlob Data; Data.car=Car.State; Data.run=Run;
+            return Data.Encode();
+        };
+        const auto Before=Compare();
+        Visit(Car);
+        Run.profile.bank=12000;
+        Run.Begin(0,Car.State);
+        Restore(Car);
+        Check(!Solo && Page==PageId::Pause && Before==Compare(),TEXT("visit-and-return"));
+        Navigate(PageId::Road);
+        if(bLobbyCheck && Car.Lobby)
+        {
+            Solo=MakeShared<FSoloDrive>();
+            Solo->Pose=Car.State; Solo->Run=Run;
+            LobbyTestStart=FPlatformTime::Seconds();
+            Car.Lobby->Control(true,false,true);
+        }
+        else if(bLobbyCheck) Check(false,TEXT("Steam offline for lobby test"));
+    }
+    else if(bLobbyCheck && Solo)
+    {
+        if(Car.Lobby)
+        {
+            Car.Lobby->Control(false,false,true);
+            Car.Lobby->Play(Run,Car.State,{},1./60,true);
+            if(Car.Lobby->Active() && !Car.Lobby->Hosting() && FPlatformTime::Seconds()-LobbyTestStart<24) return;
+        }
+        Check(Car.Lobby && Car.Lobby->Hosting(),TEXT("private-lobby"));
+        if(Car.Lobby) Car.Lobby->Control(false,true,true);
+        RivWay::SaveBlob Before,After;
+        Before.run=Solo->Run; Before.car=Solo->Pose; After.run=Run; After.car=Car.State;
+        Check(Car.Lobby && !Car.Lobby->Active() && Before.Encode()==After.Encode(),TEXT("no-reset-on-lobby"));
+        Solo.Reset();
     }
     else
     {

@@ -2,6 +2,7 @@
 #include "RoadGame.h"
 #include "PadGameMode.h"
 #include "DriveLobby.h"
+#include "SharedRoad.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -392,10 +393,9 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
     const auto* Other=Player.Lobby ? Player.Lobby->Other() : nullptr;
     if(!Room && Other)
     {
-        RivWay::Setup Style;
-        Style.paint=3;
-        Peer.Apply(World,0,Style,false,false,false);
-        Peer.Pose(*Other,RoadTransform(*Other),Game.Clock,false);
+        const auto& Friend=Player.Lobby->Style();
+        Peer.Apply(World,Friend.model,Friend.Look(),Police,false,false);
+        Peer.Pose(*Other,RoadTransform(*Other),Game.Clock,Emergency,Player.Lobby->FriendBoost());
     }
     else Peer.Hide();
 }

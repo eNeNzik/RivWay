@@ -1,4 +1,5 @@
 #include "Dashboard.h"
+#include "DriveLobby.h"
 #include "CanvasItem.h"
 #include "Styling/CoreStyle.h"
 #include "Engine/Texture2D.h"
@@ -686,15 +687,23 @@ void Dash::Friends()
 {
     Fill(Fade(Ink,.58f));
     ChromeFrame(TEXT("ДРУЗІ   /   STEAM"));
-    Rect(112,158,538,339,Glass);
-    Box(112,158,538,339);
+    Rect(112,158,538,405,Glass);
+    Box(112,158,538,405);
     Text(G.Driver,140,194,26,White,0,477);
     Text(G.SteamId.IsEmpty() ? TEXT("Гра без підключення") : FString(TEXT("SteamID   "))+G.SteamId,140,231,18,Muted);
     Text(G.SyncText,140,269,18,Accent,0,471);
     Line(140,299,620,299,Chrome);
-    Button(TEXT("I"),TEXT("Запросити друга"),140,342);
-    Button(TEXT("L"),TEXT("Покинути лобі"),140,389);
-    Text(TEXT("Відкриття лобі зберігає поточний заїзд."),140,454,18,Muted);
+    Text(G.LobbyStatus,140,324,18,White,0,482);
+    Hot(0,130,359,484,42);
+    Hot(1,130,404,484,42);
+    if(G.Cursor==0 || G.Cursor==1) Rect(130,359+45*G.Cursor,484,42,Fade(Accent,.28f));
+    Button(TEXT("I"),TEXT("Запросити друга"),140,380);
+    Button(TEXT("L"),TEXT("Покинути лобі"),140,425);
+    if(Player.Lobby && Player.Lobby->Other())
+        Text(Player.Lobby->FriendName(),140,462,19,Mint,0,473);
+    Text(G.Solo ? TEXT("Після виходу відновиться ваш заїзд.") :
+        TEXT("Відкриття лобі зберігає поточний заїзд."),140,497,18,Muted);
+    Text(TEXT("Події й нагороди зараховуються господарю."),140,525,17,Muted,0,487);
     Button(TEXT("Esc"),TEXT("Назад"),119,640);
 }
 void Dash::Conflict()
