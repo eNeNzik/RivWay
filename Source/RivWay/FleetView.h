@@ -22,6 +22,7 @@ public:
     bool Ready() const;
 private:
     friend class FRivMesh;
+    void Sites(UWorld* World);
     void Studio(APadCar& Player,const FRivGame& Game,double Dt);
     void Introduction(APadCar& Player,const FRivGame& Game);
     FTransform Accident(APadCar& Player,const FRivGame& Game);
@@ -33,6 +34,7 @@ private:
     TArray<TSharedPtr<FRivMesh>> Models;
     ACameraActor* Camera=nullptr;
     AActor* Hangar=nullptr;
+    TArray<AActor*> Stops;
     AActor* Fragments=nullptr;
     TArray<class UStaticMeshComponent*> Debris;
     UMaterialInstanceDynamic* Walls=nullptr;

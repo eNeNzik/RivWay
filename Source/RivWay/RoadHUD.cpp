@@ -140,6 +140,10 @@ void Dash::Radar()
         Dot(Pos.X,Pos.Y,7,Ink);
         Badge(Symbol,Pos.X,Pos.Y,5.5,Tint);
     };
+    for(const auto& Site:RivWay::Roadside())
+        if(Site.OnLevel(Car))
+            Pin(Site.Centre(),Site.garage>=0 ? Exit : Service,
+                Site.garage>=0 ? White : S.ServiceWait()>0 ? Muted : Mint);
     if(!S.Mission().gates)
     {
         for(int I=0;I<RivWay::EventCount;++I)
@@ -148,7 +152,6 @@ void Dash::Radar()
             if((E.start-Centre).length()>700) continue;
             const auto L1=E.Line();
 
-            Pin(L1.Ahead(-150).Centre(),Service,Mint);
             if(E.Available(P.police) && E.kind!=RivWay::Event::Cruise) Pin(L1.Centre(),Flag,Accent);
         }
     }
@@ -157,7 +160,6 @@ void Dash::Radar()
         const int N=S.cleared+1;
         const double U=S.route.Gate(N);
 
-        if(N%(S.Mission().gates>30 ? 2 : 4)==0) Pin(S.route.At(U-90).Centre(),Service,Mint);
         Pin(S.route.At(U).Centre(),Flag,Mint);
     }
     for(const auto& B:S.bots)
@@ -265,6 +267,10 @@ void Dash::Markers()
             if(Dist<90) Text(Distance(Dist),A.X,A.Y+25,14,White,.5);
         }
     };
+    for(const auto& Stop:RivWay::Roadside())
+        if((Stop.Centre()-Here).length()<230 && Stop.OnLevel(Car))
+            IconAt(Stop.lane,Stop.garage<0 ? Service : Exit,
+                   Stop.garage<0 ? S.ServiceWait()>0 ? Muted : Mint : White);
     if(!S.Mission().gates)
     {
         for(int I=0;I<RivWay::EventCount;++I)
@@ -272,7 +278,7 @@ void Dash::Markers()
             const auto& E=RivWay::Events[I];
             if((E.start-Here).length()>540) continue;
             const auto Line1=E.Line();
-            IconAt(Line1.Ahead(-150),Service,Mint);
+
             if(E.Available(P.police) && E.kind!=RivWay::Event::Cruise) IconAt(Line1,Flag,Accent);
         }
         return;
@@ -282,35 +288,38 @@ void Dash::Markers()
     const double Dist=S.route.Gate(Next);
     const auto Gate=S.route.At(Dist);
 
-    if(Next%(S.Mission().gates>30 ? 2 : 4)==0) IconAt(S.route.At(Dist-90),Service,Mint);
     const bool Last=Next==S.Mission().gates;
     const double Gap=(Gate.Centre()-Here).length();
-    const Color Tone=Last ? Gold : Mint;
-    if(Gap<375)
+    // The waypoint and finish are the same narrow, white shaft. Anchor its
+    // base to the correct road deck, even on bridges or a steep slope.
+    Vec Base;
+    if(Gap<1050 && Project(Gate.Centre(),Gate.Road().main(),.10,Base))
     {
-        const auto Half=Gate.Road().startWidth-.65;
-        Vec A,B,Base;
-        if(Project(Gate.At(-Half),Gate.Road().main(),5.6,A) && Project(Gate.At(Half),Gate.Road().main(),5.6,B))
+        const double A=RivWay::Smooth((1050-Gap)/240)*RivWay::Smooth((Gap-8)/19);
+        const double Width=RivWay::Limit(230./FMath::Max(1.,Gap),1.75,5.);
+        const double Height=RivWay::Limit(10700./FMath::Max(1.,Gap),79.,224.);
+        const Vec Cap(Base.X,FMath::Max(184.,FMath::Min(Base.Y-62.,FMath::Max(281.,Base.Y-Height))));
+        const double Pulse=.77+.23*std::cos(G.Clock*5);
+        if(Base.Y>Cap.Y+5)
         {
-            Line(A,B,Fade(Tone,.6f),1.7);
-            for(int Sign:{-1,1})
+            for(int I=4;I>=0;--I)
+                Line(Base,Cap,Fade(White,float(A*(I==0 ? .77 : .076*Pulse))),Width*(1+I*.94));
+            Glow(Base.X,Base.Y,42,6,Fade(White,float(.4*A)));
+            Glow(Cap.X,Cap.Y,40,23,Fade(White,float(.72*Pulse*A)));
+            Glow(Cap.X,Cap.Y,142,4,Fade(Color(.46f,.8f,1.f),float(.62*A)));
+            Glow(Cap.X,Cap.Y,13,9,Fade(White,float(A)));
+            if(Last)
             {
-                const Vec Top=Sign<0 ? A : B;
-                if(Project(Gate.At(Half*Sign),Gate.Road().main(),0,Base))
-                {
-                    Line(Top,Base,Fade(Tone,.24f),13);
-                    Line(Top,Base,Tone,3);
-                    const Vec Mid=(Top+Base)*.5;
-                    for(int J:{-1,0,1})
-                    {
-                        const double Y=Mid.Y+J*13;
-                        Line(Mid.X,Y-6,Mid.X-6*Sign,Y,Tone,2.8);
-                        Line(Mid.X-6*Sign,Y,Mid.X,Y+6,Tone,2.8);
-                    }
-                }
+                Gradient(Cap.X-167,Cap.Y-61,167,58,Fade(Ink,0),Fade(Ink,float(.46*A)));
+                Gradient(Cap.X,Cap.Y-61,167,58,Fade(Ink,float(.46*A)),Fade(Ink,0));
+                Text(TEXT("ФІНІШ"),Cap.X,Cap.Y-32,34,Fade(White,float(A)),.5);
+                Badge(Flag,Cap.X-88,Cap.Y-32,16,Fade(White,float(A)));
             }
-            const Vec Mid=(A+B)*.5;
-            Text(Last ? TEXT("ФІНІШ") : Distance(Gap),Mid.X,Mid.Y-18,19,Tone,.5);
+            else
+            {
+                Text(Distance(Gap),Cap.X,Cap.Y-21,18,Fade(White,float(A)),.5);
+                Tri(Cap+Vec(-6,-11),Cap+Vec(6,-11),Cap+Vec(0,-5),Fade(White,float(A)));
+            }
         }
     }
     if(Gap>25 && S.progress>=Dist-1.5)
@@ -343,17 +352,24 @@ void Dash::Navigator()
             }
         }
     }
-    else if(S.phase==RivWay::Phase::Drive && !S.pursuit)
+    else if(S.phase==RivWay::Phase::Drive)
     {
         const int Id=S.NearbyEvent(Player.State,80);
-        if(Id>0 && !G.Solo)
+        const int Garage=RivWay::NearbyGarage(Player.State);
+        if(Garage>=0 && !G.Solo)
+        {
+            Rect(42,398,258,66,Glass);
+            Text(Events[Garage],58,417,17,White,0,226);
+            Button(TEXT("E"),P.police ? TEXT("У штаб") : TEXT("У гараж"),58,443);
+        }
+        else if(!S.pursuit && Id>0 && !G.Solo)
         {
             Rect(42,404,258,61,Glass);
             Text(Events[Id],58,422,17,White,0,228);
             Button(TEXT("E"),TEXT("Почати подію"),59,448);
         }
         else Text(TEXT("M    Карта подій"),158,451,17,White,.5);
-        if(!G.Solo && S.NearbyRival(Player.State,105)>=0)
+        if(!G.Solo && !S.pursuit && S.NearbyRival(Player.State,105)>=0)
             Button(TEXT("H"),P.police ? TEXT("Перехопити") : TEXT("Викликати на дуель"),565,505);
     }
     if(S.phase==RivWay::Phase::Running)

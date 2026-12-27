@@ -91,8 +91,23 @@ struct Lane
     }
 };
 
+// Horizontal segment test in metres. A single simulation step can enter
+// and leave the radius. Recovery teleports and the other bridge deck do not
+// count as passes, even when the two roads cross at the same point in plan.
+inline bool PassedPoint(Point before,const Car& c,const Lane& marker,double radius)
+{
+    const auto now=Point{c.x,c.y};
+    const auto motion=now-before;
+    const auto from=before-marker.Centre();
+    const double length2=motion.dot(motion);
+    if(length2<1.e-10 || length2>40*40) return false;
+    if(marker.Road().main()!=c.mainRoad && DeckRise(marker.Centre())>4) return false;
+    const auto closest=from+motion*Limit(-from.dot(motion)/length2,0,1);
+    return closest.dot(closest)<=radius*radius;
+}
 struct RaceRoute
 {
+    static constexpr double Radius=14;
     struct Span { double start; Lane lane; };
     std::vector<Span> spans;
     double length=0;
@@ -131,7 +146,7 @@ struct RaceRoute
     double Progress(const Car& c,int cleared) const
     {
         const Point p{c.x,c.y};
-        const double start=Gate(cleared),end=Gate(cleared+1);
+        const double start=std::max(0.,Gate(cleared)-Radius),end=Gate(cleared+1);
         double best=1e12,result=start;
         for(int i=Index(start);i<int(spans.size()) && spans[i].start<end;++i)
         {
@@ -150,13 +165,7 @@ struct RaceRoute
     }
     bool Crossed(Point before,const Car& c,int n) const
     {
-        const auto l=At(Gate(n));
-        const auto now=Point{c.x,c.y};
-        const auto a=before-l.Centre(),b=now-l.Centre();
-        if(l.Road().main()!=c.mainRoad && DeckRise(now)>4) return false;
-        const double u=a.dot(l.Dir()),v=b.dot(l.Dir());
-        if(u>0 || v<0 || v<=u || (now-before).length()>40) return false;
-        return (a+(now-before)*(-u/(v-u))).length()<=l.Road().startWidth+3;
+        return n>0 && n<=gates && !spans.empty() && PassedPoint(before,c,At(Gate(n)),Radius);
     }
 };
 }

@@ -55,7 +55,8 @@ void Course(int id)
     assert(!line.Crossed(goal.Centre()-goal.Dir()*80,car,e.gates));
     Car high;
     goal.Place(high,0);
-    assert(!line.Crossed(goal.Centre()+goal.Dir()*4,high,e.gates));
+    assert(line.Crossed(goal.Centre()+goal.Dir()*4,high,e.gates));
+    assert(!line.Crossed({high.x,high.y},high,e.gates));
     assert(!line.Crossed(goal.Centre()-goal.Dir()*80,high,e.gates));
     // Sweep a reproducible ideal racing line over every joint. A missed
     // checkpoint or discontinuity on the 54-gate tour is a test failure.

@@ -79,6 +79,59 @@ constexpr Destination Events[]={
 };
 constexpr int EventCount=sizeof(Events)/sizeof(Destination);
 static_assert(EventCount<=RecordCount);
+struct RoadStop
+{
+    Lane lane;
+    int garage=-1;
+    Point Centre() const { return lane.Centre(); }
+    bool OnLevel(const Car& c) const { return lane.Road().main()==c.mainRoad || DeckRise(Centre())<=4; }
+};
+constexpr int GarageCount=4,StationCount=20;
+inline const std::array<RoadStop,GarageCount+StationCount>& Roadside()
+{
+    // Fixed locations shared by race sessions, free roam, host and visitor.
+    // Survey each approach once and avoid siting a canopy inside a tunnel,
+    // on an interchange or across the exit of a junction.
+    static const auto places=[] {
+        std::array<RoadStop,GarageCount+StationCount> all;
+        int n=0;
+        for(int id:{0,10,11,12}) all[n++]={Events[id].Line(),id};
+        const std::pair<int,int> sites[]={
+            {6,600},{6,4750},{6,9200},{6,13500},{6,17800},{6,21700},
+            {6,26300},{6,30900},{6,35100},{6,39500},{6,43300},
+            {1,680},{2,1350},{3,2400},{8,980},{15,980},{25,1050},
+            {26,1550},{37,1400},{14,950}};
+        static_assert(sizeof(sites)/sizeof(sites[0])==StationCount);
+        for(const auto& [base,distance]:sites)
+        {
+            auto l=Events[base].Line().Ahead(distance);
+            for(int j=0;j<95;++j)
+            {
+                bool good=!l.Road().tunnel() && !l.Road().carriageway() &&
+                    !l.Ahead(19).Road().tunnel() && !l.Ahead(-19).Road().tunnel() &&
+                    Nearest(l.Centre(),l.Road().route).distance>41;
+                for(int i=0;i<n;++i)
+                    if((l.Centre()-all[i].Centre()).length()<410) good=false;
+                if(good) break;
+                l.Advance(16);
+            }
+            all[n++]={l,-1};
+        }
+        return all;
+    }();
+    return places;
+}
+inline int NearbyGarage(const Car& car,double range=42)
+{
+    int result=-1;
+    for(const auto& stop:Roadside())
+        if(stop.garage>=0 && stop.OnLevel(car))
+        {
+            const auto distance=(stop.Centre()-Point{car.x,car.y}).length();
+            if(distance<range) { range=distance; result=stop.garage; }
+        }
+    return result;
+}
 constexpr int CivilCount=16, RivalCount=5, UnitCount=4, BotCount=CivilCount+RivalCount+UnitCount;
 constexpr double CivilMax=72/3.6;
 enum class Role { Civilian, Racer, Patrol, Interceptor, Enforcer };
@@ -152,6 +205,7 @@ class RoadSession
     void Damage(double amount);
     void Hit(int i,double amount,double seconds);
     void Track(Objective goal,double number=1);
+    void Service(const Car& player);
     void Awards(double dt,const Car& player);
     void Finish(bool busted=false,bool failure=false);
     void Refill();
@@ -182,6 +236,7 @@ public:
     int lastAward=0;
     double taskTime=0;
     int listPrize=0;
+    double ServiceWait() const { return serviceDelay; }
     double DriftMetres() const { return drift; }
     Notice bonus=Notice::None;
     const Destination& Mission() const { return Events[event]; }

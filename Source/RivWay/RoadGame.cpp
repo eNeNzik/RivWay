@@ -292,6 +292,13 @@ void FRivGame::Launch(APadCar& Car,int Id,bool Rolling)
 }
 void FRivGame::Workshop(APadCar& Car)
 {
+    const int Nearby=RivWay::NearbyGarage(Car.State);
+    if(Nearby>=0 && Run.phase==RivWay::Phase::Drive)
+    {
+        LastGarage=Nearby;
+        // Reaching a hideout in person banks the haul, even under pursuit.
+        Run.pursuit=false;
+    }
     if(Run.pursuit)
     {
         Run.unbanked=0;
@@ -617,6 +624,12 @@ void FRivGame::Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     auto Press=[PC](FKey K){ return PC->WasInputKeyJustPressed(K); };
     auto Held=[PC](FKey K){ return PC->IsInputKeyDown(K); };
     const bool Debug=Hud && Hud->bTuning;
+    if(!Run.crash.Active() && !Debug && Run.phase==RivWay::Phase::Drive &&
+       (Press(EKeys::G) || Press(EKeys::E)) && RivWay::NearbyGarage(Car.State)>=0)
+    {
+        Workshop(Car);
+        return;
+    }
     if(!Run.crash.Active() && !Debug && Press(EKeys::G))
     {
         if(!Run.pursuit && Run.phase==RivWay::Phase::Drive) Workshop(Car);
@@ -724,7 +737,7 @@ void FRivGame::Showcase(APadCar& Car)
     const TCHAR* Labels[]={TEXT("Garage"),TEXT("Cars"),TEXT("Upgrade"),TEXT("Paint"),
         TEXT("Gear"),TEXT("Map"),TEXT("Grid"),TEXT("Pursuit"),TEXT("Pause"),
         TEXT("Police"),TEXT("Intercept"),TEXT("Goals"),TEXT("Records"),TEXT("Help"),
-        TEXT("Slide"),TEXT("Impact"),TEXT("Return")};
+        TEXT("Slide"),TEXT("Impact"),TEXT("Return"),TEXT("Fuel"),TEXT("Hideout"),TEXT("Beacon"),TEXT("Goal")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
@@ -773,6 +786,27 @@ void FRivGame::Showcase(APadCar& Car)
             case 16:
                 if(Run.crash.Active()) Run.Tick(Run.crash.remaining,Car.State);
                 break;
+            case 17: case 18:
+            {
+                Car.State={};
+                const auto& Stop=RivWay::Roadside()[Step==17 ? 4 : 0];
+                Stop.lane.Ahead(Step==17 ? -35. : -29.).Place(Car.State,2.5);
+                Run.Begin(0,Car.State,true);
+                Run.noticeTime=0; Run.clock=10;
+                break;
+            }
+            case 19: case 20:
+            {
+                Launch(Car,1);
+                Run.phase=RivWay::Phase::Running;
+                Run.countdown=0;
+                Run.cleared=Step==19 ? 1 : Run.Mission().gates-1;
+                Run.progress=Run.route.Gate(Run.cleared+1)-85;
+                Run.elapsed=Run.progress/54.;
+                Run.route.At(Run.progress).Place(Car.State,2.);
+                Car.State.speed=54;
+                break;
+            }
         }
     }
     if(Step==14) Run.Drive(Car.State,1./120,1,-1,Frame<20,false,Run.profile.Specs().tune,Frame<20);
@@ -889,6 +923,11 @@ void FRivGame::CheckGame(APadCar& Car)
     }
     else if(N==16+RivWay::EventCount)
     {
+        Launch(Car,10);
+        Run.unbanked=3210; Run.pursuit=true;
+        const int Balance=Run.profile.bank;
+        Workshop(Car);
+        Check(LastGarage==10 && Run.profile.bank==Balance+3210 && !Run.pursuit && !Run.unbanked,TEXT("hideout-bank"));
         RivWay::ScenarioBot Bot(2);
         for(int Frame=0;Frame<4000 && !Bot.done && Bot.game.cleared<2;++Frame) Bot.Drive();
         Run=Bot.game; Car.State=Bot.player;

@@ -414,7 +414,7 @@ void APadCar::SyncPose()
         const double Dt=Game->Clock-FollowTime;
         const bool Reverse=Game->bLookBack;
         const double Aim=Rotation.Yaw+Deg*RivWay::Limit(State.slip,-.66,.66)*.79+(Reverse ? 180. : 0.);
-        const double Pitch=Reverse ? -9.-Rotation.Pitch : bHighView ? -53. : Rotation.Pitch-9.3;
+        const double Pitch=Reverse ? -8.-Rotation.Pitch : bHighView ? -53. : Rotation.Pitch-6.6+.9*Pace;
         const double Fov=74.+Pace*7.+(Game->Run.boosting ? 7. : 0.)+std::abs(State.driftSide)*2;
         if(FollowTime<0 || Dt>.25 || bRearView!=Reverse || Game->PageAge<.015 ||
            std::abs(std::remainder(Aim-FollowYaw,360.))>70.)
@@ -430,9 +430,11 @@ void APadCar::SyncPose()
         FollowTime=Game->Clock;
         bRearView=Reverse;
         const double Roll=Rotation.Roll*.25-State.lateralG*.58;
-        Arm->SetRelativeLocation(FVector(0,0,bHighView ? 115 : 140));
+        const double Hit=RivWay::Smooth(Game->Run.hitFlash/.46);
+        const double Rattle=Hit*std::sin(68*Game->Clock);
+        Arm->SetRelativeLocation(FVector(0,0,bHighView ? 115. : 98.+6.*Rattle));
         Arm->TargetArmLength=bHighView && !Reverse ? 1830.f : float(616+48*Pace+(FollowFov-74)*3.);
-        Arm->SetWorldRotation(FRotator(FollowPitch,FollowYaw,Roll));
+        Arm->SetWorldRotation(FRotator(FollowPitch+.48*Rattle,FollowYaw+Hit*std::sin(41*Game->Clock)*.55,Roll));
         View->SetFieldOfView(float(FollowFov));
         return;
     }

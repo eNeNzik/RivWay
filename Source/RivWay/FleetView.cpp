@@ -247,6 +247,83 @@ public:
     }
 };
 
+void FFleetView::Sites(UWorld* World)
+{
+    auto Material=[&](uint32 Hex,float Emission=0.f)
+    {
+        auto* M=UMaterialInstanceDynamic::Create(Finish.Get(),Hangar);
+        M->SetVectorParameterValue(TEXT("Color"),RGB(Hex));
+        M->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.31f,Emission,0));
+        M->SetScalarParameterValue(TEXT("Metallic"),.18f);
+        M->SetScalarParameterValue(TEXT("Roughness"),.65f);
+        return M;
+    };
+    auto* Concrete=Material(0x96a2ab);
+    auto* Glass=Material(0x13212c);
+    auto* Trim=Material(0xf4f3e9,.25f);
+    auto* Aqua=Material(0x25f3ab,1.6f);
+    auto* Orange=Material(0xff8123,.92f);
+    auto* Light=Material(0xe5faff,2.9f);
+    for(const auto& Site:RivWay::Roadside())
+    {
+        RivWay::Car Anchor;
+        Site.lane.Place(Anchor,0);
+        const double Edge=Site.lane.Road().startWidth+1.7;
+        auto* Assembly=Rig(World);
+        Stops.Add(Assembly);
+        Assembly->SetActorTransform(RoadTransform(Anchor));
+        auto Block=[&](FVector P,FVector Size,UMaterialInstanceDynamic* Surface)
+        {
+            auto* Component=Part(Assembly,Box.Get(),nullptr,P*100,Size);
+            Component->SetMaterial(0,Surface);
+            Component->SetCullDistance(64000);
+        };
+        if(Site.garage>=0)
+        {
+            // Pull-in workshop on the outside of the guard rail. Its trigger
+            // stays on the driveable shoulder and works from both directions.
+            Block({0,Edge+4.75,1.6},{16,9.5,7.8},Glass);
+            Block({0,Edge+4.75,5.65},{16.8,10.4,.4},Concrete);
+            Block({0,Edge-.52,5.55},{16.8,.3,.42},Orange);
+            for(int I=-1;I<=1;++I)
+            {
+                Block({5.1*I,Edge-.05,2.1},{4.66,.16,4.2},Concrete);
+                Block({5.1*I,Edge-.11,2.8},{4.48,.15,.67},Glass);
+                Block({5.1*I,Edge-.3,4.55},{4.05,.25,.095},Light);
+                for(int J=0;J<=5;++J)
+                    Block({5.1*I,Edge-.15,.3+J*.4},{4.57,.03,.047},Glass);
+            }
+            for(int A:{-1,1})
+            {
+                Block({7.92*A,Edge+4.3,2.8},{.4,8.8,1.7},Orange);
+                Block({8.1*A,Edge+4.3,2.8},{.2,5.3,.27},Light);
+            }
+            continue;
+        }
+        // Service is a drive-through. All solid fixtures are outside the
+        // road envelope, including on the four-lane highway.
+        Block({0,0,6.35},{12.8,2*Edge+4,.48},Glass);
+        Block({0,0,6.62},{13,2*Edge+4.2,.24},Trim);
+        for(int A:{-1,1})
+        {
+            Block({A*6.48,0,6.36},{.24,2*Edge+4.2,.44},Aqua);
+            Block({A*4.85,0,6.08},{.24,2*Edge,.075},Light);
+            Block({0,A*Edge,-.32},{13,2.3,1.09},Concrete);
+            Block({0,A*Edge,1.25},{1.9,1.05,2.2},Trim);
+            Block({0,A*Edge,1.75},{1.96,1.12,.88},Glass);
+            Block({0,A*Edge,.45},{2,1.13,.33},Aqua);
+            for(int B:{-1,1})
+            {
+                Block({B*4.,A*Edge,2.7},{.63,.63,7},Trim);
+                Block({B*4.,A*Edge,3.4},{.68,.68,1.5},Aqua);
+            }
+            Block({0,A*Edge,6.98},{1.,3.3,2.4},Glass);
+            Block({A*.51,A*Edge,7.13},{.1,1.87,.54},Aqua);
+            Block({A*.51,A*Edge,7.13},{.1,.54,1.87},Aqua);
+        }
+    }
+}
+
 void FFleetView::Create(APadCar& Player)
 {
     const FString Root=TEXT("/Game/Models/Vehicles/Fleet/");
@@ -279,6 +356,7 @@ void FFleetView::Create(APadCar& Player)
         Plane(FVector(1406*Sign,0,450),FVector(12,2420,900));
         Plane(FVector(0,1206*Sign,450),FVector(2820,12,900));
     }
+    Sites(W);
     Camera=W->SpawnActor<ACameraActor>(StudioOrigin,FRotator::ZeroRotator);
     auto* Cam=Camera->GetCameraComponent();
     Cam->SetConstraintAspectRatio(false);
@@ -304,6 +382,8 @@ void FFleetView::Destroy()
 {
     for(auto& Mesh:Models) Mesh->Destroy();
     Models.Reset();
+    for(auto* Site:Stops) if(IsValid(Site)) Site->Destroy();
+    Stops.Reset();
     if(IsValid(Hangar)) Hangar->Destroy();
     if(IsValid(Fragments)) Fragments->Destroy();
     Fragments=nullptr;
@@ -449,6 +529,7 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
         bStudio=Room;
         bPolice=Police;
         Hangar->SetActorHiddenInGame(!Room);
+        for(auto* Site:Stops) Site->SetActorHiddenInGame(Room);
         Walls->SetVectorParameterValue(TEXT("Tone"),Police ? FLinearColor(.31f,.56f,.99f) : FLinearColor(1,.625f,.31f));
     }
     auto* World=Player.GetWorld();

@@ -293,6 +293,7 @@ struct Convoy
         using std::swap;
         swap(s.profile,support.profile);
         swap(s.health,support.health); swap(s.nitro,support.nitro); swap(s.rail,support.rail);
+        swap(s.serviceDelay,support.serviceDelay);
         swap(s.impact,support.impact); swap(s.hitFlash,support.hitFlash);
         swap(s.ammo,support.ammo); swap(s.cooldown,support.cooldown);
         swap(s.pulse,support.pulse); swap(s.turbo,support.turbo); swap(s.shield,support.shield);
@@ -311,7 +312,7 @@ struct Convoy
             pair.other=Behind(s,host);
             if(change)
             {
-                support.crash={};
+                support.crash={}; support.serviceDelay=0;
                 support.Refill();
                 support.pulse=support.turbo=support.shield=support.jammer=support.impact=support.noticeTime=0;
             }
@@ -346,7 +347,8 @@ struct Convoy
         const double step=dt/count;
         for(int j=0;j<count;++j)
         {
-            for(auto* v:{&support.pulse,&support.shield,&support.jammer,&support.turbo,&support.impact,
+            support.previous={visitor.x,visitor.y};
+            for(auto* v:{&support.serviceDelay,&support.pulse,&support.shield,&support.jammer,&support.turbo,&support.impact,
                 &support.cooldown[0],&support.cooldown[1],&support.noticeTime})
                 *v=std::max(0.,*v-step);
             visitor.Update(step,keys.gas,keys.Steering(),keys.brake,support.Controls(step,keys.nitro,keys.gas,tune),keys.brake);
@@ -354,6 +356,7 @@ struct Convoy
             SwitchDriver(s);
             if(!j) for(int i=0;i<2;++i) if(requests[i]) s.Activate(i,visitor);
             s.Collision(step,visitor);
+            if(!s.crash.Active() && s.health>0) s.Service(visitor);
             SwitchDriver(s);
             if(s.busts>before) s.profile.Driver().busts+=s.busts-before;
             if(support.crash.Active()) break;

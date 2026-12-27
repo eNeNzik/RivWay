@@ -485,9 +485,21 @@ void RoadSession::CopAI(double dt,Car& player)
     else if(arrest>=3) Finish(true);
 }
 
+void RoadSession::Service(const Car& player)
+{
+    if(serviceDelay>0 || std::abs(player.speed)<1) return;
+    for(const auto& stop:Roadside())
+        if(stop.garage<0 && PassedPoint(previous,player,stop.lane,16))
+        {
+            Refill();
+            serviceDelay=12;
+            Say(Notice::Repaired);
+            dirty=true;
+            return;
+        }
+}
 void RoadSession::Awards(double dt,const Car& player)
 {
-    const Point p{player.x,player.y};
     const double speed=std::abs(player.speed);
     auto& career=profile.Driver();
     const int kmh=int(speed*3.6+.5);
@@ -512,25 +524,6 @@ void RoadSession::Awards(double dt,const Car& player)
         if(drift>10) Award(int(std::round(drift)),Notice::Drift);
         drift=0;
     }
-    bool service=false;
-    if(Kind()==Event::Cruise || !Mission().gates)
-    {
-        for(const auto& e:Events)
-        {
-            if((p-e.start).length()>680) continue;
-            auto line=e.Line();
-            if(line.Road().main()!=player.mainRoad && DeckRise(p)>4) continue;
-
-            service|=(line.Ahead(-150).Centre()-p).length()<16;
-        }
-    }
-    else if(cleared<Mission().gates)
-    {
-        const auto n=cleared+1;
-        const double s=route.Gate(n);
-
-        if(n%(Mission().gates>30 ? 2 : 4)==0) service=(p-route.At(s-90).Centre()).length()<16;
-    }
     // Continuous 400 m sprint anywhere on the road. No speed traps.
     if(speed<25) zone=-1;
     if(zone<0 && zoneDelay<=0 && speed>40)
@@ -553,12 +546,7 @@ void RoadSession::Awards(double dt,const Car& player)
             zone=-1;
         }
     }
-    if(service && serviceDelay<=0 && speed>3)
-    {
-        Refill();
-        serviceDelay=12;
-        Say(Notice::Repaired);
-    }
+    Service(player);
 }
 
 void RoadSession::Finish(bool busted,bool failure)
