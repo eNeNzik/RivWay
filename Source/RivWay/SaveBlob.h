@@ -64,7 +64,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=6;
+    static constexpr uint32_t Version=7;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -145,6 +145,12 @@ private:
         }
         f(run.taskTime,run.listPrize);
     }
+    template<class A> void TaskVersions(A& f)
+    {
+        for(auto& d:run.profile.careers)
+            for(auto& rule:d.lists.accepted) f(rule);
+        f(run.cleanMetres);
+    }
     static bool ValidCar(const Car& c)
     {
         return std::abs(c.x)<25000 && std::abs(c.y)<25000 && std::abs(c.speed)<155 &&
@@ -176,7 +182,7 @@ private:
         {
             const auto& d=p.careers[i];
             if(!d.lists.Valid(i!=0) || (d.lists.active>=0 &&
-                Speedlist::Get(i!=0,d.lists.active).event!=d.contract)) return false;
+                d.lists.Card(i!=0,d.lists.active).event!=d.contract)) return false;
             if(d.contract<0 || d.contract>=EventCount || (d.contract && (!Events[d.contract].Available(i!=0) ||
                Events[d.contract].kind==Event::Cruise))) return false;
             for(int value:{d.points,d.medals,d.wins,d.busts,d.escapes,d.bestSpeed,d.bestZone})
@@ -191,6 +197,7 @@ private:
         if(account!=user || !token || token==parent || number==0 || number>=1000000000000ull ||
            stamp>3155378975999999999ull || (driving && resume)) return false;
         const auto& s=run;
+        if(s.cleanMetres<0 || s.cleanMetres>1.e7) return false;
         if(gps>=EventCount || gps< -StationCount-1) return false;
         if(s.suspects<0 || s.suspects>=(1<<RivalCount) || s.lostContact<0 || s.lostContact>5 ||
            (s.suspects && (!s.profile.police || s.phase!=Phase::Drive))) return false;
@@ -243,6 +250,7 @@ public:
         f(run.suspects,run.lostContact);
         auto& prefs=run.profile.settings;
         f(prefs.language,prefs.miles,prefs.glitch,gps,showFPS);
+        TaskVersions(f);
         uint32_t crc=Archive::Check(f.bytes.data(),f.bytes.size());
         f(crc);
         return std::move(f.bytes);
@@ -307,6 +315,16 @@ public:
             auto& prefs=temp.run.profile.settings;
             f(prefs.language,prefs.miles,prefs.glitch,temp.gps,temp.showFPS);
         }
+        if(version>=7) temp.TaskVersions(f);
+        else if(version>=4)
+        {
+            for(auto& career:temp.run.profile.careers)
+            {
+                auto& lists=career.lists;
+                for(int i=0;i<Speedlist::Count;++i)
+                    if(i==lists.active || lists.counts[i]!=Speedlist::Row{}) lists.accepted[i]=1;
+            }
+        }
         if(version<5 && temp.run.event==5 && temp.run.cleared>=0 && temp.run.cleared<=6)
             temp.run.cleared=temp.run.cleared==6 ? 1 : 0;
         if(compact)
@@ -330,7 +348,8 @@ public:
                 for(int i=0;i<Speedlist::Count;++i)
                     if(completed[c]&(uint64_t(1)<<i))
                     {
-                        const auto task=Speedlist::Get(c!=0,i);
+                        if(version<7) lists.accepted[i]=1;
+                        const auto task=lists.Card(c!=0,i);
                         for(int g=0;g<3;++g) lists.counts[i][g]=float(task.goals[g].amount);
                     }
             }

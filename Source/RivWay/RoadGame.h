@@ -52,7 +52,8 @@ struct FRivGame
     bool bPlate=false, bYes=false, bLookBack=false;
     bool bCheck=false,bCheckOK=true;
     int ProofSheet=0;
-    int LastGarage=0;
+    int LastGarage=0,MapCard=-1;
+    double CardReveal[3]{};
     FString Note, Plate, Driver=TEXT("ВОДІЙ"), SteamId, SyncText;
     RivWay::IslandGuide Atlas;
     RivWay::Guidance GPS;

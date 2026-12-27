@@ -263,13 +263,14 @@ void FRivGame::Navigate(PageId Next)
             break;
         case PageId::Goals:
         {
+            for(auto& Amount:CardReveal) Amount=0;
             const auto& Lists=P.Driver().lists;
             Row=Lists.active<0 ? Lists.Unlocked(P.police) : Lists.active/3;
             Choice=Lists.active<0 ? 0 : Lists.active%3;
             if(Lists.active<0)
                 for(int I=0;I<3;++I)
                     if(!Lists.Done(P.police,Row*3+I)) { Choice=I; break; }
-            SelectDestination(RivWay::Speedlist::Get(P.police,Row*3+Choice).event);
+            SelectDestination(P.Driver().lists.Card(P.police,Row*3+Choice).event);
             break;
         }
         case PageId::Pause: PauseRow=0; break;
@@ -279,8 +280,9 @@ void FRivGame::Navigate(PageId Next)
 void FRivGame::OpenMap(bool FromRoad)
 {
     bMapFromRoad=FromRoad;
+    MapCard=!FromRoad && Page==PageId::Goals ? Row*3+Choice : -1;
+    const int Goal=MapCard>=0 ? Destination : Run.profile.Driver().contract;
     Navigate(PageId::Map);
-    const int Goal=Run.profile.Driver().contract;
     SelectDestination(FromRoad ? Run.event : Goal>0 ? Goal : LastGarage);
     Atlas.Open(Destination,FromRoad ? &LastPose : nullptr);
 }
@@ -350,7 +352,7 @@ void FRivGame::Move(int Direction,int Vertical)
         case PageId::Goals:
             if(Vertical) Row=Cycle(Row,Vertical,RivWay::Speedlist::Chapters);
             else Choice=Cycle(Choice,Step,3);
-            SelectDestination(RivWay::Speedlist::Get(P.police,Row*3+Choice).event);
+            SelectDestination(P.Driver().lists.Card(P.police,Row*3+Choice).event);
             break;
         case PageId::Records:
             Row=Cycle(Row,Step,P.police ? 2 : 3);
@@ -612,7 +614,16 @@ void FRivGame::Back(APadCar& Car)
         case PageId::Garage: Ask=AskId::Exit; bYes=false; break;
         case PageId::Road: Navigate(PageId::Pause); break;
         case PageId::Pause: Navigate(PageId::Road); break;
-        case PageId::Map: Navigate(bMapFromRoad ? PageId::Road : PageId::Garage); break;
+        case PageId::Map:
+            if(MapCard>=0 && !bMapFromRoad)
+            {
+                Navigate(PageId::Goals);
+                Row=MapCard/3; Choice=MapCard%3;
+                SelectDestination(Run.profile.Driver().lists.Card(Run.profile.police,MapCard).event);
+                MapCard=-1;
+            }
+            else Navigate(bMapFromRoad ? PageId::Road : PageId::Garage);
+            break;
         case PageId::Results:
             if(Run.pursuit) { Ask=AskId::Forfeit; bYes=false; }
             else Workshop(Car);
@@ -748,7 +759,8 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
         if(Page==PageId::Pause) PauseRow=Cursor;
         if(Page==PageId::Goals)
         {
-            if(Cursor>=3) { Move(0,Cursor==3 ? -1 : 1); return; }
+            if(Cursor>=5) { Move(0,Cursor==5 ? -1 : 1); return; }
+            if(Cursor>=3) { Move(Cursor==3 ? -1 : 1,0); return; }
             if(Cursor!=Choice) { Move(Cursor-Choice,0); return; }
         }
         if(Page==PageId::Cars || Page==PageId::Equipment || Page==PageId::Performance || Page==PageId::Personalise)
@@ -887,6 +899,14 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     const bool Pursued=Run.pursuit || Run.suspects || (Run.RacePolice() && Run.phase==RivWay::Phase::Running);
     Alert=RivWay::Approach(Alert,Pursued ? 1 : 0,Dt*(Pursued ? 3.5 : 2.2));
     LastPose=Car.State;
+    if(Page==PageId::Goals)
+    {
+        for(int I=0;I<3;++I)
+        {
+            const bool Opening=I==Choice && PageAge>.19 && SelectionAge>.08;
+            CardReveal[I]=RivWay::Approach(CardReveal[I],Opening ? 1. : 0.,Dt*(Opening ? 4.7 : 7.2));
+        }
+    }
     if(Page==PageId::Map) Atlas.Update(Dt);
     else if(Page==PageId::Road && !Solo && Run.phase==RivWay::Phase::Drive && GPS.Active())
         GPS.Update(Car.State,Dt);
@@ -1132,7 +1152,8 @@ void FRivGame::Showcase(APadCar& Car)
         }
     }
     const bool PulseSample=Step==7 && (Frame==13 || Frame==30 || Frame==48);
-    const bool Transition=(Step==0 && (Frame==4 || Frame==21 || Frame==42)) ||
+    const bool Transition=((Step==11 || Step==37) && (Frame==9 || Frame==17 || Frame==22)) ||
+        (Step==0 && (Frame==4 || Frame==21 || Frame==42)) ||
         (Step==1 && (Frame==7 || Frame==15)) || (Step==5 && (Frame==6 || Frame==22));
     if(Frame==69 || PulseSample || Transition)
     {
@@ -1207,7 +1228,12 @@ void FRivGame::CheckGame(APadCar& Car)
         Move(1,0); Enter(Car); Move(0,1); Move(1,0); Enter(Car); Move(0,1); Move(1,0); Enter(Car);
         Move(0,1); Enter(Car); Plate=TEXT("RW42"); Enter(Car);
         Check(P.Current().rims==1 && P.Current().stripe==1 && P.Current().plate[2]=='4',TEXT("styling"));
-        Menu(2); Move(1,0); Enter(Car);
+        Menu(2); Move(1,0);
+        OpenMap(false);
+        Check(Atlas.pin==2 && Page==PageId::Map,TEXT("list-map-preview"));
+        Back(Car);
+        Check(Page==PageId::Goals && Choice==1 && Destination==2,TEXT("map-back-to-list"));
+        Enter(Car);
         Check(P.Driver().lists.active==1 && P.Driver().contract==2,TEXT("speedlist"));
         Menu(0); Enter(Car);
         Check(!InGarage() && Run.event==2 && Run.phase==RivWay::Phase::Intro && Run.grid==5,TEXT("grid"));

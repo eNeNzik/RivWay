@@ -63,7 +63,7 @@ void RoadSession::Begin(int id,Car& player,bool rolling)
     notice=bonus=Notice::None;
     noticeTime=awardTime=hitFlash=pulse=shield=jammer=disabled=turbo=0;
     refillDelay=impact=spawnDelay=drift=fast=pursuitClock=0;
-    taskTime=0; listPrize=0;
+    taskTime=cleanMetres=0; listPrize=0;
     zone=-1; zoneDelay=serviceDelay=zoneDistance=zoneTime=0; empDelay=6;
     rail=boosting=false;
     pursuit=Kind()==Event::Pursuit || Kind()==Event::Escape;
@@ -145,6 +145,7 @@ void RoadSession::Recover(Car& player)
     }
     else player.ResetToRoad();
     previous={player.x,player.y};
+    cleanMetres=0;
     impact=1;
     Say(Notice::Reset);
 }
@@ -165,7 +166,7 @@ void RoadSession::Track(Objective goal,double number)
     taskTime=2.4; listPrize=0;
     if(change==Speedlist::Change::List)
     {
-        listPrize=Speedlist::Get(profile.police,active).reward;
+        listPrize=driver.lists.Card(profile.police,active).reward;
         taskTime=4.5;
         // Completed assignment bonuses are permanent, even if a running
         // pursuit later costs the player's unbanked road points.
@@ -199,6 +200,7 @@ void RoadSession::HeatUp()
 }
 void RoadSession::Damage(double amount)
 {
+    cleanMetres=0;
     if(shield>0) return;
     health=std::max(0.,health-amount);
     hitFlash=.46;
@@ -349,6 +351,7 @@ void RoadSession::EndCrash(Car& player)
         if(clearance>9) break;
     }
     player=chosen;
+    cleanMetres=0;
     if(guided) progress=position;
     player.speed=race ? Limit(crash.force*.36,16.,26.) : 0.;
     // A wreck costs speed and time. Only an arrest ends the pursuit.
@@ -601,7 +604,11 @@ void RoadSession::Awards(double dt,const Car& player)
     career.bestSpeed=std::max(kmh,career.bestSpeed);
     Track(Objective::Peak,kmh);
     Track(Objective::Travel,speed*dt);
-    if(pursuit) Track(Objective::Chase,dt);
+    if(pursuit || suspects || RacePolice()) Track(Objective::Chase,dt);
+    if(kmh>=180) Track(Objective::HighSpeed,dt);
+    if(player.contact || player.speed<0 || hitFlash>.1) cleanMetres=0;
+    else cleanMetres=std::min(1.e7,cleanMetres+player.speed*dt);
+    Track(Objective::Clean,cleanMetres);
     if(speed>52)
     {
         fast+=dt;

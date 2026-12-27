@@ -21,6 +21,7 @@ static void CompleteAll()
     file.token=542; file.number=7;
     file.run.Begin(0,file.car);
     std::set<int> seen;
+    std::set<Objective> goals;
     for(bool cop:{false,true})
     {
         auto& driver=file.run.profile.careers[int(cop)];
@@ -42,6 +43,7 @@ static void CompleteAll()
                 for(int g=0;g<3;++g)
                 {
                     const auto goal=task.goals[g];
+                    goals.insert(goal.kind);
                     if(g==1)
                     {
                         lists.Report(cop,goal.kind,.5*goal.amount);
@@ -67,11 +69,73 @@ static void CompleteAll()
         lists.active=60; assert(!lists.Valid(cop)); lists=saved;
         lists.counts[4][1]=-2; assert(!lists.Valid(cop)); lists=saved;
     }
-    assert(seen.size()==EventCount-4);
+    assert(goals.size()==size_t(Objective::HighSpeed)+1);
+    assert(seen.size()==EventCount-GarageCount);
     std::printf("Speedlist PASS: 120 cards, 360 goals, %zu events, switches, locks and saves\n",seen.size());
+}
+static void PreviousEdition()
+{
+    SaveBlob data;
+    data.token=771; data.number=993;
+    data.run.Begin(0,data.car);
+    auto& c=data.run.profile.careers[1];
+    auto& b=c.lists;
+    b.accepted[0]=b.accepted[2]=1;
+    assert(c.Choose(true,0));
+    const auto initial=b.Card(true,0);
+    for(const auto goal:initial.goals) b.Report(true,goal.kind,goal.amount,initial.event);
+    assert(b.Done(true,0));
+    assert(c.Choose(true,2));
+    b.Report(true,Objective::Hit,1);
+    assert(b.counts[2][1]==1 && !b.Done(true,2));
+    for(bool compact:{true,false})
+    {
+        auto bytes=compact ? data.ForCloud() : data.Encode();
+        // The v6 stream ends after user preferences, then the optional
+        // twenty bytes of restore masks and the archive checksum.
+        const auto end=bytes.end()-4;
+        if(compact) std::copy(end-20,end,bytes.begin()+9231);
+        bytes.resize(9235+(compact ? 20 : 0));
+        bytes[4]=6;
+        const auto check=Archive::Check(bytes.data(),bytes.size()-4);
+        std::memcpy(bytes.data()+bytes.size()-4,&check,4);
+        SaveBlob prior;
+        assert(prior.Decode(bytes.data(),bytes.size(),0));
+        const auto& list=prior.run.profile.careers[1].lists;
+        assert(list.Done(true,0) && list.Unlocked(true)==1 && list.active==2);
+        assert(list.Card(true,2).goals[1].kind==Objective::Hit && list.counts[2][1]==1);
+        assert(list.Card(true,1).goals[1].kind==Objective::Clean);
+        Roundtrip(prior);
+    }
+    std::puts("Legacy PASS: completed and partial assignments survive cloud and disk migration");
+}
+static void CleanDrive()
+{
+    RoadSession s;
+    Car car;
+    s.profile.police=true;
+    s.Begin(0,car);
+    for(auto& b:s.bots) { b.retired=100; b.active=false; }
+    auto& career=s.profile.Driver();
+    assert(career.Choose(true,1));
+    car.speed=30;
+    for(int i=0;i<120;++i) s.Tick(1./60,car);
+    const auto mark=career.lists.counts[1][1];
+    assert(mark>59 && mark<61);
+    car.contact=true;
+    s.Tick(1./60,car);
+    assert(s.cleanMetres==0);
+    car.contact=false;
+    for(int i=0;i<100;++i) s.Tick(1./60,car);
+    assert(career.lists.counts[1][1]==mark);
+    for(int i=0;i<490;++i) s.Tick(1./60,car);
+    assert(career.lists.counts[1][1]==220);
+    std::puts("Clean relay PASS: a collision breaks the streak but leaves the best distance");
 }
 int main()
 {
+    PreviousEdition();
+    CleanDrive();
     CompleteAll();
     // The live simulator, not the goal API, must trigger and pay the bonus.
     ScenarioBot bot(1);

@@ -113,7 +113,7 @@ struct Career
     bool Choose(bool cop,int id)
     {
         if(!lists.Choose(cop,id)) return false;
-        contract=Speedlist::Get(cop,id).event;
+        contract=lists.Card(cop,id).event;
         return true;
     }
     int Rank(bool cop) const { return std::min(60,1+std::max(points/15000,lists.Completed(cop))); }

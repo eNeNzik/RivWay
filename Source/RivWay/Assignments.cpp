@@ -5,6 +5,28 @@ namespace RivHUD
 namespace
 {
 using Lists=RivWay::Speedlist;
+constexpr auto Chapters=RivText::Labels(
+    TEXT("Лінія старту"),
+    TEXT("Набираючи темп"),
+    TEXT("Сліпий поворот"),
+    TEXT("Сліди на асфальті"),
+    TEXT("Друга передача"),
+    TEXT("Вийти на слід"),
+    TEXT("Скоротити розрив"),
+    TEXT("Під тиском"),
+    TEXT("Відрив"),
+    TEXT("До межі"),
+    TEXT("Зустрічний вітер"),
+    TEXT("На хвості"),
+    TEXT("Високі оберти"),
+    TEXT("Сигнал тривоги"),
+    TEXT("Крутий віраж"),
+    TEXT("Без права на помилку"),
+    TEXT("Остання зміна"),
+    TEXT("Повний газ"),
+    TEXT("Фінішна пряма"),
+    TEXT("Навколо острова"));
+static_assert(Chapters.Num()==Lists::Chapters);
 const TCHAR* Branch(bool Cop,int Side)
 {
     const TCHAR* Labels[][3]={{RIV_TEXT("Гонки"),RIV_TEXT("Погоні"),RIV_TEXT("Водіння")},
@@ -19,10 +41,11 @@ FString GoalText(const RivWay::Assignment& Card,int Index,float Value)
     const TCHAR* Names[]={TEXT(""),RIV_TEXT("Швидкість"),RIV_TEXT("Дистанція"),RIV_TEXT("Дрифт"),
         RIV_TEXT("Близькі обгони"),RIV_TEXT("Витратити нітро"),RIV_TEXT("Використати техніку"),RIV_TEXT("Влучання"),
         RIV_TEXT("Втечі від поліції"),RIV_TEXT("Затримання"),RIV_TEXT("Час погоні"),RIV_TEXT("Контрольні точки"),
-        RIV_TEXT("Тарани"),RIV_TEXT("Удари в бік"),RIV_TEXT("Удари з нітро")};
-    static_assert(UE_ARRAY_COUNT(Names)==int(NitroHit)+1);
-    const TCHAR* Unit=Goal.kind==Peak ? RIV_TEXT(" км/год") : Goal.kind==Travel || Goal.kind==Slide ? RIV_TEXT(" м") :
-        Goal.kind==Chase || Goal.kind==Boost ? RIV_TEXT(" с") : TEXT("");
+        RIV_TEXT("Тарани"),RIV_TEXT("Удари в бік"),RIV_TEXT("Удари з нітро"),
+        RIV_TEXT("Без зіткнень за раз"),RIV_TEXT("Понад 180 км/год")};
+    static_assert(UE_ARRAY_COUNT(Names)==int(HighSpeed)+1);
+    const TCHAR* Unit=Goal.kind==Peak ? RIV_TEXT(" км/год") : Goal.kind==Travel || Goal.kind==Slide || Goal.kind==Clean ? RIV_TEXT(" м") :
+        Goal.kind==Chase || Goal.kind==Boost || Goal.kind==HighSpeed ? RIV_TEXT(" с") : TEXT("");
     return FString::Printf(TEXT("%s   %d / %d%s"),Names[int(Goal.kind)],int(Value),Goal.amount,Unit);
 }
 }
@@ -31,15 +54,17 @@ void Dash::Objectives(double X,double Y,double W)
 {
     const auto& Book=D.lists;
     const int Id=Book.active;
-    const double Height=Id>=0 ? 186 : 143;
+    const double Height=Id>=0 ? 211 : 143;
     const double Entry=RivWay::Smooth((G.PageAge-.13)/.29);
     X+=(1-Entry)*65;
     if(Entry<=0) return;
-    Gradient(X-44,Y,W+44,Height,Fade(Ink,0),Fade(Ink,.76f));
-    Gradient(X,Y,W,43,Fade(White,.015f),Fade(White,.115f));
-    Box(X,Y,W,Height,Fade(White,.34f),.8);
-    Line(X,Y+43,X+W,Y+43,Chrome);
-    Text(P.police ? RIV_TEXT("Поточний наказ") : RIV_TEXT("Поточні цілі"),X+W-14,Y+21,19,White,1);
+    Gradient(X-54,Y,W+54,Height,Fade(Ink,0),Fade(Color::Black,.37f));
+    Gradient(X,Y,W,47,Fade(White,0),Fade(White,.084f));
+    Gradient(X-74,Y,W+74,1.2,Fade(White,0),Fade(White,.76f));
+    Gradient(X-74,Y+Height,W+74,1.2,Fade(White,0),Fade(White,.76f));
+    Line(X+W,Y,X+W,Y+Height,Fade(White,.78f),1.24);
+    Gradient(X-74,Y+48,W+74,1.1,Fade(White,0),Fade(White,.64f));
+    Text(P.police ? RIV_TEXT("Поточний наказ") : RIV_TEXT("Поточні цілі"),X+W-14,Y+23,21,White,1);
     if(Id<0)
     {
         Text(D.contract ? Events[D.contract] : RIV_TEXT("Оберіть новий список"),X+W-14,Y+73,18,White,1,W-28);
@@ -47,83 +72,144 @@ void Dash::Objectives(double X,double Y,double W)
             RivText::Format(TEXT("Виконано   %d / 60"),Book.Completed(P.police)),X+W-14,Y+107,17,Gold,1,W-28);
         return;
     }
-    const auto Card=Lists::Get(P.police,Id);
+    const auto Card=Book.Card(P.police,Id);
     for(int I=0;I<3;++I)
     {
         const auto Current=Book.counts[Id][I];
         const bool Has=Current>=Card.goals[I].amount;
-        const double LineY=Y+63+30*I;
-        Box(X+W-25,LineY-5,10,10,Has ? Mint : Chrome);
+        const double LineY=Y+69+34*I;
+        Round(X+W-26,LineY-6,11,11,2,Has ? Mint : Fade(White,.75f),1.17);
         if(Has) Badge(Check,X+W-19,LineY-1,7,Mint);
-        Text(GoalText(Card,I,Current),X+W-35,LineY,16,Has ? Mint : White,1,W-44);
+        Text(GoalText(Card,I,Current),X+W-35,LineY,17,Has ? Mint : White,1,W-22);
+        if(Current>0 && !Has)
+        {
+            const double Portion=Current/Card.goals[I].amount;
+            Gradient(X+W-35-160*Portion,LineY+14,160*Portion,1.45,Fade(White,.16f),White);
+        }
     }
-    Line(X+8,Y+143,X+W-9,Y+143,Fade(White,.18f));
-    Text(FString::Printf(TEXT("%02d    %s"),Id/3+1,Branch(P.police,Id%3)),X+12,Y+164,15,White,0,W*.5);
-    Text(FString(TEXT("+ "))+Money(Card.reward),X+W-13,Y+164,16,Gold,1,W*.45);
+    Line(X+8,Y+162,X+W-9,Y+162,Fade(White,.18f));
+    Text(FString::Printf(TEXT("%02d    %s"),Id/3+1,Branch(P.police,Id%3)),X+12,Y+186,15,White,0,W*.5);
+    Text(FString(TEXT("+ "))+Money(Card.reward),X+W-13,Y+186,16,Gold,1,W*.45);
 }
 
 void Dash::Goals()
 {
-    const int Chapter=G.Row,Unlocked=D.lists.Unlocked(P.police);
+    const auto& Book=D.lists;
+    const int Chapter=G.Row,Unlocked=Book.Unlocked(P.police);
     const bool Locked=Chapter>Unlocked;
-    const Color Tone=P.police ? Color(.02f,.134f,.32f) : Color(.24f,.025f,.008f);
-    Fill(Fade(Ink,.75f));
-    Glow(615,344,932,662,Fade(Tone,.44f));
-    for(int I=0;I<9;++I) Line(-235+I*182,720,450+I*182,0,Fade(White,.034f),I%3 ? .6 : 4);
-    ChromeFrame(P.police ? RIV_TEXT("НАКАЗИ ПОЛІЦІЇ") : RIV_TEXT("ЗМІНИТИ SPEEDLIST"));
-    Text(RivText::Format(TEXT("РОЗДІЛ    %02d   /   20"),Chapter+1),640,156,25,White,.5);
+    const auto Heading=RIV_TEXT("ЗМІНИТИ SPEEDLIST");
+    Fill(Fade(Ink,.31f));
+    ChromeFrame(P.police ? RIV_TEXT("НАКАЗИ ПОЛІЦІЇ") : Heading);
+    const auto Title=RivText::Format(TEXT("РОЗДІЛ    %02d   /   20"),Chapter+1);
+    Text(Title+TEXT("    —    ")+Chapters[Chapter],640,146,23,White,.5,640);
     for(int I=0;I<Lists::Chapters;++I)
     {
-        const double X=431+21*I;
+        const double X=472+17*I;
         const bool Selected=I==Chapter;
-        Rect(X,187,17,Selected ? 5 : 3,Selected ? White : I<=Unlocked ? Accent : Chrome);
+        const Color Hue=I==Chapter ? White : I<=Unlocked ? Fade(Accent,.77f) : Fade(White,.26f);
+        Soft(X,171,12,Selected ? 3 : 1.5,.7,Hue,Hue);
     }
     for(int I=0;I<2;++I)
     {
         const double Sign=I ? 1 : -1;
-        const double X=640+Sign*259;
-        Hot(3+I,X-23,132,46,64);
-        Tri(Vec(X+Sign*7,157),Vec(X-Sign*5,148),Vec(X-Sign*5,166),G.Cursor==3+I ? White : Muted);
+        const double X=640+Sign*551;
+        Hot(3+I,X-23,317,46,86);
+        Badge(Chevron,X+Sign*std::sin(G.Clock*4)*2,360,18,G.Cursor==3+I ? White : Muted,Sign*90);
+        Hot(5+I,640+Sign*284-24,126,48,42);
+        Badge(Chevron,640+Sign*284,146,10,G.Cursor==5+I ? White : Muted,Sign*90);
     }
+    const double Mid=360;
     for(int I=0;I<3;++I)
     {
         const int Id=Chapter*3+I;
-        const bool Focus=G.Choice==I,Done=D.lists.Done(P.police,Id);
-        const double Open=RivWay::Smooth((G.PageAge-.06*I)/.27);
-        if(Open<=0) continue;
-        const double X=112+357*I,Y=233+(1-Open)*84-(Focus ? 11 : 0),W=342;
-        const auto Card=Lists::Get(P.police,Id);
-        const auto& Scores=D.lists.counts[Id];
-        const Color Hue=Done ? Mint : Locked ? Muted : Accent;
-        Hot(I,X,Y,W,287);
-        const Color Edge=Focus || G.Cursor==I ? White : Fade(White,.33f);
-        Gradient(X,Y,W,288,Fade(Tone,Focus ? .64f : .27f),Fade(Ink,.46f),true);
-        if(Focus) Glow(X+171,Y+35,W*.6,111,Fade(Hue,.16f));
-        Box(X,Y,W,288,Edge,Focus ? 1.4 : .8);
-        Line(X,Y+65,X+W,Y+65,Fade(Edge,.46f));
-        Badge(Locked ? Lock : Done ? Check : P.police ? (I==0 ? Law : I==1 ? Speed : Shield) :
-              (I==0 ? Flag : I==1 ? Heat : Handling),X+34,Y+33,16,Hue);
-        Text(RivText::Upper(Branch(P.police,I)),X+65,Y+32,23,White,0,W-86);
+        const bool Focus=G.Choice==I,Done=Book.Done(P.police,Id);
+        const double Open=RivWay::Smooth(G.CardReveal[I]);
+        const float A=float(RivWay::Smooth((G.PageAge-.025*I)/.19));
+        const double W=338,Centre=640+360*(I-1),X=Centre-W*.5;
+        const double Height=86+254*Open,Y=Mid-Height*.5;
+        const auto Card=Book.Card(P.police,Id);
+        const auto& Scores=Book.counts[Id];
+        const bool Accepted=Book.active==Id;
+        const Color Hue=Done ? Mint : Locked ? Muted : White;
+        Hot(I,X,Y,W,Height);
+        const double Light=G.Cursor==I ? .19 : .07;
+        Shade(X-7,Y-2,W+14,Height+4,.24*A,34);
+        if(Focus || G.Cursor==I || Open>0)
+        {
+            const auto Edge=Fade(White,float((.19+.75*Open)*A));
+            Soft(X,Y,W,Height,2.7,Fade(White,float((.11+Light*Open)*A)),Fade(White,.025f*A),true);
+            Round(X,Y,W,Height,2.7,Edge,1.12);
+        }
+        Gradient(X,Y+43,W*.5,1.2,Fade(White,0),Fade(White,.6f*A));
+        Gradient(Centre,Y+43,W*.5,1.2,Fade(White,.6f*A),Fade(White,0));
+        Text(Branch(P.police,I),Centre,Y+22,24,Fade(Hue,A),.5,W-84);
+        if(Done || Locked || Accepted)
+            Badge(Done ? Check : Locked ? Lock : RankRing,X+24,Y+22,10,Fade(Done ? Mint : Accepted ? Accent : Muted,A));
+        if(Open<.47)
+        {
+            const float FadeTitle=A*float(1-RivWay::Smooth(Open/.46));
+            Text(Events[Card.event],Centre,Y+65,17,Fade(Hue,FadeTitle),.5,W-40);
+        }
+        if(Open<.52) continue;
+        const float Reveal=float(RivWay::Smooth((Open-.52)/.48));
+        const float Read=float(RivWay::Smooth((Open-.86)/.14));
         for(int J=0;J<3;++J)
         {
-            const double V=Y+92+45*J;
-            const bool Achieved=Scores[J]>=Card.goals[J].amount;
-            Box(X+22,V-6,11,11,Achieved ? Mint : Chrome);
-            if(Achieved) Badge(Check,X+28,V-1,7,Mint);
-            Text(GoalText(Card,J,Scores[J]),X+48,V,17,Achieved ? Mint : Locked ? Muted : White,0,W-68);
-            Bar(X+48,V+15,W-72,Open*Scores[J]/Card.goals[J].amount,Achieved ? Mint : Hue,1.8);
+            const double V=Y+(76+59*J)*Open;
+            const bool Complete=Scores[J]>=Card.goals[J].amount;
+            const auto Tone=Complete ? Mint : Locked ? Muted : White;
+            const float StepAlpha=Reveal*float(RivWay::Smooth((Open-.50-.11*J)/.24));
+            const double Right=X+W-20;
+            if(Complete || J==0)
+                Soft(X+10,V-16,W-20,34,1.9,Fade(Complete ? Mint : White,.17f*StepAlpha),Fade(White,.03f*StepAlpha));
+            Round(X+18,V-6,12,12,2.1,Fade(Tone,.8f*StepAlpha),1.14);
+            if(Complete) Badge(Check,X+25,V-1,8,Fade(Mint,StepAlpha));
+            if(J==0)
+            {
+                Badge(EventSymbol(Card.event),X+53,V,12,Fade(White,StepAlpha));
+                const auto Level=Levels[RivWay::Events[Card.event].tier];
+                Text(FString(RIV_TEXT("Заробіть медаль"))+TEXT("   [")+Level+TEXT("]"),X+74,V-9,16,Fade(Tone,StepAlpha),0,W-91);
+                Text(Events[Card.event],X+74,V+10,17,Fade(Tone,StepAlpha),0,W-91);
+            }
+            else
+            {
+                Text(GoalText(Card,J,Scores[J]),X+44,V,18,Fade(Tone,StepAlpha),0,W-63);
+                Gradient(X+44,V+18,W-64,1,Fade(White,.42f*StepAlpha),Fade(White,.08f*StepAlpha));
+                const double Ratio=Scores[J]/Card.goals[J].amount;
+                if(Ratio>0) Line(X+44,V+18,X+44+(Right-X-44)*Ratio*Reveal,V+18,Fade(Tone,StepAlpha),2.5);
+            }
         }
-        Line(X+20,Y+224,X+W-20,Y+224,Chrome);
         const auto Status=Done ? RIV_TEXT("ВИКОНАНО") : Locked ? RIV_TEXT("НЕДОСТУПНО") :
-            Id==D.lists.active ? RIV_TEXT("АКТИВНО") : RIV_TEXT("ВИНАГОРОДА");
-        Text(Status,X+21,Y+255,16,Hue,0,147);
-        Text(FString(TEXT("+ "))+Money(Card.reward),X+W-21,Y+255,21,Done ? Mint : Gold,1,145);
+            Accepted ? RIV_TEXT("АКТИВНО") : RIV_TEXT("ВИНАГОРОДА");
+        Line(X+18,Y+Height-70,X+W-18,Y+Height-70,Fade(White,.36f*Read));
+        Text(Status,X+21,Y+Height-35,16,Fade(Hue,Read),0,142);
+        Text(FString(TEXT("+ "))+Money(Card.reward),X+W-21,Y+Height-35,21,Fade(Done ? Mint : Gold,Read),1,151);
+    }
+    // Twin scanning edges follow the actual panel opening; both fade out
+    // completely once the objectives are readable.
+    const auto U=G.CardReveal[G.Choice];
+    const float Flash=float(std::sin(U*RivWay::Pi));
+    if(Flash>.005f && P.settings.glitch)
+    {
+        for(int Sign:{-1,1})
+        {
+            const double Y=Mid+Sign*(26+137*RivWay::Smooth(U));
+            Glow(640,Y,1040,22,Fade(Color(.7f,1,.94f),Flash*.54f));
+            Gradient(-L/K,Y-1,640+L/K,2,Fade(White,0),Fade(White,Flash));
+            Gradient(640,Y-1,640+L/K,2,Fade(White,Flash),Fade(White,0));
+            for(int X=0;X<=1280;X+=5)
+            {
+                const double R=3.2+2.3*std::sin(G.Clock*41+X);
+                Line(X,Y-R,X,Y+R,Fade(White,.22f*Flash),.84);
+            }
+        }
     }
     Text(Locked ? RIV_TEXT("Виконайте один список попереднього розділу") :
-        RivText::Format(TEXT("Виконано списків    %d / 60"),D.lists.Completed(P.police)),640,568,19,White,.5);
+        RivText::Format(TEXT("Виконано списків    %d / 60"),Book.Completed(P.police)),640,569,18,White,.5,657);
     Button(TEXT("Esc"),RIV_TEXT("Назад"),123,640);
-    Button(TEXT("W  S"),RIV_TEXT("Розділ"),284,640);
-    Button(TEXT("A  D"),RIV_TEXT("Список"),448,640);
+    Button(TEXT("W  S"),RIV_TEXT("Розділ"),253,640);
+    Button(TEXT("A  D"),RIV_TEXT("Список"),426,640);
+    Button(TEXT("M"),RIV_TEXT("Переглянути подію"),684,640);
     Button(TEXT("Enter"),RIV_TEXT("Вибрати"),1160,640,true);
 }
 }

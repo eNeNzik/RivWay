@@ -239,7 +239,7 @@ public:
     void SetSeed(unsigned initial) { seed=initial; }
     double noticeTime=0,awardTime=0;
     int lastAward=0;
-    double taskTime=0;
+    double taskTime=0,cleanMetres=0;
     int listPrize=0;
     double ServiceWait() const { return serviceDelay; }
     double DriftMetres() const { return drift; }

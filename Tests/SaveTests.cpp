@@ -75,10 +75,10 @@ int main()
     assert(recovered.Encode()==bytes);
     // Version 1 predates the drift controller. Upgrade it in memory while
     // keeping the earlier career, AI state and exact checkpoint.
-    for(int version=1;version<=5;++version)
+    for(int version=1;version<=6;++version)
     {
         auto legacy=bytes;
-        const size_t length[]={0,7440,7464,7496,9212,9224};
+        const size_t length[]={0,7440,7464,7496,9212,9224,9235};
         legacy.resize(length[version]);
         legacy[4]=static_cast<unsigned char>(version);
         const auto check=Archive::Check(legacy.data(),legacy.size()-4);

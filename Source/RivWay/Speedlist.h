@@ -2,12 +2,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 
 namespace RivWay
 {
 // Each chapter offers three routes. The two unselected cards stay available
 // with their own counters, even after the next chapter opens.
-enum class Objective { Medal, Peak, Travel, Slide, Overtake, Boost, Use, Hit, Escape, Arrest, Chase, Gates, Ram, SideSlam, NitroHit };
+enum class Objective { Medal, Peak, Travel, Slide, Overtake, Boost, Use, Hit, Escape, Arrest, Chase, Gates, Ram, SideSlam, NitroHit, Clean, HighSpeed };
 struct Target
 {
     Objective kind;
@@ -24,10 +25,18 @@ struct Speedlist
     static constexpr int Chapters=20, Choices=3, Count=Choices*Chapters;
     using Row=std::array<float,3>;
     std::array<Row,Count> counts{};
+    // Freeze the route and the goal definitions of an accepted list. New
+    // content must not reinterpret old progress or re-issue a reward.
+    static constexpr uint8_t Edition=2;
+    std::array<uint8_t,Count> accepted{};
     // -1 means the driver has completed the active list or has a legacy
     // contract. Completion is derived entirely from saved goal counters.
     int active=-1;
-    static Assignment Get(bool cop,int id)
+    Assignment Card(bool cop,int id) const
+    {
+        return Get(cop,id,accepted[id] ? accepted[id] : Edition);
+    }
+    static Assignment Get(bool cop,int id,int edition=Edition)
     {
         constexpr int routes[2][Chapters][Choices]={
             {{1,2,3},{19,28,25},{5,22,1},{3,4,19},{1,28,8},
@@ -70,13 +79,28 @@ struct Speedlist
         if(!cop && branch==2) task.goals={medal,drive2[i],drive3[i]};
         if(cop && branch==0) task.goals={medal,patrol2[i],patrol3[i]};
         if(cop && branch==2) task.goals={medal,enforcer2[i],enforcer3[i]};
+        if(edition>=2)
+        {
+            const Target ram{Ram,1+stage/6},side{SideSlam,1+stage/9},power{NitroHit,1+stage/12};
+            const Target clean{Clean,220+stage*45},fast{HighSpeed,3+stage};
+            struct Theme { Target a,b; };
+            const Theme racing[]={{peak,nitro},{gates,peak},{fast,nitro},{distance,fast},{gates,nitro}};
+            const Theme pursuits[]={{devices,evasion},{ram,pursued},{hits,pursued},{pursued,evasion},{side,power}};
+            const Theme driving[]={{drift,distance},{pass,clean},{drift,peak},{distance,pass},{clean,drift}};
+            const Theme patrol[]={{bust,pursued},{devices,bust},{pursued,distance},{hits,bust},{bust,peak}};
+            const Theme undercover[]={{clean,peak},{gates,clean},{fast,nitro},{distance,clean},{drift,clean}};
+            const Theme enforcer[]={{ram,bust},{side,hits},{power,bust},{ram,devices},{side,power}};
+            const auto& theme=(cop ? (branch==0 ? patrol : branch==1 ? undercover : enforcer) :
+                                (branch==0 ? racing : branch==1 ? pursuits : driving))[stage%5];
+            task.goals={medal,theme.a,theme.b};
+        }
         if(stage==Chapters-1) task.reward+=13000;
         return task;
     }
     bool Done(bool cop,int id) const
     {
         if(id<0 || id>=Count) return false;
-        const auto task=Get(cop,id);
+        const auto task=Card(cop,id);
         for(int i=0;i<3;++i) if(counts[id][i]<task.goals[i].amount) return false;
         return true;
     }
@@ -95,6 +119,7 @@ struct Speedlist
     bool Choose(bool cop,int id)
     {
         if(id<0 || id>=Count || id/Choices>Unlocked(cop) || Done(cop,id)) return false;
+        if(!accepted[id]) accepted[id]=Edition;
         active=id;
         return true;
     }
@@ -102,7 +127,7 @@ struct Speedlist
     Change Report(bool cop,Objective kind,double value,int event=0)
     {
         if(active<0 || active>=Count || value<=0 || !std::isfinite(value)) return Change::None;
-        const auto task=Get(cop,active);
+        const auto task=Card(cop,active);
         if(kind==Objective::Medal && event!=task.event) return Change::None;
         for(int i=0;i<3;++i)
         {
@@ -110,7 +135,7 @@ struct Speedlist
             if(goal.kind!=kind) continue;
             auto& score=counts[active][i];
             if(score>=goal.amount) return Change::None;
-            const double total=kind==Objective::Peak ? std::max<double>(value,score) : score+value;
+            const double total=kind==Objective::Peak || kind==Objective::Clean ? std::max<double>(value,score) : score+value;
             score=float(std::min<double>(goal.amount,total));
             if(score<goal.amount) return Change::None;
             if(!Done(cop,active)) return Change::Goal;
@@ -125,7 +150,8 @@ struct Speedlist
         if(active< -1 || active>=Count || active/3>unlocked || Done(cop,active)) return false;
         for(int n=0;n<Count;++n)
         {
-            const auto task=Get(cop,n);
+            if(accepted[n]>Edition || (n/3>unlocked && accepted[n])) return false;
+            const auto task=Card(cop,n);
             for(int i=0;i<3;++i)
             {
                 const auto v=counts[n][i];
