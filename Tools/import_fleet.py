@@ -12,6 +12,8 @@ tasks=[]
 meshes=sorted(source.glob('SM_*.fbx'))
 images=sorted(source.glob('T_*.png'))
 assert len(meshes)==15 and len(images)==10
+if '-RivWayPreviewsOnly' in u.SystemLibrary.get_command_line():
+    meshes=[]
 
 def configure(obj,**settings):
     for key,value in settings.items():
@@ -49,6 +51,8 @@ for path in meshes+images:
             assert slots=={'Paint','Trim','Ice','Lamp','Glass','Metal'}
     else:
         configure(asset,compression_settings=u.TextureCompressionSettings.TC_EDITOR_ICON,
-                  lod_group=u.TextureGroup.TEXTUREGROUP_UI,never_stream=True)
+                  lod_group=u.TextureGroup.TEXTUREGROUP_UI,never_stream=True,
+                  filter=u.TextureFilter.TF_TRILINEAR,
+                  mip_gen_settings=u.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE)
         assert u.EditorAssetLibrary.save_loaded_asset(asset,False)
 u.log('RIVWAY_FLEET_IMPORT_PASS')

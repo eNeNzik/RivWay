@@ -1,4 +1,5 @@
 #include "InterfaceArt.h"
+#include "WorkshopArt.h"
 #include "Engine/Texture2D.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -19,10 +20,20 @@ struct FRivSymbols
     {
         const uint64 Key=(uint64(Kind)<<40)|(uint64(W)<<20)|uint64(H);
         if(const auto* Cached=Masks.Find(Key)) return Cached->Get();
-        const char* Mark=RivHUD::Art::BadgePath(Kind);
-        if(!Mark || !Raster) return nullptr;
-        FAnsiString Xml="<svg width=\"48\" height=\"48\" viewBox=\"0 0 48 48\"><g fill=\"white\">";
-        Xml+=Mark;
+        if(!Raster) return nullptr;
+        FAnsiString Xml;
+        if(Kind>=RivHUD::BadgeCount)
+        {
+            Xml="<svg width=\"320\" height=\"132\" viewBox=\"0 0 320 132\"><g fill=\"white\">";
+            Xml+=RivHUD::Art::Blueprint(Kind-RivHUD::BadgeCount);
+        }
+        else
+        {
+            const char* Mark=RivHUD::Art::BadgePath(Kind);
+            if(!Mark) return nullptr;
+            Xml="<svg width=\"48\" height=\"48\" viewBox=\"0 0 48 48\"><g fill=\"white\">";
+            Xml+=Mark;
+        }
         Xml+="</g></svg>";
         auto* Drawing=nsvgParse(Xml.GetCharArray().GetData(),"px",96);
         if(!Drawing || !Drawing->shapes)
@@ -100,6 +111,12 @@ void Dash::Graphic(int Kind,double X,double Y,double Width,double Height,Color T
 void Dash::Proof()
 {
     Fill(Color(.014f,.021f,.032f));
+    if(G.ProofSheet==2)
+    {
+        for(int I=0;I<RivWay::StatCount;++I)
+            Graphic(BadgeCount+I,354+572*(I%2),128+232*(I/2),466,192,White);
+        return;
+    }
     for(int I=0;I<BadgeCount;++I)
     {
         const double X=80+121*(I%10),Y=77+131*(I/10);

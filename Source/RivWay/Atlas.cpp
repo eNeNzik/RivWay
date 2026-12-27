@@ -132,6 +132,19 @@ void Dash::Map()
     Fill(Color(.002f,.003f,.004f));
     const Vec OriginPixel=Screen(Origin.X,Origin.Y);
     H.DrawTexture(G.Visuals->IslandAtlas(),OriginPixel.X,OriginPixel.Y,1536*Z*K,1024*Z*K,0,0,1,1,White);
+    const double Shift=G.Distortion();
+    if(Shift>.045)
+    {
+        FRandomStream Bands(21*int(G.Clock*30.)+17);
+        for(int I=0;I<9;++I)
+        {
+            const double U=Bands.FRandRange(.04f,.93f);
+            const double H1=Bands.FRandRange(.006f,.034f);
+            const double Offset=Shift*K*Bands.FRandRange(-54.f,42.f);
+            H.DrawTexture(G.Visuals->IslandAtlas(),OriginPixel.X+Offset,OriginPixel.Y+U*1024*Z*K,
+                1536*Z*K,H1*1024*Z*K,0,U,1,H1,Color(.74f,1.14f,1.21f,.82f));
+        }
+    }
     // A moving survey grid and faint, brushed hatching over the sea.
     for(double X=MinX+std::fmod(Origin.X,133.);X<Width+MinX;X+=133)
         for(double Y=MinY+std::fmod(Origin.Y,133.);Y<Height+MinY;Y+=133)

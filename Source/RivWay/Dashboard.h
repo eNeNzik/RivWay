@@ -117,6 +117,8 @@ struct Dash
     void Bar(double X,double Y,double W,double Ratio,Color Tint,double Height=4);
     void Selection(double X,double Y,double W,double Height,bool Focus,bool Hover=false);
     void ChromeFrame(FString Title);
+    void Interference();
+    void Dialog();
     void Overlay();
     void Home();
     void Workshop();

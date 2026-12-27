@@ -39,7 +39,9 @@ struct FRivGame
     int ReplayFrame=0, MoveDir=0;
     double Clock=0, PageAge=0, Slide=0, NoteLife=0, Repeat=0;
     double Alert=0;
-    double SelectionAge=0;
+    double SelectionAge=0,SlideStart=0,DialogAge=0;
+    double BarValues[RivWay::StatCount]{};
+    bool bGlitch=true;
     bool bMapFromRoad=false, bDemo=false, bCapture=false, bResume=false;
     bool bPlate=false, bYes=false, bLookBack=false;
     bool bCheck=false,bCheckOK=true;
@@ -86,6 +88,7 @@ struct FRivGame
     void Notify(FString Text,double Seconds=2.5) { Note=MoveTemp(Text); NoteLife=Seconds; }
     int Model() const { return Page==ERivPage::Cars ? Choice : Run.profile.selected; }
     bool InGarage() const;
+    double Distortion() const;
     bool OnRoad() const { return Page==ERivPage::Road && Ask==ERivAsk::Nothing; }
     int Price() const;
     FString Prompt() const;

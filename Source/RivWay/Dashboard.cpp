@@ -234,7 +234,23 @@ void Dash::Text(FString Value,double X,double Y,double Size,Color Tint,double An
     Item.Position.X=FMath::RoundToDouble(Item.Position.X-Width*Anchor);
     Item.Position.Y=FMath::RoundToDouble(Item.Position.Y-Extent.Y*.5);
     if(Tint.R+Tint.G+Tint.B>.36)
-        Item.EnableShadow(Color(0,0,0,Tint.A*.72f),Vec(1,1));
+    {
+        const auto Amount=Size>=17 ? G.Distortion() : 0.;
+        if(Amount>.05)
+        {
+            const auto Original=Item.Position;
+            const double Jitter=(std::sin(int(G.Clock*29)+Y*.61)>0 ? 1. : -1.)*K*Amount;
+            Item.Position.X+=Jitter*8;
+            Item.SetColor(Color(.09f,.82f,1.f,float(Tint.A*Amount*.53)));
+            C.DrawItem(Item);
+            Item.Position=Original-Vec(Jitter*4,0.);
+            Item.SetColor(Color(1.f,.16f,.27f,float(Tint.A*Amount*.42)));
+            C.DrawItem(Item);
+            Item.Position=Original;
+            Item.SetColor(Tint);
+        }
+        Item.EnableShadow(Color(0,0,0,Tint.A*.55f),Vec(1,1));
+    }
     C.DrawItem(Item);
 }
 void Dash::Glow(double X,double Y,double Radius,double Height,Color Tint)
@@ -269,7 +285,7 @@ void Dash::Soft(double X,double Y,double W,double Height,double R,Color Start,Co
     Faces.Reserve((N+1)*12);
     auto Tone=[&](double U) { const float A=float(RivWay::Limit(U,0,1)); return Start*(1-A)+End*A; };
     const auto Mid=Tone(.5);
-    Vec A,B;
+    Vec A=Centre,B=Centre;
     Color Prior=Mid;
     for(int I=0;I<=4*(N+1);++I)
     {
@@ -384,16 +400,23 @@ void Dash::Home()
     const TCHAR* Rows[]={P.police ? TEXT("Вийти на патрулювання") : TEXT("Виїхати з гаража"),TEXT("Огляд кар’єри"),
         P.police ? TEXT("Змінити наказ") : TEXT("Змінити Speedlist"),TEXT("Вибір авто"),TEXT("Техніка погоні"),TEXT("Персоналізація"),
         TEXT("Поліпшення"),P.police ? TEXT("Стати гонщиком") : TEXT("Стати поліцейським")};
-    Gradient(-L/K,117,L/K+535,425,Fade(Ink,.72f),Fade(Ink,0));
+    Glow(34,343,477+L/K,315,Fade(Color::Black,.26f));
     for(int I=0;I<8;++I)
     {
+        const double Age=G.SelectionAge<G.PageAge-.001 ? 1.0 : G.PageAge-.083*I;
+        if(Age<0) continue;
         const double Y=147+47*I;
-        Hot(I,110,Y,335,41);
         const bool Active=G.Home==I;
-        Selection(110,Y,409,41,Active,G.Cursor==I);
-        const Color Tint=Active ? White : G.Cursor==I ? White : Fade(White,.62f);
-        Badge(I,139,Y+20,Active ? 14 : 11,Tint);
-        Text(FString(Rows[I]).ToUpper(),165,Y+20,Active ? 25 : 20,Tint,0,274,false,.8);
+        const double X=110-18*(1-RivWay::Smooth(Age/.13));
+        const float A=float(RivWay::Smooth(Age/.07));
+        Hot(I,110,Y,335,42);
+        Selection(X,Y,409,42,Active,G.Cursor==I);
+        const float Sweep=float(1-RivWay::Smooth(Age/.265));
+        if(Sweep>0) Soft(X,Y,432,42,2.5,Fade(White,.82f*Sweep),Fade(White,0));
+        const Color Base=I==7 ? P.police ? Amber : Color(.10f,.65f,.79f) : White;
+        const Color Tint=Active ? Fade(White,A) : G.Cursor==I ? White : Fade(Base,A*.59f);
+        Badge(I,139+X-110,Y+21,Active ? 15 : 11.8,Tint);
+        Text(FString(Rows[I]).ToUpper(),X+(Active ? 56 : 49),Y+21,Active ? 27 : 21,Tint,0,293,false,.8);
     }
     Objectives(899,238,268);
     Button(TEXT("M"),TEXT("Карта"),122,641);
@@ -414,8 +437,7 @@ void Dash::StatsPanel()
     const bool Upgrade=G.Page==Page::Performance && Setup.Price(G.Choice)>0;
     if(Upgrade) ++Preview.levels[G.Choice];
     const auto After=RivWay::BuildPerformance(G.Model(),Preview);
-    Rect(112,130,349,340,Glass);
-    Box(112,130,349,340);
+    Panel(112,130,349,340,.25);
     Text(ANSI_TO_TCHAR(Car.make),132,155,24);
     Text(FString(ANSI_TO_TCHAR(Car.model)).ToUpper(),132,181,19,White,0,242);
     Text(FString::FromInt(Car.year),439,156,20,Muted,1);
@@ -430,20 +452,29 @@ void Dash::StatsPanel()
     {
         const bool Selected=G.Page==Page::Performance && G.Choice==I;
         const double Y=218+42*I;
-        if(Selected) Rect(114,Y-17,344,40,Fade(Steel,.65f));
+        if(Selected) Selection(114,Y-17,345,40,true);
         Text(Stats[I],132,Y,17,Selected ? White : Fade(White,.86f),0,183);
         const TCHAR* UnitSuffix[]={TEXT(" км/год"),TEXT(" с"),TEXT(" g"),TEXT(" м"),TEXT(""),TEXT(" с")};
         const FString Before=Value(I,Now.Stat(I));
         const FString Label=(Selected && Upgrade ? Before+TEXT(" › ")+Value(I,After.Stat(I)) : Before)+UnitSuffix[I];
         Text(Label,440,Y,17,Selected && Upgrade ? Mint : White,1,130);
-        Bar(132,Y+14,240,After.Bar(I),Mint,5);
-        Rect(132,Y+14,240*Now.Bar(I),5,White);
-        for(int J=0;J<5;++J) Rect(386+11*J,Y+13,8,6,J<Setup.levels[I] ? Accent : Fade(Muted,.36f));
+        const double Shown=G.BarValues[I];
+        Bar(132,Y+14,240,Shown,White,5);
+        if(Selected && Upgrade)
+        {
+            const double Extra=FMath::Max(0.,After.Bar(I)-Now.Bar(I));
+            Rect(132+240*Shown,Y+14,240*Extra*RivWay::Smooth(G.SelectionAge/.26),5,Mint);
+        }
+        for(int J=0;J<5;++J)
+        {
+            const Color Tone=J<Setup.levels[I] ? Accent : Fade(White,.33f);
+            Soft(386+11*J,Y+13,8,6,1,Tone,Tone);
+        }
     }
 }
 void Dash::GearPanel()
 {
-    Rect(112,137,365,270,Glass); Box(112,137,365,270);
+    Panel(112,137,365,270,.26);
     Text(TEXT("ОБЛАДНАННЯ"),134,163,22);
     Text(TEXT("W / S   змінити слот"),457,163,15,Muted,1);
     const auto& Set=P.Current();
@@ -464,7 +495,7 @@ void Dash::GearPanel()
 }
 void Dash::ModPanel()
 {
-    Rect(112,137,310,263,Glass); Box(112,137,310,263);
+    Panel(112,137,310,263,.26);
     Text(TEXT("СТИЛЬ АВТО"),130,164,22);
     Text(TEXT("W / S   розділ"),397,164,15,Muted,1);
     for(int I=0;I<4;++I)
@@ -486,66 +517,95 @@ void Dash::Cards()
     const int Count=VehicleList ? RivWay::CarCount : TechList ? RivWay::GadgetCount : Upgrade ? RivWay::StatCount :
         G.Row==0 ? RivWay::PaintCount : G.Row==1 ? 6 : G.Row==2 ? 4 : 1;
     constexpr uint32 Rims[]={0x56606d,0x242932,0xb7bec9,0xb98446,0xe7ebed,0xba2421};
-    for(int I=0;I<5;++I)
+    const double Ready=RivWay::Smooth((G.SelectionAge-.135)/.155);
+    const double Rise=RivWay::Smooth(G.PageAge/.255);
+    for(int I=-2;I<=6;++I)
     {
         if(Count==1 && I!=2) continue;
-        const int Id=(G.Choice+I-2+Count)%Count;
-        const double X=116+213*I+66*G.Slide;
+        const double Offset=I-2+G.Slide;
+        const double Opacity=(1-RivWay::Smooth((std::abs(Offset)-2.)/.87))*Rise;
+        if(Opacity<=.002) continue;
+        const int Id=(G.Choice+I-2+Count*3)%Count;
+        const double X=116+213*(I+G.Slide);
         const bool Selected=I==2;
-        Hot(I,X,493,195,96);
-        const Color Tint=Selected ? White : Fade(White,.57f);
-        Gradient(X,493,195,96,Selected ? Fade(Steel,.88f) : Fade(Ink,.61f),
-                 Selected ? Color(.28f,.35f,.42f,.86f) : Fade(Ink,.89f),true);
-        Box(X,493,195,96,Selected || G.Cursor==I ? White : Fade(Muted,.5f),Selected ? 2 : 1);
+        const double Active=Selected ? Ready : 0;
+        if(I>=0 && I<=4) Hot(I,X,493,195,96);
+        const float A=float(Opacity);
+        const Color Tint=Fade(White,A*float(.56+.44*Active));
+        const double Top=493-3*Active,High=96+6*Active;
+        Soft(X,Top,194,High,2.7,Fade(Color::Black,.23f*A),Fade(Color::Black,.38f*A),true);
+        if(Active>.001)
+        {
+            const float Intensity=float(Active*A);
+            const double H1=High*Active;
+            Soft(X,541-H1*.5,194,H1,2.5,Fade(White,.41f*Intensity),Fade(White,.24f*Intensity),true);
+        }
+        const double Bright=I==G.Cursor ? 1. : .37+.63*Active;
+        Round(X,Top,194,High,2.5,Fade(White,float(Bright*A)),1+Active*.86);
         if(VehicleList)
         {
             if(auto* Thumb=G.Visuals->Thumbnail(Id))
-                H.DrawTexture(Thumb,L+(X+6)*K,T+490*K,182*K,86*K,0,0,1,1,Selected ? White : Color(.68f,.71f,.77f,.95f));
-            Text(ANSI_TO_TCHAR(RivWay::Fleet[Id].model),X+98,577,16,Tint,.5,155);
-            if(!P.cars[Id].owned) Badge(Lock,X+17,509,8,Gold);
-            if(Id==P.selected) Badge(Check,X+174,510,10,Mint);
+            {
+                const float Light=float(.49+Active*.51);
+                H.DrawTexture(Thumb,L+X*K,T+494.5*K,194*K,93.12*K,0,0,1,1,Color(Light,Light,Light,A));
+            }
+            if(!P.cars[Id].owned) Badge(Lock,X+16,509,8.4,Fade(White,A*.78f));
+            if(Id==P.selected) Badge(Check,X+176,510,10,Fade(Mint,A));
         }
         else if(TechList || Upgrade)
         {
             const int Level=TechList ? P.Current().tech[Id] : P.Current().levels[Id];
             const int Max=TechList ? RivWay::TechLimit : RivWay::MaxLevel;
-            Badge((TechList ? Wave : Speed)+Id,X+97,539,32,Tint);
-            for(int J=0;J<Max;++J) Rect(X+97-Max*7+J*14,577,11,4,J<Level ? Accent : Fade(White,.29f));
-            if(TechList && !Level) Badge(Lock,X+18,511,9,Gold);
+            if(TechList)
+            {
+                Arc(X+97,537,34,153,324,Fade(Tint,A*.36f),1.25);
+                Arc(X+97,537,34,333,503,Fade(Tint,A*.36f),1.25);
+                Badge(Wave+Id,X+97,537,27,Tint);
+            }
+            else Graphic(BadgeCount+Id,X+97,536,166,68.5,Tint);
+            for(int J=0;J<Max;++J)
+            {
+                const auto LevelTint=J<Level ? Fade(Accent,A) : Fade(White,.21f*A);
+                Soft(X+97-Max*7+J*14,577,11,3,1,LevelTint,LevelTint);
+            }
+            if(TechList && !Level) Badge(Lock,X+18,511,9,Fade(Gold,A));
         }
         else if(G.Row==0)
         {
             const auto Code=RivWay::Paints[Id];
             const auto Col=Color::FromSRGBColor(FColor(Code>>16,(Code>>8)&255,Code&255));
-            Gradient(X+13,506,169,70,Col*1.35f,Col*.46f,true);
-            Line(X+14,518,X+180,518,Fade(White,.32f),1.5);
+            Soft(X+13,506,169,70,4,Fade(Col*1.29f,A),Fade(Col*.54f,A),true);
+            Glow(X+85,522,80,12,Fade(White,.18f*A));
+            Line(X+14,518,X+180,518,Fade(White,.32f*A),1.5);
         }
         else if(G.Row==1)
         {
             const auto Code=Rims[Id];
             const auto Col=Color::FromSRGBColor(FColor(Code>>16,(Code>>8)&255,Code&255));
             const Vec Hub(X+97,540);
-            Dot(Hub.X,Hub.Y,44,Ink);
-            Arc(Hub.X,Hub.Y,35,0,360,Fade(White,.7f),2);
-            const int Spokes=Id%2 ? 10 : 6;
-            for(int J=0;J<Spokes;++J)
-                Line(Hub,Hub+Polar(33,360.*J/Spokes),Col,5);
-            Dot(Hub.X,Hub.Y,7,White);
+            Dot(Hub.X,Hub.Y,44,Fade(Ink,A));
+            Arc(Hub.X,Hub.Y,36,0,360,Fade(White,.7f*A),2);
+            Badge(Rim,Hub.X,Hub.Y,40,Fade(Col,A),Id%2 ? 18 : 0);
+            Dot(Hub.X,Hub.Y,4,Fade(White,.8f*A));
         }
         else if(G.Row==2)
         {
             Badge(Auto,X+97,541,40,Tint);
-            if(Id) for(int J:{-1,1}) Rect(X+92+9*J,503,8,76,Id==1 ? White : Id==2 ? Ink : Red);
+            if(Id) for(int J:{-1,1}) Rect(X+92+9*J,503,8,76,Fade(Id==1 ? White : Id==2 ? Ink : Red,A));
         }
         else
         {
-            Rect(X+23,519,148,44,White);
+            Soft(X+23,519,148,44,4,White,Fade(White,.86f),true);
             Text(G.bPlate ? G.Plate+TEXT("_") : FString(ANSI_TO_TCHAR(P.Current().plate.data())),X+97,541,30,Ink,.5,125,true);
         }
     }
-    Rect(478,598,324,61,Fade(Ink,.93f));
-    Box(478,598,324,61,Chrome);
-    Line(630,598,640,589,White); Line(640,589,650,598,White);
+    const float LabelFade=float(Ready*Rise);
+    if(LabelFade<.01f) return;
+    const double Y=602+10*(1-Ready);
+    Soft(515,Y,250,53,2,Fade(Color::Black,.41f*LabelFade),Fade(Color::Black,.3f*LabelFade),true);
+    const Vec Edge[]={{630,Y},{640,Y-9},{650,Y},{764,Y},{765,Y+1},{765,Y+52},{764,Y+53},
+                      {516,Y+53},{515,Y+52},{515,Y+1},{516,Y},{630,Y}};
+    Stroke(MakeArrayView(Edge),Fade(White,.76f*LabelFade),1.3);
     FString Title,Action;
     if(VehicleList)
     {
@@ -565,8 +625,8 @@ void Dash::Cards()
         Action=G.Row==0 ? FString(PaintNames[G.Choice]) : G.Row==1 ? FString(RimNames[G.Choice]) :
             G.Row==2 ? FString(StripeNames[G.Choice]) : G.bPlate ? TEXT("A–Z   0–9   Del   до 7 знаків") : TEXT("Ввести номер");
     }
-    Text(Title,640,614,18,White,.5,304);
-    Text(Action,640,641,18,Gold,.5,300);
+    Text(Title,640,Y+16,17,Fade(White,LabelFade),.5,235);
+    Text(Action,640,Y+37,17,Fade(Gold,LabelFade),.5,236);
 }
 void Dash::Workshop()
 {
@@ -579,8 +639,8 @@ void Dash::Workshop()
     Cards();
     Button(TEXT("A  D"),TEXT("Вибір"),120,640);
     if(Gear) Button(TEXT("U"),TEXT("Поліпшити"),260,640);
-    Button(TEXT("Esc"),TEXT("Назад"),905,640);
-    Button(TEXT("Enter"),StylePage ? TEXT("Застосувати") : Cars && G.Price() ? TEXT("Купити") : TEXT("Вибрати"),1164,640,true);
+    Button(TEXT("Enter"),StylePage ? TEXT("Застосувати") : Cars && G.Price() ? TEXT("Купити") : TEXT("Вибрати"),945,640);
+    Button(TEXT("Esc"),TEXT("Назад"),1164,640,true);
 }
 
 void Dash::Records()
@@ -735,6 +795,75 @@ void Dash::Finish()
     Button(TEXT("G"),TEXT("Гараж"),561,590);
     Button(TEXT("Enter"),R.busted ? TEXT("У гараж") : TEXT("Продовжити"),944,590,true);
 }
+void Dash::Interference()
+{
+    const double Gain=G.Distortion();
+    if(Gain<.005) return;
+    // Short, deterministic groups of displaced horizontal bands. Never strobe
+    // the entire screen, and never shift hit boxes or vehicle controls.
+    const int Phase=int(std::floor(G.Clock*26.));
+    FRandomStream Noise(Phase*173+127);
+    const Color Cyan(.18f,.86f,1.f),Rose(1,.1f,.32f);
+    for(int I=0;I<13;++I)
+    {
+        const double Y=I==0 ? 59 : I==1 ? 169+47*G.Home : 43+628*Noise.GetFraction();
+        const double X=I==0 ? 127. : I==1 ? 106. : Noise.GetFraction()*1194.;
+        const double W=62+Noise.GetFraction()*369;
+        const double DX=Gain*Noise.FRandRange(-27,27);
+        const double Height=Noise.FRandRange(1.1f,6.f);
+        const float A=float(Gain*Noise.FRandRange(.13f,.4f));
+        Gradient(X+DX,Y,W,Height,Fade(I%2 ? Cyan : White,A),Fade(White,0));
+        Gradient(X+DX*1.27,Y+Height,W*.87,1.4,Fade(I%2 ? Rose : Cyan,A),Fade(White,0));
+        Gradient(X-DX*.51,Y-3,W*.48,2.8,Fade(Color::Black,A),Fade(Color::Black,0));
+    }
+    for(int I=0;I<44;++I)
+    {
+        const double X=Noise.FRandRange(70.f,1200.f);
+        Rect(X,Noise.FRandRange(49.f,655.f),Noise.FRandRange(7.f,54.f),.78,Fade(White,float(Gain*.16)));
+    }
+}
+void Dash::Dialog()
+{
+    G.Cursor=-1;
+    G.HitAreas.Reset();
+    const float A=float(RivWay::Smooth(G.DialogAge/.158));
+    Fill(Fade(Color::Black,.48f*A));
+    const bool Spend=G.Ask==ERivAsk::Buy || G.Ask==ERivAsk::Improve || G.Ask==ERivAsk::Research;
+    const double Y=180+12*(1-A);
+    Shade(320,Y,640,360,.34*A,19);
+    Soft(320,Y,640,360,2,Fade(White,A*.105f),Fade(White,A*.035f),true);
+    Round(320,Y,640,360,2,Fade(White,.87f*A),1.6);
+    Text(G.Prompt(),640,Y+44,28,Fade(White,A),.5,572);
+    Line(321,Y+76,959,Y+76,Fade(White,A*.15f));
+    if(Spend)
+    {
+        const TCHAR* Items[]={TEXT("На рахунку"),TEXT("Вартість покупки"),TEXT("Залишок")};
+        const int Points[]={P.bank,G.Price(),P.bank-G.Price()};
+        for(int I=0;I<3;++I)
+        {
+            const double At=Y+135+I*45+(I==2 ? 13. : 0.);
+            Text(Items[I],625,At,20,Fade(White,A),1,234);
+            Text(Money(Points[I]),650,At,20,Fade(Gold,A),0,218);
+        }
+        Line(478,Y+209,802,Y+209,Fade(White,A*.21f));
+    }
+    else if(G.Ask==ERivAsk::Forfeit)
+        Text(FString(TEXT("Під ризиком   "))+Money(S.unbanked),640,Y+172,25,Fade(Red,A),.5,583);
+    else Text(TEXT("Підтвердьте дію"),640,Y+172,22,Fade(White,A),.5);
+    Line(321,Y+273,959,Y+273,Fade(White,A*.15f));
+    for(int I=0;I<2;++I)
+    {
+        const double X=640+(I ? 64 : -64);
+        Hot(I,X-58,Y+283,116,68);
+        const bool Focused=G.bYes==(I==0);
+        if(Focused || G.Cursor==I)
+            Soft(X-55,Y+282,110,68,3,Fade(White,.018f*A),Fade(White,.16f*A),true);
+        if(Focused) Keycap(TEXT("Enter"),X-12,Y+302,24);
+        else Keycap(I ? TEXT("Esc") : TEXT("A"),X-17,Y+302,34);
+        Text(I ? TEXT("Скасувати") : TEXT("Підтвердити"),X,Y+331,17,Fade(White,A),.5,107);
+        if(Focused) Line(X-40,Y+350,X+40,Y+350,Fade(White,A*.88f));
+    }
+}
 void Dash::Overlay()
 {
     if(G.NoteLife>0 && G.Ask==ERivAsk::Nothing)
@@ -747,30 +876,7 @@ void Dash::Overlay()
         Rect(Mid-218,Row-17,3,35,Fade(Accent,A));
         Text(G.Note,Mid,Row,18,Fade(White,A),.5,406);
     }
-    if(G.Ask!=ERivAsk::Nothing)
-    {
-        G.Cursor=-1;
-        G.HitAreas.Reset();
-        Fill(Fade(Ink,.64f));
-        Rect(353,243,574,233,Fade(Ink,.94f)); Box(353,243,574,233,White);
-        Rect(353,243,574,3,Accent);
-        Text(G.Prompt(),640,290,25,White,.5,532);
-        if(G.Ask==ERivAsk::Buy || G.Ask==ERivAsk::Improve || G.Ask==ERivAsk::Research)
-        {
-            Text(Money(P.bank)+TEXT("   –   ")+Money(G.Price())+TEXT("    =    ")+Money(P.bank-G.Price()),640,346,22,Gold,.5,534);
-        }
-        else if(G.Ask==ERivAsk::Forfeit) Text(FString(TEXT("Під ризиком   "))+Money(S.unbanked),640,346,21,Red,.5);
-        else Text(TEXT("Підтвердьте дію"),640,346,19,Muted,.5);
-        for(int I=0;I<2;++I)
-        {
-            const int X=434+214*I;
-            Hot(I,X,394,196,48);
-            const bool Focused=G.bYes==(I==0);
-            Rect(X,394,196,48,Focused ? Steel : Glass);
-            Box(X,394,196,48,Focused || G.Cursor==I ? White : Chrome);
-            Text(I ? TEXT("Ні") : TEXT("Так"),X+98,418,20,White,.5);
-        }
-    }
+    if(G.Ask!=ERivAsk::Nothing) Dialog();
     if(Player.bShowFPS)
     {
         Rect(15,12,80,26,Glass);
@@ -800,7 +906,7 @@ void Dash::Paint()
         Fill(Fade(Color::Black,float(1-RivWay::Smooth((S.crash.remaining-.075)/.22))));
         return;
     }
-    if(G.InGarage()) Gradient(-L/K,-T/K,485+L/K,C.SizeY/K,Fade(Ink,.83f),Fade(Ink,0));
+    if(G.InGarage()) Gradient(-L/K,-T/K,485+L/K,C.SizeY/K,Fade(Color::Black,.38f),Fade(Color::Black,0));
     switch(G.Page)
     {
         case Page::Garage: Home(); break;
@@ -815,6 +921,7 @@ void Dash::Paint()
         case Page::Friends: Friends(); break;
         case Page::Conflict: Conflict(); break;
     }
+    Interference();
     Overlay();
     if(G.Page==Page::Road && S.crash.immunity>2.02)
         Fill(Fade(Color::Black,float(RivWay::Smooth((S.crash.immunity-2.02)/.38))));

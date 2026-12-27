@@ -156,7 +156,7 @@ public:
         Mat* Dark=Material(0x11141a,.26f);
         Rear=Material(0xf20b16,.55f,.77f);
         Shell->SetMaterialByName(TEXT("Paint"),Material(RivWay::Paints[Paint],.91f,0,.4f,Police ? 4 : Stripe));
-        Shell->SetMaterialByName(TEXT("Ice"),Material(0xafe7ff,.88f,Room ? 4.7f : 2.3f));
+        Shell->SetMaterialByName(TEXT("Ice"),Material(0xafe7ff,.88f,Room ? 11.7f : 2.3f));
         Shell->SetMaterialByName(TEXT("Glass"),Material(0x0c1119,1.f,0,.88f));
         Shell->SetMaterialByName(TEXT("Lamp"),Rear);
         Shell->SetMaterialByName(TEXT("Trim"),Dark);
@@ -363,9 +363,15 @@ void FFleetView::Create(APadCar& Player)
     Cam->SetConstraintAspectRatio(false);
     auto& Post=Cam->PostProcessSettings;
     Post.bOverride_VignetteIntensity=true;
-    Post.VignetteIntensity=.61f;
+    Post.VignetteIntensity=.79f;
+    Post.bOverride_ColorGain=true;
+    Post.ColorGain=FVector4(1.0,.98,.96,.74);
+    Post.bOverride_ColorSaturation=true;
+    Post.ColorSaturation=FVector4(1.,1.,1.,.78);
+    Post.bOverride_ColorContrast=true;
+    Post.ColorContrast=FVector4(1.,1.,1.,1.064);
     Post.bOverride_BloomIntensity=true;
-    Post.BloomIntensity=.72f;
+    Post.BloomIntensity=1.04f;
     Post.bOverride_BloomThreshold=true;
     Post.BloomThreshold=.52f;
     Post.bOverride_SceneFringeIntensity=true;
@@ -419,7 +425,9 @@ void FFleetView::Studio(APadCar& Player,const FRivGame& Game,double Dt)
     Camera->GetCameraComponent()->SetFieldOfView(float(Fov));
     auto& Post=Camera->GetCameraComponent()->PostProcessSettings;
     Post.bOverride_DepthOfFieldFstop=true;
-    Post.DepthOfFieldFstop=2.4f;
+    Post.DepthOfFieldFstop=1.45f;
+    Post.bOverride_AutoExposureBias=true;
+    Post.AutoExposureBias=Paint ? -.32f : -.93f;
     Post.bOverride_DepthOfFieldFocalDistance=true;
     Post.DepthOfFieldFocalDistance=float(Radius-100);
     Camera->GetCameraComponent()->PostProcessBlendWeight=1;
