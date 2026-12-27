@@ -43,6 +43,7 @@ public:
     TSharedPtr<struct FRivGame> Game;
 private:
     friend struct FRivGame;
+    friend class FProgressStore;
     UPROPERTY() TObjectPtr<USpringArmComponent> Arm;
     UPROPERTY() TObjectPtr<UCameraComponent> View;
     UPROPERTY() TObjectPtr<class UStaticMeshComponent> BodyMesh;

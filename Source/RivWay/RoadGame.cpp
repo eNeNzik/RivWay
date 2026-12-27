@@ -1,6 +1,7 @@
 #include "RoadGame.h"
 #include "FleetView.h"
 #include "DriveLobby.h"
+#include "ProgressStore.h"
 #include "PadGameMode.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -30,6 +31,11 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     Run.profile.Driver().contract=1;
     Run.profile.careers[1].contract=13;
     SelectDestination(1);
+    if(!bCheck && !bCapture && !bDemo)
+    {
+        Storage=MakeShared<FProgressStore>();
+        Storage->Open(*this,Car);
+    }
     Visuals=MakeShared<FFleetView>();
     Visuals->Create(Car);
     Car.SyncPose();
@@ -39,13 +45,12 @@ void FRivGame::Open(APadCar& Car,bool Capture)
 }
 void FRivGame::Close(APadCar& Car)
 {
-    Save(Car);
+    if(Storage) Storage->Save(*this,Car,true);
     if(Visuals) Visuals->Destroy();
 }
 void FRivGame::Save(APadCar& Car)
 {
-    if(bTestDrive || bCapture || bDemo || bCheck) return;
-    Run.dirty=false;
+    if(Storage) Storage->Save(*this,Car);
 }
 bool FRivGame::InGarage() const
 {
@@ -398,6 +403,15 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
     const bool Click=Press(EKeys::LeftMouseButton);
     const bool Accept=Press(EKeys::Enter) || Press(EKeys::Gamepad_FaceButton_Bottom);
     const bool Exit=Press(EKeys::Escape) || Press(EKeys::Gamepad_FaceButton_Right) || Press(EKeys::RightMouseButton);
+    if(Page==PageId::Conflict)
+    {
+        if(Exit) { FPlatformMisc::RequestExit(false); return; }
+        if(Press(EKeys::Left) || Press(EKeys::A)) Choice=0;
+        if(Press(EKeys::Right) || Press(EKeys::D)) Choice=1;
+        if(Click && Cursor>=0 && Cursor<2) Choice=Cursor;
+        if(Accept && Storage) Storage->Resolve(*this,Car,Choice);
+        return;
+    }
     if(Exit) { Back(Car); return; }
     if(bPlate)
     {
@@ -571,7 +585,7 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     else if(bDemo) Showcase(Car);
     else if(!bCapture && !Debug) ReadInput(Car,PC,Dt);
     if(!bDemo && !bCheck && WasOnRoad && OnRoad()) Drive(Car,Hud,PC,Dt);
-    if(Run.dirty) Save(Car);
+    if(Storage) Storage->Tick(*this,Car,Dt);
     Car.SyncPose();
     Visuals->Update(Car,*this,Dt);
 }
@@ -651,6 +665,7 @@ void FRivGame::CheckGame(APadCar& Car)
     if(N==0)
     {
         Check(Visuals->Ready() && InGarage() && P.bank==25000,TEXT("fleet"));
+        Check(FProgressStore::Verify(*this,Car,FParse::Param(FCommandLine::Get(),TEXT("RivWayCloudTest"))),TEXT("storage"));
         Menu(3);
     }
     if(N<10) Choice=N;

@@ -16,7 +16,7 @@ class FProgressStore;
 enum class ERivPage
 {
     Garage, Records, Goals, Cars, Equipment, Personalise, Performance, Map,
-    Road, Pause, Results, Friends, Help
+    Road, Pause, Results, Friends, Help, Conflict
 };
 enum class ERivAsk { Nothing, Buy, Improve, Research, Abandon, Forfeit, Exit };
 

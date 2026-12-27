@@ -5,6 +5,7 @@
 #include "Engine/Font.h"
 #include "GlobalRenderResources.h"
 #include "FleetView.h"
+#include "ProgressStore.h"
 #include "GameFramework/PlayerController.h"
 
 namespace RivHUD
@@ -696,6 +697,34 @@ void Dash::Friends()
     Text(TEXT("Відкриття лобі зберігає поточний заїзд."),140,454,18,Muted);
     Button(TEXT("Esc"),TEXT("Назад"),119,640);
 }
+void Dash::Conflict()
+{
+    if(!G.Storage || !G.Storage->Disputed()) return;
+    Fill(Fade(Ink,.86f));
+    Text(TEXT("ДВІ ВЕРСІЇ ПРОГРЕСУ"),640,116,33,White,.5);
+    Text(TEXT("Виберіть профіль для продовження. Обидві копії залишаться на диску."),640,171,19,Muted,.5);
+    for(int I=0;I<2;++I)
+    {
+        const auto& A=G.Storage->Alternative(I);
+        const auto& Profile=A.run.profile;
+        const double X=217+433*I;
+        Hot(I,X,223,411,300);
+        Rect(X,223,411,300,Glass);
+        Box(X,223,411,300,G.Choice==I ? White : Chrome,G.Choice==I ? 2 : 1);
+        Selection(X,224,401,56,G.Choice==I);
+        Text(I ? TEXT("Steam Cloud") : TEXT("Цей комп’ютер"),X+25,251,24);
+        Text(FDateTime(int64(A.stamp)).ToString(TEXT("%d.%m.%Y   %H:%M UTC")),X+25,304,17,Muted);
+        Text(Vehicle(Profile.selected),X+25,342,21,White,0,360);
+        Text(Money(Profile.bank),X+25,379,20,Gold);
+        Text(FString::Printf(TEXT("Медалі   %d   /   Ранг   %d"),Profile.Driver().medals,Profile.Driver().Rank()),
+             X+25,416,19);
+        Text(A.driving ? FString(Events[A.run.event]) : TEXT("Гараж"),X+25,459,18,Accent,0,359);
+        if(A.driving) Text(Time(A.run.elapsed),X+25,490,16,White);
+    }
+    Button(TEXT("A   D"),TEXT("Обрати"),239,607);
+    Button(TEXT("Esc"),TEXT("Вийти без змін"),501,607);
+    Button(TEXT("Enter"),TEXT("Відновити"),1035,607,true);
+}
 void Dash::Finish()
 {
     Fill(Fade(Ink,.56f));
@@ -771,6 +800,7 @@ void Dash::Paint()
         case Page::Results: Finish(); break;
         case Page::Help: Controls(); break;
         case Page::Friends: Friends(); break;
+        case Page::Conflict: Conflict(); break;
     }
     Overlay();
 }

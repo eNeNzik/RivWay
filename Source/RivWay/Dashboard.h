@@ -109,6 +109,7 @@ struct Dash
     void Pause();
     void Controls();
     void Friends();
+    void Conflict();
     void Finish();
     void Meters();
     void Radar();
