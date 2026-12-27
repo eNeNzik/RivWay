@@ -133,32 +133,6 @@ template<class Emit> void BuildPad(Emit emit)
             }
             else if(s.kind!=RoadKind::Circle) beam(centre-dash,centre+dash,.033,.16,.016,0xffc34e);
         }
-        if(s.bridge() && index%(viaduct?4:6)==0 && Nearest(centre,s.route).distance>24)
-        {
-            const double deck=Surface(centre,upper)-1;
-            const double foot=Ground(centre)-4;
-            const double yaw=s.dir.heading()*180/Pi;
-            if(viaduct)
-            {
-                for(double side:{-1.,1.})
-                {
-                    const Point leg=centre+s.dir.normal()*(s.startWidth*.56*side);
-                    emit(Part{leg.x,leg.y,(foot+deck)*.5,3.6,3.6,deck-foot,0xc9c6b8,1});
-                    emit(Part{leg.x,leg.y,deck-3.1,4.2,4.2,3,0xa7a79d,0,yaw});
-                }
-            }
-            else emit(Part{centre.x,centre.y,(foot+deck)*.5,3.4,s.startWidth,deck-foot,0x817e78,0,yaw});
-            emit(Part{centre.x,centre.y,deck-1.1,4,s.startWidth*1.8,2.4,0xb4b1a4,0,yaw});
-        }
-        if(s.tunnel() && index%2==0)
-        {
-            const double z=Elevation(centre);
-            for(double side:{-1.,1.})
-            {
-                const Point lamp=centre+s.dir.normal()*(s.startWidth*.61*side);
-                emit(Part{lamp.x,lamp.y,z+7.35,4.8,.48,.21,0xffe9aa,0,s.dir.heading()*180/Pi});
-            }
-        }
         for(int side:{-1,1})
         {
             const Point outward=s.dir.normal()*side;

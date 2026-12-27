@@ -104,7 +104,6 @@ void TunnelSegment(TMap<uint32,FIslandSection>& Sections,const RivWay::Segment& 
     {
         auto& Mesh=Sections.FindOrAdd(Color);
         Mesh.Strip(P,Q,R,T);
-        Mesh.Strip(T,R,Q,P);
     };
     for(int I=0;I<Slices;++I)
     {
@@ -222,6 +221,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         }
         Flush(true,Elevated);
     }
+    // Batch the six bores separately. Only the lining and the crown need
+    // to occlude the sun above a tunnel or beyond its entrance.
     const auto& Routes=Roads();
     for(int I=0;I<int(Routes.size());++I)
     {
@@ -230,7 +231,11 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         {
             TunnelSegment(Sections,S,I==0 || Routes[I-1].tunnel()!=S.tunnel(),
                 I+1==int(Routes.size()) || Routes[I+1].tunnel()!=S.tunnel(),I);
+            if(I+1==int(Routes.size()) || Routes[I+1].tunnel()!=S.tunnel()) Flush(false,true);
         }
+    }
+    for(const auto& S:Routes)
+    {
         if(S.bridge())
         {
             const auto A=RoadVertex(S.edge(-1,false),-.015,S.main());

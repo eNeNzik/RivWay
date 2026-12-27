@@ -2,6 +2,7 @@
 #include "Scenery.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Components/RectLightComponent.h"
 
 namespace
 {
@@ -64,6 +65,30 @@ void ARivPad::BuildScenery()
         Group->SetCastShadow(Info.shadow);
         Group->AddInstances(Batch,false,false,false);
         Group->RegisterComponent();
+        if(I==int(Prefab::TunnelRib))
+        {
+            for(int J=0;J<Batch.Num();J+=2)
+            {
+                const auto& Tunnel=Batch[J];
+                auto* Lamp=NewObject<URectLightComponent>(this);
+                Lamp->CreationMethod=EComponentCreationMethod::UserConstructionScript;
+                Lamp->SetupAttachment(GetRootComponent());
+                Lamp->SetMobility(EComponentMobility::Movable);
+                Lamp->SetRelativeLocation(Tunnel.TransformPosition(FVector(0,0,739)));
+                Lamp->SetRelativeRotation(FRotator(-90.,Tunnel.Rotator().Yaw,0.));
+                Lamp->SetLightColor(FLinearColor(1.f,.736f,.439f));
+                Lamp->SetIntensityUnits(ELightUnits::Candelas);
+                Lamp->SetIntensity(171.f);
+                Lamp->SetSourceWidth(960.f);
+                Lamp->SetSourceHeight(719.f);
+                Lamp->SetAttenuationRadius(2050.f);
+                Lamp->SetVolumetricScatteringIntensity(.127f);
+                Lamp->SetMaxDrawDistance(17000.f);
+                Lamp->SetMaxDistanceFadeRange(4700.f);
+                Lamp->SetCastShadows(false);
+                Lamp->RegisterComponent();
+            }
+        }
         Count+=Batch.Num();
         ++Groups;
     }

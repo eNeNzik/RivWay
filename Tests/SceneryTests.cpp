@@ -68,6 +68,37 @@ int main()
                 }
             }
         }
+        else if(p.model==Prefab::LunaPylon)
+        {
+            const auto axis=Nearest(p.position);
+            assert(axis.segment->kind==RoadKind::LakeBridge && axis.distance<.01);
+            assert(axis.halfWidth<=8.02);
+            assert(std::abs(Surface(p.position,false)-p.height)<.01);
+            assert(p.height-52.<Ground(p.position));
+        }
+        else if(p.model==Prefab::PierLegs)
+        {
+            assert(p.height-20.*p.sz<Ground(p.position));
+            const auto road=Nearest(p.position);
+            assert(road.segment->bridge());
+            assert(Nearest(p.position,road.segment->route).distance>=24);
+        }
+        else if(p.model==Prefab::Girder || p.model==Prefab::TunnelRib)
+        {
+            const auto dir=Point{std::cos(p.heading),std::sin(p.heading)};
+            const auto axis=Nearest(p.position);
+            const bool tunnel=p.model==Prefab::TunnelRib;
+            assert((tunnel && axis.segment->tunnel()) || (!tunnel && axis.segment->bridge()) ||
+                   Nearest(p.position,axis.segment->route).distance<.01);
+            const auto d=dir*(6*p.sx/std::hypot(1.,p.grade.dot(dir)));
+            for(double sign:{-1.,1.})
+            {
+                const Point end=p.position+d*sign;
+                const double height=p.height+p.grade.dot(d)*sign;
+                const double delta=std::min(std::abs(Surface(end,true)-height),std::abs(Surface(end,false)-height));
+                assert(delta<.01);
+            }
+        }
         else if(p.model>=Prefab::Fir && p.model<=Prefab::Palm)
         {
             const auto road=Nearest(p.position);
@@ -87,6 +118,15 @@ int main()
             else ++flower;
         }
     });
+    assert(counts[int(Prefab::LunaPylon)]==2);
+    assert(counts[int(Prefab::TunnelGate)]==12);
+    assert(counts[int(Prefab::TunnelFan)]>=15);
+    assert(counts[int(Prefab::PierCap)]==counts[int(Prefab::PierLegs)]);
+    int spans=0,ribs=0;
+    for(const auto& road:Roads()) { spans+=road.bridge(); ribs+=road.tunnel()!=0; }
+    assert(counts[int(Prefab::Girder)]==spans && counts[int(Prefab::TunnelRib)]==ribs);
+    std::printf("Structures: %d spans, %d piers, %d tunnel sections, %d ventilation units\n",
+                spans,counts[int(Prefab::PierCap)],ribs,counts[int(Prefab::TunnelFan)]);
     const auto& town=TownPlan::Settlements();
     assert(town.Lots().size()>500);
     for(const auto& p:town.Lots())

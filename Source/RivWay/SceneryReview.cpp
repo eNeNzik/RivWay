@@ -93,6 +93,42 @@ void FRivGame::InspectScenery(APadCar& Car)
         ShotTarget=FVector(0,0,150000)+D.Target;
         ShotFov=D.Fov;
     }
+    else if(Gallery==TEXT("Passages"))
+    {
+        if(!Frame) { Launch(Car,0); Run.bots={}; }
+        if(Step<6)
+        {
+            const auto Base=Structures::Pylons[0];
+            switch(Step)
+            {
+            case 0: Label=TEXT("NorthSpan"); View(Base,{1,0},false,{-215,-334,48},{129,0,11},72); break;
+            case 1: Label=TEXT("LakeRoad"); View(Base,{1,0},false,{-97,3.1,2.9},{10,0,12},68); break;
+            case 2: Label=TEXT("Stays"); View(Base,{1,0},false,{-10,4,2.1},{10,8,9},76); break;
+            case 3: Label=TEXT("Tower"); View(Base,{1,0},false,{-106,-67,-12},{-4,3,18},69); break;
+            case 4: Label=TEXT("Pier"); View(Base,{1,0},false,{-178,49,-12},{-231,0,-8},71); break;
+            case 5: Label=TEXT("Overpass"); View(CityHub,{0,1},false,{-67,4,2.4},{19,1,5},67); break;
+            }
+        }
+        else if(Step<18)
+        {
+            const int Bore=(Step-6)/2;
+            const auto& Cut=TunnelHills()[Bore];
+            const Point Axis=(Cut.exit-Cut.entrance)*(1./(Cut.exit-Cut.entrance).length());
+            if(Step%2==0)
+            {
+                Label=FString::Printf(TEXT("Mouth%d"),Bore+1);
+                const auto* Road=Nearest(Cut.entrance+Axis).segment;
+                View(Cut.entrance,Road->dir,Road->main(),{-32,2.1,2.38},{11,0,5.06},71);
+            }
+            else
+            {
+                Label=FString::Printf(TEXT("Bore%d"),Bore+1);
+                const auto RunIn=Nearest(Cut.entrance+Axis*73.);
+                View(RunIn.centre,RunIn.dir,RunIn.main(),{-11,3.4,1.9},{31,1.2,4.81},68);
+            }
+        }
+        else { End(); return; }
+    }
     else if(Gallery==TEXT("Weather"))
     {
         if(!Frame) { Launch(Car,0); Run.bots={}; }
