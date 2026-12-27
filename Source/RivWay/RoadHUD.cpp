@@ -169,7 +169,7 @@ void Dash::Radar()
         if(B.role==RivWay::Role::Civilian) { Dot(At.X,At.Y,1.8,Muted); continue; }
         const double A=(B.body.heading-Car.heading)*180/RivWay::Pi-90;
         Tri(At+Polar(5,A),At+Polar(4,A+136),At+Polar(4,A-136),
-            B.Cop() ? (B.chasing && int(G.Clock*6)%2 ? Red : Blue) : Amber);
+            B.Cop() ? (B.Responding() && int(G.Clock*6)%2 ? Red : Blue) : Amber);
     }
     if(Player.Lobby)
         if(const auto* Friend=Player.Lobby->Other()) Pin({Friend->x,Friend->y},Person,Mint);

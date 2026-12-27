@@ -51,7 +51,7 @@ void RoadSession::FillRoad(const Car& player,bool initial)
         if(b.active && (b.Pos()-p).length()<(b.chasing ? 780 : 930)) continue;
         b.active=false;
         if(!civil && !unitCar && Kind()!=Event::Cruise) continue;
-        if(unitCar && (profile.police || Kind()==Event::Trial || Kind()==Event::Duel ||
+        if(unitCar && ((profile.police && Kind()!=Event::Cruise) || Kind()==Event::Trial || Kind()==Event::Duel ||
             i-CivilCount-RivalCount>=(pursuit ? std::min(4,1+heat/2) : 2))) continue;
         const bool backup=unitCar && pursuit && (initial || police>0 || Kind()==Event::Pursuit);
         if(unitCar && pursuit && !backup) continue;
@@ -105,6 +105,53 @@ int RoadSession::NearbyRival(const Car& player,double range) const
     return selected;
 }
 
+void RoadSession::Patrol(int i)
+{
+    auto& unitCar=bots[i];
+    if(unitCar.chasing || pursuit || Kind()!=Event::Cruise || unitCar.stun>0)
+    {
+        unitCar.quarry=-1;
+        return;
+    }
+    const auto p=unitCar.Pos();
+    auto canSee=[&](const Motorist& racer,double max)
+    {
+        return racer.active && racer.role==Role::Racer && (racer.Pos()-p).length()<max &&
+            (unitCar.body.mainRoad==racer.body.mainRoad || DeckRise(p)<4);
+    };
+    if(unitCar.quarry>=0)
+    {
+        auto& target=bots[unitCar.quarry];
+        if(!canSee(target,325)) unitCar.quarry=-1;
+        else if((target.Pos()-p).length()<6 && unitCar.impact<=0 &&
+                unitCar.lane.Dir().dot(target.lane.Dir())>.5)
+        {
+            // Do not award the player for someone else's takedown.
+            unitCar.impact=2;
+            unitCar.body.speed*=.85;
+            target.impact=1.8;
+            target.stun=.9;
+            target.health-=26;
+            if(target.health<=0)
+            {
+                target.active=false;
+                target.retired=12;
+                unitCar.quarry=-1;
+            }
+        }
+        return;
+    }
+    for(int id=CivilCount;id<CivilCount+RivalCount;++id)
+    {
+        const auto& racer=bots[id];
+        if(!canSee(racer,145) || racer.body.speed<34 ||
+           (racer.Pos()-p).dot(unitCar.lane.Dir())<0 || racer.lane.Dir().dot(unitCar.lane.Dir())<.55) continue;
+        bool assigned=false;
+        for(int k=CivilCount+RivalCount;k<BotCount;++k)
+            if(k!=i && bots[k].active && bots[k].quarry==id) assigned=true;
+        if(!assigned) { unitCar.quarry=id; break; }
+    }
+}
 void RoadSession::Think(int i,const Car& player)
 {
     auto& b=bots[i];
@@ -113,22 +160,24 @@ void RoadSession::Think(int i,const Car& player)
     const double margin=std::min({8.2,b.lane.Road().startWidth-2.25,b.lane.Ahead(66).Road().startWidth-2.25});
     double desired=b.preferred;
     double pace=b.cruise;
-    const Point to=Point{player.x,player.y}-p;
+    if(b.Cop()) Patrol(i);
+    const auto& target=b.quarry>=0 ? bots[b.quarry].body : player;
+    const Point to=Point{target.x,target.y}-p;
     if(civilian)
     {
         desired=margin>6 ? 5.6 : 3.;
         pace=std::min(CivilMax,pace);
     }
-    else if(b.chasing)
+    else if(b.Responding())
     {
         const double gap=to.dot(axis);
         const double flank=b.role==Role::Interceptor ? 2.8 : b.role==Role::Enforcer ? -.65 : (i%2 ? -2.5 : .35);
         desired=Limit(b.lateral+to.dot(right)+flank,-margin,margin);
         // Catch up, then brake alongside the target. A unit that overshoots
         // slows down or turns around instead of snapping onto the player's tail.
-        pace=Limit(player.speed+gap*.46+4,1,b.role==Role::Interceptor ? 101. : 91.);
-        if(b.impact>0) pace=std::max(1.,player.speed-18);
-        else if(b.role==Role::Patrol && i%2) pace=Limit(player.speed+(gap-18)*.36,0,88);
+        pace=Limit(target.speed+gap*.46+4,1,b.role==Role::Interceptor ? 101. : 91.);
+        if(b.impact>0) pace=std::max(1.,target.speed-18);
+        else if(b.chasing && b.role==Role::Patrol && i%2) pace=Limit(target.speed+(gap-18)*.36,0,88);
         if(gap< -32 && b.body.speed<12 && to.length()<160)
         {
             b.lane.Reverse(); b.lateral=-b.lateral; b.goal=-b.goal;
@@ -147,9 +196,17 @@ void RoadSession::Think(int i,const Car& player)
         }
         if(profile.police && to.length()<140 && b.competitor)
             desired=(std::sin(clock*.83+i)>.2 ? 1 : -1)*3.1;
+        if(!b.competitor)
+            for(int k=CivilCount+RivalCount;k<BotCount;++k)
+                if(bots[k].active && bots[k].quarry==i)
+                {
+                    pace=std::min(Fleet[b.model].top/3.6,pace*1.48);
+                    desired=(std::sin(clock*1.1+i)>0 ? 1 : -1)*3.25;
+                    break;
+                }
     }
     // Brake before a bend using available distance and lateral acceleration.
-    const double lateralG=civilian ? 3.8 : b.chasing ? 13.5 : 8.4+Mission().tier*.55;
+    const double lateralG=civilian ? 3.8 : b.Responding() ? 13.5 : 8.4+Mission().tier*.55;
     const double decel=civilian ? 5 : 11.;
     Lane probe=b.lane;
     Point tangent=axis;
@@ -181,9 +238,9 @@ void RoadSession::Think(int i,const Car& player)
             nearest=longitudinal; offset=side; obstacleSpeed=v*heading.dot(axis);
         }
     };
-    if(!b.chasing) observe(to,player.speed,{std::cos(player.heading),std::sin(player.heading)},b.body.mainRoad==player.mainRoad);
+    if(!b.chasing) observe(Point{player.x,player.y}-p,player.speed,{std::cos(player.heading),std::sin(player.heading)},b.body.mainRoad==player.mainRoad);
     for(const auto& other:bots)
-        if(&b!=&other && other.active && !other.finished)
+        if(&b!=&other && other.active && !other.finished && (b.quarry<0 || &other!=&bots[b.quarry]))
             observe(other.Pos()-p,other.body.speed,other.lane.Dir(),other.body.mainRoad==b.body.mainRoad);
     if(nearest<1e4 && obstacleSpeed<pace+1)
     {
@@ -218,7 +275,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player)
         const bool civil=b.role==Role::Civilian;
         const double desired=b.stun>0 ? 0 : b.held;
         auto& car=b.body;
-        const double accel=civil ? 2.1 : b.chasing ? 11.5 :
+        const double accel=civil ? 2.1 : b.Responding() ? 11.5 :
             (100/3.6)/Fleet[b.model].sprint*(b.competitor ? .90 : .74)/
                 (1+1.2*std::max(0.,(car.speed-28)/60));
         const double brake=b.stun>0 ? 26 : civil ? 6 : 13;
@@ -240,8 +297,8 @@ void RoadSession::MoveTraffic(double dt,const Car& player)
         }
         else
         {
-            const Point target{player.x,player.y};
-            b.lane.Advance(distance,b.chasing ? &target : nullptr,civil ? i+1 : 0);
+            const Point target=b.quarry>=0 ? bots[b.quarry].Pos() : Point{player.x,player.y};
+            b.lane.Advance(distance,b.Responding() ? &target : nullptr,civil ? i+1 : 0);
         }
         const double bound=std::min(b.lane.Road().startWidth,b.lane.Road().endWidth)-1.55;
         b.lateral=Limit(b.lateral,-bound,bound);

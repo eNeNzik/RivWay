@@ -66,10 +66,13 @@ struct Motorist
     Lane lane;
     Car body;
     int model=0,paint=0;
+    // Ambient patrols may pursue an AI racer independently of player heat.
+    int quarry=-1;
     bool active=false, competitor=false, chasing=false, finished=false, passed=false;
     double progress=0,lateral=0,preferred=0,goal=0,cruise=0,health=100;
     double impact=0,stun=0,tech=0,lock=0,decision=0,held=0,retired=0;
     bool Cop() const { return role!=Role::Racer && role!=Role::Civilian; }
+    bool Responding() const { return chasing || quarry>=0; }
     Point Pos() const { return {body.x,body.y}; }
 };
 enum class Notice
@@ -106,6 +109,7 @@ class RoadSession
     void Spawn(int i,Lane lane,double lateral,double speed,bool rival=false);
     void FillRoad(const Car& player,bool initial);
     void Think(int i,const Car& player);
+    void Patrol(int i);
     void MoveTraffic(double dt,const Car& player);
     void Collision(double dt,Car& player);
     void CopAI(double dt,Car& player);

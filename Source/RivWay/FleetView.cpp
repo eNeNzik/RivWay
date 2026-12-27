@@ -386,7 +386,7 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
         Look.paint=B.paint;
         if(B.role==RivWay::Role::Racer) Look.rims=B.model%4;
         Graphic.Apply(World,B.model,Look,B.Cop(),false,false);
-        Graphic.Pose(B.body,RoadTransform(B.body),Game.Clock+.19*I,B.chasing || (B.Cop() && Emergency));
+        Graphic.Pose(B.body,RoadTransform(B.body),Game.Clock+.19*I,B.Responding() || (B.Cop() && Emergency));
     }
     auto& Peer=*Models.Last();
     const auto* Other=Player.Lobby ? Player.Lobby->Other() : nullptr;

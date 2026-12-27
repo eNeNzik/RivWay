@@ -138,8 +138,37 @@ void PhysicsRun(int id,int carId)
     if(s.Racing()) assert(farthest>s.route.length*.55 && laneChanges>0);
 }
 
+void AmbientChase()
+{
+    RoadSession s;
+    Car c;
+    Start(s,c,0);
+    const int Suspect=CivilCount,Officer=CivilCount+RivalCount;
+    auto& police=s.bots[Officer];
+    auto& racer=s.bots[Suspect];
+    assert(police.active && racer.active && police.Cop());
+    auto here=Lane::Under(c);
+    police.lane=here.Ahead(90);
+    police.lateral=2;
+    police.lane.Place(police.body,2);
+    racer.lane=here.Ahead(112);
+    racer.lateral=2;
+    racer.lane.Place(racer.body,2);
+    racer.body.speed=40;
+    s.Tick(1./60,c);
+    assert(police.quarry==Suspect && police.Responding() && !s.pursuit && s.ActivePolice()==0);
+    for(int i=0;i<30;++i) s.Tick(1./60,c);
+    assert(!s.pursuit && s.unbanked==0 && police.body.speed>20);
+    c.speed=45;
+    s.grace=0;
+    s.Tick(1./60,c);
+    assert(s.pursuit && police.chasing && police.quarry<0);
+    std::puts("PASS: independent police chase transfers to speeding player");
+}
+
 int main()
 {
+    AmbientChase();
     std::setvbuf(stdout,nullptr,_IONBF,0);
     for(int i=0;i<EventCount;++i) Course(i);
     PhysicsRun(1,9);

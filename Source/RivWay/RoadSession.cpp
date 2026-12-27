@@ -146,7 +146,7 @@ void RoadSession::HeatUp()
     pursuit=true;
     heat=std::min(10,heat+1);
     for(auto& b:bots)
-        if(b.active && b.Cop() && !b.chasing) { b.chasing=true; b.decision=0; }
+        if(b.active && b.Cop() && !b.chasing) { b.chasing=true; b.quarry=-1; b.decision=0; }
     Say(Notice::Police);
 }
 void RoadSession::Damage(double amount)
