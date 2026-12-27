@@ -53,8 +53,12 @@ void RoadSession::FillRoad(const Car& player,bool initial)
         b.active=false;
         if(Suspect(i)) suspects&=~(1<<(i-CivilCount));
         if(!civil && !unitCar && Kind()!=Event::Cruise) continue;
+        // Ordinary races can attract a patrol, but full pursuit teams and
+        // heavy interceptors are reserved for hot pursuits and the open road.
+        const int capacity=Kind()==Event::Race ? (pursuit ? 2 : 1) :
+                           pursuit ? std::min(UnitCount,1+heat/2) : 2;
         if(unitCar && ((profile.police && Kind()!=Event::Cruise) || Kind()==Event::Trial || Kind()==Event::Duel ||
-            i-CivilCount-RivalCount>=(pursuit ? std::min(4,1+heat/2) : 2))) continue;
+            i-CivilCount-RivalCount>=capacity)) continue;
         const bool backup=unitCar && pursuit && (initial || police>0 || Kind()==Event::Pursuit);
         if(unitCar && pursuit && !backup) continue;
         for(int attempt=0;attempt<7;++attempt)

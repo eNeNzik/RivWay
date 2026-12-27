@@ -12,7 +12,7 @@ struct IslandGuide
     {
         static const auto markers=[] {
             std::array<Lane,Count> out;
-            for(int i=0;i<EventCount;++i) out[i]=Events[i].Line();
+            for(int i=0;i<EventCount;++i) out[i]=StartLine(i);
             for(int i=0;i<StationCount;++i) out[EventCount+i]=Roadside()[GarageCount+i].lane;
             return out;
         }();
@@ -40,6 +40,67 @@ struct IslandGuide
     Point centre{},target{};
     double zoom=1.22,desired=1.22,age=0;
     bool atPlayer=false;
+    // Offsets are display-only. Navigation, trigger radii and GPS stay on
+    // the exact centreline. Compute the same layout for drawing and picking.
+    struct Marker
+    {
+        int id;
+        Point anchor,pos;
+        double size,radius;
+    };
+    struct Layout
+    {
+        std::array<Marker,Count> pins{};
+        int count=0;
+    };
+    Layout Arrange(const Profile& p,Point focus) const
+    {
+        Layout result;
+        const double detail=Smooth((zoom-.48)/.49);
+        for(int id=0;id<Count;++id)
+        {
+            if(!Matches(p,filter,id) || (id==pin && !atPlayer)) continue;
+            const auto centreline=(Plan(At(id).Centre())-centre)*zoom;
+            if(atPlayer && (centreline-focus).length()<16) continue;
+            const bool service=id>=EventCount;
+            const bool house=!service && Events[id].kind==Event::Cruise;
+            const double size=(service ? 9.75 : house ? 14 : 12)*(.78+.22*detail);
+            const double radius=size+(house || p.Driver().contract==id ? 4 : 1.5);
+            result.pins[result.count++]={id,centreline,centreline,size,radius};
+        }
+        // Resolve close pairs symmetrically. With no accumulated displacement
+        // the layout is deterministic during continuous pans and zooms.
+        for(int pass=0;pass<6;++pass)
+        {
+            bool adjusted=false;
+            for(int i=0;i<result.count;++i)
+            {
+                auto& a=result.pins[i];
+                for(int j=0;j<i;++j)
+                {
+                    auto& b=result.pins[j];
+                    const double gap=a.radius+b.radius+1.5;
+                    const Point delta=a.pos-b.pos;
+                    if(delta.dot(delta)>=gap*gap) continue;
+                    const double length=delta.length();
+                    const auto move=length>.01 ? delta*(.5*(gap-length)/length) : Point{gap*.5,0};
+                    a.pos=a.pos+move;
+                    b.pos=b.pos-move;
+                    adjusted|=length<gap-.03;
+                }
+                const auto from=a.pos-focus;
+                const double clear=a.radius+23+6*detail;
+                if(from.dot(from)<clear*clear)
+                {
+                    const auto length=from.length();
+                    a.pos=focus+(length>.01 ? from*(clear/length) : Point{clear,0});
+                    adjusted|=length<clear-.03;
+                }
+            }
+            if(!adjusted) break;
+        }
+        return result;
+    }
     void Focus(int id)
     {
         if(id<0 || id>=Count) return;

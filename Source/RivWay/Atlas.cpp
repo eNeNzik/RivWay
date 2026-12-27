@@ -121,8 +121,10 @@ void Dash::Map()
 {
     auto& View=G.Atlas;
     const double Z=View.zoom;
+    const double Wide=RivWay::Smooth((.79-Z)/.26);
+    const Vec Pivot(CentreX,CentreY+Wide*17);
     const double MinX=-L/K,MinY=-T/K,Width=C.SizeX/K,Height=C.SizeY/K;
-    auto Plan=[&](double X,double Y) {return Vec(CentreX+(X-View.centre.x)*Z,CentreY+(Y-View.centre.y)*Z);};
+    auto Plan=[&](double X,double Y) {return Pivot+Vec((X-View.centre.x)*Z,(Y-View.centre.y)*Z);};
     auto Project=[&](Point P1) {const auto Q=RivWay::Plan(P1); return Plan(Q.x,Q.y);};
     auto Visible=[&](Vec At,double Margin=40.) {
         return At.X>=MinX-Margin && At.Y>=MinY-Margin &&
@@ -182,11 +184,53 @@ void Dash::Map()
         PaintRoad();
     };
     for(const auto& Line1:MapLines()) Road(Line1);
+    const Vec Focus=View.atPlayer ? Project({Player.State.x,Player.State.y}) : Project(Chart::At(View.pin).Centre());
+    const auto Pins=View.Arrange(P,{Focus.X-Pivot.X,Focus.Y-Pivot.Y});
+    const double PX=113-70*(1-RivWay::Smooth((G.PageAge-.11)/.32))-Wide*(430+L/K);
+    const double GoalsX=897+Wide*(424+L/K);
+    const bool Centred=(Focus-Pivot).Size()<85;
+    const bool SelectedStop=View.pin>=RivWay::EventCount || RivWay::Events[View.pin].kind==Event::Cruise;
+    const double InfoHeight=SelectedStop ? 94. : 137.;
+    const double InfoX=RivWay::Limit(Focus.X-197,104.,782.);
+    const double InfoY=Focus.Y>171+InfoHeight ? Focus.Y-InfoHeight-46 : Focus.Y+55;
+    const double Info=Centred && !View.atPlayer ? RivWay::Smooth((View.age-.28)/.26) : 0.;
+    // Keep the relief and roads visible through the glass, but fade labels
+    // and disable covered hit areas before drawing the panels over them.
+    auto Visibility=[&](Vec At,double Rx,double Ry)
+    {
+        double A=RivWay::Smooth((At.Y-102-Ry)/12)*RivWay::Smooth((614-At.Y-Ry)/13);
+        auto Cover=[&](double X,double Y,double W,double H1,double Strength=1.)
+        {
+            const double Edge=FMath::Max(FMath::Abs(At.X-X-W*.5)-W*.5-Rx,FMath::Abs(At.Y-Y-H1*.5)-H1*.5-Ry);
+            A*=1.-Strength*(1.-RivWay::Smooth((Edge+3.)/15.));
+        };
+        Cover(427,565,416,49);
+        Cover(PX,359,285,237,.94);
+        Cover(GoalsX-46,244,315,D.lists.active>=0 ? 211. : 143.,.94);
+        if(Info>.001) Cover(InfoX,InfoY,394,InfoHeight,Info);
+        if(Centred) Cover(Focus.X-57,Focus.Y+32,136,24);
+        return float(A);
+    };
+    auto FreeLabel=[&](Vec At,double Rx,double Ry,int Except=-1)
+    {
+        if(Visibility(At,Rx,Ry)<.9f) return false;
+        if(FMath::Abs(At.X-Focus.X)<Rx+30 && FMath::Abs(At.Y-Focus.Y)<Ry+30) return false;
+        for(int I=0;I<Pins.count;++I)
+        {
+            const auto& Mark=Pins.pins[I];
+            if(Mark.id==Except) continue;
+            const Vec D1=At-Pivot-Vec(Mark.pos.x,Mark.pos.y);
+            if(FMath::Abs(D1.X)<Rx+Mark.radius && FMath::Abs(D1.Y)<Ry+Mark.radius) return false;
+        }
+        return true;
+    };
     for(const auto& Area:Places)
     {
-        const auto At=Plan(Area.x,Area.y);
-        if(Visible(At) && Z>.63)
-            Text(RivText::Tr(Area.name),At.X,At.Y,16,Fade(White,.48f),.5,136,false,.76);
+        auto At=Plan(Area.x,Area.y);
+        if(!Visible(At) || Z<=.63) continue;
+        if(!FreeLabel(At,49,9)) At.Y+=24;
+        if(FreeLabel(At,49,9))
+            Text(RivText::Tr(Area.name),At.X,At.Y,16,Fade(White,float(.48*RivWay::Smooth((Z-.63)/.26))),.5,136,false,.76);
     }
     auto Ribbon=[&]()
     {
@@ -207,7 +251,11 @@ void Dash::Map()
         }
         const auto End=Project(Route.At(Total).Centre());
         Path.Add(End); Ribbon();
-        if(Visible(End)) { Glow(End.X,End.Y,23,18,Fade(Mint,.38f)); Badge(Flag,End.X,End.Y-10,9,White); }
+        if(Visible(End) && Visibility(End,10,18)>.5f)
+        {
+            Glow(End.X,End.Y,23,18,Fade(Mint,.38f));
+            Badge(Flag,End.X,End.Y-10,9,White);
+        }
     }
     else if(G.GPS.Active() && !G.Solo)
     {
@@ -219,34 +267,63 @@ void Dash::Map()
         }
         Ribbon();
     }
-    const Vec Focus=View.atPlayer ? Project({Player.State.x,Player.State.y}) : Project(Chart::At(View.pin).Centre());
-    for(int I=0;I<Chart::Count;++I)
+    double HoverDistance=1.e9;
+    int Hover=-1;
+    for(int N=0;N<Pins.count;++N)
     {
-        if(!Chart::Matches(P,View.filter,I) || (I==View.pin && !View.atPlayer)) continue;
-        const auto Pos=Project(Chart::At(I).Centre());
-        if(!Visible(Pos) || (Pos-Focus).Size()<23) continue;
+        const auto& Mark=Pins.pins[N];
+        const Vec Pos=Pivot+Vec(Mark.pos.x,Mark.pos.y);
+        if(!Visible(Pos) || Visibility(Pos,Mark.size,Mark.size)<.58f) continue;
+        const double Hit=Mark.radius+2.5;
+        const double Distance2=(Pos-G.Mouse).SizeSquared();
+        if(Distance2<Hit*Hit && Distance2<HoverDistance)
+        {
+            HoverDistance=Distance2;
+            Hover=Mark.id;
+        }
+    }
+    for(int N=0;N<Pins.count;++N)
+    {
+        const auto& Mark=Pins.pins[N];
+        const int I=Mark.id;
+        const Vec Pos=Pivot+Vec(Mark.pos.x,Mark.pos.y);
+        if(!Visible(Pos)) continue;
+        const double R=Mark.size;
+        const float Alpha=Visibility(Pos,R,R);
+        if(Alpha<.08f) continue;
         const bool ServicePoint=I>=RivWay::EventCount;
         const bool Garage=!ServicePoint && RivWay::Events[I].kind==Event::Cruise;
-        const double R=Garage ? 14 : ServicePoint ? 9.75 : 12;
-        const bool Clickable=Pos.Y>115 && Pos.Y<601 && (Pos.Y<552 || Pos.X<421 || Pos.X>857);
-        if(Clickable) Hot(I,Pos.X-R-3,Pos.Y-R-3,2*R+6,2*R+6);
-        const Color Hue=G.Cursor==I ? White : PointColor(I,P.police);
-        Glow(Pos.X,Pos.Y,R*2.1,R*1.9,Fade(Ink,.87f));
-        if(Garage || G.Cursor==I || D.contract==I || I==G.GPS.goal)
+        if(Hover==I) Hot(I,Pos.X-R-7,Pos.Y-R-7,2*R+14,2*R+14);
+        const Color Hue=Fade(Hover==I ? White : PointColor(I,P.police),Alpha);
+        if((Mark.pos-Mark.anchor).length()>R*.64)
         {
-            Dot(Pos.X,Pos.Y,R+3,Fade(Ink,.61f));
-            Arc(Pos.X,Pos.Y,R+5,0,360,Fade(D.contract==I ? Gold : White,G.Cursor==I ? 1.f : .32f),1.35);
+            const Vec Centre=Pivot+Vec(Mark.anchor.x,Mark.anchor.y);
+            Line(Centre,Pos,Fade(Hue,Alpha*.72f),1.);
+            Dot(Centre.X,Centre.Y,1.75,Hue);
+        }
+        Glow(Pos.X,Pos.Y,R*2.1,R*1.9,Fade(Ink,.87f*Alpha));
+        if(Garage || Hover==I || D.contract==I || I==G.GPS.goal)
+        {
+            Dot(Pos.X,Pos.Y,R+2,Fade(Ink,.61f*Alpha));
+            Arc(Pos.X,Pos.Y,R+3.5,0,360,Fade(D.contract==I ? Gold : White,Alpha*(Hover==I ? 1.f : .38f)),1.25);
         }
         Badge(EventSymbol(I),Pos.X,Pos.Y,R,Hue);
-        if(!ServicePoint && !Garage && Z>.92)
+        if(!ServicePoint && !Garage && Z>.91 && Alpha>.8f)
         {
-            if(D.stars[I]) Badge(Star,Pos.X+13,Pos.Y,6,Medal(D.stars[I]));
-            else if(View.filter!=0 || (Pos-Focus).Size()>52)
+            const float Reveal=float(RivWay::Smooth((Z-.91)/.16));
+            const Vec Label=Pos+Vec(R+13,0);
+            if(D.stars[I])
             {
-                const double X=Pos.X+R,Y=Pos.Y-6;
-                Rect(X,Y,25,12,Fade(Gold,.82f));
-                Tri(Vec(X,Y),Vec(X,Y+12),Vec(X-4,Y+12),Fade(Gold,.82f));
-                Text(RIV_TEXT("НОВЕ"),X+12,Y+6,11,Ink,.5,23,true,.72);
+                if(FreeLabel(Pos+Vec(15,0),6,6,I))
+                    Badge(Star,Pos.X+15,Pos.Y,6,Fade(Medal(D.stars[I]),Reveal));
+            }
+            else if(FreeLabel(Label,15,7,I))
+            {
+                const double X=Label.X-13,Y=Label.Y-6.5;
+                const Color Tag=Fade(Gold,.84f*Reveal);
+                Rect(X,Y,27,13,Tag);
+                Tri(Vec(X,Y),Vec(X,Y+13),Vec(X-4,Y+13),Tag);
+                Text(RIV_TEXT("НОВЕ"),X+13.5,Y+6.5,12.3,Fade(Ink,Reveal),.5,25,true,.74);
             }
         }
     }
@@ -256,13 +333,14 @@ void Dash::Map()
         {
             if(!B.active || B.role==RivWay::Role::Civilian || !G.bMapFromRoad) continue;
             const Vec Pos=Project(B.Pos());
-            if(!Visible(Pos) || (Pos-Focus).Size()<18) continue;
+            if(!Visible(Pos) || (Pos-Focus).Size()<18 || Visibility(Pos,6,6)<.45f) continue;
             const double D1=B.body.heading*180/RivWay::Pi;
             Badge(Arrow,Pos.X,Pos.Y,6.2,B.Cop() ? Blue : Amber,D1+90);
         }
         auto Driver=[&](const RivWay::Car& Car,Color Hue)
         {
             const Vec Pos=Project({Car.x,Car.y});
+            if(Visibility(Pos,10,10)<.4f || (Pos-Focus).Size()<18) return;
             const double A=Car.heading*180/RivWay::Pi;
             Glow(Pos.X,Pos.Y,21,21,Fade(Hue,.39f));
             Badge(Arrow,Pos.X,Pos.Y,10.4,Hue,A+90);
@@ -274,9 +352,7 @@ void Dash::Map()
     Gradient(MinX,MinY,316+L/K,Height,Fade(Color::Black,.61f),Fade(Ink,0));
     Gradient(934,MinY,346+L/K,Height,Fade(Ink,0),Fade(Color::Black,.64f));
     ChromeFrame(RIV_TEXT("КАРТА"));
-    const double Wide=RivWay::Smooth((.79-Z)/.26);
-    Objectives(897+Wide*(424+L/K),244,269);
-    const double PX=113-70*(1-RivWay::Smooth((G.PageAge-.11)/.32))-Wide*(430+L/K);
+    Objectives(GoalsX,244,269);
     Shade(PX,359,285,237,.28,20);
     Gradient(PX,359,284,48,Fade(White,.133f),Fade(White,0));
     Gradient(PX,359,285,1,Fade(White,.62f),Fade(White,0));
@@ -294,19 +370,19 @@ void Dash::Map()
     if(Focus.Y>115 && Focus.Y<563 && Focus.X>66 && Focus.X<1215)
     {
         const double A=RivWay::Smooth(View.age/.27);
-        const double R=23+14*(1-A)+1.65*std::sin(G.Clock*4.1);
+        const double R=23-6*Wide+14*(1-A)+1.65*std::sin(G.Clock*4.1);
         Glow(Focus.X,Focus.Y,44,44,Fade(White,.23f));
         Dot(Focus.X,Focus.Y,R-1,Fade(Ink,.47f));
         Arc(Focus.X,Focus.Y,R,0,360,Fade(White,.89f),1.4);
         for(int J=0;J<2;++J) Arc(Focus.X,Focus.Y,R+5,J*180-19,J*180+19,White,4.3);
-        Arc(Focus.X,Focus.Y,R+12,G.Clock*121,G.Clock*121+78,Fade(White,.56f),1.2);
+        Arc(Focus.X,Focus.Y,R+12-5*Wide,G.Clock*121,G.Clock*121+78,Fade(White,.56f),1.2);
         if(!View.atPlayer) Hot(View.pin,Focus.X-R,Focus.Y-R,R*2,R*2);
-        Badge(View.atPlayer ? Arrow : EventSymbol(View.pin),Focus.X,Focus.Y,14,
+        Badge(View.atPlayer ? Arrow : EventSymbol(View.pin),Focus.X,Focus.Y,14-2*Wide,
             View.atPlayer ? White : PointColor(View.pin,P.police),View.atPlayer ? 90+Player.State.heading*180/RivWay::Pi : 0);
         const auto Action=View.atPlayer || G.Solo ? RIV_TEXT("Назад") : View.pin>=RivWay::EventCount ? RIV_TEXT("Маршрут") : RIV_TEXT("Старт тут");
-        if((Focus-Vec(CentreX,CentreY)).Size()<85)
+        if(Centred)
         {
-            if(!View.atPlayer) MissionInfo(View.pin,Focus,RivWay::Smooth((View.age-.28)/.26));
+            if(!View.atPlayer) MissionInfo(View.pin,Focus,Info);
             Button(TEXT("Enter"),Action,Focus.X-55,Focus.Y+43);
         }
     }

@@ -23,7 +23,7 @@ int RoadSession::NearbyEvent(const Car& player,double range) const
     for(int i=1;i<EventCount;++i)
     {
         if(!Events[i].Available(profile.police) || Events[i].kind==Event::Cruise) continue;
-        const auto lane=Events[i].Line();
+        const auto& lane=StartLine(i);
         if(lane.Road().main()!=player.mainRoad && DeckRise(p)>4) continue;
         const double d=(p-lane.Centre()).length();
         if(d<range) { range=d; id=i; }
@@ -68,8 +68,8 @@ void RoadSession::Begin(int id,Car& player,bool rolling)
     rail=boosting=false;
     pursuit=Kind()==Event::Pursuit || Kind()==Event::Escape;
     heat=profile.police ? 0 : pursuit ? Mission().tier+1 : 1;
-    grace=pursuit ? 0 : 4;
-    const Lane start=rolling ? Lane::Under(player) : Mission().Line();
+    grace=pursuit ? 0 : Kind()==Event::Race ? 9 : 4;
+    const Lane start=rolling ? Lane::Under(player) : StartLine(id);
     if(!rolling)
     {
         player={};

@@ -27,7 +27,7 @@ struct Speedlist
     std::array<Row,Count> counts{};
     // Freeze the route and the goal definitions of an accepted list. New
     // content must not reinterpret old progress or re-issue a reward.
-    static constexpr uint8_t Edition=2;
+    static constexpr uint8_t Edition=3;
     std::array<uint8_t,Count> accepted{};
     // -1 means the driver has completed the active list or has a legacy
     // contract. Completion is derived entirely from saved goal counters.
@@ -48,9 +48,21 @@ struct Speedlist
              {16,38,17},{34,39,16},{32,37,17},{16,38,34},{17,39,32},
              {32,38,17},{16,39,35},{32,38,17},{17,39,16},{35,35,35}}
         };
+        // Branches favour sprint / pursuit / technique and patrol /
+        // response / sweep. Every course is featured in at least one list.
+        constexpr int island[2][Chapters][Choices]={
+            {{1,2,3},{19,28,25},{5,22,66},{52,73,67},{79,59,52},
+             {53,74,25},{80,60,8},{20,4,26},{54,23,68},{81,61,69},
+             {55,75,70},{82,62,76},{56,29,27},{7,9,71},{83,24,53},
+             {21,77,72},{84,63,78},{57,64,27},{58,65,71},{6,6,6}},
+            {{13,14,33},{30,36,106},{85,96,107},{86,97,108},{87,98,33},
+             {13,14,106},{31,18,15},{88,37,34},{89,99,109},{90,100,110},
+             {91,101,111},{31,102,112},{32,38,17},{16,39,113},{92,103,114},
+             {93,104,115},{94,105,17},{95,39,113},{16,105,115},{35,35,35}}
+        };
         using enum Objective;
         const int stage=id/Choices,branch=id%Choices;
-        const int mission=routes[int(cop)][stage][branch];
+        const int mission=(edition>=3 ? island : routes)[int(cop)][stage][branch];
         const Target medal{Medal,1};
         const Target peak{Peak,140+stage*7};
         const Target distance{Travel,1500+stage*500};

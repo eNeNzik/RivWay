@@ -89,7 +89,7 @@ Bytes PackCloud(const Bytes& Raw)
     if(Raw.empty() || Raw.size()>Blob::MaxBytes ||
        !FCompression::CompressMemoryBound(NAME_Zlib,Size,int64(Raw.size()))) return {};
     Bytes Compressed(size_t(Size)+12,0);
-    if(!FCompression::CompressMemory(NAME_Zlib,Compressed.data()+12,Size,Raw.data(),int64(Raw.size()))) return {};
+    if(!FCompression::CompressMemory(NAME_Zlib,Compressed.data()+12,Size,Raw.data(),int64(Raw.size()),COMPRESS_BiasSize)) return {};
     const uint32 N=uint32(Raw.size());
     const uint32 Sum=RivWay::Archive::Check(Compressed.data()+12,size_t(Size));
     FMemory::Memcpy(Compressed.data(),&CloudTag,4);
@@ -147,7 +147,7 @@ bool VerifyProbe(const FString& Key,bool ReadBack,uint64 Available)
     auto* Client=SteamRemoteStorage();
     if(!ReadBack)
     {
-        const auto Packed=PackCloud(Expected);
+        const auto Packed=PackCloud(Sample.ForCloud());
         if(Client->FileExists(Name.Get()) || Packed.empty() || Packed.size()>Available) return false;
         const auto Handle=Client->FileWriteAsync(Name.Get(),Packed.data(),int32(Packed.size()));
         if(!Handle) return false;

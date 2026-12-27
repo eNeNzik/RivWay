@@ -29,14 +29,47 @@ int main()
         g.ChangeFilter(p,0);
         assert(!g.ChangeFilter(p,7) && g.filter==0);
     }
+    double minGap=1.e6,displacement=0;
+    for(bool police:{false,true})
+    {
+        p.police=police;
+        g.filter=0;
+        for(double z:{.48,.52,.62,.85,1.,1.25,2.,3.7})
+        {
+            g.zoom=z;
+            for(int id=0;id<IslandGuide::Count;++id)
+            {
+                if(!g.Matches(p,0,id)) continue;
+                g.Focus(id);
+                g.centre=g.target;
+                const auto plan=g.Arrange(p,{});
+                assert(plan.count==GarageCount+StationCount+EventTotal(police)-1);
+                for(int i=0;i<plan.count;++i)
+                {
+                    const auto& a=plan.pins[i];
+                    displacement=std::max(displacement,(a.pos-a.anchor).length());
+                    assert(a.pos.length()>a.size+24);
+                    for(int j=0;j<i;++j)
+                    {
+                        const auto& b=plan.pins[j];
+                        minGap=std::min(minGap,(a.pos-b.pos).length()-a.size-b.size);
+                    }
+                }
+            }
+        }
+    }
+    std::printf("Map spacing: gap %.2f, max offset %.2f\n",minGap,displacement);
+    std::fflush(stdout);
+    assert(minGap>2 && displacement<32);
     g.Pan(1.e5,-1.e5); g.Magnify(500);
     assert(g.desired==3.7 && g.target.x==1536 && g.target.y==0);
     g.Magnify(.001);
     assert(g.desired==.48);
     int n=0;
     Guidance route;
-    for(auto id:{0,10,11,12})
+    for(int id=0;id<EventCount;++id)
     {
+        if(Events[id].kind!=Event::Cruise) continue;
         const auto at=Events[id].Line();
         for(int to=0;to<IslandGuide::Count;++to)
         {
@@ -66,5 +99,6 @@ int main()
             ++n;
         }
     }
+    assert(n==GarageCount*IslandGuide::Count);
     std::printf("Guide PASS: %d routed trips, both careers, filters, drag, zoom, arrival\n",n);
 }

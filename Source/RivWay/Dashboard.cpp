@@ -691,14 +691,14 @@ void Dash::Records()
     {
         const auto& E=RivWay::Events[I];
         if(!E.Available(P.police) || E.kind==RivWay::Event::Cruise) continue;
-        if(Row++/8!=G.Row) continue;
-        const double Y=216+41*((Row-1)%8);
+        if(Row++/RivWay::RecordsPerPage!=G.Row) continue;
+        const double Y=216+41*((Row-1)%RivWay::RecordsPerPage);
         Line(515,Y-19,1137,Y-19,Fade(Chrome,.28f));
         Text(Events[I],517,Y,17,D.contract==I ? Accent : White,0,293);
         Text(D.stars[I] ? Medals[D.stars[I]] : TEXT("—"),937,Y,17,Medal(D.stars[I]),1);
         Text(D.bestMs[I] ? Time(D.bestMs[I]*.001) : TEXT("—"),1139,Y,18,White,1);
     }
-    Text(FString::Printf(TEXT("◀    %d   /   %d    ▶"),G.Row+1,P.police ? 2 : 3),835,559,16,White,.5);
+    Text(FString::Printf(TEXT("◀    %d   /   %d    ▶"),G.Row+1,RivWay::RecordPages(P.police)),835,559,16,White,.5);
     Button(TEXT("Esc"),RIV_TEXT("Назад"),123,640);
     Button(TEXT("A   D"),RIV_TEXT("Сторінка"),284,640);
     Button(TEXT("Enter"),RIV_TEXT("Карта"),1160,640,true);

@@ -7,7 +7,7 @@ namespace RivWay
 // simulation. Outcome flags are separate from invariants: losing is legal.
 struct ScenarioBot
 {
-    static constexpr int Cases=48;
+    static constexpr int Cases=EventCount+8;
     RoadSession game;
     Car player;
     RaceRoute freeRoute;
@@ -22,14 +22,16 @@ struct ScenarioBot
     explicit ScenarioBot(int id):number(id)
     {
         const int type=id%Cases,cycle=id/Cases;
-        const int events[Cases]={0,1,2,3,4,5,7,8,9,10,11,12,13,14,15,16,17,18,4,1,2,8,3,6,
+        constexpr int events[]={0,1,2,3,4,5,7,8,9,10,11,12,13,14,15,16,17,18,4,1,2,8,3,6,
             19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,5,1,13};
         const int rates[]={30,60,120,45};
         frequency=rates[(cycle+type)%4];
         parked=type==18;
         reset=type==19;
         crashTest=type==20;
-        const int event=events[type];
+        constexpr int original=sizeof(events)/sizeof(int);
+        static_assert(original==40+8);
+        const int event=type<original ? events[type] : type-8;
         game.SetSeed(unsigned(id)*7919u+3433u);
         auto& p=game.profile;
         p.selected=(7*type+3*cycle)%CarCount;

@@ -12,7 +12,7 @@ struct Destination
     double heading, metres;
     int gates, tier, gold, reward;
     bool ring=false;
-    bool Police() const { return kind==Event::Intercept || kind==Event::Response || kind==Event::Sweep; }
+    constexpr bool Police() const { return kind==Event::Intercept || kind==Event::Response || kind==Event::Sweep; }
     bool Available(bool cop) const { return kind==Event::Cruise || Police()==cop; }
     Lane Line() const
     {
@@ -54,7 +54,7 @@ constexpr Destination Events[]={
     {Event::Intercept,MapPosition(471,54),Pi,4900,15,3,55,17500,true},
     {Event::Sweep,MapPosition(748,788),0,8200,21,3,0,25000,true},
     {Event::Response,MapPosition(1156,99),Pi,3950,12,2,98,14000,true},
-    // Indices 0..18 are permanent save keys, so new routes only append.
+    // Event indices are permanent save keys, so new routes only append.
     {Event::Race,MapPosition(244,712),.3,2950,10,1,0,8500},
     {Event::Race,MapPosition(1302,829),-1.5,4850,14,2,0,14000},
     {Event::Race,MapPosition(1507,446),-2,10800,26,3,0,26000,true},
@@ -62,7 +62,7 @@ constexpr Destination Events[]={
     {Event::Pursuit,MapPosition(617,94),2.35,5300,15,2,0,16500,true},
     {Event::Pursuit,MapPosition(1263,892),-1.3,9400,24,3,0,27000,true},
     {Event::Trial,MapPosition(1160,627),3.12,2450,8,1,48,8500},
-    {Event::Trial,MapPosition(902,495),-1.61,3700,11,2,78,14000},
+    {Event::Trial,MapPosition(902,495),-1.61,3700,11,2,84,14000},
     {Event::Trial,MapPosition(340,276),1.9,4650,18,3,132,20500},
     {Event::Escape,MapPosition(184,776),.5,0,0,1,32,9000,true},
     {Event::Escape,MapPosition(1309,361),3.1,0,0,3,22,18000},
@@ -75,10 +75,122 @@ constexpr Destination Events[]={
     {Event::Response,MapPosition(998,389),.2,2400,7,1,55,8500},
     {Event::Response,MapPosition(1435,671),3.1,4100,12,2,86,12500},
     {Event::Response,MapPosition(298,95),-.5,6500,17,3,165,20000,true},
-    {Event::Response,MapPosition(254,484),-.1,5200,20,3,148,21000}
+    {Event::Response,MapPosition(254,484),-.1,5200,20,3,148,21000},
+
+    // 40 — additional hideouts
+    {Event::Cruise,MapPosition(1436.751,775.364),-3.1354,0,0,0,0,0},
+    {Event::Cruise,MapPosition(794.604,53.84),-3.0087,0,0,0,0,0},
+    {Event::Cruise,MapPosition(365.225,890.078),-0.5648,0,0,0,0,0},
+    {Event::Cruise,MapPosition(1076.092,525.728),3.1057,0,0,0,0,0},
+    {Event::Cruise,MapPosition(1480.6,413.196),0.7967,0,0,0,0,0},
+    {Event::Cruise,MapPosition(684.592,387.856),2.0023,0,0,0,0,0},
+    {Event::Cruise,MapPosition(52.051,287.407),0.6577,0,0,0,0,0},
+    {Event::Cruise,MapPosition(1041.652,889.772),-0.7133,0,0,0,0,0},
+    {Event::Cruise,MapPosition(358.996,487.212),2.7113,0,0,0,0,0},
+    {Event::Cruise,MapPosition(947.555,267.947),0.4636,0,0,0,0,0},
+    {Event::Cruise,MapPosition(1439.063,122.136),1.5653,0,0,0,0,0},
+    {Event::Cruise,MapPosition(585.223,854.028),-0.906,0,0,0,0,0},
+
+    // 52 — Race
+    {Event::Race,MapPosition(277.804,275.36),0.3625,2850,10,1,0,11000},
+    {Event::Race,MapPosition(860.042,303.532),-0.7613,3700,13,1,0,12000},
+    {Event::Race,MapPosition(310.039,515.566),-0.5155,4960,16,2,0,16500},
+    {Event::Race,MapPosition(1110.856,419.176),-0.1826,5900,18,2,0,18000},
+    {Event::Race,MapPosition(588.778,313.226),1.6101,7300,21,2,0,20000},
+    {Event::Race,MapPosition(1303.065,53.899),-1.9702,9450,26,3,0,26000},
+    {Event::Race,MapPosition(518.196,852.632),0.723,14300,33,3,0,33500},
+
+    // 59 — Pursuit
+    {Event::Pursuit,MapPosition(425.977,337.511),-0.015,2720,10,1,0,12000},
+    {Event::Pursuit,MapPosition(1288.965,456.404),-2.9512,3650,12,1,0,13500},
+    {Event::Pursuit,MapPosition(781.653,637.222),-0.0687,4310,14,2,0,17000},
+    {Event::Pursuit,MapPosition(842.091,821.669),0.3408,6050,19,2,0,19500},
+    {Event::Pursuit,MapPosition(1422.536,300.338),-0.9383,8070,23,3,0,25500},
+    {Event::Pursuit,MapPosition(1039.152,289.412),-0.0171,11100,28,3,0,30000},
+    {Event::Pursuit,MapPosition(190.8,117.841),2.928,15500,35,3,0,37000},
+
+    // 66 — Trial
+    {Event::Trial,MapPosition(524.021,235.057),-0.789,1870,7,1,38,9000},
+    {Event::Trial,MapPosition(1380.81,424.569),-1.4202,2400,8,1,49,10000},
+    {Event::Trial,MapPosition(704.688,716.385),-2.8184,3200,11,2,57,13500},
+    {Event::Trial,MapPosition(843.742,149.965),0.4707,4400,14,2,67,15500},
+    {Event::Trial,MapPosition(1364.224,151.117),-2.6611,5420,17,2,92,17000},
+    {Event::Trial,MapPosition(691.117,88.012),-0.8528,6780,20,3,114,21500},
+    {Event::Trial,MapPosition(263.724,825.22),-0.202,8920,25,3,141,25000},
+
+    // 73 — Escape
+    {Event::Escape,MapPosition(988.834,108.05),-1.355,0,0,1,30,8500},
+    {Event::Escape,MapPosition(1291.657,136.003),3.1245,0,0,1,32,8500},
+    {Event::Escape,MapPosition(176.908,657.051),1.3995,0,0,2,31,11000},
+    {Event::Escape,MapPosition(75.038,348.491),-0.1753,0,0,2,27,11000},
+    {Event::Escape,MapPosition(330.137,380.967),-0.3066,0,0,3,26,13500},
+    {Event::Escape,MapPosition(1342.427,619.839),2.8665,0,0,3,28,13500},
+
+    // 79 — Duel
+    {Event::Duel,MapPosition(377.393,106.043),-0.7531,1520,1,1,0,9000},
+    {Event::Duel,MapPosition(954.493,573.148),-1.6424,2080,1,1,0,10000},
+    {Event::Duel,MapPosition(1168.866,397.637),-0.4581,2760,1,2,0,13500},
+    {Event::Duel,MapPosition(667.182,594.617),0.1491,3020,1,2,0,14000},
+    {Event::Duel,MapPosition(75.388,673.853),-2.7189,3630,1,3,0,17000},
+    {Event::Duel,MapPosition(1436.688,583.314),3.0038,4980,1,3,0,19500},
+
+    // 85 — Intercept
+    {Event::Intercept,MapPosition(909.015,613.113),3.0885,3180,11,1,40,11500},
+    {Event::Intercept,MapPosition(193.234,599.251),2.1533,3520,12,1,42,12000},
+    {Event::Intercept,MapPosition(671.984,497.031),-0.7303,3870,13,1,44,13000},
+    {Event::Intercept,MapPosition(690.741,654.827),2.5809,4320,14,2,43,16000},
+    {Event::Intercept,MapPosition(368.582,48.339),-0.9416,4900,16,2,45,17000},
+    {Event::Intercept,MapPosition(150.074,262.685),0.238,5360,17,2,47,17500},
+    {Event::Intercept,MapPosition(676.937,777.538),-0.184,5800,18,2,43,18000},
+    {Event::Intercept,MapPosition(523.254,353.042),0.6081,6550,20,3,48,22000},
+    {Event::Intercept,MapPosition(852.227,82.635),0.5029,7140,21,3,50,22500},
+    {Event::Intercept,MapPosition(980.804,324.755),-1.5,8280,23,3,46,24500},
+    {Event::Intercept,MapPosition(123.171,704.201),-1.7885,9900,26,3,48,27000},
+
+    // 96 — Response
+    {Event::Response,MapPosition(937.321,448.193),2.8219,2070,7,1,53,9500},
+    {Event::Response,MapPosition(1225.224,371.687),-0.3406,2570,9,1,61,10000},
+    {Event::Response,MapPosition(828.869,718.948),2.8349,3050,11,1,67,11000},
+    {Event::Response,MapPosition(883.113,191.839),1.1089,3570,12,2,62,14000},
+    {Event::Response,MapPosition(314.797,794.802),-1.537,4390,14,2,82,15500},
+    {Event::Response,MapPosition(1002.753,619.727),0.3613,4970,16,2,86,16500},
+    {Event::Response,MapPosition(1418.906,198.57),-2.1968,5690,18,2,102,17500},
+    {Event::Response,MapPosition(602.689,735.981),-2.1752,6330,19,3,117,21000},
+    {Event::Response,MapPosition(977.164,871.551),-2.1005,7520,22,3,122,22500},
+    {Event::Response,MapPosition(1496.072,319.827),1.0595,10600,28,3,188,27500},
+
+    // 106 — Sweep
+    {Event::Sweep,MapPosition(1013.939,546.667),-0.8251,3520,12,1,0,13500},
+    {Event::Sweep,MapPosition(1028.853,699.433),0.5515,4290,14,1,0,14500},
+    {Event::Sweep,MapPosition(1051.911,412.255),0.3766,4950,16,1,0,15500},
+    {Event::Sweep,MapPosition(618.379,399.465),0.0443,5400,17,2,0,19000},
+    {Event::Sweep,MapPosition(385.155,397.73),-3.1223,6020,18,2,0,20000},
+    {Event::Sweep,MapPosition(1015.539,198.422),-0.3484,7280,21,2,0,21500},
+    {Event::Sweep,MapPosition(1180.293,867.067),0.806,7940,23,2,0,23000},
+    {Event::Sweep,MapPosition(314.661,857.39),1.3919,9200,25,3,0,27000},
+    {Event::Sweep,MapPosition(520.992,105.337),0.8292,11300,29,3,0,30500},
+    {Event::Sweep,MapPosition(44.279,474.554),-0.2447,14800,34,3,0,36000}
 };
 constexpr int EventCount=sizeof(Events)/sizeof(Destination);
-static_assert(EventCount<=RecordCount);
+static_assert(EventCount==RecordCount);
+constexpr int EventTotal(bool police)
+{
+    int count=0;
+    for(const auto& e:Events)
+        if(e.kind!=Event::Cruise && e.Police()==police) ++count;
+    return count;
+}
+constexpr int RecordsPerPage=8;
+constexpr int RecordPages(bool police) { return (EventTotal(police)+RecordsPerPage-1)/RecordsPerPage; }
+inline const Lane& StartLine(int id)
+{
+    static const auto lanes=[] {
+        std::array<Lane,EventCount> out;
+        for(int i=0;i<EventCount;++i) out[i]=Events[i].Line();
+        return out;
+    }();
+    return lanes[id];
+}
 struct RoadStop
 {
     Lane lane;
@@ -86,7 +198,9 @@ struct RoadStop
     Point Centre() const { return lane.Centre(); }
     bool OnLevel(const Car& c) const { return lane.Road().main()==c.mainRoad || DeckRise(Centre())<=4; }
 };
-constexpr int GarageCount=4,StationCount=20;
+constexpr int GarageCount=EventCount-EventTotal(false)-EventTotal(true);
+constexpr int StationCount=44;
+static_assert(GarageCount==16 && EventTotal(false)==53 && EventTotal(true)==47);
 inline const std::array<RoadStop,GarageCount+StationCount>& Roadside()
 {
     // Fixed locations shared by race sessions, free roam, host and visitor.
@@ -95,16 +209,17 @@ inline const std::array<RoadStop,GarageCount+StationCount>& Roadside()
     static const auto places=[] {
         std::array<RoadStop,GarageCount+StationCount> all;
         int n=0;
-        for(int id:{0,10,11,12}) all[n++]={Events[id].Line(),id};
+        for(int id=0;id<EventCount;++id)
+            if(Events[id].kind==Event::Cruise) all[n++]={StartLine(id),id};
+        // Keep the original twenty station indices stable for saved GPS routes.
         const std::pair<int,int> sites[]={
             {6,600},{6,4750},{6,9200},{6,13500},{6,17800},{6,21700},
             {6,26300},{6,30900},{6,35100},{6,39500},{6,43300},
             {1,680},{2,1350},{3,2400},{8,980},{15,980},{25,1050},
             {26,1550},{37,1400},{14,950}};
-        static_assert(sizeof(sites)/sizeof(sites[0])==StationCount);
         for(const auto& [base,distance]:sites)
         {
-            auto l=Events[base].Line().Ahead(distance);
+            auto l=StartLine(base).Ahead(distance);
             for(int j=0;j<95;++j)
             {
                 bool good=!l.Road().tunnel() && !l.Road().carriageway() &&
@@ -117,6 +232,24 @@ inline const std::array<RoadStop,GarageCount+StationCount>& Roadside()
             }
             all[n++]={l,-1};
         }
+        // Coordinates picked on open approaches between the existing stops.
+        constexpr struct { double x,y,angle; } infill[]={
+            {120.507,784.096,0.4736}, {1218.454,455.446,2.8515},
+            {767.507,336.605,2.9914}, {1109.309,227.668,2.5207},
+            {345.994,324.212,-0.2361}, {754.591,578.094,-0.1961},
+            {43.818,410.116,-0.0879}, {296.876,737.188,0.8272},
+            {1397.912,84.486,-3.0702}, {755.48,148.747,-0.2328},
+            {929.842,822.631,0.4981}, {427.715,44.283,-2.5019},
+            {412.313,476.775,-0.0067}, {225.717,242.077,0.3299},
+            {891.01,248.512,1.7927}, {1229.657,904.194,0.3487},
+            {615.202,556.304,0.9221}, {613.211,807.103,-0.8298},
+            {1052.459,101.09,-2.4722}, {484.577,295.614,-1.0219},
+            {849.494,449.567,0.3}, {60.545,568.335,2.9632},
+            {1351.574,492.325,-2.1563}, {1186.35,695.599,-0.2415}
+        };
+        static_assert(sizeof(sites)/sizeof(sites[0])+sizeof(infill)/sizeof(infill[0])==StationCount);
+        for(const auto& site:infill)
+            all[n++]={Lane::From(Nearest(MapPosition(site.x,site.y)),site.angle),-1};
         return all;
     }();
     return places;

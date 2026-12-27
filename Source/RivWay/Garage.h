@@ -103,7 +103,7 @@ inline Performance BuildPerformance(int id,const Setup& car)
     return p;
 }
 
-constexpr int RecordCount=40;
+constexpr int RecordCount=116;
 struct Career
 {
     int points=0, medals=0, wins=0, busts=0, escapes=0, contract=0;

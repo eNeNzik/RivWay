@@ -75,16 +75,28 @@ int main()
     assert(recovered.Encode()==bytes);
     // Version 1 predates the drift controller. Upgrade it in memory while
     // keeping the earlier career, AI state and exact checkpoint.
-    for(int version=1;version<=6;++version)
+    for(int version=1;version<=7;++version)
     {
         auto legacy=bytes;
-        const size_t length[]={0,7440,7464,7496,9212,9224,9235};
+        const size_t length[]={0,7440,7464,7496,9212,9224,9235,9363};
         legacy.resize(length[version]);
         legacy[4]=static_cast<unsigned char>(version);
         const auto check=Archive::Check(legacy.data(),legacy.size()-4);
         std::memcpy(legacy.data()+legacy.size()-4,&check,4);
         assert(Read(recovered,legacy) && recovered.Encode()==bytes);
     }
+    static_assert(EventCount==116);
+    for(int n=0;n<2;++n)
+    {
+        auto& d=saved.run.profile.careers[n];
+        for(int i=1;i<EventCount;++i) if(Events[i].kind!=Event::Cruise && Events[i].Available(n!=0))
+        {
+            d.stars[i]=i%3+1;
+            d.bestMs[i]=25670+567*i;
+        }
+    }
+    saved.garage=51;
+    assert(Read(recovered,saved.Encode()) && recovered.Encode()==saved.Encode());
     for(int language:{0,1,2}) for(int gps:{-1,5,-2,-1-StationCount,EventCount-1})
     {
         auto preferences=saved;
@@ -95,6 +107,34 @@ int main()
         assert(recovered.run.profile.settings.language==language && recovered.run.profile.settings.miles);
         assert(!recovered.run.profile.settings.glitch && recovered.showFPS && recovered.gps==gps);
     }
+    // Compact v8 keeps numeric payloads and validity bits separate. Re-sign
+    // malformed bodies to exercise length checks independently of the checksum.
+    auto sparse=saved;
+    sparse.run.profile.careers[0].bestMs[1]=std::numeric_limits<int>::max();
+    sparse.car.steer=-0.;
+    sparse.car.slip=std::numeric_limits<double>::min();
+    const auto packed=sparse.ForCloud();
+    assert(Read(recovered,packed) && recovered.Encode()==sparse.Encode());
+    auto reject=[&](Archive::Bytes broken)
+    {
+        const auto check=Archive::Check(broken.data(),broken.size()-4);
+        std::memcpy(broken.data()+broken.size()-4,&check,4);
+        assert(!Read(recovered,broken));
+    };
+    for(size_t j=4;j<=7;++j)
+    {
+        auto damaged=packed;
+        damaged[damaged.size()-1-j]^=0x80;
+        reject(damaged);
+    }
+    auto badSize=packed;
+    badSize.erase(badSize.end()-10);
+    reject(badSize);
+    auto longInteger=packed;
+    // Header, five uint64 keys and three flags precede the garage index.
+    std::fill_n(longInteger.begin()+51,5,uint8_t(0xff));
+    reject(longInteger);
+    assert(recovered.Encode()==sparse.Encode());
     auto invalid=saved;
     invalid.run.profile.settings.language=3;
     assert(!Read(recovered,invalid.Encode()));
@@ -132,5 +172,5 @@ int main()
     assert(SaveBlob::Choose(&a,&b,0)==SaveChoice::Conflict);
     assert(SaveBlob::Choose(&a,&b,a.token)==SaveChoice::Remote);
     for(int n=0;n<ScenarioBot::Cases*2;++n) RoundTrip(n);
-    std::puts("PASS: 96 event replays, exact resumes, account isolation, bad data and conflicts");
+    std::printf("PASS: %d event replays, exact resumes, account isolation, bad data and conflicts\n",ScenarioBot::Cases*2);
 }

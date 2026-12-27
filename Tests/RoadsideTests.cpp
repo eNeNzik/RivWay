@@ -52,10 +52,42 @@ int main()
         assert(!PassedPoint(p,c,l,14) && !PassedPoint(p+dir*55,c,l,14));
     }
     assert(garages==GarageCount && service==StationCount);
+    int starts=0;
+    for(int i=0;i<EventCount;++i)
+    {
+        const auto& e=Events[i];
+        if(e.kind==Event::Cruise) continue;
+        const auto& line=StartLine(i);
+        RoadSession s;
+        s.profile.police=e.Police();
+        for(int direction:{-1,1})
+        {
+            auto approach=line.Ahead(18*direction);
+            if(direction==1) approach.Reverse();
+            approach.Place(c,2.1);
+            assert(s.NearbyEvent(c,80)==i && NearbyGarage(c)<0);
+        }
+        s.Begin(i,c);
+        assert(s.phase==Phase::Intro && s.event==i);
+        if(e.kind==Event::Race)
+        {
+            int patrols=0;
+            for(const auto& b:s.bots) patrols+=b.active && b.Cop();
+            assert(!s.pursuit && patrols==1);
+        }
+        if(e.kind==Event::Pursuit) assert(s.pursuit && s.ActivePolice()>=2);
+        if(i>=40)
+        {
+            assert(!line.Road().tunnel() && !line.Road().bridge());
+            assert(line.Dir().dot(line.Ahead(35).Dir())>.97);
+        }
+        ++starts;
+    }
+    assert(starts==EventTotal(true)+EventTotal(false));
     const auto deck=Lane::From(Nearest(CityHub,-1,false,1),0);
     deck.Place(c,0);
     assert(DeckRise(deck.Centre())>4);
     c.mainRoad=!c.mainRoad;
     assert(!PassedPoint(deck.Centre()-deck.Dir()*2,c,deck,14));
-    std::printf("Roadside PASS: %d garages, %d fixed stations, swept radius, bridge, cooldown\n",garages,service);
+    std::printf("Roadside PASS: %d garages, %d fixed stations, %d starts in both directions, swept radius, bridge, cooldown\n",garages,service,starts);
 }

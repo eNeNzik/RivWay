@@ -10,24 +10,62 @@ namespace RivWay
 {
 namespace Archive
 {
-// Fixed-width little-endian scalars only. No pointers, padding, object
-// representations of bool or variable-sized allocations from the file.
+// Disk keeps fixed widths. In Cloud v8, small 32-bit fields use unsigned
+// varints and a bitmap separates zeroes from the exact float bit patterns.
+// Grouping nonzero values avoids interrupting the runs compressed by DEFLATE.
 static_assert(sizeof(int)==4 && sizeof(unsigned)==4 && sizeof(double)==8 &&
               std::endian::native==std::endian::little);
 using Bytes=std::vector<unsigned char>;
 
 struct Writer
 {
-    Bytes bytes;
+    Bytes bytes,present,reals;
+    bool packed=false;
+    size_t bit=0;
     void Value(bool& b) { bytes.push_back(b ? 1 : 0); }
     template<class T> void Value(T& item)
     {
         static_assert(std::is_arithmetic_v<T> || std::is_enum_v<T>);
+        if(packed)
+        {
+            if constexpr(std::is_floating_point_v<T>)
+            {
+                if(bit%8==0) present.push_back(0);
+                if(item!=0 || std::signbit(item))
+                {
+                    present.back()|=static_cast<unsigned char>(1u<<(bit%8));
+                    const auto start=reals.size();
+                    reals.resize(start+sizeof(T));
+                    std::memcpy(reals.data()+start,&item,sizeof(T));
+                }
+                ++bit;
+                return;
+            }
+            else if constexpr(sizeof(T)==4)
+            {
+                auto n=std::bit_cast<uint32_t>(item);
+                while(n>=128)
+                {
+                    bytes.push_back(static_cast<unsigned char>((n&127)|128));
+                    n>>=7;
+                }
+                bytes.push_back(static_cast<unsigned char>(n));
+                return;
+            }
+        }
         const auto offset=bytes.size();
         bytes.resize(offset+sizeof(T));
         std::memcpy(bytes.data()+offset,&item,sizeof(T));
     }
     template<class... T> void operator()(T&... v) { (Value(v),...); }
+    void EndPacked()
+    {
+        packed=false;
+        bytes.insert(bytes.end(),present.begin(),present.end());
+        bytes.insert(bytes.end(),reals.begin(),reals.end());
+        auto maskSize=uint16_t(present.size()),realSize=uint16_t(reals.size());
+        Value(maskSize); Value(realSize);
+    }
 };
 struct Reader
 {
@@ -35,6 +73,26 @@ struct Reader
     size_t size;
     size_t offset=0;
     bool good=true;
+    const unsigned char* present=nullptr;
+    const unsigned char* reals=nullptr;
+    size_t bit=0,maskSize=0,remaining=0;
+    void BeginPacked()
+    {
+        if(size<offset+4) { good=false; return; }
+        uint16_t masks=0,values=0;
+        std::memcpy(&masks,data+size-4,2);
+        std::memcpy(&values,data+size-2,2);
+        if(size<offset+4+masks+values) { good=false; return; }
+        maskSize=masks;
+        remaining=values;
+        size-=4+maskSize+remaining;
+        present=data+size;
+        reals=present+maskSize;
+    }
+    bool Finished() const
+    {
+        return good && offset==size && !remaining && (bit+7)/8==maskSize;
+    }
     void Value(bool& b)
     {
         if(offset>=size || data[offset]>1) { good=false; return; }
@@ -43,9 +101,35 @@ struct Reader
     template<class T> void Value(T& item)
     {
         static_assert(std::is_arithmetic_v<T> || std::is_enum_v<T>);
-        if(offset+sizeof(T)>size) { good=false; return; }
-        std::memcpy(&item,data+offset,sizeof(T));
-        offset+=sizeof(T);
+        if(!good) return;
+        if(present && std::is_floating_point_v<T>)
+        {
+            if(bit/8>=maskSize) { good=false; return; }
+            const bool set=(present[bit/8]&(1u<<(bit%8)))!=0;
+            ++bit;
+            if(!set) { item=T{}; return; }
+            if(remaining<sizeof(T)) { good=false; return; }
+            std::memcpy(&item,reals,sizeof(T));
+            remaining-=sizeof(T); reals+=sizeof(T);
+        }
+        else if(present && sizeof(T)==4)
+        {
+            uint32_t n=0;
+            for(int shift=0;;shift+=7)
+            {
+                if(offset>=size || (shift==28 && data[offset]>15)) { good=false; return; }
+                const auto next=data[offset++];
+                n|=uint32_t(next&127)<<shift;
+                if(!(next&128)) break;
+            }
+            std::memcpy(&item,&n,4);
+        }
+        else
+        {
+            if(offset+sizeof(T)>size) { good=false; return; }
+            std::memcpy(&item,data+offset,sizeof(T));
+            offset+=sizeof(T);
+        }
         if constexpr(std::is_floating_point_v<T>)
             if(!std::isfinite(item) || std::abs(item)>1.e9) good=false;
     }
@@ -64,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=7;
+    static constexpr uint32_t Version=8;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -139,7 +223,7 @@ private:
     {
         for(auto& d:run.profile.careers)
         {
-            for(int i=24;i<RecordCount;++i) f(d.stars[i],d.bestMs[i]);
+            for(int i=24;i<40;++i) f(d.stars[i],d.bestMs[i]);
             f(d.lists.active);
             for(auto& row:d.lists.counts) for(auto& v:row) f(v);
         }
@@ -150,6 +234,15 @@ private:
         for(auto& d:run.profile.careers)
             for(auto& rule:d.lists.accepted) f(rule);
         f(run.cleanMetres);
+    }
+    // Preserve the v1..v7 byte layout even as more routes are appended.
+    template<class A> void IslandRecords(A& f)
+    {
+        for(auto& d:run.profile.careers)
+        {
+            for(int i=40;i<RecordCount;++i) f(d.stars[i]);
+            for(int i=40;i<RecordCount;++i) f(d.bestMs[i]);
+        }
     }
     static bool ValidCar(const Car& c)
     {
@@ -235,13 +328,14 @@ private:
         }
         return true;
     }
-public:
-    Archive::Bytes Encode()
+    struct Masks { uint32_t vehicles=0; uint64_t completed[2]{}; };
+    Archive::Bytes Write(Masks* masks)
     {
         Archive::Writer f;
-        f.bytes.reserve(8192);
-        auto tag=Magic,version=Version;
+        f.bytes.reserve(11264);
+        auto tag=masks ? CompactMagic : Magic,version=Version;
         f(tag,version);
+        f.packed=masks!=nullptr;
         Lane start=run.route.spans.empty() ? Lane{} : run.route.spans.front().lane;
         Visit(f,start);
         f(car.driftSide,car.brakeWindow,car.coastWindow);
@@ -251,10 +345,18 @@ public:
         auto& prefs=run.profile.settings;
         f(prefs.language,prefs.miles,prefs.glitch,gps,showFPS);
         TaskVersions(f);
+        IslandRecords(f);
+        if(masks)
+        {
+            f(masks->vehicles,masks->completed[0],masks->completed[1]);
+            f.EndPacked();
+        }
         uint32_t crc=Archive::Check(f.bytes.data(),f.bytes.size());
         f(crc);
         return std::move(f.bytes);
     }
+public:
+    Archive::Bytes Encode() { return Write(nullptr); }
     // Steam's shared development AppID has a small per-user quota. Remove
     // deterministic duplicate values before DEFLATE. Never quantize a timer,
     // abandon a goal, or drop even a single bot to fit the slot.
@@ -262,15 +364,14 @@ public:
     {
         SaveBlob copy=*this;
         static_assert(BotCount<=32 && Speedlist::Count<=64);
-        uint32_t vehicles=0;
-        uint64_t completed[2]{};
+        Masks masks;
         for(int i=0;i<BotCount;++i)
         {
             auto& b=copy.run.bots[i];
             if(!b.active || !ValidLane(b.lane)) continue;
             const auto pos=b.lane.At(b.lateral);
             if(b.body.x!=pos.x || b.body.y!=pos.y) continue;
-            vehicles|=1u<<i;
+            masks.vehicles|=1u<<i;
             b.body.x=b.body.y=0;
         }
         for(int c=0;c<2;++c)
@@ -279,18 +380,11 @@ public:
             for(int i=0;i<Speedlist::Count;++i)
                 if(lists.Done(c!=0,i))
                 {
-                    completed[c]|=uint64_t(1)<<i;
+                    masks.completed[c]|=uint64_t(1)<<i;
                     lists.counts[i]={};
                 }
         }
-        Archive::Writer f;
-        f.bytes=copy.Encode();
-        f.bytes.resize(f.bytes.size()-4);
-        std::memcpy(f.bytes.data(),&CompactMagic,4);
-        f(vehicles,completed[0],completed[1]);
-        uint32_t crc=Archive::Check(f.bytes.data(),f.bytes.size());
-        f(crc);
-        return std::move(f.bytes);
+        return copy.Write(&masks);
     }
     bool Decode(const unsigned char* data,size_t length,uint64_t user)
     {
@@ -303,6 +397,7 @@ public:
         f(tag,version);
         const bool compact=tag==CompactMagic && version>=4;
         if((tag!=Magic && !compact) || version<1 || version>Version) return false;
+        if(compact && version>=8) f.BeginPacked();
         SaveBlob temp;
         Lane start;
         temp.Visit(f,start);
@@ -325,6 +420,7 @@ public:
                     if(i==lists.active || lists.counts[i]!=Speedlist::Row{}) lists.accepted[i]=1;
             }
         }
+        if(version>=8) temp.IslandRecords(f);
         if(version<5 && temp.run.event==5 && temp.run.cleared>=0 && temp.run.cleared<=6)
             temp.run.cleared=temp.run.cleared==6 ? 1 : 0;
         if(compact)
@@ -365,7 +461,7 @@ public:
                     if(d.contract==Speedlist::Get(i!=0,j).event) { d.Choose(i!=0,j); break; }
             }
         }
-        if(!f.good || f.offset!=f.size || !temp.Valid(user,start)) return false;
+        if(!f.Finished() || !temp.Valid(user,start)) return false;
         // Earlier builds issued a free Veneno. Open an untouched old garage
         // on the Cayman. Keep purchases, upgrades and active events intact.
         auto& p=temp.run.profile;

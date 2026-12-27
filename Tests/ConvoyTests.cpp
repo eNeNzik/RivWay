@@ -154,6 +154,6 @@ int main()
     Interpolation();
     Car fast; fast.speed=122.5;
     assert(Pose::Pack(fast).Valid());
-    for(int i=0;i<48;++i) Stream(i);
-    std::printf("Convoy PASS: 48 mid-drive joins, drops, equipment, traffic, host continuity, %zu-byte frames\n",sizeof(SharedFrame));
+    for(int i=0;i<ScenarioBot::Cases;++i) Stream(i);
+    std::printf("Convoy PASS: %d mid-drive joins, drops, equipment, traffic, host continuity, %zu-byte frames\n",ScenarioBot::Cases,sizeof(SharedFrame));
 }

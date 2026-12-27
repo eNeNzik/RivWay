@@ -381,9 +381,8 @@ void Dash::Markers()
         {
             const auto& E=RivWay::Events[I];
             if((E.start-Here).length()>540) continue;
-            const auto Line1=E.Line();
-
-            if(E.Available(P.police) && E.kind!=RivWay::Event::Cruise) IconAt(Line1,EventSymbol(I),Accent);
+            if(E.Available(P.police) && E.kind!=RivWay::Event::Cruise)
+                IconAt(RivWay::StartLine(I),EventSymbol(I),Accent);
         }
         return;
     }

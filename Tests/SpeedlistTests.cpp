@@ -90,12 +90,17 @@ static void PreviousEdition()
     assert(b.counts[2][1]==1 && !b.Done(true,2));
     for(bool compact:{true,false})
     {
-        auto bytes=compact ? data.ForCloud() : data.Encode();
-        // The v6 stream ends after user preferences, then the optional
-        // twenty bytes of restore masks and the archive checksum.
-        const auto end=bytes.end()-4;
-        if(compact) std::copy(end-20,end,bytes.begin()+9231);
-        bytes.resize(9235+(compact ? 20 : 0));
+        auto bytes=data.Encode();
+        // v6 used fixed-width Cloud fields followed by three restore
+        // masks. Leave the vehicle data intact and recover completed card 0.
+        bytes.resize(9231);
+        if(compact)
+        {
+            std::memcpy(bytes.data(),&SaveBlob::CompactMagic,4);
+            bytes.resize(bytes.size()+20);
+            bytes[9231+12]=1;
+        }
+        bytes.resize(bytes.size()+4);
         bytes[4]=6;
         const auto check=Archive::Check(bytes.data(),bytes.size()-4);
         std::memcpy(bytes.data()+bytes.size()-4,&check,4);
@@ -108,6 +113,37 @@ static void PreviousEdition()
         Roundtrip(prior);
     }
     std::puts("Legacy PASS: completed and partial assignments survive cloud and disk migration");
+}
+static void ExistingRoute()
+{
+    SaveBlob data;
+    data.token=114; data.number=41;
+    data.run.Begin(0,data.car);
+    auto& c=data.run.profile.careers[0];
+    c.lists.accepted[0]=c.lists.accepted[8]=2;
+    assert(c.Choose(false,0));
+    const auto first=c.lists.Card(false,0);
+    for(auto goal:first.goals) c.lists.Report(false,goal.kind,goal.amount,first.event);
+    c.lists.accepted[3]=2;
+    assert(c.Choose(false,3));
+    const auto second=c.lists.Card(false,3);
+    for(auto goal:second.goals) c.lists.Report(false,goal.kind,goal.amount,second.event);
+    // A v7 branch whose event changed carries its old route forward.
+    assert(c.Choose(false,8));
+    c.lists.Report(false,Objective::Slide,15.375);
+    const int old=c.lists.Card(false,8).event;
+    auto bytes=data.Encode();
+    bytes.resize(9363);
+    bytes[4]=7;
+    const auto check=Archive::Check(bytes.data(),bytes.size()-4);
+    std::memcpy(bytes.data()+bytes.size()-4,&check,4);
+    SaveBlob reloaded;
+    assert(reloaded.Decode(bytes.data(),bytes.size(),0));
+    Roundtrip(reloaded);
+    const auto& lists=reloaded.run.profile.careers[0].lists;
+    assert(lists.Card(false,8).event==old && lists.accepted[8]==2 && lists.Done(false,0));
+    assert(lists.counts[8][1]==15.375);
+    assert(lists.Card(false,8).event!=Speedlist::Get(false,8).event);
 }
 static void CleanDrive()
 {
@@ -135,6 +171,7 @@ static void CleanDrive()
 int main()
 {
     PreviousEdition();
+    ExistingRoute();
     CleanDrive();
     CompleteAll();
     // The live simulator, not the goal API, must trigger and pay the bonus.
