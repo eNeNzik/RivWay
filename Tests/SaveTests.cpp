@@ -75,7 +75,7 @@ int main()
     // Version 1 predates the drift controller. Upgrade it in memory while
     // keeping the earlier career, AI state and exact checkpoint.
     auto legacy=bytes;
-    legacy.resize(legacy.size()-3*sizeof(double));
+    legacy.resize(legacy.size()-7*sizeof(double));
     legacy[4]=1;
     const auto check=Archive::Check(legacy.data(),legacy.size()-4);
     std::memcpy(legacy.data()+legacy.size()-4,&check,4);

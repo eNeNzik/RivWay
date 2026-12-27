@@ -54,6 +54,7 @@ static void Stream(int n)
     invalid=peer.SendKeys(mirror,car,{});
     invalid.link.lobby=751; assert(!owner.ReadKeys(invalid));
     const double dt=1./host.frequency;
+    bool actionAvailable=true;
     for(int i=0;i<host.frequency*14 && !host.done;++i)
     {
         host.Drive();
@@ -66,7 +67,9 @@ static void Stream(int n)
         if(i!=51 && i%9!=6) assert(owner.ReadKeys(command));
         const auto pose=Pose::Pack(host.player);
         owner.HostStep(s,host.player,dt,false);
-        assert(pose.x==float(host.player.x) && pose.y==float(host.player.y) && pose.speed==float(host.player.speed));
+        // Only physical contact with the visitor may move the host here.
+        if(std::hypot(pose.x-owner.pair.other.x,pose.y-owner.pair.other.y)>12)
+            assert(pose.x==float(host.player.x) && pose.y==float(host.player.y) && pose.speed==float(host.player.speed));
         if(i%11==2) continue;
         const auto update=owner.SendWorld(s,host.player,false);
         if(!peer.ReadWorld(update))
@@ -80,7 +83,8 @@ static void Stream(int n)
         assert(mirror.grid==s.grid && mirror.ActivePolice()==s.ActivePolice());
         for(int j=0;j<BotCount;++j)
             assert(mirror.bots[j].active==s.bots[j].active && mirror.bots[j].model==s.bots[j].model);
-        if(i==56 && s.phase!=Phase::Results) assert(mirror.turbo>0);
+        if(i>=50 && i<=56 && (s.crash.Active() || owner.support.crash.Active())) actionAvailable=false;
+        if(i==56 && s.phase!=Phase::Results && actionAvailable) assert(mirror.turbo>0);
     }
     assert(!host.error);
 }

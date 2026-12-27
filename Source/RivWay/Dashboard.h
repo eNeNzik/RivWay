@@ -88,6 +88,7 @@ struct Dash
     void Gradient(double X,double Y,double W,double Height,Color Start,Color End,bool Vertical=false);
     void Arc(double X,double Y,double R,double From,double To,Color Tint,double W=1);
     void Dot(double X,double Y,double R,Color Tint);
+    void Glow(double X,double Y,double Radius,double Height,Color Tint);
     void Text(FString Value,double X,double Y,double Size=18,Color Tint=White,double Anchor=0,double Max=0,
               bool Heavy=false,double Stretch=.87);
     void Button(FString Key,FString Label,double X,double Y,bool Right=false);

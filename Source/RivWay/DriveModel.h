@@ -60,6 +60,7 @@ struct Car
 
     bool mainRoad=false;
     double driftSide=0,brakeWindow=0,coastWindow=0;
+    double railSpeed=0;
     bool Drifting() const { return std::abs(driftSide)>.19 && std::abs(slip)>.065 && speed>10; }
     double Course() const { return heading+slip; }
     Point Direction() const { return {std::cos(Course()),std::sin(Course())}; }
@@ -96,6 +97,7 @@ struct Car
         contact=true;
         const Point velocity=Point{std::cos(heading+slip),std::sin(heading+slip)}*speed;
         const double into=velocity.dot(normal);
+        railSpeed=std::max(railSpeed,into);
         if(into<=0) return;
         const Point tangent=velocity-normal*into;
         const double along=tangent.length();
@@ -169,6 +171,7 @@ struct Car
         const int steps=int(std::ceil(dt*120));
         const double h=dt/steps;
         contact=false;
+        railSpeed=0;
         for(int i=0;i<steps;i++)
         {
             const Point forward=tune.production ? Direction() : Point{std::cos(heading),std::sin(heading)};

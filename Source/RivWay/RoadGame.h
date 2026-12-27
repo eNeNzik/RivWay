@@ -30,6 +30,7 @@ struct FRivGame
     FString LobbyStatus;
     double LobbyTestStart=0;
     bool bLobbyCheck=false,bInvite=false,bLeave=false;
+    bool bSharedStep=false;
     ERivPage Page=ERivPage::Garage, ReturnTo=ERivPage::Garage;
     ERivAsk Ask=ERivAsk::Nothing;
     int Row=0, Home=0, Choice=0, Slot=0, Destination=0, Path=0, PauseRow=0;

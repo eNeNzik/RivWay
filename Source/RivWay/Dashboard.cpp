@@ -123,6 +123,27 @@ void Dash::Text(FString Value,double X,double Y,double Size,Color Tint,double An
         Item.EnableShadow(Color(0,0,0,Tint.A*.72f),Vec(1,1));
     C.DrawItem(Item);
 }
+void Dash::Glow(double X,double Y,double Radius,double Height,Color Tint)
+{
+    if(Tint.A<=.001f || Radius<.1 || Height<.1) return;
+    const int N=Radius>60 ? 32 : 16;
+    TArray<FCanvasUVTri> Vert;
+    Vert.Reserve(3*N);
+    const auto Center=Screen(X,Y);
+    const Color Mid=Fade(Tint,Tint.A*.38f),Clear=Fade(Tint,0);
+    Vec Last(Radius*K,0);
+    for(int I=1;I<=N;++I)
+    {
+        const double Angle=I*2*RivWay::Pi/N;
+        const Vec Next(std::cos(Angle)*Radius*K,std::sin(Angle)*Height*K);
+        const auto A=Center+Last*.43,B=Center+Next*.43;
+        Vert.Add(Face(Center,A,B,Tint,Mid,Mid));
+        Vert.Add(Face(A,Center+Last,Center+Next,Mid,Clear,Clear));
+        Vert.Add(Face(A,Center+Next,B,Mid,Clear,Mid));
+        Last=Next;
+    }
+    Shapes(C,Vert);
+}
 void Dash::Button(FString Key,FString Label,double X,double Y,bool Right)
 {
     const double W=FMath::Max(24.,11.+Key.Len()*7.3);
@@ -796,6 +817,26 @@ void Dash::Overlay()
 }
 void Dash::Paint()
 {
+    if(G.Page==Page::Road && S.crash.Active())
+    {
+        const double Seconds=S.crash.Time();
+        const double BarHeight=RivWay::Smooth(Seconds/.13)*72;
+        const double Dust=RivWay::Smooth(Seconds/.42)*(1-RivWay::Smooth((Seconds-1.9)/1.1));
+        for(int I=0;I<18;++I)
+        {
+            const double A=I*2.39996;
+            const double Age=Seconds*(.75+.04*(I%7));
+            const double X=578+230*std::cos(A)+S.crash.side*87*Age;
+            const double Y=498+55*std::sin(A)-Age*(48+16*(I%4));
+            const double Radius=65+Age*68;
+            Glow(X,Y,Radius,Radius*.66,Color(.38f,.33f,.29f,float(Dust*.21)));
+        }
+        Fill(Fade(White,float(.62*(1-RivWay::Smooth(Seconds/.13)))));
+        Rect(-L/K,-T/K,C.SizeX/K,T/K+BarHeight,Color::Black);
+        Rect(-L/K,720-BarHeight,C.SizeX/K,T/K+BarHeight,Color::Black);
+        Fill(Fade(Color::Black,float(1-RivWay::Smooth((S.crash.remaining-.075)/.22))));
+        return;
+    }
     if(G.InGarage()) Gradient(-L/K,-T/K,485+L/K,C.SizeY/K,Fade(Ink,.83f),Fade(Ink,0));
     switch(G.Page)
     {
@@ -811,6 +852,8 @@ void Dash::Paint()
         case Page::Conflict: Conflict(); break;
     }
     Overlay();
+    if(G.Page==Page::Road && S.crash.immunity>2.02)
+        Fill(Fade(Color::Black,float(RivWay::Smooth((S.crash.immunity-2.02)/.38))));
 }
 }
 void FRivGame::Draw(APadCar& Car,APadHud& Hud,UCanvas& Canvas)

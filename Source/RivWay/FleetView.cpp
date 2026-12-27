@@ -3,6 +3,7 @@
 #include "PadGameMode.h"
 #include "DriveLobby.h"
 #include "SharedRoad.h"
+#include "VehicleContact.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -17,7 +18,7 @@ namespace
 {
 constexpr double Degrees=180./RivWay::Pi;
 constexpr int Bodies=RivWay::CarCount+3;
-constexpr int HalfLength[Bodies]={219,230,232,222,227,236,239,232,230,251,238,207,237};
+constexpr auto& HalfLength=RivWay::HalfLengthCm;
 const FVector StudioOrigin(0,0,150000);
 FLinearColor RGB(uint32 Hex)
 {
@@ -304,6 +305,9 @@ void FFleetView::Destroy()
     for(auto& Mesh:Models) Mesh->Destroy();
     Models.Reset();
     if(IsValid(Hangar)) Hangar->Destroy();
+    if(IsValid(Fragments)) Fragments->Destroy();
+    Fragments=nullptr;
+    Debris.Reset();
     if(IsValid(Camera)) Camera->Destroy();
     Hangar=nullptr;
     Camera=nullptr;
@@ -355,6 +359,85 @@ void FFleetView::Introduction(APadCar& Player,const FRivGame& Game)
     auto* PC=Player.GetWorld()->GetFirstPlayerController();
     if(PC && PC->GetViewTarget()!=Camera) PC->SetViewTarget(Camera);
 }
+FTransform FFleetView::Accident(APadCar& Player,const FRivGame& Game)
+{
+    const auto& Shot=Game.Run.crash;
+    const auto Source=Player.GetActorTransform();
+    const double Time=FMath::Clamp(Shot.Time(),0.,RivWay::CrashShot::Duration);
+    const double Speed=RivWay::Limit(Shot.force/90.,.23,1.);
+    const double Sign=Shot.side;
+    // A short slow-motion shot. The shell rotates about its centre of mass,
+    // following a gravity arc and a smaller rebound before coming to rest.
+    const double Height=75.+185.*Speed;
+    const double Flight=std::sqrt(8*Height/981.);
+    const double Seconds=Time*.68;
+    const double U=RivWay::Limit(Seconds/Flight,0,1);
+    const double Bounce=RivWay::Limit((Seconds-Flight)/(.32*Flight),0,1);
+    const double Lift=4*Height*(U*(1-U)+.105*Bounce*(1-Bounce));
+    const double Drag=1-std::exp(-1.42*Seconds);
+    const double Spin=Sign*(Speed>.61 ? 360*RivWay::Smooth(U) : 38*std::sin(U*RivWay::Pi));
+    const FRotator Tilt(-19*std::sin(U*2*RivWay::Pi)-6*std::sin(Bounce*RivWay::Pi),
+        Sign*(37+121*Speed)*Drag,Spin+Sign*12*std::sin(Bounce*RivWay::Pi));
+    const FVector Offset((365.+750.*Speed)*Drag,Sign*102*Drag,0.);
+    const FVector Pivot(0,0,67);
+    const FVector Centre=Offset+Pivot+FVector(0,0,Lift);
+    const FTransform Body=FTransform(Tilt,Centre-Tilt.RotateVector(Pivot))*Source;
+    const FVector EyeLocal(310+76*Time,-Sign*(526+220*Drag),95+205*Drag+72*U);
+    const FVector Eye=Source.TransformPosition(EyeLocal);
+    const FVector AimPoint=Source.TransformPosition(Centre+FVector(71*(1-U),0,0));
+    auto Track=(AimPoint-Eye).Rotation();
+    Track.Roll=Sign*(8*(1-Drag)+std::sin(Time*43)*2.7*std::exp(-4*Time));
+    Camera->SetActorLocationAndRotation(Eye,Track);
+    auto* Lens=Camera->GetCameraComponent();
+    Lens->SetFieldOfView(float(58+13*Drag));
+    Lens->PostProcessBlendWeight=.68f;
+    Lens->PostProcessSettings.bOverride_DepthOfFieldFstop=false;
+    Lens->PostProcessSettings.bOverride_DepthOfFieldFocalDistance=false;
+    auto* World=Player.GetWorld();
+    auto* PC=World->GetFirstPlayerController();
+    if(PC && PC->GetViewTarget()!=Camera) PC->SetViewTarget(Camera);
+    if(!Fragments)
+    {
+        Fragments=Rig(World);
+        auto* Metal=UMaterialInstanceDynamic::Create(Finish.Get(),Fragments);
+        Metal->SetVectorParameterValue(TEXT("Color"),RGB(0x323944));
+        Metal->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.78f,0,0));
+        auto* Spark=UMaterialInstanceDynamic::Create(Finish.Get(),Fragments);
+        Spark->SetVectorParameterValue(TEXT("Color"),RGB(0xffa026));
+        Spark->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.47f,13.f,0));
+        for(int I=0;I<72;++I)
+        {
+            auto* Shard=Part(Fragments,Box.Get());
+            Shard->SetMaterial(0,I<24 ? Metal : Spark);
+            Shard->SetCastShadow(I<24);
+            Debris.Add(Shard);
+        }
+    }
+    Fragments->SetActorHiddenInGame(false);
+    Fragments->SetActorTransform(Source);
+    for(int I=0;I<Debris.Num();++I)
+    {
+        auto* PartMesh=Debris[I];
+        const bool Ember=I>=24;
+        const double A=2.3999632*I;
+        const double SpeedXY=(240+(I*193)%606)*(Ember ? 1.22 : .88);
+        const double Up=(Ember ? 158 : 297)+(I*113)%525;
+        const double Travel=Seconds*(Ember ? 1.3 : 1.);
+        const double Land=(Up+std::sqrt(Up*Up+2*981*68))/981.;
+        const double Step=FMath::Min(Travel,Land);
+        const double Fall=FMath::Max(0.,Travel-Land);
+        const double Range=Step+.14*(1-std::exp(-3*Fall));
+        const double Vertical=68+Up*Step-490.5*Step*Step+FMath::Max(0.,Fall*(Up*.26-490.5*Fall));
+        const FVector P(125.+Range*(233+SpeedXY*std::cos(A)),Range*SpeedXY*std::sin(A),Vertical+2);
+        PartMesh->SetVisibility(!Ember || Travel<Land);
+        const auto Rot=Ember ? FVector(233+SpeedXY*std::cos(A),SpeedXY*std::sin(A),Up-981*Travel).Rotation() :
+            FRotator(204*Step*std::sin(A),96*I+Step*532,413*Step*std::cos(A));
+        PartMesh->SetRelativeLocationAndRotation(P,Rot);
+        PartMesh->SetRelativeScale3D(Ember ? FVector(.105,.009,.009) :
+            FVector(.04+.019*(I%7),.025+.013*(I%5),.015));
+    }
+    return Body;
+}
 void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
 {
     if(!Camera) return;
@@ -371,11 +454,14 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
     auto* World=Player.GetWorld();
     const bool Emergency=S.RacePolice() || S.Kind()==RivWay::Event::Response || S.pursuit;
     Models[0]->Apply(World,Game.Model(),Game.Look(),Police,Room,true);
-    Models[0]->Pose(Room ? RivWay::Car{} : Player.State,Room ? FTransform(StudioOrigin) : Player.GetActorTransform(),
+    const bool Impact=!Room && S.crash.Active();
+    if(Fragments && !Impact && !Fragments->IsHidden()) Fragments->SetActorHiddenInGame(true);
+    const FTransform Body=Room ? FTransform(StudioOrigin) : Impact ? Accident(Player,Game) : Player.GetActorTransform();
+    Models[0]->Pose(Room ? RivWay::Car{} : Player.State,Body,
                     Game.Clock,Room || Emergency,!Room && S.boosting);
     if(Room) Studio(Player,Game,Dt);
     else if(S.phase==RivWay::Phase::Intro) Introduction(Player,Game);
-    else if(auto* PC=World->GetFirstPlayerController(); PC && PC->GetViewTarget()==Camera)
+    else if(auto* PC=World->GetFirstPlayerController(); !Impact && PC && PC->GetViewTarget()==Camera)
         PC->SetViewTarget(&Player);
     const RivWay::Point Me{Player.State.x,Player.State.y};
     for(int I=0;I<RivWay::BotCount;++I)

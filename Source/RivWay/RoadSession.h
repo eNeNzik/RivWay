@@ -95,6 +95,13 @@ struct Trap
     int level=0;
     bool main=false,spikes=false;
 };
+struct CrashShot
+{
+    static constexpr double Duration=3.05;
+    double remaining=0,force=0,side=1,immunity=0;
+    bool Active() const { return remaining>0; }
+    double Time() const { return Duration-remaining; }
+};
 
 class RoadSession
 {
@@ -113,7 +120,11 @@ class RoadSession
     void Think(int i,const Car& player);
     void Patrol(int i);
     void MoveTraffic(double dt,const Car& player);
+    void Shift(Motorist& bot,Point separation,Point impulse);
+    void SeparateTraffic(double dt);
     void Collision(double dt,Car& player);
+    void BeginCrash(Car& player,double energy,double side,bool outside=false);
+    void EndCrash(Car& player);
     void CopAI(double dt,Car& player);
     void HeatUp();
     void Damage(double amount);
@@ -129,6 +140,7 @@ public:
     RaceRoute route;
     Phase phase=Phase::Drive;
     Reward result;
+    CrashShot crash;
     int event=0,cleared=0,grid=0,busts=0;
     double clock=0,elapsed=0,countdown=0,penalty=0,progress=0;
     double health=0,nitro=0,hitFlash=0,pulse=0,turbo=0,shield=0,jammer=0,disabled=0;

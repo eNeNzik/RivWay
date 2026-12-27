@@ -133,7 +133,7 @@ void FRivGame::CoDrive(APadCar& Car,APlayerController* PC,float Dt)
 {
     if(!Car.Lobby) return;
     RivWay::Input Keys;
-    if(Solo && OnRoad())
+    if(Solo && OnRoad() && !Run.crash.Active())
     {
         auto Held=[PC](FKey Key){ return PC->IsInputKeyDown(Key); };
         auto Press=[PC](FKey Key){ return PC->WasInputKeyJustPressed(Key); };
@@ -591,7 +591,7 @@ void FRivGame::Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     auto Press=[PC](FKey K){ return PC->WasInputKeyJustPressed(K); };
     auto Held=[PC](FKey K){ return PC->IsInputKeyDown(K); };
     const bool Debug=Hud && Hud->bTuning;
-    if(!Debug && Press(EKeys::G))
+    if(!Run.crash.Active() && !Debug && Press(EKeys::G))
     {
         if(!Run.pursuit && Run.phase==RivWay::Phase::Drive) Workshop(Car);
         else { Ask=Run.pursuit ? AskId::Forfeit : AskId::Abandon; bYes=false; }
@@ -600,7 +600,7 @@ void FRivGame::Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     if(Press(EKeys::C)) Car.bHighView=!Car.bHighView;
     bLookBack=Held(EKeys::B);
     auto& State=Car.State;
-    if(Run.phase==RivWay::Phase::Drive && !Run.pursuit)
+    if(!Run.crash.Active() && Run.phase==RivWay::Phase::Drive && !Run.pursuit)
     {
         if(Press(EKeys::E))
         {
@@ -622,7 +622,14 @@ void FRivGame::Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
         if(Keys.first) Run.Activate(0,State);
         if(Keys.second) Run.Activate(1,State);
     }
-    Run.Drive(State,Dt,Keys.gas,Keys.Steering(),Keys.brake,Keys.nitro,Tune,Keys.brake);
+    bSharedStep=Car.Lobby && Car.Lobby->Hosting() && Car.Lobby->Other();
+    const int Steps=bSharedStep ? FMath::Max(1,FMath::CeilToInt(Dt*60.)) : 1;
+    for(int I=0;I<Steps;++I)
+    {
+        const double H=double(Dt)/Steps;
+        Run.Drive(State,H,Keys.gas,Keys.Steering(),Keys.brake,Keys.nitro,Tune,Keys.brake);
+        if(bSharedStep) Car.Lobby->Play(Run,State,{},H,false);
+    }
     if(Run.phase==RivWay::Phase::Results)
     {
         Navigate(PageId::Results);
@@ -638,7 +645,7 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     Slide*=std::exp(-18*Dt);
     NoteLife-=Dt;
     bool Debug=false;
-    if(!Solo && Hud && OnRoad() && (Hud->Flying() || Hud->bTuning || Hud->bMap ||
+    if(!Run.crash.Active() && !Solo && Hud && OnRoad() && (Hud->Flying() || Hud->bTuning || Hud->bMap ||
         PC->WasInputKeyJustPressed(EKeys::F4) || PC->WasInputKeyJustPressed(EKeys::F5)))
     {
         if(!Hud->bTuning) Hud->Tune=Run.profile.Specs().tune;
@@ -674,8 +681,9 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     if(bCheck) CheckGame(Car);
     else if(bDemo) Showcase(Car);
     else if(!bCapture && !Debug) ReadInput(Car,PC,Dt);
+    bSharedStep=false;
     if(Live && !Solo && WasOnRoad && OnRoad()) Drive(Car,Hud,PC,Dt);
-    if(Live && Car.Lobby && Car.Lobby->Active()) CoDrive(Car,PC,Dt);
+    if(Live && !bSharedStep && Car.Lobby && Car.Lobby->Active()) CoDrive(Car,PC,Dt);
     if(Storage && !Solo) Storage->Tick(*this,Car,Dt);
     Car.SyncPose();
     Visuals->Update(Car,*this,Dt);
@@ -689,7 +697,8 @@ void FRivGame::Showcase(APadCar& Car)
     const int Frame=ReplayFrame%76;
     const TCHAR* Labels[]={TEXT("Garage"),TEXT("Cars"),TEXT("Upgrade"),TEXT("Paint"),
         TEXT("Gear"),TEXT("Map"),TEXT("Grid"),TEXT("Pursuit"),TEXT("Pause"),
-        TEXT("Police"),TEXT("Intercept"),TEXT("Goals"),TEXT("Records"),TEXT("Help")};
+        TEXT("Police"),TEXT("Intercept"),TEXT("Goals"),TEXT("Records"),TEXT("Help"),
+        TEXT("Slide"),TEXT("Impact"),TEXT("Return")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
@@ -719,8 +728,30 @@ void FRivGame::Showcase(APadCar& Car)
             case 11: Workshop(Car); Menu(2); break;
             case 12: Menu(1); break;
             case 13: ReturnTo=PageId::Garage; Navigate(PageId::Help); break;
+            case 14:
+            {
+                Run.profile.police=false;
+                Launch(Car,1);
+                while(Run.phase==RivWay::Phase::Intro) Run.Tick(.1,Car.State);
+                // Position this demonstration between the grid and first
+                // traffic car so the shot measures a slide, not a rear end.
+                Run.route.At(47).Place(Car.State,3.5);
+                Car.State.speed=43;
+                Run.nitro*=.43;
+                break;
+            }
+            case 15:
+                Car.State.railSpeed=88; Car.State.contact=true;
+                Run.Tick(1./60,Car.State);
+                break;
+            case 16:
+                if(Run.crash.Active()) Run.Tick(Run.crash.remaining,Car.State);
+                break;
         }
     }
+    if(Step==14) Run.Drive(Car.State,1./120,1,-1,Frame<20,false,Run.profile.Specs().tune,Frame<20);
+    if(Step==15) Run.Tick(1./60,Car.State);
+    if(Step==16) Run.Drive(Car.State,1./60,1,0,false,false,Run.profile.Specs().tune);
     if(Step==6 || Step==7 || Step==10)
     {
         const int Samples=Step==10 ? 6 : Step==7 ? 4 : 1;
@@ -737,6 +768,9 @@ void FRivGame::Showcase(APadCar& Car)
         FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Screenshots/Showcase"));
         IFileManager::Get().MakeDirectory(*Root,true);
         FScreenshotRequest::RequestScreenshot(Root/(FString(Labels[Step])+TEXT(".png")),false,false);
+        if(Step==14 || Step==15 || Step==16)
+            UE_LOG(LogTemp,Display,TEXT("RivWay showcase %s | drift=%d slip=%.2f impact=%d speed=%.1f"),
+                Labels[Step],int(Car.State.Drifting()),Car.State.slip,int(Run.crash.Active()),Car.State.speed*3.6);
     }
     ++ReplayFrame;
 }

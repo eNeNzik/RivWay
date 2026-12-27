@@ -1,4 +1,5 @@
 #include "RoadSession.h"
+#include "VehicleContact.h"
 
 namespace RivWay
 {
@@ -167,6 +168,12 @@ void RoadSession::Think(int i,const Car& player)
     {
         desired=margin>6 ? 5.6 : 3.;
         pace=std::min(CivilMax,pace);
+        if(std::cos(player.heading-b.body.heading)<-.55 && to.dot(axis)>0 &&
+           to.dot(axis)<std::max(38.,player.speed+b.body.speed) && std::abs(to.dot(right))<2.9)
+        {
+            desired=to.dot(right)<.5 ? margin : std::max(.9,b.lateral-2.65);
+            pace=std::min(pace,std::max(0.,(to.dot(axis)-6)*.5));
+        }
     }
     else if(b.Responding())
     {
@@ -178,6 +185,11 @@ void RoadSession::Think(int i,const Car& player)
         pace=Limit(target.speed+gap*.46+4,1,b.role==Role::Interceptor ? 101. : 91.);
         if(b.impact>0) pace=std::max(1.,target.speed-18);
         else if(b.chasing && b.role==Role::Patrol && i%2) pace=Limit(target.speed+(gap-18)*.36,0,88);
+        if(b.chasing && std::abs(target.speed)<3.6 && to.length()<32)
+        {
+            pace=Limit((to.length()-6.)*1.12,0,13);
+            desired=Limit(b.lateral+to.dot(right)*.4,-margin,margin);
+        }
         if(gap< -32 && b.body.speed<12 && to.length()<160)
         {
             b.lane.Reverse(); b.lateral=-b.lateral; b.goal=-b.goal;
@@ -284,7 +296,9 @@ void RoadSession::MoveTraffic(double dt,const Car& player)
         if(civil) car.speed=Limit(car.speed,0,CivilMax);
         const double distance=dt*(velocity+car.speed)*.5;
         const double old=b.lateral;
-        b.lateral=Approach(b.lateral,b.goal,dt*std::min(car.speed*.24,civil ? 1.4 : b.chasing ? 5.5 : 4.2));
+        const double priorHeading=car.heading;
+        const double creep=civil && b.impact>0 ? .82 : 0.;
+        b.lateral=Approach(b.lateral,b.goal,dt*std::min(std::max(creep,car.speed*.24),civil ? 1.4 : b.chasing ? 5.5 : 4.2));
         if(b.competitor)
         {
             b.progress+=distance;
@@ -303,11 +317,77 @@ void RoadSession::MoveTraffic(double dt,const Car& player)
         const double bound=std::min(b.lane.Road().startWidth,b.lane.Road().endWidth)-1.55;
         b.lateral=Limit(b.lateral,-bound,bound);
         b.lane.Place(car,b.lateral);
-        const double yaw=std::atan2(b.lateral-old,std::max(.05,distance));
-        car.heading=std::remainder(car.heading+yaw,2*Pi);
-        car.steer=yaw;
+        const double yaw=Limit(std::atan2(b.lateral-old,std::max(.05,distance)),-.23,.23);
+        const double goal=std::remainder(car.heading+yaw,2*Pi);
+        const double arc=std::remainder(goal-priorHeading,2*Pi);
+        car.heading=std::abs(arc)>1.5 ? goal : std::remainder(priorHeading+arc*(1-std::exp(-16*dt)),2*Pi);
+        car.steer=Approach(car.steer,yaw,dt*1.8);
+        car.lateralG+=(Limit(arc*car.speed/1.75,-1.25,1.25)-car.lateralG)*(1-std::exp(-9*dt));
         car.wheelAngle=std::remainder(car.wheelAngle+distance/WheelRadius,2*Pi);
         car.longitudinalG=Limit((car.speed-velocity)/(9.81*dt),-1,1);
+    }
+    SeparateTraffic(dt);
+}
+
+// Keep the bot's path coordinate and its body together. Correcting just
+// the visible transform would put the cars back inside each other next tick.
+void RoadSession::Shift(Motorist& b,Point separation,Point impulse)
+{
+    const Point dir=b.lane.Dir();
+    const double advance=separation.dot(dir);
+    const double change=impulse.dot(dir);
+    const double old=b.body.speed;
+    b.body.speed=Limit(old+change,0,b.role==Role::Civilian ? CivilMax : std::min(old+7.,115.));
+    if(b.competitor)
+    {
+        b.progress=Limit(b.progress+advance,0.,route.length+200);
+        b.lane=route.At(b.progress);
+    }
+    else b.lane.Advance(advance);
+    const double edge=std::min(b.lane.Road().startWidth,b.lane.Road().endWidth)-1.36;
+    b.lateral=Limit(b.lateral+separation.dot(dir.normal()),-edge,edge);
+    const double heading=b.body.heading;
+    b.lane.Place(b.body,b.lateral);
+    b.body.heading=heading;
+    if(change< -1.)
+    {
+        b.body.longitudinalG=Limit(change*.14,-1.6,0);
+        b.decision=0;
+    }
+}
+
+void RoadSession::SeparateTraffic(double dt)
+{
+    // Broad phase first. Most pairs are hundreds of metres apart.
+    for(int pass=0;pass<5;++pass)
+    {
+        bool any=false;
+        for(int i=0;i<BotCount-1;++i)
+        {
+            auto& a=bots[i];
+            if(!a.active) continue;
+            for(int j=i+1;j<BotCount;++j)
+            {
+                auto& b=bots[j];
+                if(!b.active || std::abs(a.body.x-b.body.x)>10 || std::abs(a.body.y-b.body.y)>10) continue;
+                const BodyBox first(a.body,a.model),second(b.body,b.model);
+                const auto hit=Contact::Sweep(first,second,pass ? 0. : dt);
+                if(!hit || hit.depth<.001) continue;
+                any=true;
+                const double split=second.mass/(first.mass+second.mass);
+                const auto push=hit.normal*(hit.depth+.008);
+                const auto impulse=hit.normal*(hit.closing*(1+Contact::Restitution(hit.closing)));
+                Shift(a,push*(-split),impulse*(-split));
+                Shift(b,push*(1-split),impulse*(1-split));
+                if(first.axis.dot(second.axis)<-.5)
+                {
+                    // Oncoming traffic steers right on its own side of the road.
+                    a.goal=std::max(a.lateral,2.7); b.goal=std::max(b.lateral,2.7);
+                    Shift(a,a.lane.Dir().normal()*.015,{}); Shift(b,b.lane.Dir().normal()*.015,{});
+                }
+            }
+        }
+        if(!any) break;
     }
 }
 }

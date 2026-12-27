@@ -24,6 +24,7 @@ private:
     friend class FRivMesh;
     void Studio(APadCar& Player,const FRivGame& Game,double Dt);
     void Introduction(APadCar& Player,const FRivGame& Game);
+    FTransform Accident(APadCar& Player,const FRivGame& Game);
     TArray<TStrongObjectPtr<UStaticMesh>> Cars;
     TArray<TStrongObjectPtr<UTexture2D>> Thumbs;
     TStrongObjectPtr<UMaterialInterface> Finish;
@@ -32,6 +33,8 @@ private:
     TArray<TSharedPtr<FRivMesh>> Models;
     ACameraActor* Camera=nullptr;
     AActor* Hangar=nullptr;
+    AActor* Fragments=nullptr;
+    TArray<class UStaticMeshComponent*> Debris;
     UMaterialInstanceDynamic* Walls=nullptr;
     bool bStudio=false, bPolice=false;
     double Angle=-.82, Radius=720, Elevation=147, Focus=67, Pan=54, Fov=44;

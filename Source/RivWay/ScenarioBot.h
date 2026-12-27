@@ -14,6 +14,8 @@ struct ScenarioBot
     int number=0,frequency=60,frame=0,recoveries=0,contacts=0,uses=0;
     double lastProgress=0,stalled=0,metres=0,maxCivil=0,maxPlayer=0,aimLane=0,think=0,pace=0;
     bool parked=false,reset=false,crashTest=false;
+    int crashes=0;
+    double reversing=0,reverseCooldown=0;
     const char* error=nullptr;
     bool done=false;
 
@@ -52,6 +54,7 @@ struct ScenarioBot
         const auto specs=game.profile.Specs();
         const auto status=game.phase;
         const bool intro=status==Phase::Intro;
+        const bool cinematic=game.crash.Active();
         if(!intro && reset && game.elapsed>=7 && !recoveries)
         {
             game.Recover(player); ++recoveries; return;
@@ -64,7 +67,7 @@ struct ScenarioBot
             const auto& route=race ? game.route : freeRoute;
             const double s=race ? game.progress : freeRoute.Progress(player,std::min(14,int(lastProgress/600)));
             lastProgress=s;
-            const Point ahead{std::cos(player.heading),std::sin(player.heading)};
+            const Point ahead=player.Direction();
             const int target=game.NearbyRival(player,160);
             const double distance=target>=0 ? (game.bots[target].Pos()-before).length() : 1e5;
             if((target>=0 && game.profile.police && distance<135) || (!game.profile.police &&
@@ -104,22 +107,45 @@ struct ScenarioBot
                 }
                 else
                 {
+                    double closest=1e6;
                     for(const auto& b:game.bots)
                     {
                         if(!b.active || b.finished || b.chasing) continue;
                         const auto d=b.Pos()-before;
-                        if(d.dot(ahead)>2 && d.dot(ahead)<std::max(22.,player.speed*.8) &&
-                            std::abs(d.dot(ahead.normal()))<2.6)
-                        { aimLane=b.lateral>0 ? -2.65 : 2.65; break; }
+                        const double along=d.dot(ahead);
+                        const bool oncoming=b.lane.Dir().dot(ahead)<-.4;
+                        if(along< -3 || along>=closest ||
+                            along>std::max(24.,player.speed*1.04+(oncoming ? b.body.speed : 0))) continue;
+                        // The traffic car's right-hand side can be our left.
+                        // Measure its position against the player's route.
+                        const auto reference=route.At(s+std::max(0.,along));
+                        const double side=(b.Pos()-reference.Centre()).dot(reference.Dir().normal());
+                        if(std::abs(side)>4.4 || (reference.Road().main()!=b.body.mainRoad && DeckRise(before)>3)) continue;
+                        closest=along;
+                        aimLane=side>0 ? -2.8 : 2.8;
+                        if(oncoming && std::abs(d.dot(ahead.normal()))<2.4 && along<25)
+                            pace=std::min(pace,std::max(8.,along*1.45));
                     }
                 }
             }
             const double look=std::max(12.,player.speed*.65);
             const Point goal=route.At(s+look).At(aimLane);
-            const double err=std::remainder((goal-before).heading()-player.heading,2*Pi);
+            const double err=std::remainder((goal-before).heading()-player.Course(),2*Pi);
             const bool ram=crashTest && game.elapsed>5 && game.elapsed<5.7;
             const int steer=ram ? 1 : (err>.009)-(err<-.009);
-            game.Drive(player,dt,player.speed<pace,steer,player.speed>pace+1,player.speed>29 && player.speed<pace-2,specs.tune);
+            reverseCooldown=std::max(0.,reverseCooldown-dt);
+            if(!cinematic && stalled>1.15 && reverseCooldown<=0)
+            {
+                // Back out of a nose-to-nose standstill under engine power.
+                // Counter-steer in reverse so the next approach faces the gap.
+                reversing=.92; reverseCooldown=3.5;
+            }
+            if(reversing>0)
+            {
+                reversing-=dt;
+                game.Drive(player,dt,-1,-steer,false,false,specs.tune);
+            }
+            else game.Drive(player,dt,player.speed<pace,steer,player.speed>pace+1,player.speed>29 && player.speed<pace-2,specs.tune);
         }
         const Point after{player.x,player.y};
         const double delta=(after-before).length();
@@ -127,7 +153,8 @@ struct ScenarioBot
         maxPlayer=std::max(maxPlayer,std::abs(player.speed)*3.6);
         if(player.contact) ++contacts;
         if(!std::isfinite(delta+player.speed+game.nitro+game.health+game.progress)) return Fail("invalid_number");
-        if(delta>dt*145+2) return Fail("jump");
+        if(!cinematic && game.crash.Active()) ++crashes;
+        if(delta>dt*145+2 && !cinematic && !game.crash.Active()) return Fail("jump");
         if(game.health<0 || game.health>specs.armour+.01 || game.nitro<0 || game.nitro>specs.nitro+.01)
             return Fail("resources");
         if(game.cleared>game.Mission().gates || game.Position()>game.grid+1) return Fail("ranking");
@@ -157,7 +184,7 @@ struct ScenarioBot
         else if(game.phase==Phase::Drive && game.clock>=24) done=true;
         else if(!intro)
         {
-            stalled=std::abs(player.speed)<1. ? stalled+dt : 0.;
+            stalled=!game.crash.Active() && std::abs(player.speed)<1. ? stalled+dt : 0.;
             if(!parked && stalled>7) return Fail("stalled");
             if(parked && game.clock>20) return Fail("no_arrest");
             if(game.clock>85+game.Mission().metres/18) return Fail("timeout");

@@ -65,6 +65,16 @@ void Course(int id)
     int repairs=0,cameras=0;
     while(s.phase==Phase::Running && s0<e.metres+110)
     {
+        assert(frames<70000);
+        if(s.crash.Active())
+        {
+            const int passed=s.cleared;
+            s.Tick(step,car);
+            assert(s.cleared==passed);
+            s0=s.progress;
+            ++frames;
+            continue;
+        }
         auto lane=line.At(s0);
         const auto bend=(lane.Dir()-line.At(s0+18).Dir()).length();
         const double speed=std::min(80.,std::sqrt(12*18/std::max(bend,.001)));
@@ -119,8 +129,7 @@ void PhysicsRun(int id,int carId)
             pace=std::min(pace,std::sqrt(9.*20/std::max(.001,curve.length())+d*19));
         }
         const int gas=int(car.speed<pace);
-        car.Update(step,gas,steer,car.speed>pace+1,s.Controls(step,car.speed>30,gas,tune));
-        s.Tick(step,car);
+        s.Drive(car,step,gas,steer,car.speed>pace+1,car.speed>30,tune);
         if(frame%60==0)
         {
             TrafficAudit(s);

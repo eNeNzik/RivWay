@@ -24,7 +24,7 @@ int main(int argc,char** argv)
     std::snprintf(path,sizeof(path),"Saved/Tests/cases-%d-%d.csv",first,first+count-1);
     FILE* out=nullptr;
     if(fopen_s(&out,path,"w")!=0 || !out) return 2;
-    std::fprintf(out,"case,event,model,hz,sec,distance_m,checkpoints,place,medal,busted,busts,tech,contacts,max_kmh,civilian_kmh,x,y,result\n");
+    std::fprintf(out,"case,event,model,hz,sec,distance_m,checkpoints,place,medal,busted,busts,tech,contacts,crashes,max_kmh,civilian_kmh,x,y,result\n");
     std::printf("Running %d cases from %d. Report: %s\n",count,first,path);
     std::atomic<int> next{first};
     int errors=0,medals=0,completed=0;
@@ -38,9 +38,9 @@ int main(int argc,char** argv)
             const auto& g=run.game;
             std::lock_guard<std::mutex> guard(output);
             const auto model=RivWay::Fleet[g.profile.selected].mesh;
-            std::fprintf(out,"%d,%d,%s,%d,%.2f,%.1f,%d,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%s\n",
+            std::fprintf(out,"%d,%d,%s,%d,%.2f,%.1f,%d,%d,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%s\n",
                 id,g.event,model,run.frequency,g.clock,run.metres,g.cleared,g.result.place,g.result.medal,
-                int(g.result.busted),g.busts,run.uses,run.contacts,run.maxPlayer,run.maxCivil,run.player.x,run.player.y,
+                int(g.result.busted),g.busts,run.uses,run.contacts,run.crashes,run.maxPlayer,run.maxCivil,run.player.x,run.player.y,
                 run.error ? run.error : "PASS");
             std::fflush(out);
             if(run.error)

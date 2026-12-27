@@ -64,7 +64,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=2;
+    static constexpr uint32_t Version=3;
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
     RoadSession run;
@@ -174,6 +174,8 @@ private:
         if(account!=user || !token || token==parent || number==0 || number>=1000000000000ull ||
            stamp>3155378975999999999ull || (driving && resume)) return false;
         const auto& s=run;
+        if(s.crash.remaining<0 || s.crash.remaining>CrashShot::Duration || s.crash.force<0 ||
+           s.crash.force>108 || std::abs(s.crash.side)!=1 || s.crash.immunity<0 || s.crash.immunity>2.4) return false;
         if(!ValidProfile(s.profile) || !ValidCar(car) || !ValidLane(start)) return false;
         if(garage<0 || garage>=EventCount || Events[garage].kind!=Event::Cruise ||
            s.event<0 || s.event>=EventCount || !s.Mission().Available(s.profile.police)) return false;
@@ -215,6 +217,7 @@ public:
         Lane start=run.route.spans.empty() ? Lane{} : run.route.spans.front().lane;
         Visit(f,start);
         f(car.driftSide,car.brakeWindow,car.coastWindow);
+        f(run.crash.remaining,run.crash.force,run.crash.side,run.crash.immunity);
         uint32_t crc=Archive::Check(f.bytes.data(),f.bytes.size());
         f(crc);
         return std::move(f.bytes);
@@ -233,6 +236,7 @@ public:
         Lane start;
         temp.Visit(f,start);
         if(version>=2) f(temp.car.driftSide,temp.car.brakeWindow,temp.car.coastWindow);
+        if(version>=3) f(temp.run.crash.remaining,temp.run.crash.force,temp.run.crash.side,temp.run.crash.immunity);
         if(!f.good || f.offset!=f.size || !temp.Valid(user,start)) return false;
         // Earlier builds issued a free Veneno. Open an untouched old garage
         // on the Cayman. Keep purchases, upgrades and active events intact.
