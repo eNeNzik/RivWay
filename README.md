@@ -151,9 +151,9 @@ RivWay.exe -RivWayShowcase -RenderOffscreen -unattended -ResX=1920 -ResY=1080
 - `Content/Maps/TestPad.umap` — World Partition. Актор RivPad створює острів приблизно 17 × 10 км з перепадом висот доріг понад 700 м. Файли `Content/__ExternalActors__` слід комітити разом із картою.
 - `Source/RivWay/IslandRoutes.h` містить опорні точки доріг. `RoadMap.h` задає профіль, ширину й рівні розв’язок. Базова ширина магістралей 23 м, місцевих доріг 15 м. У поворотах є додаткове розширення. Геометрія, перевірка меж, повернення авто та схема на M використовують спільну мережу.
 - `Terrain.h` і `IslandMesh.cpp` формують рельєф острова, узбіччя й поверхню дороги. У Chaos контакт коліс перевіряється за трикутниками видимого асфальту.
-- `Source/RivWay/PadLayout.h` визначає огорожі, розмітку, оточення та колеса. `DriveModel.h` містить параметри основної моделі руху.
+- `Source/RivWay/PadLayout.h` визначає огорожі й розмітку. `DriveModel.h` містить параметри основної моделі руху.
 - `Art/Vehicles/Sprint.blend` — вихідна модель у сантиметрах. Кузов SM_Sprint і каркас SK_Frame з чотирма кістками коліс експортуються окремо. Кольори задаються в коді за назвами слотів.
-- У `Content/Models/Vehicles/Fleet` зберігаються моделі та прев’ю 10 спортивних і моделі трьох цивільних авто. `Tools/fleet.py` і `Tools/fleet_preview.py` готують їх у Blender в `Saved/Fleet`. `Tools/import_fleet.py` імпортує результат в Unreal.
+- `Content/Models/Vehicles/Fleet` містить 10 спорткарів, 3 цивільні авто, 13 варіантів коліс, керма, гальма, службове оснащення та портрети. [Майстерня автомобілів](Docs/ModelReferences.md) описує моделювання, візуальні джерела, імпорт і перевірки.
 - Контури й значки інтерфейсу формуються в `Dashboard.cpp`, `InterfaceArt.h`, `InterfaceArt.cpp` і `WorkshopArt.h`. Шари карти описані в `Atlas.cpp`, поворотні підказки й мінікарта — у `RoadHUD.cpp`. `MotorSound.h` генерує стереозвук на частоті 48 кГц. `RoadAudio.cpp` передає в мікшер стан авто й оточення.
 
 ## Blender → Unreal

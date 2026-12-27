@@ -27,7 +27,83 @@ void FRivGame::InspectScenery(APadCar& Car)
         ShotTarget=World(Aim);
         ShotFov=Angle;
     };
-    if(Gallery==TEXT("Sites"))
+    if(Gallery==TEXT("Cars") || Gallery==TEXT("Details"))
+    {
+        const FVector Origin(0,0,150000);
+        Page=ERivPage::Cars;
+        if(Gallery==TEXT("Cars"))
+        {
+            if(Step>=CarCount*2) { End(); return; }
+            const bool Rear=Step%2!=0;
+            Choice=Step/2;
+            const double Zoom=(Choice==9 ? 1.09 : Choice==0 ? .96 : 1.);
+            ShotEye=Origin+Zoom*(Rear ? FVector(-571,-462,177) : FVector(582,-477,191));
+            ShotTarget=Origin+FVector(0,0,62);
+            ShotFov=44.;
+            Label=FString(ANSI_TO_TCHAR(Fleet[Choice].mesh))+(Rear ? TEXT("Rear") : TEXT("Nose"));
+        }
+        else
+        {
+            struct Detail { const TCHAR* Name; int Id; FVector Eye,Aim; double Angle; bool Police=false; };
+            const Detail Shots[]={
+                {TEXT("Cluster"),0,{-18,-26,100},{59,-21,63},85},
+                {TEXT("Cockpit"),4,{133,-59,187},{24,0,64},67},
+                {TEXT("Wheel"),1,{163,-169,52},{135,-77,35},56},
+                {TEXT("Airfoil"),9,{-383,-173,211},{-155,1,83},63},
+                {TEXT("RoofScoop"),8,{-329,-203,242},{-64,-8,86},52},
+                {TEXT("Engine"),3,{-168,7,219},{-114,0,79},67},
+                {TEXT("Roadster"),7,{-304,225,196},{-46,4,71},57},
+                {TEXT("Patrol"),1,{481,-413,145},{0,2,67},52,true},
+                {TEXT("Interceptor"),6,{334,-556,162},{0,0,66},52,true},
+                {TEXT("LightBar"),0,{-244,296,249},{-4,0,107},51,true},
+                {TEXT("Emergency"),4,{345,-416,168},{0,-1,63},58,true}
+            };
+            if(Step>=int(std::size(Shots))) { End(); return; }
+            const auto& D=Shots[Step];
+            Choice=D.Id;
+            Label=D.Name;
+            ShotEye=Origin+D.Eye;
+            ShotTarget=Origin+D.Aim;
+            ShotFov=D.Angle;
+            Run.profile.police=D.Police;
+        }
+        Run.profile.cars[Choice].paint=Fleet[Choice].paint;
+    }
+    else if(Gallery==TEXT("MotorPool"))
+    {
+        struct RoadModel { const TCHAR* Name; int Id,Paint; double X,Y,H; bool Police=false; };
+        const RoadModel Shots[]={
+            {TEXT("Hatch"),11,8,4.88,-4.64,1.71},
+            {TEXT("Saloon"),10,3,-5.88,-4.64,1.63},
+            {TEXT("Wagon"),12,6,5.85,-5.28,2.5},
+            {TEXT("County"),2,5,5.45,-4.71,1.46,true},
+            {TEXT("RoadCayman"),0,3,5.26,-4.87,1.38},
+            {TEXT("RoadGTS"),1,1,-6.41,4.19,1.39},
+            {TEXT("RoadVeneno"),9,9,-6.12,-5.06,1.57},
+            {TEXT("RoadHybrid"),7,8,5.9,5.16,2.01},
+            {TEXT("RoadSpider"),4,0,-5.39,-5.18,1.41},
+            {TEXT("RoadP1"),8,2,6.22,-4.49,1.42}
+        };
+        if(Step>=int(std::size(Shots))) { End(); return; }
+        const auto& Shot=Shots[Step];
+        Label=Shot.Name;
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const auto Lane=Roadside(false)[Step%GarageCount].lane.Ahead(108);
+            Lane.Ahead(-44).Place(Car.State,1.75);
+            auto& PhotoCar=Run.bots[0];
+            PhotoCar.lane=Lane;
+            Lane.Place(PhotoCar.body,1.6);
+            PhotoCar.role=Shot.Police ? Role::Patrol : Shot.Id>=CarCount ? Role::Civilian : Role::Racer;
+            PhotoCar.model=Shot.Id;
+            PhotoCar.paint=Shot.Paint;
+            PhotoCar.active=true;
+            View(PhotoCar.Pos(),Lane.Dir(),Lane.Road().main(),{Shot.X,Shot.Y,Shot.H},{0,0,.659},47);
+        }
+    }
+    else if(Gallery==TEXT("Sites"))
     {
         struct StopShot { const TCHAR* Name; int Index; bool Cop; FVector Eye,Target; double Lens; };
         constexpr int Bay=GarageCount;

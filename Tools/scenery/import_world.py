@@ -7,7 +7,14 @@ import unreal as u
 root = Path(os.environ.get('RIVWAY_ASSETS', Path(__file__).resolve().parents[2]))
 source = root / 'Saved/Scenery'
 group, *only = os.environ['RIVWAY_TASK'].split()
-out = '/Game/World/' + group
+fleet = group=='Vehicles'
+out = '/Game/Models/Vehicles/Fleet' if fleet else '/Game/World/' + group
+
+def surface(slot):
+    if fleet and slot not in ('Coach','Glazing'):
+        return out+'/M_Enamel'
+    return '/Game/World/Surfaces/M_'+slot
+
 asset = u.EditorAssetLibrary
 tools = u.AssetToolsHelpers.get_asset_tools()
 # In a Python commandlet the editor subsystem module loads late. Its mesh
@@ -39,7 +46,7 @@ def verify(mesh, file):
     assert mesh and mesh.get_name()==info['name'], file
     bounds = mesh.get_bounding_box()
     slots = [str(m.material_slot_name) for m in mesh.get_editor_property('static_materials')]
-    assert set(info['slots'])<=set(slots), (file,slots)
+    assert fleet or set(info['slots'])<=set(slots), (file,slots)
     u.log(f"RIV {file.stem} {bounds} {slots}")
     for desc,extent in [('low',bounds.min),('high',bounds.max)]:
         for value,key in zip(info[desc],'xyz'):
@@ -54,19 +61,26 @@ def verify(mesh, file):
     if group!='Trial':
         materials=list(mesh.get_editor_property('static_materials'))
         slots=[str(m.material_slot_name) for m in materials]
+        if fleet and slots!=list(dict.fromkeys(s for row in sections for s in row)):
+            # A reimport can retain material names from an older generation
+            # of the body. Build a fresh table in the verified FBX order.
+            slots=list(dict.fromkeys(s for row in sections for s in row))
+            materials=[settings(u.StaticMaterial(),material_interface=u.load_asset(surface(n)),
+                       material_slot_name=n) for n in slots]
+            settings(mesh,static_materials=materials)
         # A custom far LOD can use a different renderer (notably a crown
         # cutout). Unreal may reuse the trunk slot when importing that LOD.
         for slot in dict.fromkeys(s for row in sections for s in row):
-            path='/Game/World/Surfaces/M_'+slot
+            path=surface(slot)
             assert asset.does_asset_exist(path),path
             mat=u.load_asset(path)
             if slot not in slots:
                 materials.append(settings(u.StaticMaterial(),material_interface=mat,
-                                          material_slot_name=slot,imported_material_slot_name=slot))
+                                          material_slot_name=slot))
                 slots.append(slot)
                 settings(mesh,static_materials=materials)
         for i,slot in enumerate(slots):
-            path='/Game/World/Surfaces/M_'+slot
+            path=surface(slot)
             if asset.does_asset_exist(path):
                 mesh.set_material(i,u.load_asset(path))
         for level,row in enumerate(sections):
@@ -74,9 +88,20 @@ def verify(mesh, file):
                 if editor.get_lod_material_slot(mesh,level,j)!=slots.index(slot):
                     editor.set_lod_material_slot(mesh,slots.index(slot),level,j)
                 assert editor.get_lod_material_slot(mesh,level,j)==slots.index(slot),(file,level,j)
+    for name,xyz in info.get('sockets',{}).items():
+        socket=mesh.find_socket(name)
+        if not socket:
+            socket=settings(u.StaticMeshSocket(outer=mesh),socket_name=name)
+            mesh.add_socket(socket)
+        settings(socket,relative_location=u.Vector(*xyz))
+        assert mesh.find_socket(name), (file,name)
     if levels:
         sizes = dict(Trees=[1.,.24,.095,.038],Ground=[1.,.11,.045,.016],
-                     Vehicles=[1.,.18,.073,.022]).get(group,[1.,.27,.105,.04])
+                     Vehicles=[1.,.262,.088,.031]).get(group,[1.,.27,.105,.04])
+        if fleet and file.stem.startswith('SM_Wheel'):
+            sizes=[1.,.061,.019,.007]
+        if fleet and len(levels)==1:
+            sizes=[1.,.044]
         assert editor.set_lod_screen_sizes(mesh,sizes[:len(levels)+1])
     assert editor.get_lod_count(mesh)==len(levels)+1
     for i in range(len(levels)+1):

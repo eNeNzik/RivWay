@@ -86,6 +86,11 @@ class Kit:
         self.vertices, self.faces, self.data = [], [], []
         self.pose = Matrix.Identity(4)
         self.mirror = False
+        self.sockets = {}
+
+    def socket(self, name, p):
+        assert name not in self.sockets
+        self.sockets[name]=[round(v*100,4) for v in self.pose@V(p)]
 
     @contextmanager
     def local(self, loc=(0,0,0), yaw=0, pitch=0, roll=0, scale=(1,1,1)):
@@ -136,6 +141,8 @@ class Kit:
                 q = (j+1)%w
                 ids = grid[i][j],grid[i][q],grid[k][q],grid[k][j]
                 paint = mat(i,j) if callable(mat) else mat
+                if paint is None:
+                    continue
                 up = out(i,j) if callable(out) else out
                 uv = None if uvs is None else (uvs[i][j],uvs[i][q],uvs[k][q],uvs[k][j])
                 self.face(ids,paint,up,smooth,uv)
@@ -245,7 +252,11 @@ class Kit:
                 pt = self.vertices[i]
                 a,b = (pt[axes[0]]/mat.tile,pt[axes[1]]/mat.tile) if uv is None else uv[j]
                 uv0.extend((a,1-b))
-                uv1.extend((mat.rough,1-mat.metal))
+                if mat.slot=='Paint':
+                    # Livery coordinates in metres are independent of seams.
+                    uv1.extend((.5+pt.x/6.,.5-pt.y/6.))
+                else:
+                    uv1.extend((mat.rough,1-mat.metal))
                 uv2.extend((mat.glow,1-mat.ao))
                 col.extend((*rgb,weights[j] if weights is not None else 0.))
         me.color_attributes.new(name='Tint', type='FLOAT_COLOR', domain='CORNER')
@@ -270,6 +281,8 @@ class Kit:
         assert all(isfinite(k) for k in lo+hi)
         assert 5<tris<325000 and len(obj.material_slots)<=16,(key,tris)
         info = dict(name=key, slots=[s.name for s in obj.material_slots], tris=tris, low=lo, high=hi)
+        if self.sockets:
+            info['sockets']=self.sockets
         print('KIT',key,tris,'tris',info['slots'])
         (root/(key+'.json')).write_text(json.dumps(info,indent=2))
         status = bpy.ops.export_scene.fbx(filepath=str(root/(key+'.fbx')),use_selection=True,

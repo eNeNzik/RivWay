@@ -1,85 +1,205 @@
-"""Render transparent garage carousel views from the same 3D meshes as the game."""
-import bpy, csv, re, math
+"""Render garage previews from the same high geometry and attachment sockets.
+Blender --background --factory-startup --python Tools/fleet_preview.py -- Cayman GTS
+Use review or cabin after -- to render additional art-review angles.
+"""
 from pathlib import Path
-from mathutils import Vector as V
+import math,sys
+import bpy
+from mathutils import Vector as V, Matrix
+root=Path(__file__).resolve().parent
+sys.path.insert(0,str(root))
+from fleet import models,FRAMES,wheel_id
+from kit import init,Kit,OUT
 
-root=Path(__file__).resolve().parents[1]
-folder=root/'Saved/Fleet'
-bpy.ops.wm.open_mainfile(filepath=str(folder/'Fleet.blend'))
+args=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
+review='review' in args
+cabin='cabin' in args
+patrol='patrol' in args
+choices=[n for n in args if n in FRAMES]
+if not choices:
+    choices=list(FRAMES)[:10]
+folder=OUT/('Review' if review or cabin else 'Portraits')
+folder.mkdir(exist_ok=True,parents=True)
+recipes=models()
+init()
 scene=bpy.context.scene
 scene.render.engine='CYCLES'
-scene.cycles.samples=16
+scene.cycles.samples=5 if review else 9 if cabin else 22
 scene.cycles.max_bounces=4
 scene.cycles.use_denoising=True
-scene.render.resolution_x=1000
-scene.render.resolution_y=480
+scene.cycles.transparent_max_bounces=12
+scene.render.resolution_x=1160 if review or cabin else 1440
+scene.render.resolution_y=626 if review or cabin else 688
 scene.render.resolution_percentage=100
 scene.render.film_transparent=True
 scene.render.image_settings.file_format='PNG'
 scene.render.image_settings.color_mode='RGBA'
-scene.world=bpy.data.worlds.new('Studio')
-scene.world.color=(.48,.51,.55)
-for mat in bpy.data.materials:
-    if mat.name not in ('Paint','Rim','Trim','Glass','Metal','Lamp','Tyre','Ice'): continue
-    mat.use_nodes=True
-    bsdf=mat.node_tree.nodes.get('Principled BSDF')
-    bsdf.inputs['Base Color'].default_value=mat.diffuse_color
-    bsdf.inputs['Metallic'].default_value=mat.metallic
-    bsdf.inputs['Roughness'].default_value=mat.roughness
-    if mat.name in ('Lamp','Ice'):
-        bsdf.inputs['Emission Color'].default_value=mat.diffuse_color
-        bsdf.inputs['Emission Strength'].default_value=1.2
+scene.world=bpy.data.worlds.new('Pearl')
+scene.world.color=(.437,.453,.482)
 scene.view_settings.view_transform='AgX'
 scene.view_settings.look='AgX - Medium High Contrast'
+
+def material(mat,pigment,rim):
+    slot=mat.name
+    mat.use_nodes=True
+    nodes=mat.node_tree.nodes
+    nodes.clear()
+    def link(a,b):
+        mat.node_tree.links.new(a,b)
+    def set_pin(node,key,value):
+        if isinstance(value,bpy.types.NodeSocket):
+            link(value,node.inputs[key])
+        else:
+            node.inputs[key].default_value=value
+    def rgb(hex_value):
+        return (*[((hex_value>>i&255)/255)**2.2 for i in (16,8,0)],1)
+    def channel(name,index):
+        uv=nodes.new('ShaderNodeUVMap')
+        uv.uv_map=name
+        dec=nodes.new('ShaderNodeSeparateXYZ')
+        link(uv.outputs[0],dec.inputs[0])
+        return dec.outputs[index]
+    def maths(op,a,b):
+        n=nodes.new('ShaderNodeMath')
+        n.operation=op
+        set_pin(n,0,a)
+        set_pin(n,1,b)
+        return n.outputs[0]
+    out=nodes.new('ShaderNodeOutputMaterial')
+    shader=nodes.new('ShaderNodeBsdfPrincipled')
+    col=nodes.new('ShaderNodeVertexColor')
+    col.layer_name='Tint'
+    gamma=nodes.new('ShaderNodeGamma')
+    set_pin(gamma,0,col.outputs[0]); set_pin(gamma,1,2.2)
+    color=gamma.outputs[0]
+    rough=channel('Finish',0)
+    metal=maths('SUBTRACT',1.,channel('Finish',1))
+    emit=maths('MAXIMUM',channel('EmissionAO',0),0.)
+    if slot=='Paint':
+        color=rgb(pigment)
+        rough=.217
+        metal=.52
+        set_pin(shader,'Coat Weight',.512)
+        set_pin(shader,'Coat Roughness',.111)
+    if slot=='Rim':
+        color=rgb(rim)
+    if slot in ('SirenRed','SirenBlue'):
+        emit=3.1
+    if slot=='Ice':
+        emit=2.1
+    if slot=='Glazing':
+        # Dielectric Fresnel reflection over transparent, tinted panes.
+        color=rgb(0xaac3d4)
+        rough=.031
+        metal=.061
+    for param,value in [('Base Color',color),('Roughness',rough),('Metallic',metal),
+                        ('Emission Color',color),('Emission Strength',emit)]:
+        set_pin(shader,param,value)
+    final=shader.outputs[0]
+    if slot=='Glazing':
+        fresnel=nodes.new('ShaderNodeFresnel')
+        set_pin(fresnel,0,1.56)
+        transparent=nodes.new('ShaderNodeBsdfTransparent')
+        set_pin(transparent,0,(.81,.88,.933,1))
+        gloss=nodes.new('ShaderNodeMixShader')
+        set_pin(gloss,0,maths('ADD',fresnel.outputs[0],.021))
+        set_pin(gloss,1,transparent.outputs[0])
+        set_pin(gloss,2,final)
+        final=gloss.outputs[0]
+    link(final,out.inputs[0])
+
 def point(obj,at):
     obj.rotation_euler=(V(at)-obj.location).to_track_quat('-Z','Y').to_euler()
-def light(pos,size,energy):
-    lamp=bpy.data.lights.new('Softbox','AREA')
+
+def area(pos,wide,depth,energy,tint=(1,1,1)):
+    lamp=bpy.data.lights.new('Strip','AREA')
     lamp.energy=energy
+    lamp.color=tint
     lamp.shape='RECTANGLE'
-    lamp.size=size
-    lamp.size_y=size*.32
-    obj=bpy.data.objects.new('Softbox',lamp)
-    scene.collection.objects.link(obj)
-    obj.location=pos
-    point(obj,(0,0,70))
-light((400,-90,570),550,3800000)
-light((-300,-380,450),450,4400000)
-light((-20,600,370),630,7500000)
-cam=bpy.data.objects.new('StudioCam',bpy.data.cameras.new('Camera'))
+    lamp.size=wide
+    lamp.size_y=depth
+    ob=bpy.data.objects.new('Softbox',lamp)
+    scene.collection.objects.link(ob)
+    ob.location=pos
+    point(ob,(0,0,65))
+
+area((440,114,623),538,101,4300000,(1.,.935,.866))
+area((-356,218,512),609,87,3960000,(.778,.911,1))
+area((0,649,288),712,82,3740000,(.911,.932,1.))
+area((-118,-448,461),661,191,6600000)
+area((17,17,1007),543,354,1800000)
+cam=bpy.data.objects.new('Studio',bpy.data.cameras.new('Camera'))
 scene.collection.objects.link(cam)
 scene.camera=cam
-cam.data.lens=58
-cam.data.clip_end=5000
-for obj in bpy.data.objects:
-    if obj.type=='MESH': obj.hide_render=True
-wheels=[]
-for i in range(4):
-    obj=bpy.data.objects['SM_Wheel'].copy()
-    scene.collection.objects.link(obj)
-    obj.hide_render=False
-    wheels.append(obj)
-source=(root/'Source/RivWay/Garage.h').read_text()
-colours=re.findall('0x([0-9a-f]{6})',source)
-for line in source.splitlines():
-    if not line.lstrip().startswith('{"'): continue
-    row=next(csv.reader([line.strip().strip(',{}')]))
-    if len(row)!=16: continue
-    name=row[2]
-    obj=bpy.data.objects['SM_'+name]
-    obj.hide_render=False
-    rgb=colours[int(row[14])]
-    paint=bpy.data.materials['Paint'].node_tree.nodes.get('Principled BSDF')
-    paint.inputs['Base Color'].default_value=(*[(int(rgb[i:i+2],16)/255)**2.2 for i in (0,2,4)],1)
-    paint.inputs['Metallic'].default_value=.38
-    base,track,r=(float(x)*100 for x in row[10:13])
-    for i,wheel in enumerate(wheels):
-        wheel.scale=(r/34,1,r/34)
-        wheel.location=(base*(.5 if i<2 else -.5),track*(.5 if i%2 else -.5),r)
-        wheel.rotation_euler.z=0 if i%2 else math.pi
-    cam.location=(670,792,343)
-    point(cam,(0,0,59))
-    scene.render.filepath=str(folder/('T_'+name+'.png'))
+cam.data.clip_end=7000
+cam.data.clip_start=.486
+def render(label,where,target,lens):
+    cam.data.lens=lens
+    cam.location=where
+    point(cam,target)
+    scene.render.filepath=str(folder/(label+'.png'))
     bpy.ops.render.render(write_still=True)
-    obj.hide_render=True
-print('PREVIEW_PASS')
+
+def asset(name):
+    m=Kit(0)
+    recipes[name][0](m)
+    if "Plate" in m.sockets:
+        from coach import enamel_text
+        m.sign(V(m.sockets["Plate"])*.01,"RIVWAY",.075,enamel_text,.339,-math.pi/2,True)
+    return m.build('SM_'+name),m.sockets
+
+def socket(sockets,name):
+    x,y,z=sockets[name]
+    return V((x,-y,z))
+
+for key in choices:
+    f=FRAMES[key]
+    shell,pins=asset(key)
+    wheel,_=asset(wheel_id(key))
+    brake,_=asset('Caliper')
+    for j in range(4):
+        for obj in (wheel,brake):
+            part=obj if not j else obj.copy()
+            if j:
+                scene.collection.objects.link(part)
+            part.location=socket(pins,'Axle'+str(j))
+            s=f.tyre/.34
+            part.scale=(s,s*(1 if j%2 else -1),s)
+            if obj==brake:
+                inset=max(.099,min(.153,(f.width-f.track-.008)/s))-.041
+                part.location.y+=inset*s*(1 if j%2==0 else -1)*100
+                if j>=2:
+                    part.rotation_euler.y=math.pi
+    yoke,_=asset('Steering' if key in ('Hatch','Saloon','Wagon') else 'Yoke')
+    yoke.location=socket(pins,'Column')
+    yoke.rotation_euler.y=.286
+    if patrol:
+        for name,pin in [('Patrol','Beacon'),('NudgeBar','Pushbar')]:
+            tip,_=asset(name)
+            tip.location=socket(pins,pin)
+    for mat in bpy.data.materials:
+        if mat.users:
+            color=0x363940 if key in ('GTS','SLS','Aventador','Veneno','P1') else 0xa5b2bf
+            material(mat,f.tint,color)
+    size=f.half/2.22
+    if review:
+        for tag,where,target,lens in [('Front',(666,513,214),(0,0,59),53),
+                                     ('Tail',(-626,526,174),(0,0,63),53),
+                                     ('Side',(78,948,139),(0,0,62),62),
+                                     ('Above',(544,372,701),(0,0,61),55)]:
+            eye=V(where)*size*(1.14 if tag in ("Tail","Above") else 1.03)
+            render(key+tag,eye,target,lens)
+    elif cabin:
+        seat=socket(pins,'Column')
+        render(key+'Cabin',seat+V((-54,-21,33)),seat+V((30,-15,-6)),20)
+        render(key+'Seats',(189,110,239),(seat.x-15,0,63),64)
+    else:
+        render('T_'+key,V((564,639,234))*size,(0,0,60 if key!='Veneno' else 63),56)
+    for ob in list(bpy.data.objects):
+        if ob.type=='MESH':
+            data=ob.data
+            bpy.data.objects.remove(ob,do_unlink=True)
+            if data.users==0:
+                bpy.data.meshes.remove(data)
+    print('CAR VIEW',key,'PASS')
+print('RIVWAY PORTRAITS PASS')

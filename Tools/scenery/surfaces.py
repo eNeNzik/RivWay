@@ -276,6 +276,121 @@ def crag():
     output('AMBIENT_OCCLUSION',custom('Creases','return A.r*B.r*C.r;',-176,1,A=mineral,B=fissure,C=fault))
     finish()
 
+def coach():
+    # Each metal, rubber and upholstery colour has its own baked finish.
+    # Separate material slots are reserved for parts which change at runtime.
+    material('Coach',instanced=False,two_sided=True)
+    st=uv(0,-710)
+    props=uv(1,-338)
+    ao=uv(2,68)
+    micro=sample('Grain_N',st,557)
+    normal=node('PixelNormalWS',-1426,244)
+    to_eye=node('CameraVectorWS',-1413,387)
+    position=node('WorldPosition',-1541,854)
+    granules=sample('Grain_ORM',st,-922)
+    pattern=custom('Filtered twill and honeycomb',"""
+        if(Select.x< -1.5) {
+            float2 uv=ST*41.;
+            float2 period=float2(1.,1.73205);
+            float2 a=uv-period*floor(uv/period)-.5*period;
+            float2 b=uv-period*floor(uv/period+.5);
+            float2 g=abs(dot(a,a)<dot(b,b)?a:b);
+            float d=max(dot(g,float2(.5,.866025)),g.x);
+            float soft=min(.4,fwidth(d)*.5);
+            float band=smoothstep(.37-soft,.425+soft,d);
+            float dist=saturate(length(fwidth(uv))-.4);
+            return lerp(.066+1.37*band,.447,dist);
+        }
+        if(Select.x<-.5) {
+            float2 v=float2(ST.x+ST.y,ST.x-ST.y)*69.;
+            float wave=cos(6.28318*v.x)*cos(6.28318*v.y);
+            float over=frac((floor(v.x)+2*floor(v.y))*.25)<.5?1.:-1.;
+            float sheen=.228*over+.153*wave;
+            return 1.+sheen*(1.-saturate(length(fwidth(v))-.18));
+        }
+        return 1.+(Grain.b-.48)*saturate(P.x*1.4-.31)*.48;
+    """,-1022,1,x=-691,Select=ao,ST=st,P=props,Grain=granules)
+    base=custom('Body hardware and upholstery',"""
+        return pow(saturate(Pigment),2.2)*Pattern;
+    """,-736,Pigment=node('VertexColor',-1530,-1307),Pattern=pattern)
+    output('BASE_COLOR',base)
+    output('AMBIENT_OCCLUSION',custom('Occluded slots','return AO.y;',-149,1,AO=ao))
+    output('METALLIC',custom('Finish','return P.y;',-526,1,P=props))
+    output('ROUGHNESS',custom('Micro finish',"""
+        return clamp(P.x*(1.+.19*(Fibre.g-.49)+.216*(Weave-1.)),.066,.997);
+    """,-357,1,P=props,Fibre=granules,Weave=pattern))
+    output('NORMAL',custom('Micro grain',"""
+        return normalize(float3(Fibre.xy*smoothstep(.26,.79,P.x)*.36,Fibre.z));
+    """,442,Fibre=micro,P=props))
+    output('EMISSIVE_COLOR',custom('Ambient bounce, instruments and metal edges',"""
+        float3 r=reflect(-EyeVec,Nrm);
+        float rim=pow(1.-saturate(abs(dot(Nrm,EyeVec))),4.);
+        float3 light=Tint*max(0.,Aux.x);
+        float3 sheen=lerp(.017,Tint,P.y);
+        float polish=pow(1.-P.x,2.);
+        if(Pos.z<140000.) {
+            float3 sky=float3(.51,.687,.897)*smoothstep(-.19,.28,r.z);
+            float3 spec=sky*(sheen*.38+rim*.214)*polish;
+            return light+Aux.y*(spec+Tint*.023);
+        }
+        // Long softbox reflections reveal tyre contours, spokes, seams
+        // and the piano black finish of the instrument surrounds.
+        float3 q=Pos*.01-float3(0,0,1500);
+        float3 dist=(sign(r)*float3(14.,12.,9.)-q)*sign(r)/max(.0001,abs(r));
+        float3 hit=q+r*max(0.,min(dist.x,min(dist.y,dist.z)));
+        float u=lerp(hit.x,hit.y,step(dist.x,dist.y));
+        float strip=smoothstep(1.86,2.33,hit.z)*(1.-smoothstep(4.23,4.89,hit.z));
+        strip*=.33+.67*smoothstep(.018,.137,abs(frac(.94*u)-.5));
+        float roof=(1.-smoothstep(.495,.961,abs(abs(hit.y)-3.5)))*smoothstep(8.38,8.97,hit.z);
+        float3 sky=float3(.75,.859,1.)*(.119+.214*r.z+.829*roof)+float3(.96,.779,.582)*strip;
+        float diffuse=.236+.254*saturate(Nrm.z)+.32*saturate(dot(Nrm,normalize(float3(.419,-.731,1.))));
+        float contact=.37+.63*smoothstep(.031,.65,q.z);
+        return light+contact*Aux.y*(diffuse*Tint+sky*polish*(sheen+.311*rim));
+    """,136,Tint=base,Aux=ao,EyeVec=to_eye,Nrm=normal,Pos=position,P=props))
+    finish()
+
+def glazing():
+    material('Glazing',instanced=False,two_sided=True)
+    configure(mat,blend_mode=u.BlendMode.BLEND_TRANSLUCENT,
+              shading_model=u.MaterialShadingModel.MSM_UNLIT)
+    normal=node('PixelNormalWS',-1408,-281)
+    eye=node('CameraVectorWS',-1431,-123)
+    pos=node('WorldPosition',-1463,32)
+    layer=uv(2,275)
+    angle=custom('Dielectric reflectivity',"""
+        float c=saturate(abs(dot(Nrm,V)));
+        return .039+.961*pow(1.-c,5.);
+    """,-345,1,x=-912,Nrm=normal,V=eye)
+    output('OPACITY',custom('Tint and anti-glare coating',"""
+        return min(.899,.014+.179*Kind.y+Fres*(.327+.41*Kind.y));
+    """,84,1,Fres=angle,Kind=layer))
+    output('EMISSIVE_COLOR',custom('Reflection on bent automotive glass',"""
+        float3 r=reflect(-V,Nrm);
+        float3 refl=lerp(float3(.049,.063,.083),float3(.454,.662,.86),smoothstep(-.129,.27,r.z));
+        if(Pos.z>140000.) {
+            float3 p=Pos*.01-float3(0,0,1500);
+            float3 d=(sign(r)*float3(14.,12.,9.)-p)*sign(r)/max(.0001,abs(r));
+            float3 q=p+r*max(0.,min(d.x,min(d.y,d.z)));
+            float u=lerp(q.x,q.y,step(d.x,d.y));
+            float windows=smoothstep(1.936,2.098,q.z)*(1.-smoothstep(4.412,4.633,q.z));
+            windows*=.14+.86*smoothstep(.014,.068,abs(frac(u*.94)-.5));
+            windows*=.59+.41*smoothstep(.035,.124,abs(frac(q.z*1.84)-.5));
+            float panel=(1.-smoothstep(.52,.76,abs(abs(q.y)-3.5)))*smoothstep(8.88,8.98,q.z);
+            panel*=smoothstep(.018,.07,abs(frac(q.x*.3)-.5));
+            refl=windows*float3(.971,.681,.452)+panel*float3(.823,.921,1.)+.026;
+        } else {
+            float mask=sin(r.x*56.+r.y*121.)*.036+sin(r.x*28.-r.y*68.)*.059;
+            float band=smoothstep(.009,.068,r.z+mask)*(1.-smoothstep(.13,.31,r.z+mask));
+            refl*=1.-.52*band;
+        }
+        return float3(.013,.031,.041)*Kind.y+refl*(.208+.873*Fres);
+    """,-183,Fres=angle,Pos=pos,Nrm=normal,V=eye,Kind=layer))
+    finish()
+
+if 'Cars' in TASK:
+    coach()
+    glazing()
+
 if 'Strata' in TASK:
     import_textures([SOURCE/'T_Strata_N.png',SOURCE/'T_Strata_ORM.png'])
 if 'Crag' in TASK:

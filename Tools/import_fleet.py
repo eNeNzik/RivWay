@@ -1,58 +1,108 @@
-"""Import the road fleet after running fleet.py and fleet_preview.py in Blender.
-Run with the project's UE Python commandlet and legacy FBX import enabled.
+"""Import the fleet or audit a previous import in an Unreal Python commandlet.
+Run Tools/fleet.py and Tools/fleet_preview.py with Blender first. The meshes
+and the menu images are produced from the same modelling recipes. Optionally
+set RIVWAY_TASK to Verify or Portraits for a selective commandlet pass.
 """
+import json
+import os
 from pathlib import Path
+import runpy
 import unreal as u
 
-root=Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir()))
-source=root/'Saved/Fleet'
+root=Path(os.environ.get('RIVWAY_ASSETS',Path(__file__).resolve().parents[1]))
+source=root/'Saved/Scenery'
 dest='/Game/Models/Vehicles/Fleet'
 tools=u.AssetToolsHelpers.get_asset_tools()
-tasks=[]
-meshes=sorted(source.glob('SM_*.fbx'))
-images=sorted(source.glob('T_*.png'))
-assert len(meshes)==15 and len(images)==10
-if '-RivWayPreviewsOnly' in u.SystemLibrary.get_command_line():
-    meshes=[]
+editor=u.get_default_object(u.StaticMeshEditorSubsystem)
+task=os.environ.get('RIVWAY_TASK','')
+only_previews=task=='Portraits' or '-RivWayPreviewsOnly' in u.SystemLibrary.get_command_line()
+if not only_previews and task!='Verify':
+    os.environ['RIVWAY_TASK']='Vehicles'
+    runpy.run_path(str(root/'Tools/scenery/import_world.py'),run_name='__main__')
 
 def configure(obj,**settings):
     for key,value in settings.items():
         obj.set_editor_property(key,value)
+    return obj
 
-for path in meshes+images:
-    task=u.AssetImportTask()
-    configure(task,filename=str(path),destination_name=path.stem,destination_path=dest,
-              automated=True,save=True,replace_existing=True,replace_existing_settings=True)
-    if path in meshes:
-        ui=u.FbxImportUI()
-        configure(ui,automated_import_should_detect_type=False,import_mesh=True,
-                  import_as_skeletal=False,import_animations=False,create_physics_asset=False,
-                  import_materials=False,import_textures=False,
-                  mesh_type_to_import=u.FBXImportType.FBXIT_STATIC_MESH)
-        data=ui.get_editor_property('static_mesh_import_data')
-        configure(data,convert_scene=True,combine_meshes=True,auto_generate_collision=False,
-                  generate_lightmap_u_vs=False,
-                  normal_import_method=u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS)
-        configure(task,options=ui)
-    tasks.append(task)
-
-tools.import_asset_tasks(tasks)
-for path in meshes+images:
-    asset=u.load_asset(dest+'/'+path.stem)
-    assert asset, path
-    if path in meshes:
-        bounds=asset.get_bounds().box_extent
-        slots=set(str(s.material_slot_name) for s in asset.get_editor_property('static_materials'))
-        u.log('FLEET '+path.stem+' '+str(bounds)+' '+str(sorted(slots)))
-        if 'Wheel' in path.stem:
-            assert 33<bounds.x<35 and 12<bounds.y<16 and slots=={'Tyre','Rim','Metal','Lamp'}
-        else:
-            assert 190<bounds.x<280 and 88<bounds.y<130
-            assert slots=={'Paint','Trim','Ice','Lamp','Glass','Metal'}
-    else:
+def portraits():
+    images=sorted((source/'Portraits').glob('T_*.png'))
+    assert len(images)==10
+    tasks=[configure(u.AssetImportTask(),filename=str(p),destination_name=p.stem,
+                     destination_path=dest,automated=True,save=False,replace_existing=True,
+                     replace_existing_settings=True) for p in images]
+    tools.import_asset_tasks(tasks)
+    for path in images:
+        asset=u.load_asset(dest+'/'+path.stem)
+        assert asset,path
+        assert asset.blueprint_get_size_x()==1440 and asset.blueprint_get_size_y()==688,path
         configure(asset,compression_settings=u.TextureCompressionSettings.TC_EDITOR_ICON,
                   lod_group=u.TextureGroup.TEXTUREGROUP_UI,never_stream=True,
                   filter=u.TextureFilter.TF_TRILINEAR,
                   mip_gen_settings=u.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE)
         assert u.EditorAssetLibrary.save_loaded_asset(asset,False)
+    u.log(f'RIVWAY PORTRAITS IMPORT PASS {len(images)}')
+
+def audit():
+    items=sorted(p for p in (source/'Vehicles').glob('SM_*.json') if '_LOD' not in p.stem)
+    assert len(items)==38,len(items)
+    bodies=[]
+    wheels=[]
+    for path in items:
+        data=json.loads(path.read_text())
+        key=data['name']
+        shape=u.load_asset(dest+'/'+key)
+        assert shape,key
+        slot_names=[str(a.material_slot_name) for a in shape.get_editor_property('static_materials')]
+        assert slot_names==data['slots'],(key,slot_names,data['slots'])
+        for i,name in enumerate(slot_names):
+            mat=shape.get_material(i)
+            target='M_'+name if name in ('Coach','Glazing') else 'M_Enamel'
+            assert mat and mat.get_name()==target,(key,i,name,mat)
+        lods=[data]+[json.loads(p.read_text()) for p in sorted(path.parent.glob(key+'_LOD*.json'))]
+        assert editor.get_lod_count(shape)==len(lods),key
+        previous=500000
+        for idx,row in enumerate(lods):
+            assert 0<row['tris']<previous,(key,idx,row['tris'],previous)
+            previous=row['tris']
+            assert editor.get_num_uv_channels(shape,idx)>=3,key
+            for section,slot in enumerate(row['slots']):
+                actual=editor.get_lod_material_slot(shape,idx,section)
+                assert slot_names[actual]==slot,(key,idx,section,slot_names[actual],slot)
+        sockets=data.get('sockets',{})
+        if 'Column' in sockets:
+            assert len(lods)==4
+            assert set(sockets)=={'Axle0','Axle1','Axle2','Axle3','HeadL','HeadR',
+                                  'TailL','TailR','Pushbar','Beacon','DriverSeat','ExhaustL','ExhaustR','Column','Plate'}
+            assert set(slot_names)=={'Paint','Coach','Glazing','Lamp','Ice'}
+            for name,pos in sockets.items():
+                socket=shape.find_socket(name)
+                assert socket,(key,name)
+                location=socket.get_editor_property('relative_location')
+                for a,b in zip(pos,[location.x,location.y,location.z]):
+                    assert abs(a-b)<.001,(key,name,pos,location)
+            assert sockets['Plate'][0]<-175 and sockets['Column'][1]<-20,key
+            assert sockets['HeadL'][1]<0<sockets['HeadR'][1]
+            assert sockets['Axle0'][0]==sockets['Axle1'][0]==-sockets['Axle2'][0]
+            bodies.append(key)
+        elif key.startswith('SM_Wheel'):
+            assert len(lods)==4 and set(slot_names)=={'Coach','Rim'}
+            wheels.append(key)
+        else:
+            if key in ('SM_Pilot','SM_Commuter'):
+                assert set(sockets)=={'Neck','ShoulderL','ShoulderR'}
+                for name in sockets:
+                    assert shape.find_socket(name)
+            assert len(lods)==2
+        u.log('RIV FLEET '+key+' '+str([row['tris'] for row in lods]))
+    assert len(bodies)==len(wheels)==13
+    for name in bodies:
+        suffix={'SM_Cayman':'','SM_GTS':'GT'}.get(name,name[3:])
+        assert 'SM_Wheel'+suffix in wheels
+    u.log('RIVWAY FLEET AUDIT PASS 13 bodies, 13 wheels, 5 attachments, 7 driver parts')
+
+if not only_previews:
+    audit()
+if task!='Verify':
+    portraits()
 u.log('RIVWAY_FLEET_IMPORT_PASS')
