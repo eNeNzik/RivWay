@@ -424,8 +424,8 @@ void RoadSession::Collision(double dt,Car& player)
                                            (power ? Notice::NitroRam : Notice::Ram);
                 Award((sideHit ? 250 : 175)+(power ? 175 : 0),type);
             }
-            const double bonus=ramming ? (sideHit ? 10 : 5)+(power ? 14 : 0) : 0;
-            Hit(i,(attack ? 26 : 9)+closing*.39+bonus+(empowered ? 40 : 0),attack ? .7 : .22);
+            const double contactDamage=ramming ? (sideHit ? 10 : 5)+(power ? 14 : 0) : 0;
+            Hit(i,(attack ? 26 : 9)+closing*.39+contactDamage+(empowered ? 40 : 0),attack ? .7 : .22);
             b.impact=b.Cop() ? 3.8 : 1.3;
         }
         const auto push=hit.normal*(hit.depth+.01);

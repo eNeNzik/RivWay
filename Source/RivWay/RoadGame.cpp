@@ -58,6 +58,7 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     bCapture=Capture;
     bDiagnostics=FParse::Param(FCommandLine::Get(),TEXT("RivWayDebug"));
     bDemo=FParse::Param(FCommandLine::Get(),TEXT("RivWayShowcase"));
+    if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayDriftShot"))) ReplayFrame=14*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayProof"))) ReplayFrame=25*76;
     bCheck=FParse::Param(FCommandLine::Get(),TEXT("RivWayGameTest"));
     bLobbyCheck=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
@@ -1019,6 +1020,7 @@ void FRivGame::Showcase(APadCar& Car)
         IFileManager::Get().MakeDirectory(*Root,true);
         const auto File=FString(Labels[Step])+(PulseSample || Transition ? FString::FromInt(Frame) : FString())+TEXT(".png");
         FScreenshotRequest::RequestScreenshot(Root/File,false,false);
+        if(Step==14) bCheckOK&=Car.State.Drifting() && Visuals->Skidding();
         if(Step==14 || Step==15 || Step==16)
             UE_LOG(LogTemp,Display,TEXT("RivWay showcase %s | drift=%d slip=%.2f impact=%d speed=%.1f"),
                 Labels[Step],int(Car.State.Drifting()),Car.State.slip,int(Run.crash.Active()),Car.State.speed*3.6);

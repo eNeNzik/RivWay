@@ -21,6 +21,7 @@ public:
     UTexture2D* Thumbnail(int I) const { return Thumbs[I].Get(); }
     UTexture2D* IslandAtlas() const { return TerrainMap.Get(); }
     bool Ready() const;
+    bool Skidding() const;
 private:
     friend class FRivMesh;
     void Sites(UWorld* World);
@@ -38,6 +39,8 @@ private:
     AActor* Hangar=nullptr;
     TArray<AActor*> Stops;
     AActor* Fragments=nullptr;
+    AActor* Rubber=nullptr;
+    TSharedPtr<class FTyreEffects> Tyres;
     TArray<class UStaticMeshComponent*> Debris;
     UMaterialInstanceDynamic* Walls=nullptr;
     bool bStudio=false, bPolice=false;

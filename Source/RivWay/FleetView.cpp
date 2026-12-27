@@ -4,6 +4,7 @@
 #include "DriveLobby.h"
 #include "SharedRoad.h"
 #include "VehicleContact.h"
+#include "TyreEffects.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -340,6 +341,9 @@ void FFleetView::Create(APadCar& Player)
     Box.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
     Jet.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cone.Cone")));
     auto* W=Player.GetWorld();
+    Rubber=Rig(W);
+    Tyres=MakeShared<FTyreEffects>();
+    if(!Tyres->Create(Rubber,LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_TyreFX"))))) Tyres.Reset();
     Hangar=Rig(W);
     Hangar->SetActorLocation(StudioOrigin);
     Walls=UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_Workshop"))),Hangar);
@@ -378,9 +382,10 @@ void FFleetView::Create(APadCar& Player)
     Post.SceneFringeIntensity=.42f;
     for(int I=0;I<RivWay::BotCount+2;++I) Models.Add(MakeShared<FRivMesh>(*this));
 }
+bool FFleetView::Skidding() const { return Tyres && Tyres->HasTracks(); }
 bool FFleetView::Ready() const
 {
-    if(!TerrainMap || !Finish || !Box || !Jet || !Walls || Cars.Num()!=Bodies+2 || Thumbs.Num()!=RivWay::CarCount) return false;
+    if(!Tyres || !TerrainMap || !Finish || !Box || !Jet || !Walls || Cars.Num()!=Bodies+2 || Thumbs.Num()!=RivWay::CarCount) return false;
     for(const auto& Mesh:Cars) if(!Mesh) return false;
     for(const auto& Image:Thumbs) if(!Image) return false;
     return true;
@@ -394,6 +399,9 @@ void FFleetView::Destroy()
     if(IsValid(Hangar)) Hangar->Destroy();
     if(IsValid(Fragments)) Fragments->Destroy();
     Fragments=nullptr;
+    Tyres.Reset();
+    if(IsValid(Rubber)) Rubber->Destroy();
+    Rubber=nullptr;
     Debris.Reset();
     if(IsValid(Camera)) Camera->Destroy();
     Hangar=nullptr;
@@ -574,4 +582,5 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
         Peer.Pose(*Other,RoadTransform(*Other),Game.Clock,Emergency,Player.Lobby->FriendBoost());
     }
     else Peer.Hide();
+    Tyres->Update(S,Player.State,Other,Other ? Player.Lobby->Style().model : 0,Game.OnRoad() ? Dt : 0,!Room);
 }
