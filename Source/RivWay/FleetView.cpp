@@ -8,10 +8,12 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/RectLightComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -244,7 +246,7 @@ public:
         const bool Civil=Id>=RivWay::CarCount;
         Rear=Material(0xf20b16,.59f,.73f);
         Shell->SetMaterialByName(TEXT("Paint"),Material(RivWay::Paints[Paint],.932f,0,.49f,Police ? 4 : Stripe));
-        Shell->SetMaterialByName(TEXT("Ice"),Material(0xc7eaff,.86f,Room ? 6.45f : 2.57f));
+        Shell->SetMaterialByName(TEXT("Ice"),Material(0xbde7ff,.86f,Room ? (Id==9 ? 68.f : 22.f) : 3.11f));
         Shell->SetMaterialByName(TEXT("Lamp"),Rear);
         constexpr uint32 RimPaint[]={0x8994a1,0x242932,0xb7bec9,0xb98446,0xe7ebed,0xba2421};
         const bool Black=Id==1 || Id==2 || Id==6 || Id==8 || Id==9;
@@ -382,23 +384,52 @@ void FFleetView::Create(APadCar& Player)
     Rubber=Rig(W);
     Tyres=MakeShared<FTyreEffects>();
     if(!Tyres->Create(Rubber,LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_TyreFX"))))) Tyres.Reset();
+    Showroom.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Game/World/Studio/SM_Showroom.SM_Showroom")));
     Hangar=Rig(W);
     Hangar->SetActorLocation(StudioOrigin);
-    Walls=UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_Workshop"))),Hangar);
+    auto* Workshop=LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_Workshop")));
+    Walls=UMaterialInstanceDynamic::Create(Workshop,Hangar);
+    Floor=UMaterialInstanceDynamic::Create(Workshop,Hangar);
     if(!ensure(Ready())) return;
     auto Plane=[&](FVector Centre,FVector Size)
     {
         auto* B=Part(Hangar,Box.Get(),nullptr,Centre,Size*.01);
         B->SetMaterial(0,Walls);
         B->SetCastShadow(true);
+        return B;
     };
-    Plane(FVector(0,0,-6),FVector(2820,2420,12));
+    auto* Slab=Plane(FVector(0,0,-6),FVector(2820,2420,12));
+    Slab->SetMaterial(0,Floor);
+    Slab->SetHiddenInSceneCapture(true);
+    for(TActorIterator<ARivPad> Pad(W);Pad;++Pad) Pad->RegisterStudio(Floor);
     Plane(FVector(0,0,906),FVector(2820,2420,12));
     for(int Sign:{-1,1})
     {
         Plane(FVector(1406*Sign,0,450),FVector(12,2420,900));
         Plane(FVector(0,1206*Sign,450),FVector(2820,12,900));
     }
+    Part(Hangar,Showroom.Get());
+    // Large area sources paint continuous highlights across the flanks.
+    auto Strip=[&](FVector Where,FLinearColor Hue,float Power,float Width,float Height)
+    {
+        auto* Key=NewObject<URectLightComponent>(Hangar);
+        Hangar->AddInstanceComponent(Key);
+        Key->SetupAttachment(Hangar->GetRootComponent());
+        Key->SetMobility(EComponentMobility::Movable);
+        Key->SetRelativeLocationAndRotation(Where,(FVector(0,0,64)-Where).Rotation());
+        Key->SetCastShadows(false);
+        Key->SetVolumetricScatteringIntensity(.043f);
+        Key->SetLightColor(Hue);
+        Key->SetIntensityUnits(ELightUnits::Candelas);
+        Key->SetIntensity(Power);
+        Key->SetAttenuationRadius(1280.f);
+        Key->SetSourceWidth(Width);
+        Key->SetSourceHeight(Height);
+        Key->RegisterComponent();
+    };
+    Strip({-498,-104,401},FLinearColor(1.f,.761f,.497f),57.f,349.f,163.f);
+    Strip({206,-464,267},FLinearColor(.58f,.812f,1.f),19.f,530.f,49.f);
+    Strip({61,345,524},FLinearColor(.82f,.96f,1.f),32.f,371.f,72.f);
     Camera=W->SpawnActor<ACameraActor>(StudioOrigin,FRotator::ZeroRotator);
     auto* Cam=Camera->GetCameraComponent();
     Cam->SetConstraintAspectRatio(false);
@@ -412,7 +443,7 @@ void FFleetView::Create(APadCar& Player)
     Post.bOverride_ColorContrast=true;
     Post.ColorContrast=FVector4(1.,1.,1.,1.064);
     Post.bOverride_BloomIntensity=true;
-    Post.BloomIntensity=1.04f;
+    Post.BloomIntensity=1.38f;
     Post.bOverride_BloomThreshold=true;
     Post.BloomThreshold=.52f;
     Post.bOverride_SceneFringeIntensity=true;
@@ -422,7 +453,7 @@ void FFleetView::Create(APadCar& Player)
 bool FFleetView::Skidding() const { return Tyres && Tyres->HasTracks(); }
 bool FFleetView::Ready() const
 {
-    if(!Tyres || !TerrainMap || !Finish || !Box || !Jet || !Walls || Cars.Num()!=KitCount || Thumbs.Num()!=RivWay::CarCount) return false;
+    if(!Tyres || !TerrainMap || !Finish || !Box || !Jet || !Showroom || !Walls || !Floor || Cars.Num()!=KitCount || Thumbs.Num()!=RivWay::CarCount) return false;
     for(const auto& Mesh:Cars) if(!Mesh) return false;
     for(const auto& Image:Thumbs) if(!Image) return false;
     for(int Index:{PilotKit,CommuterKit})
@@ -459,6 +490,7 @@ void FFleetView::Destroy()
     Hangar=nullptr;
     Camera=nullptr;
     Walls=nullptr;
+    Floor=nullptr;
 }
 void FFleetView::Studio(APadCar& Player,const FRivGame& Game,double Dt)
 {
@@ -468,16 +500,16 @@ void FFleetView::Studio(APadCar& Player,const FRivGame& Game,double Dt)
     const bool Paint=Game.Page==ERivPage::Personalise;
     const bool Rear=Paint && (Game.Row==3 || Game.bPlate);
     const bool Upgrade=Game.Page==ERivPage::Performance || Game.Page==ERivPage::Equipment;
-    const double Target=Rear ? -2.87 : Upgrade ? -1.74 : Paint ? -1.22 : Home ? -.78 : -1.02;
+    const double Target=Rear ? -2.87 : Upgrade ? -1.74 : Paint ? -1.22 : Home ? -.78 : -.73;
     const double S=1-std::exp(-Dt*4.7);
     const double Size=HalfLength[Game.Model()]/251.;
     const double Roof=RivWay::Fleet[Game.Model()].roof*100;
     Angle+=S*(Target+.085*std::sin(Game.Clock*.18)-Angle);
-    Radius+=S*((Rear ? 517 : Home ? 746 : 943)*(.49+.51*Size)-Radius);
+    Radius+=S*((Rear ? 517 : Home ? 746 : Upgrade ? 1020 : 895)*(.49+.51*Size)-Radius);
     Elevation+=S*((Rear ? 103 : Paint && Game.Row==1 ? 94 : 157)+12*std::cos(Game.Clock*.21)-Elevation);
     Focus+=S*((Home ? .55 : .29)*Roof-Focus);
-    Pan+=S*((Rear ? 17 : Home ? 82 : 84)-Pan);
-    Fov+=S*((Home ? 44. : 42.)-Fov);
+    Pan+=S*((Rear ? 17 : Home ? 82 : Upgrade ? 78 : 102)-Pan);
+    Fov+=S*((Home ? 43.5 : 39.)-Fov);
     FVector Axis(std::cos(Angle),std::sin(Angle),0);
     const FVector Offset(-Axis.Y,Axis.X,0);
     const FVector Aim=StudioOrigin+Offset*Pan+FVector(0,0,Focus);
@@ -488,7 +520,7 @@ void FFleetView::Studio(APadCar& Player,const FRivGame& Game,double Dt)
     Post.bOverride_DepthOfFieldFstop=true;
     Post.DepthOfFieldFstop=1.45f;
     Post.bOverride_AutoExposureBias=true;
-    Post.AutoExposureBias=Paint ? -.32f : -.93f;
+    Post.AutoExposureBias=Paint ? -.32f : Home ? -.91f : -.68f;
     Post.bOverride_DepthOfFieldFocalDistance=true;
     Post.DepthOfFieldFocalDistance=float(Radius-100);
     Camera->GetCameraComponent()->PostProcessBlendWeight=1;
@@ -599,7 +631,9 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
         bStudio=Room;
         bPolice=Police;
         Hangar->SetActorHiddenInGame(!Room);
-        Walls->SetVectorParameterValue(TEXT("Tone"),Police ? FLinearColor(.31f,.56f,.99f) : FLinearColor(1,.625f,.31f));
+        const auto Tone=Police ? FLinearColor(.31f,.56f,.99f) : FLinearColor(1,.625f,.31f);
+        Walls->SetVectorParameterValue(TEXT("Tone"),Tone);
+        Floor->SetVectorParameterValue(TEXT("Tone"),Tone);
     }
     auto* World=Player.GetWorld();
     const bool Emergency=S.suspects || S.RacePolice() || S.Kind()==RivWay::Event::Response || S.pursuit;

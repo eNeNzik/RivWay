@@ -85,8 +85,6 @@ template<class Emit> void RoadEdges(const Segment& s,int side,Emit emit)
 template<class Emit> void BuildPad(Emit emit)
 {
     constexpr unsigned white=0xf7f3dd, steel=0xaabac1, dark=0x394952, wood=0x885536;
-    emit(Part{0,-8100,SeaLevel-5,75000,75000,10,0x147e94});
-    emit(Part{Lake.x,Lake.y,LakeLevel-4,2*LakeRadius,2*LakeRadius/LakeAspect,8,0x2f97af,1});
 
     // A sloping beam follows the same two end elevations as the road mesh.
     bool upper=false;

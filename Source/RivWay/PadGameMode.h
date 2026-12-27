@@ -29,6 +29,15 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     void BuildSurface(class UMaterialInterface* Base);
     void BuildScenery();
+    void BuildSky(UStaticMesh* Dome);
+    void BindWater();
+    void RegisterStudio(class UMaterialInstanceDynamic* Floor);
+    void ReflectScene(float DeltaSeconds,const class APlayerController& Player);
+
+private:
+    TSharedPtr<struct FRivPlanarViews> Planar;
+    double ClimateTime=0;
+public:
 
     UPROPERTY(EditAnywhere,Category="Island|Layout")
     int32 ScenerySeed=392;

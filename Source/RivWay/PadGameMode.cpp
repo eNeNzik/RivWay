@@ -15,6 +15,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/PostProcessComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Canvas.h"
@@ -119,7 +120,7 @@ struct FPadBuilder
 ARivPad::ARivPad()
 {
     PrimaryActorTick.bCanEverTick=true;
-    PrimaryActorTick.TickInterval=.25f;
+    PrimaryActorTick.TickGroup=TG_PostUpdateWork;
     auto* Base=CreateDefaultSubobject<USceneComponent>(TEXT("Pad"));
     SetRootComponent(Base);
     Base->SetMobility(EComponentMobility::Static);
@@ -128,27 +129,82 @@ ARivPad::ARivPad()
     auto* Sun=CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("Sun"));
     Sun->SetupAttachment(Base);
     Sun->SetMobility(EComponentMobility::Movable);
-    Sun->SetRelativeRotation(FRotator(-42,-38,0));
-    Sun->SetIntensity(5.f);
+    Sun->SetRelativeRotation(FRotator(-33.5,-46.5,0));
+    Sun->SetIntensity(5.34f);
+    Sun->SetLightColor(FLinearColor(1.f,.865f,.715f));
+    Sun->SetLightSourceAngle(1.67f);
+    Sun->SetLightSourceSoftAngle(.42f);
+    Sun->SetDynamicShadowCascades(4);
+    Sun->SetCascadeDistributionExponent(2.7f);
+    Sun->SetShadowBias(.43f);
+    Sun->SetShadowSlopeBias(.49f);
+    Sun->SetCascadeTransitionFraction(.21f);
+    Sun->SetShadowDistanceFadeoutFraction(.21f);
+    Sun->SetVolumetricScatteringIntensity(1.27f);
+    Sun->ContactShadowLengthInWS=true;
+    Sun->ContactShadowLength=22.f;
+    Sun->ContactShadowCastingIntensity=.65f;
     Sun->SetAtmosphereSunLight(true);
     auto* Fill=CreateDefaultSubobject<USkyLightComponent>(TEXT("Sky"));
     Fill->SetupAttachment(Base);
     Fill->SetMobility(EComponentMobility::Movable);
-    Fill->SetIntensity(1.15f);
+    Fill->SetIntensity(.78f);
+    Fill->SetLowerHemisphereColor(FLinearColor(.036f,.032f,.026f));
     auto* Haze=CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("Haze"));
     Haze->SetupAttachment(Base);
-    Haze->SetFogDensity(.019f);
-    Haze->SetFogHeightFalloff(.001f);
-    Haze->SetStartDistance(8000);
-    Haze->SetFogMaxOpacity(.985f);
-    Haze->SetFogInscatteringColor(FLinearColor(.50f,.66f,.76f));
+    Haze->SetFogDensity(.012f);
+    Haze->SetFogHeightFalloff(.003f);
+    Haze->SetSecondFogDensity(.014f);
+    Haze->SetSecondFogHeightFalloff(.129f);
+    Haze->SetSecondFogHeightOffset(-1400.f);
+    Haze->SetStartDistance(5400);
+    Haze->SetFogMaxOpacity(.798f);
+    Haze->SetFogInscatteringColor(FLinearColor(.328f,.48f,.593f));
+    Haze->SetDirectionalInscatteringStartDistance(6800.f);
+    Haze->SetDirectionalInscatteringExponent(8.5f);
+    Haze->SetDirectionalInscatteringColor(FLinearColor(.43f,.31f,.187f));
+    Haze->SetVolumetricFog(true);
+    Haze->SetVolumetricFogStartDistance(0.f);
+    Haze->SetVolumetricFogNearFadeInDistance(2130.f);
+    Haze->SetVolumetricFogDistance(19100.f);
+    Haze->SetVolumetricFogScatteringDistribution(.47f);
+    Haze->SetVolumetricFogExtinctionScale(.69f);
+    Haze->SetVolumetricFogAlbedo(FColor(216,228,239));
+
+    auto* Film=CreateDefaultSubobject<UPostProcessComponent>(TEXT("Daylight"));
+    Film->SetupAttachment(Base);
+    Film->bUnbound=true;
+    auto& Image=Film->Settings;
+    Image.bOverride_AmbientOcclusionIntensity=true;
+    Image.AmbientOcclusionIntensity=.89f;
+    Image.bOverride_AmbientOcclusionRadiusInWS=true;
+    Image.AmbientOcclusionRadiusInWS=1;
+    Image.bOverride_AmbientOcclusionRadius=true;
+    Image.AmbientOcclusionRadius=68.f;
+    Image.bOverride_AmbientOcclusionBias=true;
+    Image.AmbientOcclusionBias=1.81f;
+    Image.bOverride_AmbientOcclusionPower=true;
+    Image.AmbientOcclusionPower=1.44f;
+    Image.bOverride_AmbientOcclusionQuality=true;
+    Image.AmbientOcclusionQuality=78.f;
+    Image.bOverride_VignetteIntensity=true;
+    Image.VignetteIntensity=.26f;
+    Image.bOverride_BloomIntensity=true;
+    Image.BloomIntensity=.24f;
+    Image.bOverride_BloomThreshold=true;
+    Image.BloomThreshold=1.04f;
 }
 void ARivPad::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     const auto* Controller=GetWorld()->GetFirstPlayerController();
     if(!Controller || !Controller->GetViewTarget()) return;
-    const FVector Eye=Controller->GetViewTarget()->GetActorLocation();
+    ReflectScene(DeltaSeconds,*Controller);
+    ClimateTime-=DeltaSeconds;
+    if(ClimateTime>0.) return;
+    ClimateTime=.23;
+    const FVector Eye=Controller->PlayerCameraManager ?
+        Controller->PlayerCameraManager->GetCameraLocation() : Controller->GetViewTarget()->GetActorLocation();
     const auto [X,Y]=RivWay::Plan({Eye.X*.01,Eye.Y*.01});
     const double Lowlands=RivWay::Smooth((X-930)/180);
     const double Water=RivWay::Smooth(1-RivWay::LakeDistance({Eye.X*.01,Eye.Y*.01})/2080);
@@ -156,17 +212,18 @@ void ARivPad::Tick(float DeltaSeconds)
     auto* Fog=FindComponentByClass<UExponentialHeightFogComponent>();
     const double Height=Eye.Z*.01-RivWay::Elevation({Eye.X*.01,Eye.Y*.01});
     const double Aerial=RivWay::Smooth((Height-75)/215);
-    Fog->SetFogDensity(float((.021-.012*Open)*(1-.63*Aerial)));
+    Fog->SetFogDensity(float((.013-.006*Open)*(1-.59*Aerial)));
     // Keep the upper spans' silhouettes on the ground as F4 pulls back.
     const bool OverJunction=Height>68 &&
         (RivWay::Point{Eye.X*.01,Eye.Y*.01}-RivWay::CityHub).length()<1550;
     auto* Sun=FindComponentByClass<UDirectionalLightComponent>();
-    Sun->SetDynamicShadowDistanceMovableLight(OverJunction ? 145000.f : 20000.f);
+    Sun->SetDynamicShadowDistanceMovableLight(OverJunction ? 145000.f : 26900.f);
 }
 void ARivPad::OnConstruction(const FTransform& Xform)
 {
     Super::OnConstruction(Xform);
     FPadBuilder B;
+    BuildSky(B.Meshes[3]);
     BuildSurface(B.Base);
     const bool Physics=FParse::Param(FCommandLine::Get(),TEXT("RivWayChaos"));
     TMap<uint32,UInstancedStaticMeshComponent*> Groups;
@@ -225,6 +282,7 @@ void ARivPad::BeginPlay()
         for(auto* Component:OldPad) Component->DestroyComponent();
         OnConstruction(GetActorTransform());
     }
+    BindWater();
     FindComponentByClass<USkyLightComponent>()->RecaptureSky();
     UE_LOG(LogTemp,Display,TEXT("RivWay pad | partition=%d"),int(GetWorld()->GetWorldPartition()!=nullptr));
 }

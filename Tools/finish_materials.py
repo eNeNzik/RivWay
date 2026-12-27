@@ -33,10 +33,10 @@ def vec(key,colour,y):
 def scalar(key,value,y):
     return node('ScalarParameter',y=y,parameter_name=key,default_value=float(value))
 
-def custom(name,code,y,**values):
+def custom(name,code,y,dim=3,column=-400,**values):
     inputs=[set_props(u.CustomInput(),input_name=k) for k in values]
-    result=node('Custom',-400,y,inputs=inputs,description=name,code=code,
-                output_type=u.CustomMaterialOutputType.CMOT_FLOAT3)
+    result=node('Custom',column,y,inputs=inputs,description=name,code=code,
+                output_type=getattr(u.CustomMaterialOutputType,'CMOT_FLOAT'+str(dim)))
     for k,v in values.items():
         assert lib.connect_material_expressions(v,'',result,k), (name,k)
     return result
@@ -153,10 +153,11 @@ glass*=.3+.7*smoothstep(.02,.13,abs(frac(hit.z*1.84)-.5));
 float boxes=(1-smoothstep(.52,.85,abs(abs(hit.y)-3.5)))*smoothstep(8.65,8.98,hit.z);
 boxes*=smoothstep(.018,.07,abs(frac(hit.x*.3)-.5));
 float3 warmth=Params.z>1.5?float3(.38,.69,1):float3(1,.63,.36);
-float3 reflections=glass*warmth*.53+boxes*float3(.9,.94,1)*.62;
+float sun=pow(saturate(dot(r,normalize(float3(-.93,-.208,.349)))),11.);
+float3 reflections=glass*warmth*(.287+1.23*sun)+boxes*float3(.9,.94,1)*.68;
 reflections+=.042*float3(.65,.8,1)*saturate(r.z+.2);
 reflections+=.12*warmth*pow(saturate(dot(r,normalize(float3(-.6,-.55,.3)))),8.0);
-float diffuse=.20+.27*saturate(Norm.z)+.35*saturate(dot(Norm,normalize(float3(.35,-.6,1))));
+float diffuse=.078+.123*saturate(Norm.z)+.176*saturate(dot(Norm,normalize(float3(.35,-.6,1))));
 float occlusion=.36+.64*smoothstep(.02,.75,p.z);
 return light+occlusion*(diffuse*ColorIn+(reflections*(.42+1.55*rim)+rim*float3(.16,.19,.23))*shine);
 """,-90,ColorIn=base,Params=finish,Eye=view,Norm=normal,Pos=loc)
@@ -168,6 +169,29 @@ normal=node('PixelNormalWS',y=135)
 view=node('CameraVectorWS',y=270)
 loc=node('WorldPosition',y=410)
 theme=vec('Tone',(1,.65,.36,1),545)
+def tile_sample(key,plane,frequency,y):
+    coords=custom('Studio slab UV',f'return {plane}*{frequency};',y,dim=2,column=-1480,Pos=loc,FaceWS=normal)
+    tex=u.load_asset('/Game/World/Surfaces/T_'+key)
+    sample=node('TextureSample',-1160,y,texture=tex,sampler_type=u.MaterialSamplerType.SAMPLERTYPE_NORMAL
+                if key.endswith('_N') else u.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    assert lib.connect_material_expressions(coords,'',sample,'UVs')
+    return sample
+
+surface='(abs(FaceWS.z)>.5?Pos.xy:float2(abs(FaceWS.y)>.5?Pos.x:Pos.y,Pos.z-150000.))'
+grain=tile_sample('Grain_N',surface,.00351,-1243)
+patch=tile_sample('Loam_ORM',surface,.00091,-971)
+grit=tile_sample('Aggregate_ORM',surface,.00223,-724)
+warp=custom('Lacquer and deposits',"""
+    float2 p=Pos.xy*.01;
+    float ripple=saturate(1.53*(Layer.b-.081));
+    float2 hair=.039*sin(float2(.731,1.07)*p.yx*17.+sin(p*6.)+Layer.b*19.)+Grain.xy;
+    return float3(hair*float2(.017,.06)*(.21+.84*ripple),0.);
+""",-1270,column=-834,Pos=loc,Layer=patch,Grain=grain)
+from pathlib import Path
+import sys,os
+sys.path.insert(0,str(Path(os.environ.get('RIVWAY_ASSETS',Path(__file__).resolve().parents[1]))/'Tools'/'scenery'))
+import mirror
+planar=mirror.projected(mat,loc,warp,-928,771)
 stage=custom('Hangar and polished concrete',"""
 float3 p=Pos*0.01-float3(0,0,1500);
 float2 tile=p.xy;
@@ -175,59 +199,63 @@ float3 n=abs(Norm);
 float a=n.y>.5?p.x:p.y;
 float2 v=float2(a,p.z);
 float2 grid=n.z>.5?tile:v;
-float noise=frac(sin(dot(floor(grid*68),float2(72.54,39.32)))*3934.536);
+float noise=saturate((Grit.b-.29)*2.44);
 float smudge=sin(grid.x*3+sin(grid.y*7)*.34)*sin(grid.y*1.7+grid.x*.6);
 float3 iron=float3(.021,.026,.031);
 float3 cold=float3(.61,.79,1.);
 float3 col=iron*(.6+.1*smudge+.18*noise);
 if(n.z>.5 && p.z<1) {
     float2 seam=abs(frac(tile*float2(.235,.32)+.5)-.5);
-    float joint=1-smoothstep(.0002,.0025,min(seam.x,seam.y));
+    float joint=1.-smoothstep(.00031,.0031,min(seam.x,seam.y));
     float bay=max(abs(p.x)/3.7,abs(p.y)/2.25);
-    float patch=1-smoothstep(.9,1.02,bay);
-    float floorLine=1-smoothstep(.009,.014,abs(bay-1.015));
-    float ring=1-smoothstep(.004,.011,abs(length(tile)-3.07));
-    // Wet, irregular glints stretch away from the windows.
-    float3 r=reflect(-Eye,float3(0,0,1));
-    float2 reach=(sign(r.xy)*float2(14,12)-tile)*sign(r.xy)/max(.001,abs(r.xy));
-    float3 reflected=p+r*min(reach.x,reach.y);
-    float across=reach.x<reach.y?reflected.y:reflected.x;
-    float streak=across+noise*.35+sin(grid.x*27)*.05+smudge*.19;
-    float band=pow(saturate(1-abs(reflected.z-3.1)*.235),1.2);
-    float spec=band*(.18+.32*pow(abs(sin(streak*1.2)),4.0)+.47*pow(abs(sin(streak*.5)),8.0));
-    float pale=pow(saturate(1-abs(abs(tile.x)-3.4)*.72),3.0)*.045;
-    col+=float3(.038,.043,.049)*patch+.025*smudge+.019*noise+pale;
-    col+=Tone*(spec*(.24+noise*.1)+.11*floorLine+.043*ring);
-    col+=cold*(.006+.034*pow(saturate(1-abs(tile.y-1.6)),3.0));
-    col*=1-.65*joint;
+    float work=1.-smoothstep(.63,1.56,bay);
+    float floorLine=1.-smoothstep(.006,.012,abs(bay-1.015));
+    float ring=1.-smoothstep(.008,.015,abs(length(tile)-3.07));
+    float dry=smoothstep(.23,.641,Layer.b+.091*smudge+.113*noise);
+    float worn=smoothstep(.11,.705,noise*1.49-Layer.b+.217);
+    float path=1.-smoothstep(.154,.24,abs(abs(tile.y)-.837-.206*sin(.37*p.x)));
+    col=lerp(float3(.017,.018,.021),float3(.073,.078,.08),work*.83)
+        *(.37+.52*noise+.287*dry+.37*Grit.r);
+    col+=Tone*(.133*floorLine+.042*ring)*worn;
+    col*=1.-.31*path*worn;
+    col*=.47+.53*Layer.r;
+    float3 highlight=lerp(Tone*(.019+.11*noise),min(5.,Image.rgb),Image.a);
+    float grazing=pow(1.-saturate(Eye.z),3.);
+    float reflective=saturate((.064+.621*grazing)*(.98-.682*dry)*(.44+.865*noise));
+    col=col*(1.-.49*reflective)+highlight*reflective;
+    col+=Tone*pow(saturate(1.-abs(tile.y+.104*tile.x)*.283),4.)*.021*worn;
+    col*=1.-.71*joint;
     // Occlusion at the tyres and undertray.
     float shade=max(abs(tile.x)/2.35,abs(tile.y)/.94);
     float tyre=length((abs(tile)-float2(1.34,.83))*float2(1.7,2.35));
-    col*=.035+.965*smoothstep(.69,1.27,shade)*smoothstep(.14,.86,tyre);
+    col*=.029+.971*smoothstep(.66,1.32,shade)*smoothstep(.094,.95,tyre);
 } else if(n.z>.5) {
     float truss=smoothstep(.03,.04,abs(frac(p.x*.32)-.5));
     col*=truss;
     col+=cold*2.6*(1-smoothstep(.30,.35,abs(abs(p.y)-3.5)))*smoothstep(.032,.04,abs(frac(p.x*.31)-.5));
 } else {
     float h=p.z;
-    float gap=abs(frac(a*.235)-.5);
-    float minor=abs(frac(a*.94)-.5);
-    float pane=abs(frac((h-2.05)*1.84)-.5);
-    float section=smoothstep(.028,.04,gap);
-    float glass=smoothstep(2,2.06,h)*(1-smoothstep(4.45,4.50,h));
-    float frames=smoothstep(.019,.035,minor)*smoothstep(.032,.065,pane);
-    float distant=.65+.25*sin(a*.50)+.19*sin(floor(a*.94)*8.42+floor(h*1.84));
-    float rim=pow(saturate(1-abs(h-2.82)*.35),3.0);
-    col+=glass*Tone*section*(.03+frames*1.63)*distant;
-    col+=Tone*(.036*rim+.016*glass);
-    col+=cold*.033*section*(1-smoothstep(.02,.07,abs(h-1.77)));
-    col+=Tone*.08*(1-smoothstep(.01,.045,abs(h-.64)));
-    col*=.49+.51*section;
-    col+=cold*.62*(1-smoothstep(.018,.043,abs(h-1.33)))*smoothstep(.28,.34,gap);
-    col+=Tone*.035*pow(saturate(1-abs(h-1.3)*.82),2.0);
+    float gap=abs(frac(a/4.2)-.5);
+    float minor=abs(frac(a/1.05)-.5);
+    float pane=abs(frac((h-2.142)*1.55)-.5);
+    float section=smoothstep(.03,.047,gap);
+    float glass=smoothstep(2.059,2.19,h)*(1.-smoothstep(4.431,4.59,h));
+    float frames=smoothstep(.018,.042,minor)*smoothstep(.014,.049,pane);
+    float patch=sin(floor((a+.521)/1.05)*12.48+floor(h*1.55)*8.07)*.311+.73;
+    float frost=clamp(.27+Layer.b*.82+Grit.r*.139-.235*noise,.072,1.);
+    float leaks=pow(saturate(1.-minor*.491-abs(Grain.x)),6.);
+    float side=lerp(.33,1.,smoothstep(-.1,.45,-p.x*.15));
+    float sun=pow(saturate(1.-abs(a+2.904)*.091),4.);
+    float bank=side*(.397+.292*smudge+sun*8.75+patch*1.51);
+    float edge=pow(saturate(1.-abs(h-2.48)*.33),3.);
+    col+=glass*Tone*section*(.09+frames*bank)*patch*frost*(1.26-.53*leaks);
+    col+=Tone*(.047*sun+.011*edge);
+    col+=cold*.033*section*(1.-smoothstep(.02,.07,abs(h-1.77)));
+    col+=Tone*.08*(1.-smoothstep(.01,.045,abs(h-.64)));
+    col*=.53+.47*section;
 }
 return max(.001,col);
-""",0,Pos=loc,Eye=view,Norm=normal,Tone=theme)
+""",0,Pos=loc,Eye=view,Norm=normal,Tone=theme,Grain=grain,Layer=patch,Grit=grit,Image=planar)
 output(stage,prop.MP_EMISSIVE_COLOR)
 save()
 u.log('RIVWAY_MATERIAL_PASS')

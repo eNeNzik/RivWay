@@ -34,6 +34,7 @@ private:
     TStrongObjectPtr<UMaterialInterface> Finish;
     TStrongObjectPtr<UStaticMesh> Box;
     TStrongObjectPtr<UStaticMesh> Jet;
+    TStrongObjectPtr<UStaticMesh> Showroom;
     TArray<TSharedPtr<FRivMesh>> Models;
     ACameraActor* Camera=nullptr;
     AActor* Hangar=nullptr;
@@ -42,6 +43,7 @@ private:
     TSharedPtr<class FTyreEffects> Tyres;
     TArray<class UStaticMeshComponent*> Debris;
     UMaterialInstanceDynamic* Walls=nullptr;
+    UMaterialInstanceDynamic* Floor=nullptr;
     bool bStudio=false, bPolice=false;
     double Angle=-.82, Radius=720, Elevation=147, Focus=67, Pan=54, Fov=44;
 };

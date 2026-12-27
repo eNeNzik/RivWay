@@ -123,7 +123,33 @@ def water():
     waves=ripple+.37*f.noise(16,39)+.24*curl+.2*f.noise(41)
     f.write('Swell',waves,.16+.035*waves+.015*ripple,.89*spray**2+.08*dist,.99)
 
+def clouds():
+    # Wind-sheared, periodic density field. Pre-integrate sunlight through
+    # successive ridges of the cumulus layer, leaving cirrus independent.
+    f=Field(2048,8113)
+    def swell(n):
+        a=f.noise(n)
+        return .82*a+.18*(1.-np.abs(a))
+    body=(.47*swell(5)+.34*swell(8)+.26*swell(15)+.19*swell(31)
+          +.111*swell(62)+.066*swell(134)+.042*swell(273)
+          +.027*swell(497)+.014*swell(869))
+    body=np.maximum(0.,body-.04)
+    cover=1.-np.exp(-body*2.85)
+    shade=np.zeros_like(cover)
+    for n in (1,3,6,11,18,29,46,66,94,130,173,219):
+        d=np.roll(body,(-n,n),(0,1))
+        shade+=np.clip((d-body)*.58+.23*cover-n*.003,0,1)
+    scatter=np.exp(-shade*.78)
+    lit=(.758*scatter+.242*np.exp(-body*.72))
+    cirrus=(.44*f.noise(12,28)+.29*f.noise(17,93)+.19*f.noise(19,187)
+            +.135*f.noise(51,322)+.08*f.noise(96,528)+.045*f.noise(262,762))
+    wisps=np.clip((cirrus+.18)*.68,0,1)
+    channels=np.stack((cover,lit,wisps),-1)
+    Image.fromarray(np.rint(np.clip(channels,0,1)*255).astype('uint8')).save(
+        OUT/'T_Sky_ORM.png',compress_level=3)
+    print('Cloud cover',round(float(cover.mean()),3))
+
 if __name__=='__main__':
-    for recipe in (grit,road,soil,strata,water):
+    for recipe in (grit,road,soil,strata,water,clouds):
         if len(sys.argv)==1 or recipe.__name__ in sys.argv:
             recipe()

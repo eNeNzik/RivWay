@@ -69,6 +69,57 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         Run.profile.cars[Choice].paint=Fleet[Choice].paint;
     }
+    else if(Gallery==TEXT("Garage"))
+    {
+        struct Bay { const TCHAR* Name; int Model; FVector Eye,Target; double Fov; bool Cop=false; };
+        const Bay Shots[]={
+            {TEXT("Studio"),0,{611,-429,142},{0,0,68},43},
+            {TEXT("Sunset"),9,{598,-479,124},{0,0,61},43},
+            {TEXT("Carrera"),7,{629,-409,137},{0,0,63},46},
+            {TEXT("Detail"),3,{-424,-398,115},{0,0,62},51},
+            {TEXT("Trooper"),1,{521,-511,162},{0,0,57},45,true},
+            {TEXT("WetFloor"),4,{25,-495,41},{-28,0,42},64},
+            {TEXT("Gantry"),5,{834,-815,304},{-34,191,172},86},
+            {TEXT("Tools"),6,{-594,-468,141},{-987,103,172},78}
+        };
+        if(Step>=int(std::size(Shots))) { End(); return; }
+        const auto& D=Shots[Step];
+        Page=ERivPage::Cars;
+        Choice=D.Model;
+        Run.profile.police=D.Cop;
+        Run.profile.cars[Choice].paint=Fleet[Choice].paint;
+        Label=D.Name;
+        ShotEye=FVector(0,0,150000)+D.Eye;
+        ShotTarget=FVector(0,0,150000)+D.Target;
+        ShotFov=D.Fov;
+    }
+    else if(Gallery==TEXT("Weather"))
+    {
+        if(!Frame) { Launch(Car,0); Run.bots={}; }
+        auto SurfaceView=[&](Point Start,double Level,FVector Eye,FVector Aim,double Lens) {
+            const FVector Base(Start.x,Start.y,Level);
+            ShotEye=(Base+Eye)*100;
+            ShotTarget=(Base+Aim)*100;
+            ShotFov=Lens;
+        };
+        const auto Coast=Nearest(MapPosition(751,788),-1,true);
+        const Point Water=Coast.centre+Coast.dir.normal()*78;
+        const Point Span=MapPosition(421,191);
+        const auto RiverBank=MapPosition(414,731);
+        switch(Step)
+        {
+        case 0: Label=TEXT("Causeway"); SurfaceView(Span,LakeLevel,{-114,-83,4.3},{35,3,14},68); break;
+        case 1: Label=TEXT("Lagoon"); SurfaceView(Lake,LakeLevel,{0,-LakeRadius/LakeAspect+14,3.8},{130,200,38},66); break;
+        case 2: Label=TEXT("Sound"); SurfaceView(Water,SeaLevel,{74,168,17},{-133,-143,46},62); break;
+        case 3: Label=TEXT("Tide"); SurfaceView(Water,SeaLevel,{0,0,3.25},{-358,540,36},70); break;
+        case 4: Label=TEXT("Upstream"); SurfaceView(RiverBank,Elevation(RiverBank)-14,{29,74,6},{-18,-39,12},76); break;
+        case 5: Label=TEXT("Shoals"); SurfaceView(Lake,LakeLevel,{-LakeRadius+26,0,3.75},{-LakeRadius-3,7,0},72); break;
+        case 6: Label=TEXT("Overlook"); SurfaceView(Span,LakeLevel,{190,57,70},{-285,-565,74},73); break;
+        case 7: Label=TEXT("AlpineAir"); View(PassSummit,{1,0},false,{-6,5,22},{-138,164,26},69); break;
+        case 8: Label=TEXT("Grove"); View({0,0},{1,0},true,{28,2,2.1},{-50,6,4.53},68); break;
+        default: End(); return;
+        }
+    }
     else if(Gallery==TEXT("MotorPool"))
     {
         struct RoadModel { const TCHAR* Name; int Id,Paint; double X,Y,H; bool Police=false; };

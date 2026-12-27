@@ -271,7 +271,58 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
 
     // Independent tiles let Unreal cull the distant terrain. Edges share
     // grid coordinates and the diagonal used for placing scenery in Ground().
+    // Bake signed depth at each corner of the same triangles used for
+    // the bed. No camera-space depth estimate, including at steep shores.
+    auto* SurfaceMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Water.M_Water"));
+    UMaterialInstanceDynamic* Bodies[3]{};
     constexpr int N=64;
+    FIslandSection Water[3];
+    auto Wet=[&](int Body,FVector A,FVector B,FVector C,double ZA,double ZB,double ZC)
+    {
+        if(FMath::Max3(ZA-A.Z,ZB-B.Z,ZC-C.Z)<=0.) return;
+        auto& Mesh=Water[Body];
+        Mesh.Coordinates.Append({{ZA-A.Z,0},{ZB-B.Z,0},{ZC-C.Z,0}});
+        A.Z=ZA; B.Z=ZB; C.Z=ZC;
+        Mesh.Triangle(A,B,C);
+    };
+    auto PublishWater=[&] {
+        for(int Body=0;Body<3;++Body)
+        {
+            auto& Mesh=Water[Body];
+            if(Mesh.Positions.IsEmpty()) continue;
+            auto* Tile=NewObject<UProceduralMeshComponent>(this);
+            Tile->CreationMethod=EComponentCreationMethod::UserConstructionScript;
+            Tile->SetupAttachment(GetRootComponent());
+            Tile->SetMobility(EComponentMobility::Static);
+            Tile->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Tile->SetCanEverAffectNavigation(false);
+            Tile->SetCastShadow(false);
+            Tile->SetHiddenInSceneCapture(true);
+            if(Body<2) Tile->ComponentTags.Add(Body ? FName(TEXT("Lake")) : FName(TEXT("Ocean")));
+            Tile->CreateMeshSection(0,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,{},{},false);
+            if(!Bodies[Body])
+            {
+                Bodies[Body]=UMaterialInstanceDynamic::Create(SurfaceMat ? SurfaceMat : Base,this);
+                Bodies[Body]->SetScalarParameterValue(TEXT("Body"),float(Body));
+            }
+            Tile->SetMaterial(0,Bodies[Body]);
+            Tile->RegisterComponent();
+            Mesh=FIslandSection{};
+        }
+    };
+    // Extend the sea to the horizon without duplicating the coastal grid.
+    auto Shelf=[&](double X0,double Y0,double X1,double Y1)
+    {
+        auto& Wave=Water[0];
+        Wave.Strip({X0,Y0,SeaLevel},{X0,Y1,SeaLevel},{X1,Y1,SeaLevel},{X1,Y0,SeaLevel});
+        for(int I=0;I<6;++I) Wave.Coordinates.Emplace(20.,0.);
+    };
+    constexpr double Extent=N*Grid;
+    Shelf(-52000.,-52000.,52000.,-5*Extent);
+    Shelf(-52000.,2*Extent,52000.,52000.);
+    Shelf(-52000.,-5*Extent,-5*Extent,2*Extent);
+    Shelf(5*Extent,-5*Extent,52000.,2*Extent);
+    PublishWater();
     TArray<FVector> Points;
     TArray<FVector> SmoothNormals;
     TArray<FColor> SoilColors;
@@ -303,6 +354,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         auto Face=[&](int U,int V,int W)
         {
             const FVector A=Points[U],B=Points[V],C=Points[W];
+            Wet(0,A,B,C,SeaLevel,SeaLevel,SeaLevel);
             if(FMath::Max3(A.Z,B.Z,C.Z)<SeaLevel) return;
             const FVector Centre=(A+B+C)/3;
             auto& Soil=Sections.FindOrAdd(GroundKey);
@@ -312,10 +364,12 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Soil.Normals[Start+1]=SmoothNormals[V];
             Soil.Normals[Start+2]=SmoothNormals[W];
             Soil.Tints.Append({SoilColors[U],SoilColors[V],SoilColors[W]});
+            if(LakeDistance({Centre.X,Centre.Y})<LakeRadius+76.)
+                Wet(1,A,B,C,LakeLevel,LakeLevel,LakeLevel);
             if(RiverDistance({Centre.X,Centre.Y})<138)
             {
-                auto Water=[](FVector V) { return RoadVertex({V.X,V.Y},-14); };
-                Sections.FindOrAdd(0x1c91a4).Triangle(Water(A),Water(B),Water(C));
+                auto Flow=[](FVector V) { return Surface({V.X,V.Y},false)-14.; };
+                Wet(2,A,B,C,Flow(A),Flow(B),Flow(C));
             }
         };
         for(int J=0;J<N;J++)
@@ -325,6 +379,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Face(K,K+Pitch,K+Pitch+1);
             Face(K,K+Pitch+1,K+1);
         }
+        PublishWater();
         Flush();
     }
 }

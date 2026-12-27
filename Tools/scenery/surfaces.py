@@ -276,6 +276,34 @@ def crag():
     output('AMBIENT_OCCLUSION',custom('Creases','return A.r*B.r*C.r;',-176,1,A=mineral,B=fissure,C=fault))
     finish()
 
+def studio():
+    # Directional wet edge highlights keep the equipment behind the car
+    # legible at the same exposure as the backlit glazing.
+    material('Studio',False,True)
+    configure(mat,shading_model=u.MaterialShadingModel.MSM_UNLIT)
+    st=uv(0,-414)
+    maps=sample('Grain_ORM',st,-390)
+    eye=node('CameraVectorWS',-1527,11)
+    pos=node('WorldPosition',-1527,592)
+    normal=node('PixelNormalWS',-1527,175)
+    output('EMISSIVE_COLOR',custom('Bay lights, ageing, rolled edges',"""
+        float3 c=pow(saturate(Pigment),2.2);
+        float3 loc=P*.01-float3(0,0,1500);
+        float3 r=reflect(-V,Nrm);
+        float rim=pow(1.-saturate(abs(dot(Nrm,V))),3.);
+        float window=pow(saturate(dot(r,normalize(float3(-.69,.31,.21)))),11.);
+        float sheen=pow(1.-Props.x,1.7)*(rim*.28+window*.63);
+        float pool=.59+.41*cos(loc.x*1.51+.48*loc.y);
+        float l=.082+.105*saturate(dot(Nrm,normalize(float3(-.17,-.19,1.))));
+        float groundAO=.213+.787*smoothstep(.025,.721,loc.z);
+        float3 tint=lerp(float3(.61,.807,1.),float3(1.,.732,.51),pool);
+        float haze=pow(saturate(1.-length(loc.xy-float2(-11.,1.))*.119),2.8);
+        return c*Aux.x+float3(.051,.039,.027)*haze + tint*groundAO*
+            ((c*l+sheen*lerp(.244,c,Props.y))*(.22+.61*pool)*(.51+Grain.b));
+    """,-117,Pigment=node('VertexColor',-1530,-705),Props=uv(1,-596),Aux=uv(2,389),
+            V=eye,P=pos,Nrm=normal,Grain=maps))
+    finish()
+
 def coach():
     # Each metal, rubber and upholstery colour has its own baked finish.
     # Separate material slots are reserved for parts which change at runtime.
@@ -357,12 +385,13 @@ def glazing():
     eye=node('CameraVectorWS',-1431,-123)
     pos=node('WorldPosition',-1463,32)
     layer=uv(2,275)
+    flecks=sample('Grain_ORM',uv(0,412),455)
     angle=custom('Dielectric reflectivity',"""
         float c=saturate(abs(dot(Nrm,V)));
         return .039+.961*pow(1.-c,5.);
     """,-345,1,x=-912,Nrm=normal,V=eye)
     output('OPACITY',custom('Tint and anti-glare coating',"""
-        return min(.899,.014+.179*Kind.y+Fres*(.327+.41*Kind.y));
+        return min(.92,.011+.319*Kind.y+Fres*(.28+.59*Kind.y));
     """,84,1,Fres=angle,Kind=layer))
     output('EMISSIVE_COLOR',custom('Reflection on bent automotive glass',"""
         float3 r=reflect(-V,Nrm);
@@ -377,16 +406,148 @@ def glazing():
             windows*=.59+.41*smoothstep(.035,.124,abs(frac(q.z*1.84)-.5));
             float panel=(1.-smoothstep(.52,.76,abs(abs(q.y)-3.5)))*smoothstep(8.88,8.98,q.z);
             panel*=smoothstep(.018,.07,abs(frac(q.x*.3)-.5));
-            refl=windows*float3(.971,.681,.452)+panel*float3(.823,.921,1.)+.026;
+            float3 key=normalize(float3(-.951,-.143,.679));
+            float hot=smoothstep(.86,.997,dot(key,r));
+            float dirt=saturate(.43+2.28*(Speck.b-.492));
+            float sheet=smoothstep(.127,.249,r.z)*(1.-smoothstep(.58,.84,r.z));
+            float sun=pow(saturate(.881*(-r.x)+.341*r.y+.26*r.z),6.);
+            refl=(windows*(.429+.61*sun)+hot*1.86+sun*sheet*1.644)
+                    *float3(1.,.719,.442)*(.667+.713*dirt)+.043;
+            refl+=panel*float3(.823,.921,1.)+.294*sheet*float3(.42,.531,.648);
         } else {
             float mask=sin(r.x*56.+r.y*121.)*.036+sin(r.x*28.-r.y*68.)*.059;
             float band=smoothstep(.009,.068,r.z+mask)*(1.-smoothstep(.13,.31,r.z+mask));
             refl*=1.-.52*band;
         }
-        return float3(.013,.031,.041)*Kind.y+refl*(.208+.873*Fres);
-    """,-183,Fres=angle,Pos=pos,Nrm=normal,V=eye,Kind=layer))
+        return float3(.011,.024,.037)*Kind.y+refl*(.28+.861*Fres)*(.492+.633*Kind.y);
+    """,-183,Fres=angle,Pos=pos,Nrm=normal,V=eye,Kind=layer,Speck=flecks))
     finish()
 
+def cloudscape():
+    material('Cloudscape',False,True)
+    configure(mat,is_sky=True,shading_model=u.MaterialShadingModel.MSM_UNLIT)
+    clock=node('Time',-2180,60)
+    eye=node('CameraPositionWS',-2180,-220)
+    view=node('CameraVectorWS',-2180,-80)
+    light=colour('Solar',(-.573,.607,.55,1.),378)
+    sky=node('SkyAtmosphereViewLuminance',-1300,182)
+    layer=custom('Cloud deck at 2900 metres',"""
+        float3 ray=-V;
+        float altitude=max(0.,2900.-Origin.z*.01);
+        float reach=altitude*rsqrt(.009+pow(max(0.,ray.z),2.));
+        return (Origin.xy*.01+ray.xy*reach+Seconds*float2(8.4,2.3))*.000071+float2(.73,.55);
+    """,-315,2,x=-1770,V=view,Origin=eye,Seconds=clock)
+    fine=custom('Higher, wind-sheared wisps',"""
+        return float2(1.38*UV.x+.67*UV.y,-.41*UV.x+1.46*UV.y+.028*sin(UV.x*18.))
+              +float2(.00021,-.00054)*Seconds;
+    """,-98,2,x=-1470,UV=layer,Seconds=clock)
+    deck=sample('Sky_ORM',layer,-565)
+    wisps=sample('Sky_ORM',fine,-265)
+    output('EMISSIVE_COLOR',custom('Slant light and optical thickness',"""
+        float3 ray=-V;
+        float height=saturate(ray.z);
+        float facing=saturate(dot(ray,Sun));
+        float horizon=pow(1.-height,4.1);
+        float3 zenith=float3(.065,.248,.55);
+        float3 sea=float3(.736,.843,.921);
+        float3 dome=lerp(zenith,sea,horizon)+min(.79,SkyTint)*float3(.21,.385,.57);
+        float dazzle=pow(facing,41.);
+        dome+=float3(1.,.733,.437)*(.219*pow(facing,4.)+.71*dazzle);
+        float veil=Thin.b*(.05+.252*Thin.g)*smoothstep(.056,.34,height);
+        dome=lerp(dome,float3(1.32,1.42,1.53),veil);
+        float mask=saturate(Bank.r*.962+.124*Thin.r-.028)*smoothstep(.007,.162,height);
+        float3 shade=lerp(float3(.355,.466,.617),float3(2.32,2.26,2.11),pow(Bank.g,1.54));
+        float edge=1.-smoothstep(.12,.81,Bank.r);
+        shade+=float3(1.,.791,.642)*dazzle*(.62+1.64*edge);
+        float3 sky=lerp(dome,shade,mask);
+        float disk=1.-smoothstep(.0038,.0079,length(ray-Sun));
+        sky+=float3(1.,.84,.63)*(1.-.943*mask)*(disk*31.+pow(facing,521.)*2.65);
+        return sky;
+    """,-182,V=view,Sun=light,SkyTint=sky,Bank=deck,Thin=wisps))
+    finish()
+
+def waterways():
+    import sys
+    sys.path.insert(0,str(ROOT/'Tools'/'scenery'))
+    import mirror
+    material('Water',False,False)
+    configure(mat,tangent_space_normal=False)
+    depth=uv(0,-935)
+    world=node('WorldPosition',-2610,-750)
+    eye=node('CameraVectorWS',-2610,385)
+    clock=node('Time',-2610,-465)
+    # 0 = ocean, 1 = alpine lake, 2 = river, following the local grade.
+    mode=scalar('Body',0,-1284)
+    uv0=custom('Long wind waves',"""
+        float2 d=Kind>1.5 ? float2(.022,.070) : float2(.021,-.011);
+        return P.xy*(Kind<.5 ? .000377 : .000627)+d*Seconds;
+    """,-473,2,x=-2010,P=world,Kind=mode,Seconds=clock)
+    uv1=custom('Ruffled crosswind',"""
+        float2 q=World.xy*.001117;
+        return float2(.79*q.x-.613*q.y,.613*q.x+.79*q.y)+Seconds*float2(-.022,.035);
+    """,-215,2,x=-2010,World=world,Seconds=clock)
+    long=sample('Swell_N',uv0,-449,x=-1570)
+    short=sample('Swell_N',uv1,-180,x=-1570)
+    orm=sample('Swell_ORM',uv0,-730,x=-1570)
+    slope=custom('Directional wave slopes',"""
+        float2 n=A.xy+.625*float2(.79*B.x+.613*B.y,-.613*B.x+.79*B.y);
+        return n*(Kind<.5 ? .99 : Kind<1.5 ? .51 : .83);
+    """,-276,2,x=-1030,A=long,B=short,Kind=mode)
+    output('NORMAL',custom('Water surface','return normalize(float3(Wave,1.));',-467,Wave=slope))
+    output('ROUGHNESS',custom('Glint strength','return clamp(MapIn.g*1.28,.123,.29);',
+                               -632,1,MapIn=orm))
+    output('SPECULAR',custom('Index of refraction','return .261;',-778,1,Kind=mode))
+    uv2=custom('Sunlight refracted onto the bed',"""
+        float h=clamp(Bed.x,0.,15.);
+        float2 shallow=World.xy*.01-V.xy*h/max(.68,.5+.45*V.z);
+        return shallow*.177+float2(.024,-.047)*Seconds+Wave*.145;
+    """,80,2,x=-1520,World=world,Bed=depth,V=eye,Wave=slope,Seconds=clock)
+    uv3=custom('Intersecting wave train',"""
+        return (q.yx*float2(-1.22,1.14)+float2(.073,-.061)*Seconds);
+    """,251,2,x=-1270,q=uv2,Seconds=clock)
+    c1=sample('Swell_ORM',uv2,96)
+    c2=sample('Swell_ORM',uv3,325)
+    bed=custom('Shallows, scattered light and foam',"""
+        float h=max(0.,Below.x);
+        float lake=smoothstep(.1,.95,Kind);
+        float river=smoothstep(1.05,1.93,Kind);
+        float3 deep=lerp(float3(.008,.064,.125),float3(.011,.111,.141),lake);
+        float3 bank=lerp(float3(.073,.359,.334),float3(.095,.33,.251),river);
+        float shoal=exp(-h*.173);
+        float3 water=lerp(deep,bank,shoal);
+        float narrow=1.-smoothstep(.13,1.54,h+.29*Wave.y);
+        float surf=saturate(narrow*(.224+.72*B.b+.87*A.b)+
+                         river*smoothstep(.183,.314,abs(Wave.y)));
+        return lerp(water,float3(.74,.86,.83),surf);
+    """,-941,Below=depth,A=c1,B=c2,Wave=slope,Kind=mode)
+    output('BASE_COLOR',bed)
+    distort=custom('Displace the reflected ray',"""
+        return float2(Wave.x*.032,Wave.y*.081)*(1.-.716*saturate(V.z));
+    """,658,2,x=-1760,Wave=slope,V=eye)
+    reflection=mirror.projected(mat,world,distort,-880,759)
+    output('EMISSIVE_COLOR',custom('Fresnel reflection and moving caustics',"""
+        float3 normalWS=normalize(float3(Wave,1.));
+        float grazing=pow(1.-saturate(dot(normalWS,V)),4.);
+        float reflectance=.074+.687*grazing;
+        float3 offView=lerp(float3(.09,.194,.245),float3(.519,.725,.89),grazing);
+        float3 sheen=lerp(offView,min(3.,ViewMap.rgb),ViewMap.a);
+        float focus=max(A.b*B.b*3.96,(A.b+B.b)*.41);
+        float amount=exp(-.25*max(0.,FloorDepth.x))*(1.-grazing);
+        return sheen*reflectance+float3(.236,.521,.363)*(focus*amount);
+    """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection))
+    finish()
+
+if 'Clouds' in TASK:
+    import_textures([SOURCE/'T_Sky_ORM.png'])
+if 'Sky' in TASK:
+    cloudscape()
+if 'Water' in TASK:
+    waterways()
+
+if 'Studio' in TASK:
+    studio()
+if 'Glass' in TASK:
+    glazing()
 if 'Cars' in TASK:
     coach()
     glazing()
