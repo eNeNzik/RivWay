@@ -53,7 +53,29 @@ constexpr Destination Events[]={
     {Event::Sweep,MapPosition(1353,353),0,4400,14,2,0,16000},
     {Event::Intercept,MapPosition(471,54),Pi,4900,15,3,55,17500,true},
     {Event::Sweep,MapPosition(748,788),0,8200,21,3,0,25000,true},
-    {Event::Response,MapPosition(1156,99),Pi,3950,12,2,98,14000,true}
+    {Event::Response,MapPosition(1156,99),Pi,3950,12,2,98,14000,true},
+    // Indices 0..18 are permanent save keys, so new routes only append.
+    {Event::Race,MapPosition(244,712),.3,2950,10,1,0,8500},
+    {Event::Race,MapPosition(1302,829),-1.5,4850,14,2,0,14000},
+    {Event::Race,MapPosition(1507,446),-2,10800,26,3,0,26000,true},
+    {Event::Pursuit,MapPosition(1101,718),3.1,3200,10,1,0,10500},
+    {Event::Pursuit,MapPosition(617,94),2.35,5300,15,2,0,16500,true},
+    {Event::Pursuit,MapPosition(1263,892),-1.3,9400,24,3,0,27000,true},
+    {Event::Trial,MapPosition(1160,627),3.12,2450,8,1,48,8500},
+    {Event::Trial,MapPosition(902,495),-1.61,3700,11,2,78,14000},
+    {Event::Trial,MapPosition(340,276),1.9,4650,18,3,132,20500},
+    {Event::Escape,MapPosition(184,776),.5,0,0,1,32,9000,true},
+    {Event::Escape,MapPosition(1309,361),3.1,0,0,3,22,18000},
+    {Event::Intercept,MapPosition(592,664),.2,3300,10,1,43,9000},
+    {Event::Intercept,MapPosition(1385,543),-2.0,5100,13,2,46,13500},
+    {Event::Intercept,MapPosition(959,726),-1.9,6800,17,3,50,19500},
+    {Event::Sweep,MapPosition(861,654),-2.7,3800,12,1,0,11000},
+    {Event::Sweep,MapPosition(96,205),2.35,6200,17,2,0,17500,true},
+    {Event::Sweep,MapPosition(1481,632),-2,12800,27,3,0,32000,true},
+    {Event::Response,MapPosition(998,389),.2,2400,7,1,55,8500},
+    {Event::Response,MapPosition(1435,671),3.1,4100,12,2,86,12500},
+    {Event::Response,MapPosition(298,95),-.5,6500,17,3,165,20000,true},
+    {Event::Response,MapPosition(254,484),-.1,5200,20,3,148,21000}
 };
 constexpr int EventCount=sizeof(Events)/sizeof(Destination);
 static_assert(EventCount<=RecordCount);
@@ -77,7 +99,7 @@ struct Motorist
 };
 enum class Notice
 {
-    None, Start, Gate, Camera, Zone, Repaired, NearMiss, Drift, Speed, Police, Reinforced, Lost,
+    None, Start, Gate, Legacy, Zone, Repaired, NearMiss, Drift, Speed, Police, Reinforced, Lost,
     Escaped, EmpWarning, EmpHit, TechHit, Pulse, Turbo, Shield, Jammed, Mine, Spikes, Empty, NoTarget,
     Wrecked, Busted, Arrest, Penalty, Reset, TargetLost, Disabled, Denied, Cooldown
 };
@@ -111,7 +133,7 @@ class RoadSession
     unsigned Random() { seed=seed*1664525u+1013904223u; return seed>>8; }
     double unit() { return double(Random()%10000)/10000.; }
     double refillDelay=0,impact=0,spawnDelay=0,drift=0,fast=0,pursuitClock=0;
-    double cameraDelay=0,zoneTime=0,zoneDistance=0,serviceDelay=0,empDelay=0;
+    double zoneDelay=0,zoneTime=0,zoneDistance=0,serviceDelay=0,empDelay=0;
     int zone=-1;
     bool rail=false;
     Point previous;
@@ -129,6 +151,7 @@ class RoadSession
     void HeatUp();
     void Damage(double amount);
     void Hit(int i,double amount,double seconds);
+    void Track(Objective goal,double number=1);
     void Awards(double dt,const Car& player);
     void Finish(bool busted=false,bool failure=false);
     void Refill();
@@ -157,6 +180,8 @@ public:
     void SetSeed(unsigned initial) { seed=initial; }
     double noticeTime=0,awardTime=0;
     int lastAward=0;
+    double taskTime=0;
+    int listPrize=0;
     double DriftMetres() const { return drift; }
     Notice bonus=Notice::None;
     const Destination& Mission() const { return Events[event]; }

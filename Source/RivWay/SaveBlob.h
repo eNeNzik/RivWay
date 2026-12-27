@@ -64,7 +64,8 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=3;
+    static constexpr uint32_t Version=4;
+    static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
     RoadSession run;
@@ -108,12 +109,12 @@ private:
         for(auto& d:p.careers)
         {
             f(d.points,d.medals,d.wins,d.busts,d.escapes,d.contract,d.bestSpeed,d.bestZone);
-            for(auto& v:d.stars) f(v);
-            for(auto& v:d.bestMs) f(v);
+            for(int i=0;i<24;++i) f(d.stars[i]);
+            for(int i=0;i<24;++i) f(d.bestMs[i]);
         }
         CarData(f,car);
         f(start.edge,start.offset,s.seed,s.refillDelay,s.impact,s.spawnDelay,s.drift,s.fast,s.pursuitClock,
-          s.cameraDelay,s.zoneTime,s.zoneDistance,s.serviceDelay,s.empDelay,s.zone,s.rail,s.previous.x,s.previous.y);
+          s.zoneDelay,s.zoneTime,s.zoneDistance,s.serviceDelay,s.empDelay,s.zone,s.rail,s.previous.x,s.previous.y);
         auto& r=s.result;
         f(s.phase,r.medal,r.place,r.payout,r.lost,r.seconds,r.record,r.busted,
           s.event,s.cleared,s.grid,s.busts,s.clock,s.elapsed,s.countdown,s.penalty,s.progress,
@@ -131,6 +132,16 @@ private:
         }
     }
 
+    template<class A> void Lists(A& f)
+    {
+        for(auto& d:run.profile.careers)
+        {
+            for(int i=24;i<RecordCount;++i) f(d.stars[i],d.bestMs[i]);
+            f(d.lists.active);
+            for(auto& row:d.lists.counts) for(auto& v:row) f(v);
+        }
+        f(run.taskTime,run.listPrize);
+    }
     static bool ValidCar(const Car& c)
     {
         return std::abs(c.x)<25000 && std::abs(c.y)<25000 && std::abs(c.speed)<155 &&
@@ -160,6 +171,8 @@ private:
         for(int i=0;i<2;++i)
         {
             const auto& d=p.careers[i];
+            if(!d.lists.Valid(i!=0) || (d.lists.active>=0 &&
+                Speedlist::Get(i!=0,d.lists.active).event!=d.contract)) return false;
             if(d.contract<0 || d.contract>=EventCount || (d.contract && (!Events[d.contract].Available(i!=0) ||
                Events[d.contract].kind==Event::Cruise))) return false;
             for(int value:{d.points,d.medals,d.wins,d.busts,d.escapes,d.bestSpeed,d.bestZone})
@@ -174,6 +187,7 @@ private:
         if(account!=user || !token || token==parent || number==0 || number>=1000000000000ull ||
            stamp>3155378975999999999ull || (driving && resume)) return false;
         const auto& s=run;
+        if(s.taskTime<0 || s.taskTime>5 || s.listPrize<0 || s.listPrize>25000) return false;
         if(s.crash.remaining<0 || s.crash.remaining>CrashShot::Duration || s.crash.force<0 ||
            s.crash.force>108 || std::abs(s.crash.side)!=1 || s.crash.immunity<0 || s.crash.immunity>2.4) return false;
         if(!ValidProfile(s.profile) || !ValidCar(car) || !ValidLane(start)) return false;
@@ -218,6 +232,44 @@ public:
         Visit(f,start);
         f(car.driftSide,car.brakeWindow,car.coastWindow);
         f(run.crash.remaining,run.crash.force,run.crash.side,run.crash.immunity);
+        Lists(f);
+        uint32_t crc=Archive::Check(f.bytes.data(),f.bytes.size());
+        f(crc);
+        return std::move(f.bytes);
+    }
+    // Steam's shared development AppID has a small per-user quota. Remove
+    // deterministic duplicate values before DEFLATE. Never quantize a timer,
+    // abandon a goal, or drop even a single bot to fit the slot.
+    Archive::Bytes ForCloud() const
+    {
+        SaveBlob copy=*this;
+        static_assert(BotCount<=32 && Speedlist::Count<=64);
+        uint32_t vehicles=0;
+        uint64_t completed[2]{};
+        for(int i=0;i<BotCount;++i)
+        {
+            auto& b=copy.run.bots[i];
+            if(!b.active || !ValidLane(b.lane)) continue;
+            const auto pos=b.lane.At(b.lateral);
+            if(b.body.x!=pos.x || b.body.y!=pos.y) continue;
+            vehicles|=1u<<i;
+            b.body.x=b.body.y=0;
+        }
+        for(int c=0;c<2;++c)
+        {
+            auto& lists=copy.run.profile.careers[c].lists;
+            for(int i=0;i<Speedlist::Count;++i)
+                if(lists.Done(c!=0,i))
+                {
+                    completed[c]|=uint64_t(1)<<i;
+                    lists.counts[i]={};
+                }
+        }
+        Archive::Writer f;
+        f.bytes=copy.Encode();
+        f.bytes.resize(f.bytes.size()-4);
+        std::memcpy(f.bytes.data(),&CompactMagic,4);
+        f(vehicles,completed[0],completed[1]);
         uint32_t crc=Archive::Check(f.bytes.data(),f.bytes.size());
         f(crc);
         return std::move(f.bytes);
@@ -231,12 +283,51 @@ public:
         Archive::Reader f{data,length-4};
         uint32_t tag=0,version=0;
         f(tag,version);
-        if(tag!=Magic || version<1 || version>Version) return false;
+        const bool compact=tag==CompactMagic && version>=4;
+        if((tag!=Magic && !compact) || version<1 || version>Version) return false;
         SaveBlob temp;
         Lane start;
         temp.Visit(f,start);
         if(version>=2) f(temp.car.driftSide,temp.car.brakeWindow,temp.car.coastWindow);
         if(version>=3) f(temp.run.crash.remaining,temp.run.crash.force,temp.run.crash.side,temp.run.crash.immunity);
+        if(version>=4) temp.Lists(f);
+        if(compact)
+        {
+            uint32_t vehicles=0;
+            uint64_t completed[2]{};
+            f(vehicles,completed[0],completed[1]);
+            if(!f.good || vehicles>>BotCount) return false;
+            for(int i=0;i<BotCount;++i)
+            {
+                if(!(vehicles&(1u<<i))) continue;
+                auto& b=temp.run.bots[i];
+                if(!b.active || !ValidLane(b.lane) || std::abs(b.lateral)>24) return false;
+                const auto pos=b.lane.At(b.lateral);
+                b.body.x=pos.x; b.body.y=pos.y;
+            }
+            for(int c=0;c<2;++c)
+            {
+                if(completed[c]>>Speedlist::Count) return false;
+                auto& lists=temp.run.profile.careers[c].lists;
+                for(int i=0;i<Speedlist::Count;++i)
+                    if(completed[c]&(uint64_t(1)<<i))
+                    {
+                        const auto task=Speedlist::Get(c!=0,i);
+                        for(int g=0;g<3;++g) lists.counts[i][g]=float(task.goals[g].amount);
+                    }
+            }
+        }
+        if(version<4)
+        {
+            if(temp.run.notice==Notice::Legacy) temp.run.notice=Notice::None;
+            if(temp.run.bonus==Notice::Legacy) temp.run.bonus=Notice::None;
+            for(int i=0;i<2;++i)
+            {
+                auto& d=temp.run.profile.careers[i];
+                for(int j=0;j<3;++j)
+                    if(d.contract==Speedlist::Get(i!=0,j).event) { d.Choose(i!=0,j); break; }
+            }
+        }
         if(!f.good || f.offset!=f.size || !temp.Valid(user,start)) return false;
         // Earlier builds issued a free Veneno. Open an untouched old garage
         // on the Cayman. Keep purchases, upgrades and active events intact.

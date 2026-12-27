@@ -62,7 +62,7 @@ void Course(int id)
     const double step=1./30;
     double s0=0;
     int frames=0;
-    int repairs=0,cameras=0;
+    int repairs=0,zones=0;
     while(s.phase==Phase::Running && s0<e.metres+110)
     {
         assert(frames<70000);
@@ -85,7 +85,7 @@ void Course(int id)
         s.health=125;
         s.Tick(step,car);
         if(s.notice==Notice::Repaired) ++repairs;
-        if(s.notice==Notice::Camera) ++cameras;
+        if(s.notice==Notice::Zone) ++zones;
         if(frames%31==0) TrafficAudit(s);
         s0+=step*speed;
         ++frames;
@@ -103,7 +103,7 @@ void Course(int id)
         s.Bank(); s.Bank();
         assert(s.profile.bank==cash && !s.unbanked);
     }
-    if(id==6) assert(cameras>0 && repairs>0 && s.grid==5 && s.cleared==54);
+    if(id==6) assert(zones>0 && repairs>0 && s.grid==5 && s.cleared==54);
 }
 
 void PhysicsRun(int id,int carId)

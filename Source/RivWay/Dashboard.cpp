@@ -223,8 +223,6 @@ void Dash::Badge(int Kind,double X,double Y,double R,Color Tint)
             Pen(0,0,.48,-.49); if(Kind==Clock) Pen(0,0,-.38,-.18); else { Pen(-.47,.1,-.66,.1); Pen(0,-.54,0,-.83); }
             break;
         case Arrow: Tri(V(0,-1),V(-.77,.8),V(0,.44),Tint); Tri(V(0,-1),V(.77,.8),V(0,.44),Tint); break;
-        case Camera:
-            Square(-.94,-.52,1.88,1.14); Ring(.07,0,.33); Pen(-.63,-.79,-.21,-.79); break;
         case Service:
             Pen(-.68,.7,.33,-.28); Ring(-.69,.69,.18); Arc(X+.38*R,Y-.38*R,R*.45,0,270,Tint,W); break;
         case Person:
@@ -289,14 +287,14 @@ void Dash::ChromeFrame(FString Title)
     Badge(Person,1111,69,19,White);
     Arc(1159,69,18,0,360,Accent,2);
     for(int I=0;I<24;++I) Line(Vec(1159,69)+Polar(19,15*I),Vec(1159,69)+Polar(I%3 ? 20 : 22,15*I),Accent,1);
-    Text(FString::FromInt(D.Rank()),1159,69,17,White,.5);
+    Text(FString::FromInt(D.Rank(P.police)),1159,69,17,White,.5);
     Text(G.Driver,874,82,15,Muted,1,194);
 }
 void Dash::Home()
 {
     ChromeFrame(P.police ? TEXT("ШТАБ ПОЛІЦІЇ") : TEXT("ГАРАЖ"));
     const TCHAR* Rows[]={P.police ? TEXT("Вийти на патрулювання") : TEXT("Виїхати з гаража"),TEXT("Огляд кар’єри"),
-        TEXT("Змінити завдання"),TEXT("Вибір авто"),TEXT("Техніка погоні"),TEXT("Персоналізація"),
+        P.police ? TEXT("Змінити наказ") : TEXT("Змінити Speedlist"),TEXT("Вибір авто"),TEXT("Техніка погоні"),TEXT("Персоналізація"),
         TEXT("Поліпшення"),P.police ? TEXT("Стати гонщиком") : TEXT("Стати поліцейським")};
     Gradient(-L/K,117,L/K+535,425,Fade(Ink,.72f),Fade(Ink,0));
     for(int I=0;I<8;++I)
@@ -309,28 +307,7 @@ void Dash::Home()
         Badge(I,139,Y+20,Active ? 14 : 11,Tint);
         Text(FString(Rows[I]).ToUpper(),165,Y+20,Active ? 25 : 20,Tint,0,274,false,.8);
     }
-    const int Id=D.contract;
-    const double X=899,W=268;
-    Gradient(X-33,238,W+33,177,Fade(Ink,0),Fade(Ink,.84f));
-    Box(X,238,W,177,Chrome);
-    Rect(X,238,W,42,Fade(Glass,.64f));
-    Line(X,280,1167,280,Chrome);
-    Text(TEXT("Поточне завдання"),1152,259,20,White,1);
-    if(Id>0)
-    {
-        const auto& E=RivWay::Events[Id];
-        Text(Kinds[int(E.kind)],1151,302,18,Accent,1);
-        Text(Events[Id],1151,328,19,White,1,233);
-        Text(TEXT("Здобути медаль"),1151,355,16,White,1);
-        Text(TEXT("Бонус   +2 500 SP"),1151,390,18,Gold,1);
-        Badge(Flag,X+23,261,10,White);
-    }
-    else
-    {
-        Text(TEXT("Виберіть завдання"),1151,304,19,White,1);
-        Text(TEXT("Бонус за медаль   +2 500 SP"),1151,337,17,Gold,1);
-        Text(TEXT("Змінити завдання   /   Enter"),1151,386,15,Muted,1);
-    }
+    Objectives(899,238,268);
     Button(TEXT("M"),TEXT("Карта"),122,641);
     Button(TEXT("Пробіл"),G.bResume ? TEXT("Продовжити поїздку") : TEXT("Вільна їзда"),221,641);
     Button(TEXT("F1"),TEXT("Керування"),794,641);
@@ -538,7 +515,7 @@ void Dash::MissionInfo(int Id,double X,double Y,double W)
     if(E.kind==RivWay::Event::Cruise)
     {
         Text(TEXT("Виїзд без обмежень часу."),X+19,Y+121,18);
-        Text(TEXT("Знаходьте суперників, камери"),X+19,Y+158,17,Muted);
+        Text(TEXT("Знаходьте суперників, заправки"),X+19,Y+158,17,Muted);
         Text(TEXT("та пункти обслуговування."),X+19,Y+184,17,Muted);
         Text(P.police ? TEXT("Затримуйте порушників.") : TEXT("Уникайте патрулів."),X+19,Y+231,18,Accent);
         Text(TEXT("H     Виклик супернику"),X+19,Y+302,17);
@@ -558,14 +535,13 @@ void Dash::MissionInfo(int Id,double X,double Y,double W)
         TEXT("Відірвіться від переслідувачів"),TEXT("Випередьте суперника"),TEXT("Зупиніть утікача до фінішу"),
         TEXT("Дістаньтесь фінішу без ударів"),TEXT("Затримайте трьох гонщиків")};
     Text(Tasks[int(E.kind)],X+18,Y+355,18,White,0,W-35);
-    if(Id==D.contract || G.Page==Page::Goals)
-        Text(TEXT("Завдання   /   +2 500 SP за медаль"),X+18,Y+393,17,Gold,0,W-36);
+    if(Id==D.contract)
+        Text(P.police ? TEXT("ПОТОЧНИЙ НАКАЗ") : TEXT("ПОТОЧНИЙ SPEEDLIST"),X+18,Y+393,17,Gold,0,W-36);
 }
 void Dash::Map()
 {
-    const bool Goals=G.Page==Page::Goals;
     Fill(Fade(Ink,.89f));
-    ChromeFrame(Goals ? TEXT("КАР’ЄРА   /   ЗАВДАННЯ") : TEXT("КАРТА ОСТРОВА"));
+    ChromeFrame(TEXT("КАРТА ОСТРОВА"));
     const int Id=G.Destination;
     MissionInfo(Id,106,139,317);
     constexpr double Z=.466,X=449,Y=124;
@@ -606,7 +582,7 @@ void Dash::Map()
         const int I=N==RivWay::EventCount ? Id : N;
         const auto& E=RivWay::Events[I];
         const bool Free=E.kind==RivWay::Event::Cruise;
-        if(!E.Available(P.police) || (Free && Goals)) continue;
+        if(!E.Available(P.police)) continue;
         const Vec Pos=Project(E.Line().Centre());
         const bool Active=Id==I;
         const double R=Active ? 16.5 : 11;
@@ -619,12 +595,12 @@ void Dash::Map()
     }
     Button(TEXT("A   D"),TEXT("Подія"),112,641);
     Button(TEXT("Esc"),G.bMapFromRoad ? TEXT("На дорогу") : TEXT("Назад"),297,641);
-    Button(TEXT("Enter"),Goals ? TEXT("Вибрати завдання") : TEXT("Старт"),1162,641,true);
+    Button(TEXT("Enter"),TEXT("Старт"),1162,641,true);
     Text(FString::Printf(TEXT("ВИКОНАНО    %d  /  %d"),[&] {
         int Count=0;
         for(int I=0;I<RivWay::EventCount;++I) if(D.stars[I]) ++Count;
         return Count;
-    }(),P.police ? 6 : 9),109,585,16,Muted);
+    }(),P.police ? 16 : 20),109,585,16,Muted);
     if(S.pursuit && G.bMapFromRoad) Text(TEXT("Триває погоня"),643,641,18,Red,.5);
 }
 
@@ -633,9 +609,9 @@ void Dash::Records()
     ChromeFrame(TEXT("ОГЛЯД КАР’ЄРИ"));
     Rect(110,143,355,441,Glass); Box(110,143,355,441);
     Text(P.police ? TEXT("ПОЛІЦІЯ") : TEXT("ГОНЩИК"),135,175,24,Accent);
-    Text(FString::Printf(TEXT("Ранг   %d"),D.Rank()),437,175,20,White,1);
+    Text(FString::Printf(TEXT("Ранг   %d"),D.Rank(P.police)),437,175,20,White,1);
     const TCHAR* Keys[]={TEXT("Кар’єрні SP"),TEXT("Медалі"),TEXT("Перемоги"),TEXT("Затримання"),
-        TEXT("Втечі"),TEXT("Камера"),TEXT("Зона швидкості"),TEXT("Авто в гаражі")};
+        TEXT("Втечі"),TEXT("Рекорд швидкості"),TEXT("Зона швидкості"),TEXT("Авто в гаражі")};
     int Owned=0;
     for(const auto& Item:P.cars) if(Item.owned) ++Owned;
     const int Values[]={D.points,D.medals,D.wins,D.busts,D.escapes,D.bestSpeed,D.bestZone,Owned};
@@ -645,7 +621,7 @@ void Dash::Records()
         Text(Keys[I],135,Y,19,Muted);
         Text(FString::FromInt(Values[I])+(I==5 || I==6 ? TEXT(" км/год") : I==7 ? TEXT(" / 10") : TEXT("")),437,Y,19,White,1);
     }
-    Bar(135,204,301,D.Rank()>=60 ? 1 : D.points%15000/15000.,Accent);
+    Bar(135,204,301,D.Rank(P.police)>=60 ? 1 : D.points%15000/15000.,Accent);
     Rect(490,143,674,441,Glass); Box(490,143,674,441);
     Text(TEXT("ПОДІЯ"),517,175,18,Muted);
     Text(TEXT("МЕДАЛЬ"),937,175,18,Muted,1);
@@ -655,13 +631,16 @@ void Dash::Records()
     {
         const auto& E=RivWay::Events[I];
         if(!E.Available(P.police) || E.kind==RivWay::Event::Cruise) continue;
-        const double Y=216+41*Row++;
+        if(Row++/8!=G.Row) continue;
+        const double Y=216+41*((Row-1)%8);
         Line(515,Y-19,1137,Y-19,Fade(Chrome,.28f));
         Text(Events[I],517,Y,17,D.contract==I ? Accent : White,0,293);
         Text(D.stars[I] ? Medals[D.stars[I]] : TEXT("—"),937,Y,17,Medal(D.stars[I]),1);
         Text(D.bestMs[I] ? Time(D.bestMs[I]*.001) : TEXT("—"),1139,Y,18,White,1);
     }
+    Text(FString::Printf(TEXT("◀    %d   /   %d    ▶"),G.Row+1,P.police ? 2 : 3),835,559,16,White,.5);
     Button(TEXT("Esc"),TEXT("Назад"),123,640);
+    Button(TEXT("A   D"),TEXT("Сторінка"),284,640);
     Button(TEXT("Enter"),TEXT("Карта"),1160,640,true);
 }
 
@@ -745,7 +724,7 @@ void Dash::Conflict()
         Text(FDateTime(int64(A.stamp)).ToString(TEXT("%d.%m.%Y   %H:%M UTC")),X+25,304,17,Muted);
         Text(Vehicle(Profile.selected),X+25,342,21,White,0,360);
         Text(Money(Profile.bank),X+25,379,20,Gold);
-        Text(FString::Printf(TEXT("Медалі   %d   /   Ранг   %d"),Profile.Driver().medals,Profile.Driver().Rank()),
+        Text(FString::Printf(TEXT("Медалі   %d   /   Ранг   %d"),Profile.Driver().medals,Profile.Driver().Rank(Profile.police)),
              X+25,416,19);
         Text(A.driving ? FString(Events[A.run.event]) : TEXT("Гараж"),X+25,459,18,Accent,0,359);
         if(A.driving) Text(Time(A.run.elapsed),X+25,490,16,White);
@@ -842,7 +821,8 @@ void Dash::Paint()
     {
         case Page::Garage: Home(); break;
         case Page::Records: Records(); break;
-        case Page::Goals: case Page::Map: Map(); break;
+        case Page::Goals: Goals(); break;
+        case Page::Map: Map(); break;
         case Page::Performance: case Page::Cars: case Page::Equipment: case Page::Personalise: Workshop(); break;
         case Page::Road: Road(); break;
         case Page::Pause: Pause(); break;

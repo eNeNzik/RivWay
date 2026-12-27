@@ -9,7 +9,7 @@ namespace
 {
 using Notice=RivWay::Notice;
 const TCHAR* Notices[]={
-    TEXT(""),TEXT("СТАРТ"),TEXT("Контрольну точку пройдено"),TEXT("Камера"),TEXT("Середня швидкість"),
+    TEXT(""),TEXT("СТАРТ"),TEXT("Контрольну точку пройдено"),TEXT(""),TEXT("Середня швидкість"),
     TEXT("Авто відремонтовано   /   запас відновлено"),TEXT("Небезпечний обгін"),TEXT("Занос"),TEXT("Швидкість"),
     TEXT("Поліція почала переслідування"),TEXT("Поліція викликала підкріплення"),TEXT("Патруль відстав"),
     TEXT("Ви втекли від поліції"),TEXT("Поліція наводить ЕМІ"),TEXT("Удар ЕМІ"),TEXT("Влучання"),
@@ -147,7 +147,7 @@ void Dash::Radar()
             const auto& E=RivWay::Events[I];
             if((E.start-Centre).length()>700) continue;
             const auto L1=E.Line();
-            Pin(L1.Ahead(230).Centre(),Camera,Gold);
+
             Pin(L1.Ahead(-150).Centre(),Service,Mint);
             if(E.Available(P.police) && E.kind!=RivWay::Event::Cruise) Pin(L1.Centre(),Flag,Accent);
         }
@@ -156,7 +156,7 @@ void Dash::Radar()
     {
         const int N=S.cleared+1;
         const double U=S.route.Gate(N);
-        if(N%4==1) Pin(S.route.At(U-96).Centre(),Camera,Gold);
+
         if(N%(S.Mission().gates>30 ? 2 : 4)==0) Pin(S.route.At(U-90).Centre(),Service,Mint);
         Pin(S.route.At(U).Centre(),Flag,Mint);
     }
@@ -272,7 +272,7 @@ void Dash::Markers()
             const auto& E=RivWay::Events[I];
             if((E.start-Here).length()>540) continue;
             const auto Line1=E.Line();
-            IconAt(Line1.Ahead(230),Camera,Gold); IconAt(Line1.Ahead(-150),Service,Mint);
+            IconAt(Line1.Ahead(-150),Service,Mint);
             if(E.Available(P.police) && E.kind!=RivWay::Event::Cruise) IconAt(Line1,Flag,Accent);
         }
         return;
@@ -281,7 +281,7 @@ void Dash::Markers()
     const int Next=S.cleared+1;
     const double Dist=S.route.Gate(Next);
     const auto Gate=S.route.At(Dist);
-    if(Next%4==1) IconAt(S.route.At(Dist-96),Camera,Gold);
+
     if(Next%(S.Mission().gates>30 ? 2 : 4)==0) IconAt(S.route.At(Dist-90),Service,Mint);
     const bool Last=Next==S.Mission().gates;
     const double Gap=(Gate.Centre()-Here).length();
@@ -374,11 +374,8 @@ void Dash::Navigator()
         Text(Events[S.event],1207,248,18,White,1,258);
         Text(Kinds[int(S.Kind())],1207,272,17,Accent,1);
     }
-    else if(D.contract>0 && !G.Solo)
-    {
-        Text(TEXT("ЗАВДАННЯ"),1208,65,16,Accent,1);
-        Text(Events[D.contract],1208,89,18,White,1,281);
-    }
+    else if(!G.Solo && (S.clock<8 || S.taskTime>0 || S.busts>0))
+        Objectives(929,47,279);
 }
 void Dash::Road()
 {
@@ -442,7 +439,7 @@ void Dash::Road()
     if(S.noticeTime>0 && S.notice!=Notice::None)
     {
         FString Label=Notices[int(S.notice)];
-        if(S.notice==Notice::Camera || S.notice==Notice::Zone)
+        if(S.notice==Notice::Zone)
             Label+=FString::Printf(TEXT("    %d км/год"),S.value);
         Gradient(393,582,247,44,Fade(Ink,0),Fade(Ink,.75f));
         Gradient(640,582,247,44,Fade(Ink,.75f),Fade(Ink,0));
@@ -454,6 +451,15 @@ void Dash::Road()
         const double Y=326-17*(1-FMath::Min(1.,S.awardTime));
         Text(FString(TEXT("+ "))+Money(S.lastAward),1189,Y,22,Gold,1);
         Text(Notices[int(S.bonus)],1189,Y+24,17,White,1,234);
+    }
+    if(S.taskTime>0 && !G.Solo)
+    {
+        const double Alpha=RivWay::Smooth(S.taskTime/.5);
+        const double Y=133+(1-Alpha)*15;
+        Glow(640,Y,287,40,Fade(Ink,float(.83*Alpha)));
+        const FString Title=S.listPrize ? (P.police ? FString(TEXT("НАКАЗ ВИКОНАНО    + ")) : FString(TEXT("SPEEDLIST    + ")))+
+            Money(S.listPrize) : FString(TEXT("ЦІЛЬ ВИКОНАНО"));
+        Text(Title,640,Y,21,Fade(S.listPrize ? Gold : Mint,float(Alpha)),.5,462);
     }
     if(S.jammer>0 || S.shield>0 || S.turbo>0)
     {

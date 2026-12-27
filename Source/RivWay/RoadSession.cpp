@@ -62,7 +62,8 @@ void RoadSession::Begin(int id,Car& player,bool rolling)
     notice=bonus=Notice::None;
     noticeTime=awardTime=hitFlash=pulse=shield=jammer=disabled=turbo=0;
     refillDelay=impact=spawnDelay=drift=fast=pursuitClock=0;
-    zone=-1; cameraDelay=serviceDelay=zoneDistance=zoneTime=0; empDelay=6;
+    taskTime=0; listPrize=0;
+    zone=-1; zoneDelay=serviceDelay=zoneDistance=zoneTime=0; empDelay=6;
     rail=boosting=false;
     pursuit=Kind()==Event::Pursuit || Kind()==Event::Escape;
     heat=profile.police ? 0 : pursuit ? Mission().tier+1 : 1;
@@ -137,8 +138,32 @@ void RoadSession::Say(Notice what,int number,double duration)
     noticeTime=duration;
     value=number;
 }
+void RoadSession::Track(Objective goal,double number)
+{
+    auto& driver=profile.Driver();
+    const int active=driver.lists.active;
+    if(active<0) return;
+    const auto change=driver.lists.Report(profile.police,goal,number,event);
+    if(change==Speedlist::Change::None) return;
+    taskTime=2.4; listPrize=0;
+    if(change==Speedlist::Change::List)
+    {
+        listPrize=Speedlist::Get(profile.police,active).reward;
+        taskTime=4.5;
+        // Completed assignment bonuses are permanent, even if a running
+        // pursuit later costs the player's unbanked road points.
+        profile.bank=std::min(999999999,profile.bank+listPrize);
+        driver.points=std::min(999999999,driver.points+listPrize);
+        driver.contract=0;
+    }
+    dirty=true;
+}
 void RoadSession::Award(int amount,Notice why)
 {
+    if(why==Notice::NearMiss) Track(Objective::Overtake);
+    if(why==Notice::TechHit) Track(Objective::Hit,std::max(1,amount/250));
+    if(why==Notice::Escaped) Track(Objective::Escape);
+    if(why==Notice::Arrest) Track(Objective::Arrest);
     lastAward=amount*multiplier;
     unbanked=std::min(99999999,unbanked+lastAward);
     bonus=why;
@@ -185,6 +210,7 @@ Tuning RoadSession::Controls(double dt,bool nitrous,int gas,const Tuning& base)
     boosting=nitrous && gas>0 && nitro>0 && disabled<=0 && turbo<=0;
     if(boosting)
     {
+        Track(Objective::Boost,std::min(dt,nitro));
         tune.boost=7.5;
         nitro=std::max(0.,nitro-dt);
         refillDelay=1.6;
@@ -250,6 +276,7 @@ void RoadSession::Activate(int which,const Car& player)
     }
     cooldown[which]=9-level;
     --ammo[which];
+    Track(Objective::Use);
     if(hits) Award(250*hits,Notice::TechHit);
 }
 
@@ -462,6 +489,12 @@ void RoadSession::Awards(double dt,const Car& player)
 {
     const Point p{player.x,player.y};
     const double speed=std::abs(player.speed);
+    auto& career=profile.Driver();
+    const int kmh=int(speed*3.6+.5);
+    career.bestSpeed=std::max(kmh,career.bestSpeed);
+    Track(Objective::Peak,kmh);
+    Track(Objective::Travel,speed*dt);
+    if(pursuit) Track(Objective::Chase,dt);
     if(speed>52)
     {
         fast+=dt;
@@ -471,6 +504,7 @@ void RoadSession::Awards(double dt,const Car& player)
     if(player.Drifting() && !player.contact)
     {
         drift+=dt*speed;
+        Track(Objective::Slide,dt*speed);
         nitro=std::min(profile.Specs().nitro,nitro+dt*.4);
     }
     else if(drift>0)
@@ -478,8 +512,7 @@ void RoadSession::Awards(double dt,const Car& player)
         if(drift>10) Award(int(std::round(drift)),Notice::Drift);
         drift=0;
     }
-    // A speed camera and a service point on the approach to each start.
-    bool camera=false,service=false;
+    bool service=false;
     if(Kind()==Event::Cruise || !Mission().gates)
     {
         for(const auto& e:Events)
@@ -487,7 +520,7 @@ void RoadSession::Awards(double dt,const Car& player)
             if((p-e.start).length()>680) continue;
             auto line=e.Line();
             if(line.Road().main()!=player.mainRoad && DeckRise(p)>4) continue;
-            camera|=(line.Ahead(230).Centre()-p).length()<16;
+
             service|=(line.Ahead(-150).Centre()-p).length()<16;
         }
     }
@@ -495,18 +528,13 @@ void RoadSession::Awards(double dt,const Car& player)
     {
         const auto n=cleared+1;
         const double s=route.Gate(n);
-        if(n%4==1) camera=(p-route.At(s-96).Centre()).length()<16;
+
         if(n%(Mission().gates>30 ? 2 : 4)==0) service=(p-route.At(s-90).Centre()).length()<16;
     }
-    if(camera && cameraDelay<=0 && speed>18)
+    // Continuous 400 m sprint anywhere on the road. No speed traps.
+    if(speed<25) zone=-1;
+    if(zone<0 && zoneDelay<=0 && speed>40)
     {
-        auto& career=profile.Driver();
-        const int kmh=int(speed*3.6+.5);
-        Award(kmh>career.bestSpeed ? 500 : 100,Notice::Camera);
-        career.bestSpeed=std::max(kmh,career.bestSpeed);
-        dirty=true;
-        Say(Notice::Camera,kmh);
-        cameraDelay=12;
         zone=1; zoneDistance=zoneTime=0;
     }
     if(zone>=0)
@@ -521,6 +549,7 @@ void RoadSession::Awards(double dt,const Car& player)
             best=std::max(best,average);
             dirty=true;
             Say(Notice::Zone,average);
+            zoneDelay=12;
             zone=-1;
         }
     }
@@ -567,11 +596,13 @@ void RoadSession::Finish(bool busted,bool failure)
         if(medal==3) ++driver.wins;
         const int rate=medal==3 ? 100 : medal==2 ? 70 : 50;
         result.payout=Mission().reward*rate/100;
-        if(driver.contract==event)
+        // Honour a previously selected single mission on imported careers.
+        if(driver.contract==event && driver.lists.active<0)
         {
             result.payout+=2500;
             driver.contract=0;
         }
+        Track(Objective::Medal);
         unbanked=std::min(99999999,unbanked+result.payout);
         driver.points=std::min(999999999,driver.points+result.payout);
         multiplier=std::min(10,multiplier+1);
@@ -623,7 +654,7 @@ void RoadSession::Tick(double dt,Car& player)
     clock+=dt;
     if(phase==Phase::Running) elapsed+=dt;
     auto reduce=[dt](double& v){ v=std::max(0.,v-dt); };
-    for(double* v:{&grace,&impact,&hitFlash,&noticeTime,&awardTime,&cameraDelay,&serviceDelay,&empDelay,
+    for(double* v:{&taskTime,&grace,&impact,&hitFlash,&noticeTime,&awardTime,&zoneDelay,&serviceDelay,&empDelay,
         &pulse,&turbo,&jammer,&shield,&disabled,&cooldown[0],&cooldown[1]}) reduce(*v);
     for(auto& t:traps) reduce(t.remaining);
     MoveTraffic(dt,player);
@@ -642,6 +673,7 @@ void RoadSession::Tick(double dt,Car& player)
         if(cleared<Mission().gates && route.Crossed(previous,player,cleared+1))
         {
             ++cleared;
+            Track(Objective::Gates);
             Say(Notice::Gate,cleared,.85);
         }
         if(cleared>=Mission().gates)

@@ -19,7 +19,14 @@ inline const TCHAR* Events[]={
     TEXT("КОЛО ОСТРОВА"),TEXT("СХІДНИЙ ВІТЕР"),TEXT("ГІРСЬКИЙ РИТМ"),
     TEXT("ПЕРЕВАЛ БЕЗ СЛІДУ"),TEXT("ОЗЕРНА СТАНЦІЯ"),TEXT("ВЕРХНЄ МІСТО"),
     TEXT("ЗАХІДНИЙ БЕРЕГ"),TEXT("ПЕРЕХОПЛЕННЯ НА ДАМБІ"),TEXT("ТЕРМІНОВИЙ ВИКЛИК"),
-    TEXT("ОПЕРАЦІЯ «ШТОРМ»"),TEXT("ПІВНІЧНИЙ КОРДОН"),TEXT("КІЛЬЦЕ БЛОКАДИ"),TEXT("ЧАС РЕАГУВАННЯ")};
+    TEXT("ОПЕРАЦІЯ «ШТОРМ»"),TEXT("ПІВНІЧНИЙ КОРДОН"),TEXT("КІЛЬЦЕ БЛОКАДИ"),TEXT("ЧАС РЕАГУВАННЯ"),
+    TEXT("ПЕРША МИЛЯ"),TEXT("ЗЕЛЕНИЙ КОРИДОР"),TEXT("НА КРАЮ МОРЯ"),
+    TEXT("ЗУСТРІЧНА СМУГА"),TEXT("ПОЛЯРНА НІЧ"),TEXT("ПІВДЕННИЙ ФРОНТ"),
+    TEXT("ПРЯМА ДО ЗАТОКИ"),TEXT("ДО ГРЕБЛІ"),TEXT("ШПИЛЬКИ"),
+    TEXT("ТІНЬ МАЯКА"),TEXT("БЕЗ СЛІДУ"),TEXT("ТРЕТІЙ З’ЇЗД"),
+    TEXT("ПЕРЕСЛІДУВАННЯ В ЛІСІ"),TEXT("ПАСТКА НА МОСТУ"),TEXT("ПЕРШИЙ ПАТРУЛЬ"),
+    TEXT("КІЛЬЦЕ НА МИСІ"),TEXT("ОСТАННІЙ РУБІЖ"),TEXT("ЧЕРГУВАННЯ"),
+    TEXT("ДОПОМОГА В ДОРОЗІ"),TEXT("СИГНАЛ ІЗ БУХТИ"),TEXT("СЕРПАНТИН")};
 static_assert(UE_ARRAY_COUNT(Events)==RivWay::EventCount);
 inline const TCHAR* Kinds[]={TEXT("Вільна їзда"),TEXT("Гонка"),TEXT("Гаряча погоня"),
     TEXT("На час"),TEXT("Втеча"),TEXT("Дуель"),TEXT("Перехоплення"),TEXT("Виклик"),TEXT("Облава")};
@@ -63,7 +70,7 @@ inline Vec Polar(double R,double Degrees)
 {
     return Vec(std::cos(Degrees*RivWay::Pi/180),std::sin(Degrees*RivWay::Pi/180))*R;
 }
-enum Icon { Exit,Grid,List,Auto,Tech,Style,Tune,Law,Flag,Clock,Arrow,Camera,Service,Person,Lock,
+enum Icon { Exit,Grid,List,Auto,Tech,Style,Tune,Law,Flag,Clock,Arrow,Service,Person,Lock,
             Speed,Motor,Handling,Disc,Armor,Bottle,Wave,Boost,Bolt,Signal,Mine,Shield,Spikes,Check,Star,Heat,Place };
 
 struct Dash
@@ -104,6 +111,8 @@ struct Dash
     void StatsPanel();
     void GearPanel();
     void ModPanel();
+    void Goals();
+    void Objectives(double X,double Y,double W);
     void Records();
     void Map();
     void MissionInfo(int Id,double X,double Y,double W);

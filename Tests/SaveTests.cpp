@@ -39,6 +39,7 @@ void RoundTrip(int scenario)
                 assert(false);
             }
             assert(loaded.Encode()==bytes);
+            assert(Read(loaded,original.ForCloud()) && loaded.Encode()==bytes);
             ScenarioBot clone=bot;
             clone.game=loaded.run;
             clone.player=loaded.car;
@@ -74,12 +75,16 @@ int main()
     assert(recovered.Encode()==bytes);
     // Version 1 predates the drift controller. Upgrade it in memory while
     // keeping the earlier career, AI state and exact checkpoint.
-    auto legacy=bytes;
-    legacy.resize(legacy.size()-7*sizeof(double));
-    legacy[4]=1;
-    const auto check=Archive::Check(legacy.data(),legacy.size()-4);
-    std::memcpy(legacy.data()+legacy.size()-4,&check,4);
-    assert(Read(recovered,legacy) && recovered.Encode()==bytes);
+    for(int version=1;version<=3;++version)
+    {
+        auto legacy=bytes;
+        const size_t length[]={0,7440,7464,7496};
+        legacy.resize(length[version]);
+        legacy[4]=static_cast<unsigned char>(version);
+        const auto check=Archive::Check(legacy.data(),legacy.size()-4);
+        std::memcpy(legacy.data()+legacy.size()-4,&check,4);
+        assert(Read(recovered,legacy) && recovered.Encode()==bytes);
+    }
     auto sliding=saved; sliding.car.driftSide=-.82; sliding.car.coastWindow=.18;
     assert(Read(recovered,sliding.Encode()) && recovered.car.driftSide==-.82 && recovered.car.coastWindow==.18);
     auto bad=saved; bad.run.profile.selected=CarCount;
@@ -110,5 +115,5 @@ int main()
     assert(SaveBlob::Choose(&a,&b,0)==SaveChoice::Conflict);
     assert(SaveBlob::Choose(&a,&b,a.token)==SaveChoice::Remote);
     for(int n=0;n<ScenarioBot::Cases*2;++n) RoundTrip(n);
-    std::puts("PASS: 48 event replays, exact resumes, account isolation, bad data and conflicts");
+    std::puts("PASS: 96 event replays, exact resumes, account isolation, bad data and conflicts");
 }

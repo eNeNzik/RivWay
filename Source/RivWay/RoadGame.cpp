@@ -60,8 +60,8 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     bCheck=FParse::Param(FCommandLine::Get(),TEXT("RivWayGameTest"));
     bLobbyCheck=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
     Run.Begin(0,Car.State);
-    Run.profile.Driver().contract=1;
-    Run.profile.careers[1].contract=13;
+    Run.profile.careers[0].Choose(false,0);
+    Run.profile.careers[1].Choose(true,0);
     SelectDestination(1);
     if(!bCheck && !bCapture && !bDemo)
     {
@@ -180,8 +180,16 @@ void FRivGame::Navigate(PageId Next)
             Choice=Preview.paint;
             break;
         case PageId::Goals:
-            SelectDestination(P.Driver().contract>0 ? P.Driver().contract : P.police ? 13 : 1);
+        {
+            const auto& Lists=P.Driver().lists;
+            Row=Lists.active<0 ? Lists.Unlocked(P.police) : Lists.active/3;
+            Choice=Lists.active<0 ? 0 : Lists.active%3;
+            if(Lists.active<0)
+                for(int I=0;I<3;++I)
+                    if(!Lists.Done(P.police,Row*3+I)) { Choice=I; break; }
+            SelectDestination(RivWay::Speedlist::Get(P.police,Row*3+Choice).event);
             break;
+        }
         case PageId::Pause: PauseRow=0; break;
         default: break;
     }
@@ -224,12 +232,19 @@ void FRivGame::Move(int Direction,int Vertical)
     {
         case PageId::Garage: Home=Cycle(Home,Step,8); break;
         case PageId::Pause: PauseRow=Cycle(PauseRow,Step,7); break;
-        case PageId::Map: case PageId::Goals:
+        case PageId::Goals:
+            if(Vertical) Row=Cycle(Row,Vertical,RivWay::Speedlist::Chapters);
+            else Choice=Cycle(Choice,Step,3);
+            SelectDestination(RivWay::Speedlist::Get(P.police,Row*3+Choice).event);
+            break;
+        case PageId::Records:
+            Row=Cycle(Row,Step,P.police ? 2 : 3);
+            break;
+        case PageId::Map:
         {
             int Next=Destination;
             do Next=Cycle(Next,Step,RivWay::EventCount);
-            while(!RivWay::Events[Next].Available(P.police) ||
-                  (Page==PageId::Goals && RivWay::Events[Next].kind==RivWay::Event::Cruise));
+            while(!RivWay::Events[Next].Available(P.police));
             SelectDestination(Next);
             break;
         }
@@ -377,11 +392,17 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
             }
             break;
         case PageId::Goals:
-            P.Driver().contract=Destination;
+            if(!P.Driver().Choose(P.police,Row*3+Choice))
+            {
+                Notify(Row>P.Driver().lists.Unlocked(P.police) ? TEXT("Завершіть список попереднього розділу") :
+                                                              TEXT("Цю нагороду вже отримано"));
+                return;
+            }
+            SelectDestination(P.Driver().contract);
             Run.dirty=true;
             Navigate(PageId::Garage);
             Home=0;
-            Notify(TEXT("Нове завдання вибрано"));
+            Notify(P.police ? TEXT("Наказ прийнято") : TEXT("Speedlist вибрано"));
             break;
         case PageId::Cars:
             if(!P.cars[Choice].owned) Purchase(AskId::Buy);
@@ -516,7 +537,12 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
         if(Ask!=AskId::Nothing) { bYes=Cursor==0; Enter(Car); return; }
         if(Page==PageId::Garage) Home=Cursor;
         if(Page==PageId::Pause) PauseRow=Cursor;
-        if(Page==PageId::Map || Page==PageId::Goals)
+        if(Page==PageId::Goals)
+        {
+            if(Cursor>=3) { Move(0,Cursor==3 ? -1 : 1); return; }
+            if(Cursor!=Choice) { Move(Cursor-Choice,0); return; }
+        }
+        if(Page==PageId::Map)
         {
             if(Cursor!=Destination) { SelectDestination(Cursor); return; }
         }
@@ -820,7 +846,8 @@ void FRivGame::CheckGame(APadCar& Car)
         Move(1,0); Enter(Car); Move(0,1); Move(1,0); Enter(Car); Move(0,1); Move(1,0); Enter(Car);
         Move(0,1); Enter(Car); Plate=TEXT("RW42"); Enter(Car);
         Check(P.Current().rims==1 && P.Current().stripe==1 && P.Current().plate[2]=='4',TEXT("styling"));
-        Menu(2); SelectDestination(2); Enter(Car);
+        Menu(2); Move(1,0); Enter(Car);
+        Check(P.Driver().lists.active==1 && P.Driver().contract==2,TEXT("speedlist"));
         Menu(0); Enter(Car);
         Check(!InGarage() && Run.event==2 && Run.phase==RivWay::Phase::Intro && Run.grid==5,TEXT("grid"));
     }

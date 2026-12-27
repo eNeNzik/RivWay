@@ -359,7 +359,9 @@ void FProgressStore::Submit(bool Final)
         }
         CloudHead=Remote.token;
     }
-    const auto Packed=PackCloud(Pending);
+    Blob Sending;
+    if(!Sending.Decode(Pending.data(),Pending.size(),Account)) return;
+    const auto Packed=PackCloud(Sending.ForCloud());
     const int32 Length=int32(Packed.size());
     const int Existing=Exists ? FMath::Max(0,Cloud->GetFileSize(CloudFile)) : 0;
     uint64 Total=0,Free=0;
@@ -439,7 +441,7 @@ bool FProgressStore::Verify(const FRivGame& Game,const APadCar& Car,bool Cloud)
     const FString Dir=FPaths::ProjectSavedDir()/TEXT("Tests");
     IFileManager::Get().MakeDirectory(*Dir,true);
     const FString Path=Dir/(TEXT("ProfileTest-")+Key+TEXT(".rws"));
-    const auto Packed=PackCloud(Data);
+    const auto Packed=PackCloud(A.ForCloud());
     const bool Good=AtomicFile(Path,Data) && ReadLocal(Path,A.account,B) && B.Encode()==Data &&
         UnpackCloud(Packed,A.account,B) && B.Encode()==Data;
     IFileManager::Get().Delete(*Path,false);

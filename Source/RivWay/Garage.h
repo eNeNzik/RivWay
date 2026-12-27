@@ -1,5 +1,6 @@
 #pragma once
 #include "DriveModel.h"
+#include "Speedlist.h"
 #include <array>
 #include <cstdint>
 
@@ -102,13 +103,20 @@ inline Performance BuildPerformance(int id,const Setup& car)
     return p;
 }
 
-constexpr int RecordCount=24;
+constexpr int RecordCount=40;
 struct Career
 {
     int points=0, medals=0, wins=0, busts=0, escapes=0, contract=0;
     int bestSpeed=0, bestZone=0;
     std::array<int,RecordCount> stars{}, bestMs{};
-    int Rank() const { return std::min(60,1+points/15000); }
+    Speedlist lists;
+    bool Choose(bool cop,int id)
+    {
+        if(!lists.Choose(cop,id)) return false;
+        contract=Speedlist::Get(cop,id).event;
+        return true;
+    }
+    int Rank(bool cop) const { return std::min(60,1+std::max(points/15000,lists.Completed(cop))); }
 };
 struct Profile
 {
