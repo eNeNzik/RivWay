@@ -30,6 +30,45 @@ FVector RoadVertex(RivWay::Point P,double Offset=0,bool Main=false)
     return {P.x,P.y,RivWay::Surface(P,Main)+Offset};
 }
 
+// Fine rocks meet the shoulder exactly, then run back into the coarse
+// terrain. Shared join vectors give consecutive cuts the same profile.
+void PassShoulder(TMap<uint32,FIslandSection>& Sections,const RivWay::Segment& S,
+                  int Side,FVector VergeA,FVector VergeB)
+{
+    using namespace RivWay;
+    auto Profile=[Side](Point P,Point Join,double Width,FVector* V)
+    {
+        const Point Out=Join*Side;
+        const double Face=PassFace(P);
+        const double Uphill=Smooth((HillsideGradient(P).dot(Out)+.045)/.16);
+        const double Strata=std::sin(P.x/39+P.y/54)+.45*std::cos(P.y/18-P.x/10);
+        const double Height=Face*Uphill*(29+7*Strata);
+        auto Crag=[&](double Reach,double Rise)
+        {
+            const Point Q=P+Out*(Width+3.5+Reach);
+            const double Clear=Smooth((Nearest(Q).distance-14)/10);
+            return RoadVertex(Q,-3+(Rise+3)*Clear);
+        };
+        V[1]=Crag(5+Strata,Height*.44-2);
+        V[2]=Crag(14-Strata,Height*.72-2);
+        V[3]=Crag(25+2*Strata,Height-3);
+        const Point Toe=P+Out*69;
+        V[4]=FVector(Toe.x,Toe.y,FMath::Min(Ground(Toe),Elevation(Toe))-7);
+    };
+    FVector A[5],B[5];
+    A[0]=VergeA;
+    B[0]=VergeB;
+    Profile(S.a,S.leftJoin,S.startWidth,A);
+    Profile(S.b,S.rightJoin,S.endWidth,B);
+    constexpr uint32 Colors[]={0x505863,0x69727a,0x586470,0x788392};
+    for(int I=0;I<4;++I)
+    {
+        auto& Rock=Sections.FindOrAdd(Colors[I]);
+        if(Side>0) Rock.Strip(A[I],A[I+1],B[I+1],B[I]);
+        else Rock.Strip(B[I],B[I+1],A[I+1],A[I]);
+    }
+}
+
 // The lining follows the centreline. The ground above it samples the same
 // ridge as the terrain tiles and sinks into those tiles along both flanks.
 void TunnelSegment(TMap<uint32,FIslandSection>& Sections,const RivWay::Segment& S,
@@ -102,7 +141,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     using namespace RivWay;
     TMap<uint32,UMaterialInstanceDynamic*> Paint;
     TMap<uint32,FIslandSection> Sections;
-    auto Flush=[&](bool Asphalt=false)
+    auto Flush=[&](bool Asphalt=false,bool Elevated=false)
     {
         if(!Sections.Num()) return;
         auto* Tile=NewObject<UProceduralMeshComponent>(this);
@@ -110,7 +149,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         Tile->SetupAttachment(GetRootComponent());
         Tile->SetMobility(EComponentMobility::Static);
         Tile->SetCanEverAffectNavigation(false);
-        Tile->SetCastShadow(false);
+        Tile->SetCastShadow(Elevated);
         if(Asphalt)
         {
             Tile->bUseComplexAsSimpleCollision=true;
@@ -136,13 +175,18 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     };
 
     // The tyre traces use exactly the same sloped triangles that are rendered.
-    auto& Road=Sections.FindOrAdd(0x414950);
-    for(const auto& S:Roads())
+    // Keep the shadow-casting spans separate from ground-level asphalt.
+    for(bool Elevated:{false,true})
     {
-        Road.Strip(RoadVertex(S.a-S.leftJoin*S.startWidth,0,S.main()),RoadVertex(S.a+S.leftJoin*S.startWidth,0,S.main()),
-                   RoadVertex(S.b+S.rightJoin*S.endWidth,0,S.main()),RoadVertex(S.b-S.rightJoin*S.endWidth,0,S.main()));
+        auto& Road=Sections.FindOrAdd(0x414950);
+        for(const auto& S:Roads())
+        {
+            if(S.bridge()!=Elevated) continue;
+            Road.Strip(RoadVertex(S.a-S.leftJoin*S.startWidth,0,S.main()),RoadVertex(S.a+S.leftJoin*S.startWidth,0,S.main()),
+                       RoadVertex(S.b+S.rightJoin*S.endWidth,0,S.main()),RoadVertex(S.b-S.rightJoin*S.endWidth,0,S.main()));
+        }
+        Flush(true,Elevated);
     }
-    Flush(true);
     const auto& Routes=Roads();
     for(int I=0;I<int(Routes.size());++I)
     {
@@ -176,6 +220,11 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             auto& Verge=Sections.FindOrAdd(Coast ? 0x776e60 : 0x7b7955);
             if(Side>0) Verge.Strip(V0,V3,V2,V1);
             else Verge.Strip(V1,V2,V3,V0);
+            if(S.kind==RoadKind::Pass && !S.tunnel() && (PassFace(S.a)>0 || PassFace(S.b)>0))
+            {
+                PassShoulder(Sections,S,Side,V3,V2);
+                continue;
+            }
             // Retaining slope hides the gap between the fine road and the coarser ground.
             FVector LowerA=RoadVertex(S.a+S.leftJoin*(23.*Side),-Drop);
             FVector LowerB=RoadVertex(S.b+S.rightJoin*(23.*Side),-Drop);

@@ -153,7 +153,14 @@ void ARivPad::Tick(float DeltaSeconds)
     const double Water=RivWay::Smooth(1-RivWay::LakeDistance({Eye.X*.01,Eye.Y*.01})/2080);
     const double Open=FMath::Max(Lowlands*RivWay::Smooth((866-Y)/105),Water*.78);
     auto* Fog=FindComponentByClass<UExponentialHeightFogComponent>();
-    Fog->SetFogDensity(float(.021-.012*Open));
+    const double Height=Eye.Z*.01-RivWay::Elevation({Eye.X*.01,Eye.Y*.01});
+    const double Aerial=RivWay::Smooth((Height-75)/215);
+    Fog->SetFogDensity(float((.021-.012*Open)*(1-.63*Aerial)));
+    // Keep the upper spans' silhouettes on the ground as F4 pulls back.
+    const bool OverJunction=Height>68 &&
+        (RivWay::Point{Eye.X*.01,Eye.Y*.01}-RivWay::CityHub).length()<1550;
+    auto* Sun=FindComponentByClass<UDirectionalLightComponent>();
+    Sun->SetDynamicShadowDistanceMovableLight(OverJunction ? 145000.f : 20000.f);
 }
 void ARivPad::OnConstruction(const FTransform& Xform)
 {
@@ -164,7 +171,11 @@ void ARivPad::OnConstruction(const FTransform& Xform)
     TMap<uint32,UInstancedStaticMeshComponent*> Groups;
     RivWay::BuildPad([&](const RivWay::Part& P){
         const bool Small=P.height<1.5 && P.length<20;
-        auto*& Group=Groups.FindOrAdd((uint32(Small)<<29)|(uint32(P.barrier)<<28)|(uint32(P.kind)<<24)|P.rgb);
+        // Keep the junction markings and supports visible in a flyover.
+        const RivWay::Point Pos{P.x,P.y};
+        const bool Junction=(Pos-RivWay::CityHub).length()<775 ||
+            (Pos-RivWay::MapPosition(527,112)).length()<385;
+        auto*& Group=Groups.FindOrAdd((uint32(Junction)<<30)|(uint32(Small)<<29)|(uint32(P.barrier)<<28)|(uint32(P.kind)<<24)|P.rgb);
         auto* Mesh=B.Meshes[P.kind];
         if(!Group)
         {
@@ -173,7 +184,12 @@ void ARivPad::OnConstruction(const FTransform& Xform)
             Group->SetupAttachment(GetRootComponent());
             Group->SetMobility(EComponentMobility::Static);
             Group->SetStaticMesh(Mesh);
-            if(Small)
+            if(Junction)
+            {
+                Group->SetCullDistances(185000,210000);
+                Group->SetCastShadow(!Small);
+            }
+            else if(Small)
             {
                 Group->SetCullDistances(27000,32000);
                 Group->SetCastShadow(false);
@@ -292,10 +308,17 @@ void APadCar::BeginPlay()
         if(Spot==TEXT("circle")) P=RivWay::MapPosition(952,389);
         if(Spot==TEXT("lakecircle")) P=RivWay::MapPosition(504,256);
         if(Spot==TEXT("farmfork")) P=RivWay::MapPosition(1365,612.8);
+        if(Spot==TEXT("isthmus")) P=RivWay::MapPosition(527,112);
+        if(Spot==TEXT("clover") || Spot==TEXT("stack")) P=RivWay::CityHub+RivWay::Point{0,RivWay::DeckOffset};
+        if(Spot==TEXT("underpass")) P=RivWay::MapPosition(1089.5,212);
+        if(Spot==TEXT("flyover")) P=RivWay::MapPosition(1086,197.5);
+        if(Spot==TEXT("summit")) P=RivWay::MapPosition(399,366);
         if(Spot==TEXT("passportal")) P=RivWay::MapPosition(491,254);
         State.Recover(RivWay::Nearest(P));
         if(Spot==TEXT("tunnel")) State.heading=(RivWay::MapPosition(588,395)-RivWay::Point{State.x,State.y}).heading();
         if(Spot==TEXT("passportal")) State.heading=RivWay::Nearest(P).facing(RivWay::Pi);
+        if(Spot==TEXT("underpass")) State.heading=-RivWay::Pi*.5;
+        if(Spot==TEXT("summit")) State.heading=RivWay::Nearest(P).facing(RivWay::Pi);
         if(Spot==TEXT("lake")) State.heading=(RivWay::Lake-RivWay::Point{State.x,State.y}).heading();
         bHighView=FParse::Param(FCommandLine::Get(),TEXT("RivWayHigh"));
     }
@@ -459,9 +482,12 @@ void APadCar::Tick(float DeltaSeconds)
         {
             FString ViewName;
             FParse::Value(FCommandLine::Get(),TEXT("RivWayView="),ViewName);
-            const bool Overview=ViewName==TEXT("lakecircle") || ViewName==TEXT("farmfork");
-            const FRotator Downhill=Overview ? FRotator(-64,190,0) : FRotator(-32,34,0);
-            const double Range=Overview ? 66000. : 29500.;
+            const bool Overview=ViewName==TEXT("lakecircle") || ViewName==TEXT("farmfork") || ViewName==TEXT("isthmus");
+            FRotator Downhill=Overview ? FRotator(-64,190,0) : FRotator(-32,34,0);
+            double Range=Overview ? 66000. : 29500.;
+            if(ViewName==TEXT("clover")) { Downhill=FRotator(-29,-67,0); Range=66400; }
+            if(ViewName==TEXT("stack")) { Downhill=FRotator(-15,-59,0); Range=33000; }
+            if(ViewName==TEXT("summit")) { Downhill=FRotator(-39,-151,0); Range=50700; }
             PC->GetViewTarget()->SetActorLocationAndRotation(GetActorLocation()-Downhill.Vector()*Range,Downhill);
         }
         Hud->bMap=FParse::Param(FCommandLine::Get(),TEXT("RivWayMap"));
@@ -811,7 +837,7 @@ void ASprintPhysics::Tick(float Dt)
         bTest=false;
     }
     const RivWay::Point GroundPos{Pos.X*.01,Pos.Y*.01};
-    const bool OnDeck=Pos.Z*.01>RivWay::Elevation(GroundPos)+RivWay::DeckRise(GroundPos)*.5;
+    const bool OnDeck=Pos.Z*.01>RivWay::Surface(GroundPos,false)+RivWay::DeckRise(GroundPos)*.5;
     const auto Hit=RivWay::DrivingRoad(GroundPos,OnDeck);
     const bool Reset=PC->WasInputKeyJustPressed(EKeys::R);
     if(Reset || RivWay::FarFromRoad(Hit,Pos.Z*.01))

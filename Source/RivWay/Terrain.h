@@ -86,6 +86,18 @@ inline double RiverDistance(Point p)
     return std::sqrt(best)*Scale;
 }
 
+inline double PassFace(Point p)
+{
+    const auto [x,y]=Plan(p);
+    return Smooth((x-196)/64)*Smooth((489-x)/50)*Smooth((y-227)/57)*Smooth((501-y)/68);
+}
+
+inline Point HillsideGradient(Point p)
+{
+    return {(Elevation({p.x+2,p.y})-Elevation({p.x-2,p.y}))*.25,
+            (Elevation({p.x,p.y+2})-Elevation({p.x,p.y-2}))*.25};
+}
+
 inline double TerrainVertex(Point p)
 {
     const auto coast=Nearest(p,-1,true);
@@ -114,14 +126,18 @@ inline double TerrainVertex(Point p)
         +crest(y-736-23*std::cos(x/91),49)*89;
     // Keep the road corridor clear even along the diagonals of coarse triangles.
     const double cut=Smooth((hit.distance-59)/(mountain>.45 ? 163 : 248));
-    double z=base-2.3+cut*relief;
-    // Expose the downhill side of the switchbacks. Scale by distance to
-    // the closest lane so the next hairpin retains its roadbed.
-    if(hit.segment->kind==RoadKind::Pass && hit.distance>30)
+    double z=base-(hit.segment->kind==RoadKind::Pass ? 3.8 : 2.3)+cut*relief;
+    // Open the valley below each traverse, keeping a rock face above it.
+    // Probe both sides of the contour so adjacent switchbacks blend together.
+    const double face=PassFace(p);
+    if(face>0 && hit.distance>15)
     {
-        const double downhill=Smooth((Elevation(hit.centre)-base+1)/9);
-        const double open=downhill*Smooth((hit.distance-30)/90)*Smooth((275-hit.distance)/145);
-        z-=open*(cut*relief+22);
+        const Point slope=HillsideGradient(p);
+        const Point step=slope*(37/std::max(.05,slope.length()));
+        const double exposure=Smooth((Nearest(p-step).distance-Nearest(p+step).distance+18)/65);
+        const double apron=Smooth((595-hit.distance)/362);
+        const double cutback=Smooth((hit.distance-15)/115)*(104+14*stone);
+        z-=face*apron*((.89+.11*exposure)*cut*relief+exposure*cutback);
     }
     const double lake=LakeDistance(p);
     if(lake<LakeRadius+380)
@@ -162,6 +178,9 @@ inline unsigned TerrainColor(Point p,double z,double slope)
     }
     if(y<416-31*std::cos(x/94) && x>488)
     {
+        const double landscaped=(p-CityHub).length()-variation*24;
+        if(landscaped<412) return variation>.48 ? 0x78874a : 0x637943;
+        if(landscaped<474) return 0x9b945d;
         if(x>970+30*std::sin(y/35)) return variation>.6 ? 0xe4b578 : 0xd69f5e;
         return variation>0 ? 0xb96540 : 0x974931;
     }

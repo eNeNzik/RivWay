@@ -116,13 +116,16 @@ template<class Emit> void BuildPad(Emit emit)
         const bool desert=y<425 && x>531;
         const bool mountain=x<510 && y<495;
         const bool forest=x<965 && !mountain && !desert;
+        const bool viaduct=s.bridge() && (centre-CityHub).length()<650;
         upper=s.main();
         const int layer=DeckRise(centre)>4 ? int(upper) : -1;
         const double junction=Nearest(centre,s.route,false,layer).distance;
         if(junction>HighwayHalf+3)
         {
             const Point dash=s.dir*std::min(s.length*.25,2.4);
-            if(upper)
+            if(s.carriageway() || s.kind==RoadKind::Ramp)
+                beam(centre-dash,centre+dash,.055,.23,.02,white);
+            else if(upper)
             {
                 for(double side:{-1.,1.})
                 {
@@ -133,12 +136,21 @@ template<class Emit> void BuildPad(Emit emit)
             }
             else if(s.kind!=RoadKind::Circle) beam(centre-dash,centre+dash,.033,.16,.016,0xffc34e);
         }
-        if(s.bridge() && index%6==0 && Nearest(centre,s.route).distance>24)
+        if(s.bridge() && index%(viaduct?4:6)==0 && Nearest(centre,s.route).distance>24)
         {
             const double deck=Surface(centre,upper)-1;
             const double foot=Ground(centre)-4;
             const double yaw=s.dir.heading()*180/Pi;
-            emit(Part{centre.x,centre.y,(foot+deck)*.5,3.4,s.startWidth,deck-foot,0x817e78,0,yaw});
+            if(viaduct)
+            {
+                for(double side:{-1.,1.})
+                {
+                    const Point leg=centre+s.dir.normal()*(s.startWidth*.56*side);
+                    emit(Part{leg.x,leg.y,(foot+deck)*.5,3.6,3.6,deck-foot,0xc9c6b8,1});
+                    emit(Part{leg.x,leg.y,deck-3.1,4.2,4.2,3,0xa7a79d,0,yaw});
+                }
+            }
+            else emit(Part{centre.x,centre.y,(foot+deck)*.5,3.4,s.startWidth,deck-foot,0x817e78,0,yaw});
             emit(Part{centre.x,centre.y,deck-1.1,4,s.startWidth*1.8,2.4,0xb4b1a4,0,yaw});
         }
         if(s.tunnel() && index%2==0)
@@ -170,6 +182,24 @@ template<class Emit> void BuildPad(Emit emit)
             RoadEdges(s,side,[&](Point a,Point b){
                 const double length=(b-a).length(),angle=(b-a).heading()*180/Pi;
                 beam(a-outward*.75,b-outward*.75,.032,.16,.017,white);
+                if(viaduct)
+                {
+                    beam(a,b,-1.55,.77,2.4,0xdedbd2);
+                    beam(a,b,-2.78,.85,.38,0x345263);
+                    beam(a,b,.52,.65,1.14,0xedeae1,true);
+                    beam(a,b,1.14,.64,.13,0xffb638);
+                    if(index%4==0 && length>7 && junction>26)
+                    {
+                        const Point mast=(a+b)*.5;
+                        const double z=Surface(mast,upper);
+                        const Point lamp=mast-outward*3;
+                        emit(Part{mast.x,mast.y,z+5,.22,.22,10,dark,1});
+                        emit(Part{mast.x-outward.x*1.5,mast.y-outward.y*1.5,z+10,
+                            .22,3.2,.2,dark,0,angle});
+                        emit(Part{lamp.x,lamp.y,z+9.8,1.6,.64,.28,0xffe6a3,0,angle});
+                    }
+                    return;
+                }
                 if(sea)
                 {
                     beam(a,b,.35,.44,.76,0xcbc9b9,true);
@@ -231,7 +261,7 @@ template<class Emit> void BuildPad(Emit emit)
             if(index%3==0 && bend*side>.021)
             {
                 const Point p=centre+outward*(.5*(s.startWidth+s.endWidth)+.9);
-                const double yaw=s.dir.heading()*180/Pi,z=Elevation(p);
+                const double yaw=s.dir.heading()*180/Pi,z=Surface(p,upper);
                 emit(Part{p.x,p.y,z+.9,.11,.11,2.1,dark});
                 emit(Part{p.x,p.y,z+1.94,.13,1.32,1.25,0x202932,0,yaw});
                 for(int sign:{-1,1})
@@ -240,6 +270,30 @@ template<class Emit> void BuildPad(Emit emit)
         }
     }
 
+    // Cantilevered lane signs above the two motorway forks. The blue
+    // arrow stays on the viaduct, the green one turns onto the loop.
+    for(double direction:{-1.,1.})
+    {
+        const Point post=CityHub+Point{46,DeckOffset+DeckHalf}*direction;
+        const double z=Surface(post,true);
+        emit(Part{post.x,post.y,z+4.8,.37,.37,9.6,dark,1});
+        emit(Part{post.x,post.y-7*direction,z+9.35,.36,14.6,.42,steel});
+        for(bool turn:{false,true})
+        {
+            const double y=post.y-direction*(turn?4.4:12.9);
+            emit(Part{post.x,y,z+8.1,.25,5.25,2.95,white});
+            const double front=post.x-.15*direction;
+            emit(Part{front,y,z+8.1,.09,5.04,2.76,turn?0x06734du:0x195499u});
+            auto stroke=[&](Point a,Point b) {
+                emit(Part{front-.065*direction,y+direction*(a.x+b.x)*.5,z+8.1+(a.y+b.y)*.5,
+                    .07,.26,(b-a).length()+.13,white,0,0,0,direction*std::atan2(b.x-a.x,b.y-a.y)*180/Pi});
+            };
+            const Point tip=turn?Point{.92,.84}:Point{0,.94};
+            stroke({turn?-.92:0.,-.91},tip);
+            stroke(tip,turn?Point{-.24,.84}:Point{-.76,.15});
+            stroke(tip,turn?Point{.92,-.32}:Point{.76,.15});
+        }
+    }
     // Pine groves extend into the valley, beyond the roadside tree line.
     for(int y=466;y<860;y+=9)
     for(int x=175;x<931;x+=9)
@@ -275,6 +329,17 @@ template<class Emit> void BuildPad(Emit emit)
         emit(Part{lamp.x,lamp.y,z+7.54,.45,1.16,.08,0xffedba,0,yaw});
     }
 
+    // Low groves in the loop interiors give the piers a sense of scale.
+    for(int i=0;i<155;++i)
+    {
+        const Point group=CityHub+Point{random()-.5,random()-.5}*890;
+        if((group-CityHub).length()>427 || Nearest(group).distance<39) continue;
+        for(int j=0;j<6;++j)
+        {
+            const Point p=group+Point{random()-.5,random()-.5}*45;
+            if(Nearest(p).distance>20) tree(p,Ground(p)-.4,7+random()*8,false);
+        }
+    }
     // Leave the roadway and the sight lines between exits clear.
     for(Point centre:{MapPosition(671,138),MapPosition(975,389),MapPosition(956,610),MapPosition(504,256)})
     {

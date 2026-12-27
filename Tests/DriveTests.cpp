@@ -4,7 +4,54 @@
 #include <cstdio>
 using namespace RivWay;
 
-// Drive each route end to end using only throttle and steering, including
+void DriveTo(Car& car,Point target,int route,double& distance)
+{
+    int frames=0;
+    while((target-Point{car.x,car.y}).length()>4)
+    {
+        const Point before{car.x,car.y};
+        const double delta=std::remainder((target-before).heading()-car.heading,2*Pi);
+        car.Update(1./60,car.speed<12,(delta>.025)-(delta<-.025),car.speed>13);
+        const Point pos{car.x,car.y};
+        if(car.contact || (pos-before).length()>=.28)
+            std::printf("Blocked on route %d at (%.1f, %.1f), target (%.1f, %.1f), speed %.2f\n",
+                route,Plan(before).x,Plan(before).y,Plan(target).x,Plan(target).y,car.speed);
+        assert(!car.contact && (pos-before).length()<.28);
+        distance+=(pos-before).length();
+        if(++frames>180) { assert(false && "Route blocked"); return; }
+    }
+}
+
+// A through driver can return to the same road using two successive loops
+// and the underpass, with no reset or change of layer at the crossing.
+void TestTurnaround(double east)
+{
+    Car car{CityHub.x,CityHub.y+east*DeckOffset,east>0 ? 0. : Pi};
+    car.mainRoad=true;
+    double distance=0;
+    auto straight=[&](Point to) {
+        const Point start{car.x,car.y};
+        const int n=int(std::ceil((to-start).length()/10));
+        for(int i=1;i<=n;++i) DriveTo(car,start+(to-start)*(double(i)/n),-1,distance);
+    };
+    const auto entry=CityHub+Point{east*9*Scale,east*DeckOffset};
+    straight(entry);
+    const auto& roads=Roads();
+    for(const auto& s:roads)
+        if(s.kind==RoadKind::Ramp && (s.a.x-CityHub.x)*east>0 && (s.b.y-CityHub.y)*east>0)
+            DriveTo(car,s.b,s.route,distance);
+    straight(CityHub+Point{east*DeckOffset,0});
+    assert(!car.mainRoad);
+    straight(CityHub+Point{east*DeckOffset,-east*9*Scale});
+    for(auto it=roads.rbegin();it!=roads.rend();++it)
+        if(it->kind==RoadKind::Ramp && (it->a.x-CityHub.x)*east>0 && (it->b.y-CityHub.y)*east<0)
+            DriveTo(car,it->a,it->route,distance);
+    straight(CityHub-Point{0,east*DeckOffset});
+    assert(car.mainRoad && std::cos(car.heading)*east<-.95 && distance>1450);
+    std::printf("PASS: %.0f m U-turn over both levels of the interchange\n",distance);
+}
+
+// Drive each route end to end using throttle, brakes and steering, including
 // the last bend back into the first point of the coastal loop.
 void TestRoutes()
 {
@@ -17,21 +64,9 @@ void TestRoutes()
         {
             route=s.route;
             car=Car{s.a.x,s.a.y,s.dir.heading()};
+            car.mainRoad=s.main();
         }
-        int frames=0;
-        while((s.b-Point{car.x,car.y}).length()>4)
-        {
-            const Point before{car.x,car.y};
-            const double delta=std::remainder((s.b-before).heading()-car.heading,2*Pi);
-            car.Update(1./60,car.speed<12,(delta>.025)-(delta<-.025),false);
-            const Point pos{car.x,car.y};
-            if(car.contact || (pos-before).length()>=.28)
-                std::printf("Blocked on route %d at (%.1f, %.1f), target (%.1f, %.1f), speed %.2f\n",
-                    route,Plan(before).x,Plan(before).y,Plan(s.b).x,Plan(s.b).y,car.speed);
-            assert(!car.contact && (pos-before).length()<.28);
-            distance+=(pos-before).length();
-            if(++frames>180) { assert(false && "Route blocked"); return; }
-        }
+        DriveTo(car,s.b,route,distance);
     }
     std::printf("PASS: %d routes, %.1f m driven without contact or teleportation\n",route+1,distance);
 }
@@ -42,7 +77,7 @@ int main()
     int entrances=0;
     const Point circle=MapPosition(504,256);
     std::setvbuf(stdout,nullptr,_IONBF,0);
-    unsigned barriers=0, wheels=0, junctions=0;
+    unsigned barriers=0, wheels=0, junctions=0, lamps=0;
     double km=0, bottom=10000, summit=0, grade=0;
     const auto junction=MapPosition(502,473);
     Point closedSide{};
@@ -55,6 +90,11 @@ int main()
         assert((s.b-s.a).length()>0);
         if(s.tunnel()) tunnels[s.tunnel()]+=s.length;
         if(s.kind==RoadKind::Pass) climbing+=std::abs(Elevation(s.b)-Elevation(s.a));
+        if(s.kind==RoadKind::Ramp)
+        {
+            assert(Surface(s.a,true)-Elevation(s.a)>20);
+            assert(std::abs(Gradient(s.a,true).dot(s.dir.normal()))<.055);
+        }
         if(s.kind==RoadKind::Circle)
         {
             circles+=s.length;
@@ -70,6 +110,7 @@ int main()
         {
             const auto p=s.a+s.leftJoin*(s.startWidth*side);
             assert(Ground(p)<Elevation(p) && Elevation(p)>SeaLevel);
+            if(s.kind==RoadKind::Pass) assert(Ground(p)<Surface(p,false));
         }
         assert(s.leftJoin.length()<1.1 && s.rightJoin.length()<1.1);
         if(Nearest(s.a,s.route).distance<1e-5) ++junctions;
@@ -85,6 +126,19 @@ int main()
     const auto farm=Nearest(MapPosition(1365,612.8));
     assert(farm.main() && farm.halfWidth>=HighwayHalf);
     assert(Nearest(farm.centre,farm.segment->route).distance>100);
+    const auto coast=Nearest(MapPosition(527,112));
+    assert(coast.segment->route==0 && coast.main() && coast.halfWidth>=HighwayHalf);
+    assert(Nearest(coast.centre,0).distance>145);
+    for(double x:{-DeckOffset,DeckOffset})
+    for(double y:{-DeckOffset,DeckOffset})
+    {
+        const Point crossing=CityHub+Point{x,y};
+        const auto high=DrivingRoad(crossing,true),low=DrivingRoad(crossing,false);
+        assert(high.distance<.01 && high.segment->kind==RoadKind::Flyover);
+        assert(low.distance<.01 && low.segment->kind==RoadKind::LowerDeck);
+        assert(LowerRise(crossing)>22 && DeckRise(crossing)>34);
+    }
+    assert(Elevation(PassSummit)>975 && climbing>1200);
     assert(TunnelHills().size()==5);
     for(int i=1;i<=5;++i) assert(tunnels[i]>200);
     for(const auto& hill:TunnelHills())
@@ -119,6 +173,16 @@ int main()
     double gap=1e6;
     BuildPad([&](Part p){
         assert(p.length>0 && p.width>0 && p.height>0);
+        const Point centre{p.x,p.y};
+        if(p.kind==1 && p.height==10 && (centre-CityHub).length()<620)
+        {
+            const double foot=p.z-p.height*.5;
+            const bool upper=foot-Surface(centre,false)>DeckRise(centre)*.5;
+            const auto lane=DrivingRoad(centre,upper);
+            assert(std::abs(lane.distance-lane.halfWidth)<.4);
+            assert(std::abs(foot-Surface(centre,lane.main()))<.1);
+            ++lamps;
+        }
         if(!p.barrier) return;
         ++barriers;
         const Point axis{std::cos(p.yaw*Pi/180),std::sin(p.yaw*Pi/180)};
@@ -128,7 +192,7 @@ int main()
         for(double t:{-.5,0.,.5})
         {
             const Point sample=Point{p.x,p.y}+axis*(t*p.length*std::cos(p.pitch*Pi/180));
-            const bool upper=p.z-Elevation({p.x,p.y})>DeckRise({p.x,p.y})*.5;
+            const bool upper=p.z-Surface({p.x,p.y},false)>DeckRise({p.x,p.y})*.5;
             const auto hit=DrivingRoad(sample,upper);
             // The closest centre line may belong to a narrower arm at a junction.
             assert(hit.distance>hit.halfWidth-.4 && hit.distance<HighwayHalf+3);
@@ -141,12 +205,14 @@ int main()
             wheels |= 1u<<p.hub;
         }
     });
-    assert(barriers>Roads().size() && wheels==15 && gap<.1);
+    assert(barriers>Roads().size() && wheels==15 && gap<.1 && lamps>100);
     std::printf("PASS: %.2f km, %u barriers clear of intersections, 4 wheels\n",km,barriers);
     assert(Ground(Lake)<LakeLevel-10);
     const auto lakeDeck=MapPosition(421,191);
     assert(Nearest(lakeDeck).segment->kind==RoadKind::LakeBridge && Ground(lakeDeck)<LakeLevel);
     assert(Elevation(lakeDeck)-LakeLevel>15);
+    TestTurnaround(1);
+    TestTurnaround(-1);
     TestRoutes();
     assert(TestPair());
     Car demo;

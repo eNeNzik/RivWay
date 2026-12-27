@@ -4,9 +4,10 @@ namespace RivWay
 {
 // Control points in the 1536 x 1024 island plan. Shared points are junctions.
 // The coastal loop runs anticlockwise so its right shoulder faces the sea.
-enum class RoadKind { Local, Main, Circle, LakeBridge, RiverBridge, Pass };
+enum class RoadKind { Local, Main, Circle, LakeBridge, RiverBridge, Pass, Ramp, Flyover, LowerDeck };
+constexpr double CarriagewayOffset=1.5;
 
-template<class Path> void TraceIsland(Path path)
+template<class Point,class Path> void TraceIsland(Path path)
 {
     using enum RoadKind;
     path(Local,true,{{90,618},{59,658},{78,675},{105,677},{124,712},{99,757},{125,786},{184,776},
@@ -18,7 +19,7 @@ template<class Path> void TraceIsland(Path path)
         {1501,343},{1476,280},{1487,229},{1466,201},{1434,173},{1437,112},{1406,86},{1340,90},
         {1306,59},{1291,32},{1252,41},{1215,43},{1185,86},{1156,99},{1118,99},{1073,111},
         {1000,71},{981,120},{916,98},{855,84},{820,60},{758,54},{705,75},{672,103},{617,94},
-        {584,132},{540,124},{510,78},{471,54},{443,53},{410,35},{375,42},{351,76},{298,95},
+        {584,132},{555,132},{537.5,127},{527,112},{517,100},{510,78},{471,54},{443,53},{410,35},{375,42},{351,76},{298,95},
         {249,126},{202,116},{166,134},{184,167},{145,170},{132,182},{149,204},{96,205},
         {80,222},{111,246},{106,259},{59,253},{43,273},{67,295},{103,289},{111,306},
         {62,329},{51,347},{90,351},{88,375},{42,385},{30,406},{62,412},{69,432},{30,452},
@@ -41,7 +42,8 @@ template<class Path> void TraceIsland(Path path)
     // The south coast arcs below the through road.
     path(Local,false,{{903,813},{956,765},{959,726},{942,694},{942,667},{956,632}});
     path(Main,false,{{956,588},{949,546},{902,495},{900,467},{953,440},{972,412}});
-    path(Main,false,{{978,366},{994,327},{1009,263},{1043,222},{1088,196},{1158,184},
+    path(Main,false,{{978,366},{981,322},{984,282},{987,235},{1001,207},{1024,196},{1035,196}});
+    path(Main,false,{{1141,196},{1152,196},{1193,177},
         {1230,149},{1298,136},{1364,151},{1422,203},{1441,256},{1414,311},{1353,353}});
     path(Local,false,{{1298,136},{1327,102},{1306,59}});
     // The farm junction shares one four-lane carriageway until the western fork.
@@ -80,7 +82,8 @@ template<class Path> void TraceIsland(Path path)
     path(Local,false,{{691,138},{735,151},{806,139},{861,162},{893,228},{867,296},
         {819,328},{750,341},{692,376},{679,400}});
     path(Local,false,{{819,328},{847,363},{910,384},{952,389}});
-    path(Local,false,{{893,228},{953,206},{1018,194},{1088,196},{1135,164},{1156,99}});
+    path(Local,false,{{893,228},{928,257},{984,282},{1048,289},{1078,281},{1088,260},{1088,249}});
+    path(Local,false,{{1088,143},{1088,132},{1103,119},{1131,113},{1156,99}});
 
     // Ramps meet the through roads beyond the raised decks.
     path(Local,false,{{175,552},{195,515},{213,508},{230,505},{270,519},{279,529}});
@@ -90,17 +93,35 @@ template<class Path> void TraceIsland(Path path)
     path(Local,false,{{894,675},{893,652},{915,630},{901,613}});
     path(Local,false,{{894,675},{912,701},{959,726},{979,696},{990,678}});
     path(Local,false,{{990,678},{990,654},{972,645},{978,610}});
-    path(Local,false,{{1018,194},{1047,174},{1087,158},{1135,164},{1158,184}});
-    path(Local,false,{{1018,194},{1029,221},{1043,222}});
-    path(Local,false,{{1088,196},{1122,216},{1147,212},{1158,184}});
+    // The two decks on each axis split before climbing. Both directions
+    // have independent outside exits, keeping the median uninterrupted.
+    for(double side:{-1.,1.})
+    {
+        const double x=1088+side*CarriagewayOffset,y=196+side*CarriagewayOffset;
+        path(Flyover,false,{{1035,196},{1050,y},{1079,y},{1086.5,y},{1089.5,y},
+            {1097,y},{1126,y},{1141,196}});
+        path(LowerDeck,false,{{1088,143},{x,158},{x,187},{x,194.5},{x,197.5},
+            {x,205},{x,234},{1088,249}});
+    }
+    // Each loop descends onto its own lower carriageway. The sweeping
+    // outer links carry traffic around the stack at ground level.
+    for(double east:{-1.,1.})
+    for(double south:{-1.,1.})
+    {
+        auto arm=[=](double u,double v) { return Point{1088+east*u,196+south*v}; };
+        path(Ramp,false,{arm(9,CarriagewayOffset),arm(16,3),arm(21,8),arm(21,15),
+            arm(16,21),arm(9,21),arm(3,16),arm(CarriagewayOffset,9)});
+        path(Local,false,{arm(53,0),arm(43,4.5),arm(36,15),arm(27,27),
+            arm(15,36),arm(4.5,43),arm(0,53)});
+    }
 
     path(Circle,true,{{651,138},{671,118},{691,138},{671,158}});
     path(Circle,true,{{952,389},{978,366},{998,389},{972,412}});
     path(Circle,true,{{934,610},{956,588},{978,610},{956,632}});
 
-    // Five independent arms end on the rim of the lakeside roundabout.
-    path(Main,false,{{499.3,245},{489,221},{519,191},{535,151},{511,102},
-        {450,83},{398,91},{358,122},{313,141},{301,174}});
+    // The coastal loop carries the highway on the narrow isthmus.
+    path(Main,false,{{499.3,245},{489,221},{519,191},{535,151},{537.5,127}});
+    path(Main,false,{{517,100},{486,86},{450,83},{398,91},{358,122},{313,141},{301,174}});
     path(Circle,true,{{492.2,254},{499.3,245},{506,244.2},{512.2,247.2},
         {515.9,254},{515.2,260.3},{508,267.3},{499.2,267},{493.5,261.8}});
 }

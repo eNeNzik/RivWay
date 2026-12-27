@@ -210,8 +210,8 @@ void APadHud::DrawIsland()
         {
             const auto& S=Network[I];
             int J=I;
-            while(J+1<int(Network.size()) && J<I+4 && Network[J+1].route==S.route) ++J;
-            if(S.main()==Highway)
+            while(J+1<int(Network.size()) && J<I+4 && Network[J+1].route==S.route && Network[J+1].kind==S.kind) ++J;
+            if((S.main() && S.kind!=RoadKind::Ramp)==Highway)
             {
                 const auto A=Project(S.a),B=Project(Network[J].b);
                 const auto Paint=S.tunnel() ? FLinearColor(1,.43f,.06f) :
