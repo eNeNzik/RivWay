@@ -1,0 +1,325 @@
+#include "Dashboard.h"
+#include "DriveLobby.h"
+#include "FleetView.h"
+#include "Engine/Texture2D.h"
+
+namespace RivHUD
+{
+namespace
+{
+using Chart=RivWay::IslandGuide;
+using Event=RivWay::Event;
+constexpr double CentreX=620,CentreY=337;
+const Color Turf(.34f,.87f,.64f),Peach(1.f,.66f,.43f),Sand(.95f,.84f,.51f);
+int Symbol(int Id)
+{
+    if(Id>=RivWay::EventCount) return Pump;
+    switch(RivWay::Events[Id].kind)
+    {
+        case Event::Race: case Event::Duel: return Twin;
+        case Event::Trial: case Event::Response: return Flare;
+        case Event::Escape: return Boost;
+        case Event::Intercept: case Event::Sweep: case Event::Pursuit: return Tech;
+        default: return House;
+    }
+}
+Color PointColor(int Id,bool Cop)
+{
+    const int IconId=Symbol(Id);
+    if(IconId==House) return Peach;
+    if(IconId==Pump) return Sand;
+    return Cop ? Color(.27f,.74f,1.f) : Turf;
+}
+struct PlaceName { double x,y; const TCHAR* name; };
+const PlaceName Places[]={
+    {84,500,TEXT("Західний мис")},{190,331,TEXT("Срібні гори")},{373,351,TEXT("Зміїний перевал")},
+    {422,149,TEXT("Озеро Луна")},{647,250,TEXT("Червоний каньйон")},{568,469,TEXT("Південний схил")},
+    {519,639,TEXT("Старий ліс")},{755,690,TEXT("Портова дамба")},{960,552,TEXT("Північне шосе")},
+    {1021,168,TEXT("Верхнє місто")},{1298,310,TEXT("Східна затока")},{1240,684,TEXT("Ферми")},
+    {1056,831,TEXT("Піщана коса")},{803,773,TEXT("Тиха бухта")},{306,799,TEXT("Західний берег")},
+    {851,404,TEXT("Кам’яна долина")},{168,604,TEXT("Променада")},{1435,450,TEXT("Скелі")}};
+struct RoadLine
+{
+    bool main=false;
+    TArray<Point> points;
+};
+const TArray<RoadLine>& MapLines()
+{
+    static const auto Paths=[] {
+        TArray<RoadLine> Out;
+        const auto& Roads=RivWay::Roads();
+        for(int I=0;I<int(Roads.size());)
+        {
+            auto& Line=Out.AddDefaulted_GetRef();
+            const int Route=Roads[I].route;
+            Line.main=Roads[I].main();
+            Line.points.Add(Roads[I].a);
+            do
+            {
+                const auto& S=Roads[I++];
+                const bool End=I>=int(Roads.size()) || Roads[I].route!=Route;
+                if(End || (Line.points.Last()-S.b).length()>59 ||
+                   S.dir.dot(Roads[I].dir)<.9993)
+                    Line.points.Add(S.b);
+                if(End) break;
+            } while(I<int(Roads.size()));
+        }
+        return Out;
+    }();
+    return Paths;
+}
+}
+
+void Dash::MissionInfo(int Id,Vec Centre,double Animation)
+{
+    if(Animation<.01) return;
+    const bool PumpStop=Id>=RivWay::EventCount;
+    const auto& E=RivWay::Events[PumpStop ? 0 : Id];
+    const bool Free=E.kind==Event::Cruise;
+    const double W=394,Height=Free ? 94 : 137;
+    const bool Above=Centre.Y>124+Height+47;
+    const double Y=Centre.Y+(Above ? -Height-46 : 55)+(1-Animation)*(Above ? -24 : 24);
+    const double X=RivWay::Limit(Centre.X-W*.5,104.,1176.-W);
+    const float A=float(Animation);
+    const Color Light=Fade(White,A);
+    const Color Tone=Fade(PointColor(Id,P.police),A);
+    const double Tip=Above ? Y+Height : Y;
+    Shade(X,Y,W,Height,.42*A,18);
+    Round(X,Y,W,Height,2.5,Fade(White,A*.59f),.95);
+    Tri(Vec(Centre.X-13,Tip),Vec(Centre.X+13,Tip),Vec(Centre.X,Tip+(Above ? 14. : -14.)),Light);
+    Badge(Symbol(Id),X+33,Y+31,21,Tone);
+    const FString Type=PumpStop ? TEXT("ЗАПРАВКА") : Free ? (P.police ? TEXT("ШТАБ") : TEXT("ГАРАЖ")) :
+        FString(Kinds[int(E.kind)]).ToUpper();
+    Text(Type,X+64,Y+21,24,Light,0,W-109,false,.77);
+    const auto Title=PumpStop ? FString(TEXT("Ремонт, нітро й заряди техніки")) :
+        Free ? FString(Events[Id]) : FString::Printf(TEXT("[%s]  %s"),Levels[E.tier],Events[Id]);
+    Text(Title,X+64,Y+47,16,Light,0,W-85);
+    Line(X+1,Y+64,X+W-1,Y+64,Fade(White,.37f*A));
+    if(Free)
+    {
+        Text(PumpStop ? TEXT("Проїдьте під навісом") : TEXT("Вільна їзда"),X+64,Y+79,16,Tone);
+        return;
+    }
+    Gradient(X,Y+65,W,24,Fade(White,.04f*A),Fade(White,.16f*A));
+    Text(E.gates ? Distance(E.metres) : TEXT("Відірвіться від поліції"),X+21,Y+77,16,Light);
+    Text(Money(E.reward),X+W-18,Y+77,17,Fade(Gold,A),1);
+    const double Last=Y+112;
+    const int Best=D.stars[Id];
+    Text(Best ? Medals[Best] : E.gold ? TEXT("Час на золото") : TEXT("Результат"),X+21,Last,16,Fade(Medal(Best),A));
+    Text(Best ? Time(D.bestMs[Id]*.001) : E.gold ? Time(E.gold) : FString(TEXT("—")),X+W-18,Last,17,Light,1);
+    if(!Best)
+    {
+        Rect(X+W-23,Y+6,19,53,Fade(Gold,.93f*A));
+        Badge(Star,X+W-13.5,Y+28,7,Fade(Ink,A));
+    }
+}
+
+void Dash::Map()
+{
+    auto& View=G.Atlas;
+    const double Z=View.zoom;
+    const double MinX=-L/K,MinY=-T/K,Width=C.SizeX/K,Height=C.SizeY/K;
+    auto Plan=[&](double X,double Y) {return Vec(CentreX+(X-View.centre.x)*Z,CentreY+(Y-View.centre.y)*Z);};
+    auto Project=[&](Point P1) {const auto Q=RivWay::Plan(P1); return Plan(Q.x,Q.y);};
+    auto Visible=[&](Vec At,double Margin=40.) {
+        return At.X>=MinX-Margin && At.Y>=MinY-Margin &&
+               At.X<=MinX+Width+Margin && At.Y<=MinY+Height+Margin;
+    };
+    const Vec Origin=Plan(0,0);
+    Fill(Color(.002f,.003f,.004f));
+    const Vec OriginPixel=Screen(Origin.X,Origin.Y);
+    H.DrawTexture(G.Visuals->IslandAtlas(),OriginPixel.X,OriginPixel.Y,1536*Z*K,1024*Z*K,0,0,1,1,White);
+    // A moving survey grid and faint, brushed hatching over the sea.
+    for(double X=MinX+std::fmod(Origin.X,133.);X<Width+MinX;X+=133)
+        for(double Y=MinY+std::fmod(Origin.Y,133.);Y<Height+MinY;Y+=133)
+        {
+            Line(X-4,Y+4,X+4,Y-4,Fade(White,.105f),1);
+            Line(X-4,Y-4,X+4,Y+4,Fade(White,.105f),1);
+        }
+    for(int I=-68;I<140;++I)
+    {
+        const double X=I*16+std::fmod(Origin.X+Origin.Y,16.);
+        Line(X,MinY,X-Height,MinY+Height,Fade(White,.008f),4);
+    }
+    TArray<Vec> Path;
+    Path.Reserve(600);
+    auto Road=[&](const RoadLine& Segment) {
+        auto PaintRoad=[&] {
+            if(Path.Num()>1)
+            {
+                const double W=Segment.main ? 2.05 : 1.36;
+                Stroke(Path,Fade(Color::Black,.44f),W+2.7);
+                Stroke(Path,Fade(White,.067f),W+3.1);
+                Stroke(Path,Fade(White,Segment.main ? .68f : .49f),W);
+            }
+            Path.Reset();
+        };
+        Vec Prior=Project(Segment.points[0]);
+        for(const auto& Pt:Segment.points)
+        {
+            const Vec Next=Project(Pt);
+            if(!Visible(Next) && !Visible(Prior)) { PaintRoad(); Prior=Next; continue; }
+            if(!Path.Num()) Path.Add(Prior);
+            if((Next-Path.Last()).SizeSquared()>.84) Path.Add(Next);
+            Prior=Next;
+        }
+        PaintRoad();
+    };
+    for(const auto& Line1:MapLines()) Road(Line1);
+    for(const auto& Area:Places)
+    {
+        const auto At=Plan(Area.x,Area.y);
+        if(Visible(At) && Z>.63)
+            Text(Area.name,At.X,At.Y,16,Fade(White,.48f),.5,136,false,.76);
+    }
+    auto Ribbon=[&]()
+    {
+        if(Path.Num()<2) return;
+        Stroke(Path,Fade(Turf,.14f),7.4);
+        Stroke(Path,Fade(Turf,.88f),2.25);
+    };
+    const auto& Route=G.bMapFromRoad && S.event==View.pin && S.Mission().gates ? S.route : G.PreviewRoute;
+    if(Route.gates && View.pin<RivWay::EventCount && !View.atPlayer)
+    {
+        const double Total=Route.length*RivWay::Smooth(View.age/.68);
+        Path.Reset();
+        for(double U=0;U<Total;U+=32)
+        {
+            const auto Pos=Project(Route.At(U).Centre());
+            if(Visible(Pos)) Path.Add(Pos);
+            else { Ribbon(); Path.Reset(); }
+        }
+        const auto End=Project(Route.At(Total).Centre());
+        Path.Add(End); Ribbon();
+        if(Visible(End)) { Glow(End.X,End.Y,23,18,Fade(Mint,.38f)); Badge(Flag,End.X,End.Y-10,9,White); }
+    }
+    else if(G.GPS.Active() && !G.Solo)
+    {
+        Path.Reset();
+        for(const auto& Pt:G.GPS.path)
+        {
+            const auto V=Project(Pt);
+            if(!Path.Num() || (Path.Last()-V).SizeSquared()>5) Path.Add(V);
+        }
+        Ribbon();
+    }
+    const Vec Focus=View.atPlayer ? Project({Player.State.x,Player.State.y}) : Project(Chart::At(View.pin).Centre());
+    for(int I=0;I<Chart::Count;++I)
+    {
+        if(!Chart::Matches(P,View.filter,I) || (I==View.pin && !View.atPlayer)) continue;
+        const auto Pos=Project(Chart::At(I).Centre());
+        if(!Visible(Pos) || (Pos-Focus).Size()<23) continue;
+        const bool ServicePoint=I>=RivWay::EventCount;
+        const bool Garage=!ServicePoint && RivWay::Events[I].kind==Event::Cruise;
+        const double R=Garage ? 12.5 : ServicePoint ? 7.7 : 10.5;
+        const bool Clickable=Pos.Y>115 && Pos.Y<601 && (Pos.Y<552 || Pos.X<421 || Pos.X>857);
+        if(Clickable) Hot(I,Pos.X-R-3,Pos.Y-R-3,2*R+6,2*R+6);
+        const Color Hue=G.Cursor==I ? White : PointColor(I,P.police);
+        Glow(Pos.X,Pos.Y,R*2.1,R*1.9,Fade(Ink,.87f));
+        if(Garage || G.Cursor==I || D.contract==I || I==G.GPS.goal)
+        {
+            Dot(Pos.X,Pos.Y,R+3,Fade(Ink,.61f));
+            Arc(Pos.X,Pos.Y,R+5,0,360,Fade(D.contract==I ? Gold : White,G.Cursor==I ? 1.f : .32f),1.35);
+        }
+        Badge(Symbol(I),Pos.X,Pos.Y,R,Hue);
+        if(!ServicePoint && !Garage && Z>.92)
+        {
+            if(D.stars[I]) Badge(Star,Pos.X+13,Pos.Y,6,Medal(D.stars[I]));
+            else if(View.filter!=0 || (Pos-Focus).Size()>52)
+            {
+                const double X=Pos.X+R,Y=Pos.Y-6;
+                Rect(X,Y,25,12,Fade(Gold,.82f));
+                Tri(Vec(X,Y),Vec(X,Y+12),Vec(X-4,Y+12),Fade(Gold,.82f));
+                Text(TEXT("NEW"),X+12,Y+6,11,Ink,.5,23,true,.72);
+            }
+        }
+    }
+    if(G.bMapFromRoad || G.bResume)
+    {
+        for(const auto& B:S.bots)
+        {
+            if(!B.active || B.role==RivWay::Role::Civilian || !G.bMapFromRoad) continue;
+            const Vec Pos=Project(B.Pos());
+            if(!Visible(Pos) || (Pos-Focus).Size()<18) continue;
+            const double D1=B.body.heading*180/RivWay::Pi;
+            Tri(Pos+Polar(6,D1),Pos+Polar(5,D1+142),Pos+Polar(5,D1-142),B.Cop() ? Blue : Amber);
+        }
+        auto Driver=[&](const RivWay::Car& Car,Color Hue)
+        {
+            const Vec Pos=Project({Car.x,Car.y});
+            const double A=Car.heading*180/RivWay::Pi;
+            Glow(Pos.X,Pos.Y,21,21,Fade(Hue,.39f));
+            Tri(Pos+Polar(10,A),Pos+Polar(9,A+142),Pos+Polar(9,A-142),Hue);
+        };
+        if(!View.atPlayer) Driver(Player.State,White);
+        if(Player.Lobby) if(const auto* Peer=Player.Lobby->Other()) Driver(*Peer,Mint);
+    }
+    // Soft edges over the map preserve roads and terrain under the chrome.
+    Gradient(MinX,MinY,316+L/K,Height,Fade(Color::Black,.61f),Fade(Ink,0));
+    Gradient(934,MinY,346+L/K,Height,Fade(Ink,0),Fade(Color::Black,.64f));
+    ChromeFrame(TEXT("КАРТА"));
+    const double Wide=RivWay::Smooth((.79-Z)/.26);
+    Objectives(897+Wide*(424+L/K),244,269);
+    const double PX=113-70*(1-RivWay::Smooth((G.PageAge-.11)/.32))-Wide*(430+L/K);
+    Shade(PX,359,285,237,.28,20);
+    Gradient(PX,359,284,48,Fade(White,.133f),Fade(White,0));
+    Gradient(PX,359,285,1,Fade(White,.62f),Fade(White,0));
+    Gradient(PX,407,285,1,Fade(White,.48f),Fade(White,0));
+    Line(PX,359,PX,596,Fade(White,.63f),1.1);
+    Gradient(PX,596,285,1,Fade(White,.58f),Fade(White,0));
+    Text(TEXT("Гравці в сесії"),PX+16,383,19,White);
+    Badge(Person,PX+42,429,10,White);
+    Text(G.Driver,PX+60,429,19,White,0,188);
+    if(Player.Lobby && Player.Lobby->Other())
+    {
+        Badge(Person,PX+42,461,10,Mint);
+        Text(Player.Lobby->FriendName(),PX+60,461,18,Mint,0,188);
+    }
+    if(Focus.Y>115 && Focus.Y<563 && Focus.X>66 && Focus.X<1215)
+    {
+        const double A=RivWay::Smooth(View.age/.27);
+        const double R=23+14*(1-A)+1.65*std::sin(G.Clock*4.1);
+        Glow(Focus.X,Focus.Y,44,44,Fade(White,.23f));
+        Dot(Focus.X,Focus.Y,R-1,Fade(Ink,.47f));
+        Arc(Focus.X,Focus.Y,R,0,360,Fade(White,.89f),1.4);
+        for(int J=0;J<2;++J) Arc(Focus.X,Focus.Y,R+5,J*180-19,J*180+19,White,4.3);
+        Arc(Focus.X,Focus.Y,R+12,G.Clock*121,G.Clock*121+78,Fade(White,.56f),1.2);
+        if(!View.atPlayer) Hot(View.pin,Focus.X-R,Focus.Y-R,R*2,R*2);
+        Badge(View.atPlayer ? Arrow : Symbol(View.pin),Focus.X,Focus.Y,14,
+            View.atPlayer ? White : PointColor(View.pin,P.police));
+        const auto Action=View.atPlayer || G.Solo ? TEXT("Назад") : View.pin>=RivWay::EventCount ? TEXT("Маршрут") : TEXT("Старт тут");
+        if((Focus-Vec(CentreX,CentreY)).Size()<85)
+        {
+            if(!View.atPlayer) MissionInfo(View.pin,Focus,RivWay::Smooth((View.age-.28)/.26));
+            Button(TEXT("Enter"),Action,Focus.X-55,Focus.Y+43);
+        }
+    }
+    Shade(427,565,416,49,.68,8);
+    Round(427,565,416,49,2.8,Fade(White,.52f),1);
+    const int Icons[]={Grid,P.police ? Tech : Twin,P.police ? Law : Tech,Flare,
+        P.police ? Star : Boost,House,Pump,Chevron};
+    const TCHAR* Types[]={TEXT("Усі точки"),P.police ? TEXT("Перехоплення") : TEXT("Гонки й дуелі"),
+        P.police ? TEXT("Облави") : TEXT("Гарячі погоні"),P.police ? TEXT("Виклики") : TEXT("На час"),
+        P.police ? TEXT("Складні події") : TEXT("Втечі"),P.police ? TEXT("Штаби") : TEXT("Гаражі"),
+        TEXT("Заправки"),TEXT("Без медалі")};
+    for(int I=0;I<Chart::Filters;++I)
+    {
+        const int Id=Chart::Count+I;
+        const double X=470+47*I;
+        const bool Active=View.filter==I;
+        Hot(Id,X-19,571,38,37);
+        Rect(X-17,576,34,27,Fade(White,Active ? .21f : .08f));
+        Round(X-17,576,34,27,3,Active || G.Cursor==Id ? White : Fade(White,.18f),1);
+        Badge(Icons[I],X,589,10,I==5 ? Peach : I>=6 ? Sand : P.police ? Blue : Turf);
+    }
+    Button(TEXT("Esc"),TEXT("Назад"),125,640);
+    if(G.bMapFromRoad) Button(TEXT("Tab"),TEXT("До авто"),274,640);
+    else Button(TEXT("+  –"),TEXT("Масштаб"),274,640);
+    Button(TEXT("Home"),TEXT(""),458,640);
+    Text(Types[View.filter],641,640,17,White,.5,198);
+    Button(TEXT("End"),TEXT(""),764,640);
+    if(!G.Solo && !View.atPlayer) Button(TEXT("Пробіл"),TEXT("GPS"),883,640);
+    Button(TEXT("Enter"),View.atPlayer || G.Solo ? TEXT("Назад") : View.pin>=RivWay::EventCount ? TEXT("Маршрут") : TEXT("Старт тут"),1161,640,true);
+    if(G.PageAge<.21) Fill(Fade(Ink,float(.65*(1-RivWay::Smooth(G.PageAge/.21)))));
+}
+}

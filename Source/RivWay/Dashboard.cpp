@@ -58,16 +58,99 @@ void Shapes(UCanvas& Surface,const TArray<FCanvasUVTri>& Faces)
     Surface.DrawItem(Item);
 }
 }
+void Dash::Shade(double X,double Y,double W,double Height,double Opacity,double Falloff)
+{
+    // A short black falloff under the content, with no opaque outer band.
+    const Color Core=Fade(Color::Black,float(Opacity)),Clear=Fade(Core,0);
+    Rect(X,Y,W,Height,Core);
+    const double Z=Falloff;
+    if(Z<.01) return;
+    Gradient(X-Z,Y,Z,Height,Clear,Core);
+    Gradient(X+W,Y,Z,Height,Core,Clear);
+    Gradient(X,Y-Z,W,Z,Clear,Core,true);
+    Gradient(X,Y+Height,W,Z,Core,Clear,true);
+    for(int U:{-1,1}) for(int V:{-1,1})
+    {
+        const double A=U<0 ? X : X+W,B=V<0 ? Y : Y+Height;
+        const Vec Root=Screen(A,B);
+        TArray<FCanvasUVTri> Corners;
+        for(int J=0;J<10;++J)
+        {
+            auto Corner=[&](int N)
+            {
+                const Vec Q=Polar(Z*K,N*9.);
+                return Root+Vec(Q.X*U,Q.Y*V);
+            };
+            Corners.Add(Face(Root,Corner(J),Corner(J+1),Core,Clear,Clear));
+        }
+        Shapes(C,Corners);
+    }
+}
+void Dash::Panel(double X,double Y,double W,double Height,double Opacity)
+{
+    Shade(X,Y,W,Height,Opacity,17);
+    Round(X,Y,W,Height,2.6,Fade(White,.56f),1.12);
+}
 void Dash::Line(double X,double Y,double A,double B,Color Tint,double W)
 {
-    // FCanvasLineItem discards alpha. Draw a thin translucent quad so the
-    // coloured arcs, map roads and fine borders retain their intended opacity.
-    const Vec Start=Screen(X,Y),End=Screen(A,B),Axis=(End-Start).GetSafeNormal();
-    if(Axis.IsNearlyZero()) return;
-    const Vec Width=Vec(-Axis.Y,Axis.X)*FMath::Max(.5,W*K*.5);
-    const Vec E=End+Axis*.38;
-    Shapes(C,{Face(Start-Width,Start+Width,E+Width,Tint,Tint,Tint),
-              Face(Start-Width,E+Width,E-Width,Tint,Tint,Tint)});
+    const Vec Segment[]={Vec(X,Y),Vec(A,B)};
+    Stroke(MakeArrayView(Segment),Tint,W);
+}
+void Dash::Stroke(TConstArrayView<Vec> Path,Color Tint,double Width)
+{
+    if(Path.Num()<2 || Tint.A<.001f || Width<=0) return;
+    // Canvas lines discard opacity and rasterize on pixel boundaries. Build
+    // one joined strip in physical screen pixels, with a coverage ramp on
+    // both sides so even a subpixel road survives a smooth pan or zoom.
+    const double Radius=Width*K*.5;
+    const double Edge=.625;
+    const double Outer=Radius+Edge,Inner=FMath::Max(.01,Radius-Edge);
+    Tint.A*=float(FMath::Min(1.,Radius/Edge));
+    const Color Clear=Fade(Tint,0);
+    const Color Tone[]={Clear,Tint,Tint,Clear};
+    TArray<FCanvasUVTri> Faces;
+    Faces.Reserve(6*(Path.Num()-1));
+    Vec Prev[4]{};
+    Vec Prior(0,0);
+    const int Last=Path.Num()-1;
+    const bool Loop=Last>2 && Path[0].Equals(Path[Last],.0001);
+    if(Loop) Prior=(Path[Last]-Path[Last-1]).GetSafeNormal();
+    for(int I=0;I<=Last;++I)
+    {
+        const auto Current=Path[I];
+        const Vec Forward=I<Last ? (Path[I+1]-Current).GetSafeNormal() :
+            Loop ? (Path[1]-Path[0]).GetSafeNormal() : Prior;
+        if(Prior.IsNearlyZero()) Prior=Forward;
+        Vec Axis=(Prior+Forward).GetSafeNormal();
+        if(Axis.IsNearlyZero()) Axis=Prior;
+        const Vec N=Vec(-Axis.Y,Axis.X)/FMath::Max(.58,Vec::DotProduct(Axis,Prior));
+        Vec Pixel=Screen(Current.X,Current.Y);
+        if(!Loop && I==0) Pixel-=Axis*.38;
+        if(!Loop && I==Last) Pixel+=Axis*.38;
+        const Vec Now[]={Pixel-N*Outer,Pixel-N*Inner,Pixel+N*Inner,Pixel+N*Outer};
+        if(I) for(int J=0;J<3;++J)
+        {
+            Faces.Add(Face(Prev[J],Prev[J+1],Now[J+1],Tone[J],Tone[J+1],Tone[J+1]));
+            Faces.Add(Face(Prev[J],Now[J+1],Now[J],Tone[J],Tone[J+1],Tone[J]));
+        }
+        for(int J=0;J<4;++J) Prev[J]=Now[J];
+        Prior=Forward;
+    }
+    Shapes(C,Faces);
+}
+void Dash::Round(double X,double Y,double W,double Height,double R,Color Tint,double Thickness)
+{
+    R=FMath::Min(R,.5*FMath::Min(W,Height));
+    if(R<.6) { Box(X,Y,W,Height,Tint,Thickness); return; }
+    const Vec Centres[]={{X+W-R,Y+R},{X+W-R,Y+Height-R},{X+R,Y+Height-R},{X+R,Y+R}};
+    TArray<Vec> Path;
+    const int N=FMath::Clamp(int(R*K*.7),4,24);
+    Path.Reserve((N+1)*4+1);
+    for(int I=0;I<4;++I)
+        for(int J=0;J<=N;++J)
+            Path.Add(Centres[I]+Polar(R,-90+90*I+90.*J/N));
+    Path.Add(Vec(Path[0]));
+    Stroke(Path,Tint,Thickness);
 }
 void Dash::Tri(Vec A,Vec B,Vec E,Color Tint)
 {
@@ -81,28 +164,32 @@ void Dash::Gradient(double X,double Y,double W,double Height,Color Start,Color E
 }
 void Dash::Arc(double X,double Y,double R,double From,double To,Color Tint,double W)
 {
-    if(To<=From) return;
-    const int Count=FMath::Clamp(int((To-From)*R/275)+1,3,128);
-    Vec Prev=Vec(X,Y)+Polar(R,From);
-    for(int I=1;I<=Count;++I)
-    {
-        const Vec Next=Vec(X,Y)+Polar(R,From+(To-From)*I/Count);
-        Line(Prev,Next,Tint,W);
-        Prev=Next;
-    }
+    if(To<=From || R<=0 || Tint.A<=0) return;
+    TArray<Vec> Path;
+    const int Count=FMath::Clamp(int((To-From)*std::sqrt(R*K)/32)+1,4,360);
+    Path.Reserve(Count+1);
+    for(int I=0;I<=Count;++I) Path.Add(Vec(X,Y)+Polar(R,From+(To-From)*I/Count));
+    Stroke(Path,Tint,W);
 }
 void Dash::Dot(double X,double Y,double R,Color Tint)
 {
-    const int N=R<6 ? 9 : R<20 ? 18 : 64;
+    if(R<=0 || Tint.A<=0) return;
+    const int N=FMath::Clamp(int(11.5*std::sqrt(R*K)),12,260);
     TArray<FCanvasUVTri> Faces;
-    Faces.Reserve(N);
-    Vec Prev=Screen(X+R,Y);
-    const Vec Centre=Screen(X,Y);
+    Faces.Reserve(N*3);
+    const auto Centre=Screen(X,Y);
+    const double Inside=FMath::Max(.01,K*R-.6),Outside=K*R+.6;
+    const auto Clear=Fade(Tint,0);
+    Vec Previous(1,0);
     for(int I=1;I<=N;++I)
     {
-        const Vec Next=Centre+Polar(K*R,360.*I/N);
-        Faces.Add(Face(Centre,Prev,Next,Tint,Tint,Tint));
-        Prev=Next;
+        const auto Direction=Polar(1.,360.*I/N);
+        const Vec A=Centre+Previous*Inside,B=Centre+Direction*Inside;
+        const Vec D1=Centre+Previous*Outside,E=Centre+Direction*Outside;
+        Faces.Add(Face(Centre,A,B,Tint,Tint,Tint));
+        Faces.Add(Face(A,D1,E,Tint,Clear,Clear));
+        Faces.Add(Face(A,E,B,Tint,Clear,Tint));
+        Previous=Direction;
     }
     Shapes(C,Faces);
 }
@@ -188,7 +275,52 @@ void Dash::Badge(int Kind,double X,double Y,double R,Color Tint)
     switch(Kind)
     {
         case Exit:
-            Square(-.56,-.85,1.4,1.7); Pen(-1,0,.37,0); Pen(-1,0,-.48,-.48); Pen(-1,0,-.48,.48); break;
+            Round(X-.82*R,Y-.88*R,R*1.58,R*1.76,R*.08,Tint,W);
+            Pen(-.86,0,.22,0); Pen(-.86,0,-.39,-.46); Pen(-.86,0,-.39,.46); break;
+        case House:
+            Pen(-1,-.09,0,-.8); Pen(0,-.8,1,-.09);
+            Tri(V(-.8,-.05),V(0,-.67),V(.8,-.05),Tint);
+            Solid(-.76,-.08,1.52,.23);
+            Solid(-.76,.12,.32,.58); Solid(.44,.12,.32,.58);
+            Pen(-.3,.31,.3,.31); break;
+        case Pump:
+            Round(X-R*.71,Y-R*.83,.96*R,1.56*R,R*.09,Tint,W);
+            Solid(-.52,-.62,.57,.44); Pen(-.85,.8,.39,.8);
+            Pen(.24,-.05,.47,-.05); Pen(.48,-.05,.48,.44); Pen(.81,.44,.81,-.42);
+            Arc(X+R*.645,Y+R*.44,.165*R,0,180,Tint,W);
+            Pen(.51,-.76,.8,-.44); Pen(.66,-.57,.66,-.26); break;
+        case Twin:
+            for(int Sg:{-1,1})
+            {
+                Pen(-Sg*.27,.84,Sg*.43,-.79);
+                const auto Top=V(Sg*.43,-.76),End=V(Sg*1.1,-.43),Base=V(Sg*.14,-.06);
+                Tri(Top,End,Base,Tint); Tri(End,Base,V(Sg*.83,.19),Tint);
+            }
+            break;
+        case Flare:
+            Arc(X,Y,R*.72,65,290,Tint,W*1.25); Pen(-.13,-1,.23,-1);
+            Tri(V(.58,-.78),V(-.05,.15),V(.38,.15),Tint);
+            Tri(V(.06,.97),V(.84,-.17),V(.34,-.17),Tint); break;
+        case Chevron:
+            for(int J:{-1,1}) { Pen(-.69,J*.23+.27,0,J*.23-.19); Pen(.69,J*.23+.27,0,J*.23-.19); }
+            break;
+        case Cog:
+            Arc(X,Y,.67*R,0,360,Tint,W*1.8); Ring(0,0,.29);
+            for(int J=0;J<8;++J) Line(Vec(X,Y)+Polar(.7*R,J*45),Vec(X,Y)+Polar(.97*R,J*45),Tint,W*2.2);
+            break;
+        case Network:
+            Ring(0,0,.88);
+            for(int A=0;A<2;++A)
+            {
+                TArray<Vec> Outline;
+                for(int J=0;J<=32;++J)
+                {
+                    const Vec Q=Polar(.88*R,J*11.25);
+                    Outline.Add(Vec(X,Y)+Vec(A ? Q.X*.45 : Q.X,A ? Q.Y : Q.Y*.31));
+                }
+                Stroke(Outline,Tint,W*.74);
+            }
+            break;
         case Grid:
             for(int I=0;I<9;++I) Square(-.84+.6*(I%3),-.84+.6*(I/3),.41,.41);
             Solid(-.24,-.24,.41,.41); break;
@@ -495,115 +627,6 @@ void Dash::Workshop()
     Button(TEXT("Enter"),StylePage ? TEXT("Застосувати") : Cars && G.Price() ? TEXT("Купити") : TEXT("Вибрати"),1164,640,true);
 }
 
-void Dash::MissionInfo(int Id,double X,double Y,double W)
-{
-    const auto& E=RivWay::Events[Id];
-    const int Rank=D.stars[Id];
-    Rect(X,Y,W,426,Glass);
-    Box(X,Y,W,426);
-    Gradient(X,Y,W,83,Fade(Accent,.27f),Fade(Steel,.18f));
-    Badge(E.kind==RivWay::Event::Cruise ? Place : E.Police() ? Law : Flag,X+31,Y+24,13,Accent);
-    Text(FString(Kinds[int(E.kind)]).ToUpper(),X+58,Y+24,18,Accent,0,W-78);
-    Text(Events[Id],X+19,Y+59,24,White,0,W-35);
-    double Base=Y+114;
-    auto Pair=[&](const FString& Name,const FString& Value,Color Tint=White)
-    {
-        Text(Name,X+18,Base,17,Muted,0,W*.5);
-        Text(Value,X+W-18,Base,18,Tint,1,W*.43);
-        Base+=33;
-    };
-    if(E.kind==RivWay::Event::Cruise)
-    {
-        Text(TEXT("Виїзд без обмежень часу."),X+19,Y+121,18);
-        Text(TEXT("Знаходьте суперників, заправки"),X+19,Y+158,17,Muted);
-        Text(TEXT("та пункти обслуговування."),X+19,Y+184,17,Muted);
-        Text(P.police ? TEXT("Затримуйте порушників.") : TEXT("Уникайте патрулів."),X+19,Y+231,18,Accent);
-        Text(TEXT("H     Виклик супернику"),X+19,Y+302,17);
-        Text(TEXT("E     Подія поблизу"),X+19,Y+331,17);
-        Text(TEXT("G     Повернення до гаража"),X+19,Y+361,17);
-        return;
-    }
-    Pair(TEXT("Складність"),Levels[E.tier],E.tier==3 ? Red : White);
-    if(E.gates) { Pair(TEXT("Довжина"),Distance(E.metres)); Pair(TEXT("Контрольні точки"),FString::FromInt(E.gates)); }
-    if(E.gold) Pair(TEXT("Час на золото"),Time(E.gold),Gold);
-    if(E.kind==RivWay::Event::Sweep) Pair(TEXT("Цілей"),TEXT("3"));
-    Pair(TEXT("Винагорода"),Money(E.reward),Gold);
-    Pair(TEXT("Результат"),Rank ? Medals[Rank] : TEXT("—"),Medal(Rank));
-    Pair(TEXT("Рекорд"),Rank ? Time(D.bestMs[Id]*.001) : TEXT("—"));
-    Line(X+18,Y+328,X+W-18,Y+328,Chrome);
-    const TCHAR* Tasks[]={TEXT(""),TEXT("Фінішуйте першим"),TEXT("Виграйте гонку з поліцією"),TEXT("Пройдіть трасу за найкращий час"),
-        TEXT("Відірвіться від переслідувачів"),TEXT("Випередьте суперника"),TEXT("Зупиніть утікача до фінішу"),
-        TEXT("Дістаньтесь фінішу без ударів"),TEXT("Затримайте трьох гонщиків")};
-    Text(Tasks[int(E.kind)],X+18,Y+355,18,White,0,W-35);
-    if(Id==D.contract)
-        Text(P.police ? TEXT("ПОТОЧНИЙ НАКАЗ") : TEXT("ПОТОЧНИЙ SPEEDLIST"),X+18,Y+393,17,Gold,0,W-36);
-}
-void Dash::Map()
-{
-    Fill(Fade(Ink,.89f));
-    ChromeFrame(TEXT("КАРТА ОСТРОВА"));
-    const int Id=G.Destination;
-    MissionInfo(Id,106,139,317);
-    constexpr double Z=.466,X=449,Y=124;
-    H.DrawTexture(H.IslandTexture(),L+X*K,T+Y*K,1536*Z*K,1024*Z*K,0,0,1,1,Color(.41f,.49f,.53f));
-    Rect(X,Y,1536*Z,1024*Z,Fade(Ink,.22f));
-    Box(X,Y,1536*Z,1024*Z,Chrome);
-    auto Project=[](Point A) { Point B=RivWay::Plan(A); return Vec(X+B.x*Z,Y+B.y*Z); };
-    const auto& Roads=RivWay::Roads();
-    for(int I=0;I<int(Roads.size());)
-    {
-        int J=I;
-        while(J+1<int(Roads.size()) && J<I+5 && Roads[J+1].route==Roads[I].route) ++J;
-        Line(Project(Roads[I].a),Project(Roads[J].b),Fade(White,.69f),Roads[I].main() ? 2.2 : 1.3);
-        I=J+1;
-    }
-    const auto& Route=G.PreviewRoute;
-    if(Route.gates)
-    {
-        Vec Last=Project(Route.At(0).Centre());
-        for(double U=0;U<Route.length;U+=65)
-        {
-            const Vec Next=Project(Route.At(FMath::Min(Route.length,U+65)).Centre());
-            Line(Last,Next,Mint,3.5);
-            Last=Next;
-        }
-        Dot(Last.X,Last.Y,12,Ink);
-        Badge(Flag,Last.X,Last.Y,7,Mint);
-    }
-    if(G.bMapFromRoad || G.bResume)
-    {
-        const Vec Pos=Project({Player.State.x,Player.State.y});
-        Dot(Pos.X,Pos.Y,8,White); Dot(Pos.X,Pos.Y,5,Blue);
-        Arc(Pos.X,Pos.Y,13+3*std::sin(G.Clock*3),0,360,White,1.5);
-    }
-    for(int N=0;N<=RivWay::EventCount;++N)
-    {
-        if(N==Id) continue;
-        const int I=N==RivWay::EventCount ? Id : N;
-        const auto& E=RivWay::Events[I];
-        const bool Free=E.kind==RivWay::Event::Cruise;
-        if(!E.Available(P.police)) continue;
-        const Vec Pos=Project(E.Line().Centre());
-        const bool Active=Id==I;
-        const double R=Active ? 16.5 : 11;
-        const Color Tint=Free ? Mint : D.stars[I] ? Medal(D.stars[I]) : E.Police() ? Blue : Amber;
-        Hot(I,Pos.X-R,Pos.Y-R,2*R,2*R);
-        Dot(Pos.X,Pos.Y,R+2,Ink);
-        Dot(Pos.X,Pos.Y,R,Active || G.Cursor==I ? Tint : Steel);
-        Badge(Free ? Place : E.Police() ? Law : E.gold ? Clock : Flag,Pos.X,Pos.Y,R*.71,Active ? Ink : White);
-        if(D.contract==I || Active) Arc(Pos.X,Pos.Y,R+5,0,360,Active ? White : Gold,1.5);
-    }
-    Button(TEXT("A   D"),TEXT("Подія"),112,641);
-    Button(TEXT("Esc"),G.bMapFromRoad ? TEXT("На дорогу") : TEXT("Назад"),297,641);
-    Button(TEXT("Enter"),TEXT("Старт"),1162,641,true);
-    Text(FString::Printf(TEXT("ВИКОНАНО    %d  /  %d"),[&] {
-        int Count=0;
-        for(int I=0;I<RivWay::EventCount;++I) if(D.stars[I]) ++Count;
-        return Count;
-    }(),P.police ? 16 : 20),109,585,16,Muted);
-    if(S.pursuit && G.bMapFromRoad) Text(TEXT("Триває погоня"),643,641,18,Red,.5);
-}
-
 void Dash::Records()
 {
     ChromeFrame(TEXT("ОГЛЯД КАР’ЄРИ"));
@@ -657,7 +680,11 @@ void Dash::Pause()
         Selection(113,Y,425,48,G.PauseRow==I,G.Cursor==I);
         Text(FString(Items[I]).ToUpper(),143,Y+24,23,G.PauseRow==I ? White : Muted);
     }
-    MissionInfo(S.event,824,143,339);
+    Panel(836,152,327,92);
+    Text(Events[S.event],1147,178,21,White,1,297);
+    Text(Kinds[int(S.Kind())],1147,215,18,Accent,1,274);
+    Objectives(871,269,292);
+    Text(Money(S.unbanked),1147,497,23,Gold,1);
     Button(TEXT("Esc"),TEXT("На дорогу"),123,640);
     Button(TEXT("Enter"),TEXT("Вибрати"),1162,640,true);
 }

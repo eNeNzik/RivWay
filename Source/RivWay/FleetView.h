@@ -19,6 +19,7 @@ public:
     void Update(APadCar& Player,const FRivGame& Game,double Dt);
     void Destroy();
     UTexture2D* Thumbnail(int I) const { return Thumbs[I].Get(); }
+    UTexture2D* IslandAtlas() const { return TerrainMap.Get(); }
     bool Ready() const;
 private:
     friend class FRivMesh;
@@ -28,6 +29,7 @@ private:
     FTransform Accident(APadCar& Player,const FRivGame& Game);
     TArray<TStrongObjectPtr<UStaticMesh>> Cars;
     TArray<TStrongObjectPtr<UTexture2D>> Thumbs;
+    TStrongObjectPtr<UTexture2D> TerrainMap;
     TStrongObjectPtr<UMaterialInterface> Finish;
     TStrongObjectPtr<UStaticMesh> Box;
     TStrongObjectPtr<UStaticMesh> Jet;

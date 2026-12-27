@@ -11,7 +11,7 @@ using Page=ERivPage;
 using Point=RivWay::Point;
 inline Color Fade(Color C,float Alpha) { C.A=Alpha; return C; }
 inline const Color White(.96f,.977f,1),Muted(.43f,.5f,.57f),Gold(1,.77f,.12f),Amber(1,.375f,.065f);
-inline const Color Ink(.005f,.008f,.012f),Glass(.005f,.011f,.018f,.79f),Steel(.13f,.20f,.27f,.94f);
+inline const Color Ink(.005f,.008f,.012f),Glass(.001f,.002f,.004f,.31f),Steel(.24f,.28f,.31f,.36f);
 inline const Color Blue(.08f,.55f,1),Red(1,.048f,.08f),Mint(.23f,1,.53f),Chrome(.46f,.55f,.59f,.55f);
 inline const TCHAR* Events[]={
     TEXT("ПОРТОВА ДАМБА"),TEXT("ГОРИЗОНТ"),TEXT("СИРЕНИ НА УЗБЕРЕЖЖІ"),
@@ -71,7 +71,8 @@ inline Vec Polar(double R,double Degrees)
     return Vec(std::cos(Degrees*RivWay::Pi/180),std::sin(Degrees*RivWay::Pi/180))*R;
 }
 enum Icon { Exit,Grid,List,Auto,Tech,Style,Tune,Law,Flag,Clock,Arrow,Service,Person,Lock,
-            Speed,Motor,Handling,Disc,Armor,Bottle,Wave,Boost,Bolt,Signal,Mine,Shield,Spikes,Check,Star,Heat,Place };
+            Speed,Motor,Handling,Disc,Armor,Bottle,Wave,Boost,Bolt,Signal,Mine,Shield,Spikes,Check,Star,Heat,Place,
+            House,Pump,Twin,Flare,Chevron,Cog,Network,ControlsIcon };
 
 struct Dash
 {
@@ -88,11 +89,15 @@ struct Dash
     Vec Screen(double X,double Y) const { return Vec(L+X*K,T+Y*K); }
     void Rect(double X,double Y,double W,double Height,Color Tint);
     void Fill(Color Tint);
+    void Shade(double X,double Y,double W,double Height,double Opacity=.31,double Falloff=24);
+    void Panel(double X,double Y,double W,double Height,double Opacity=.31);
     void Line(double X,double Y,double A,double B,Color Tint,double W=1);
     void Line(Vec A,Vec B,Color Tint,double W=1) { Line(A.X,A.Y,B.X,B.Y,Tint,W); }
     void Box(double X,double Y,double W,double Height,Color Tint=Chrome,double Thick=1);
     void Tri(Vec A,Vec B,Vec E,Color Tint);
     void Gradient(double X,double Y,double W,double Height,Color Start,Color End,bool Vertical=false);
+    void Stroke(TConstArrayView<Vec> Path,Color Tint,double Width=1);
+    void Round(double X,double Y,double W,double Height,double R,Color Tint,double Thickness=1);
     void Arc(double X,double Y,double R,double From,double To,Color Tint,double W=1);
     void Dot(double X,double Y,double R,Color Tint);
     void Glow(double X,double Y,double Radius,double Height,Color Tint);
@@ -115,7 +120,7 @@ struct Dash
     void Objectives(double X,double Y,double W);
     void Records();
     void Map();
-    void MissionInfo(int Id,double X,double Y,double W);
+    void MissionInfo(int Id,Vec Centre,double Animation);
     void Pause();
     void Controls();
     void Friends();

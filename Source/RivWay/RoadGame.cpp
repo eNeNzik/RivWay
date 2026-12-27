@@ -155,6 +155,7 @@ void FRivGame::SelectDestination(int Id)
 {
     if(Id<0 || Id>=RivWay::EventCount || !RivWay::Events[Id].Available(Run.profile.police)) return;
     Destination=Id;
+    if(Page==PageId::Map) Atlas.Focus(Id);
     const auto& E=RivWay::Events[Id];
     PreviewRoute={};
     if(E.gates) PreviewRoute.Build(E.Line(),E.metres,E.gates);
@@ -165,6 +166,7 @@ void FRivGame::Navigate(PageId Next)
     Choice=0;
     PageAge=Slide=Repeat=0;
     bPlate=false;
+    bPanning=false;
     Ask=AskId::Nothing;
     Cursor=-1;
     HitAreas.Reset();
@@ -200,6 +202,32 @@ void FRivGame::OpenMap(bool FromRoad)
     Navigate(PageId::Map);
     const int Goal=Run.profile.Driver().contract;
     SelectDestination(FromRoad ? Run.event : Goal>0 ? Goal : LastGarage);
+    Atlas.Open(Destination,FromRoad ? &LastPose : nullptr);
+}
+void FRivGame::Filter(int Next)
+{
+    if(!Atlas.ChangeFilter(Run.profile,Next)) { Notify(TEXT("Немає подій за цим фільтром")); return; }
+    if(Atlas.pin<RivWay::EventCount) SelectDestination(Atlas.pin);
+    else PreviewRoute={};
+}
+void FRivGame::RouteTo(APadCar& Car)
+{
+    if(Solo || (bMapFromRoad && Run.phase!=RivWay::Phase::Drive))
+    {
+        Notify(TEXT("Навігація доступна у вільній їзді"));
+        return;
+    }
+    if(GPS.goal==Atlas.pin)
+    {
+        GPS={};
+        Notify(TEXT("Маршрут прибрано"));
+        return;
+    }
+    const auto From=bMapFromRoad || bResume ? RivWay::Lane::Under(Car.State) : RivWay::Events[LastGarage].Line();
+    if(!GPS.Build(From,Atlas.pin)) { Notify(TEXT("Не вдалося прокласти маршрут")); return; }
+    if(bMapFromRoad) Navigate(PageId::Road); else Resume(Car);
+    Run.dirty=true;
+    Notify(TEXT("Маршрут побудовано"));
 }
 int FRivGame::Price() const
 {
@@ -241,13 +269,10 @@ void FRivGame::Move(int Direction,int Vertical)
             Row=Cycle(Row,Step,P.police ? 2 : 3);
             break;
         case PageId::Map:
-        {
-            int Next=Destination;
-            do Next=Cycle(Next,Step,RivWay::EventCount);
-            while(!RivWay::Events[Next].Available(P.police));
-            SelectDestination(Next);
+            Atlas.Step(P,Step);
+            if(Atlas.pin<RivWay::EventCount) SelectDestination(Atlas.pin);
+            else PreviewRoute={};
             break;
-        }
         case PageId::Cars: Choice=Cycle(Choice,Step,RivWay::CarCount); break;
         case PageId::Equipment:
             if(Vertical)
@@ -281,6 +306,8 @@ void FRivGame::Move(int Direction,int Vertical)
 void FRivGame::Launch(APadCar& Car,int Id,bool Rolling)
 {
     Run.Begin(Id,Car.State,Rolling);
+    if(Run.Kind()!=RivWay::Event::Cruise) GPS={};
+    else if(GPS.Active()) GPS.Build(RivWay::Lane::Under(Car.State),GPS.goal);
     if(Run.Kind()==RivWay::Event::Cruise) LastGarage=Id;
     bResume=false;
     bMapFromRoad=false;
@@ -445,6 +472,8 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
             }
             break;
         case PageId::Map:
+            if(Atlas.atPlayer) { Back(Car); return; }
+            if(Atlas.pin>=RivWay::EventCount) { RouteTo(Car); return; }
             if(bMapFromRoad && Run.pursuit) { Ask=AskId::Forfeit; bYes=false; }
             else if(bMapFromRoad && Run.phase!=RivWay::Phase::Drive) { Ask=AskId::Abandon; bYes=false; }
             else Launch(Car,Destination);
@@ -517,6 +546,59 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
     {
         bInvite=Cursor==0; bLeave=Cursor==1; return;
     }
+    if(Page==PageId::Map && Ask==AskId::Nothing && !Exit)
+    {
+        const int Wheel=int(Press(EKeys::MouseScrollUp) || Press(EKeys::Equals))-
+            int(Press(EKeys::MouseScrollDown) || Press(EKeys::Hyphen));
+        if(Wheel) { Atlas.Magnify(Wheel>0 ? 1.23 : 1./1.23); return; }
+        if(Press(EKeys::Home) || Press(EKeys::End))
+        {
+            Filter(Atlas.filter+(Press(EKeys::Home) ? -1 : 1));
+            return;
+        }
+        if(Press(EKeys::SpaceBar) && !Atlas.atPlayer) { RouteTo(Car); return; }
+        if(Press(EKeys::Tab) && bMapFromRoad)
+        {
+            Atlas.Open(Run.event,&Car.State);
+            return;
+        }
+        if(Click && Cursor>=RivWay::IslandGuide::Count)
+        {
+            Filter(Cursor-RivWay::IslandGuide::Count);
+            return;
+        }
+        if(Click && Cursor>=0)
+        {
+            if(Cursor!=Atlas.pin || Atlas.atPlayer || Solo)
+            {
+                Atlas.Focus(Cursor);
+                if(Cursor<RivWay::EventCount) SelectDestination(Cursor);
+                else PreviewRoute={};
+                return;
+            }
+            Enter(Car);
+            return;
+        }
+        if(Press(EKeys::MiddleMouseButton) || (Click && Cursor<0))
+        {
+            bPanning=true;
+            PanMouse=Mouse;
+        }
+        if(bPanning)
+        {
+            if(!Held(EKeys::LeftMouseButton) && !Held(EKeys::MiddleMouseButton)) bPanning=false;
+            else
+            {
+                const auto Delta=PanMouse-Mouse;
+                if(Delta.SizeSquared()>0) Atlas.Pan(Delta.X,Delta.Y);
+                PanMouse=Mouse;
+                return;
+            }
+        }
+        const double X=PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX);
+        const double Y=PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY);
+        if(X*X+Y*Y>.04) Atlas.Pan(X*Dt*690,-Y*Dt*690);
+    }
     if(Solo)
     {
         if(Exit || Accept || Press(EKeys::M) || Press(EKeys::F1))
@@ -548,10 +630,6 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
         {
             if(Cursor>=3) { Move(0,Cursor==3 ? -1 : 1); return; }
             if(Cursor!=Choice) { Move(Cursor-Choice,0); return; }
-        }
-        if(Page==PageId::Map)
-        {
-            if(Cursor!=Destination) { SelectDestination(Cursor); return; }
         }
         if(Page==PageId::Cars || Page==PageId::Equipment || Page==PageId::Performance || Page==PageId::Personalise)
         {
@@ -682,6 +760,10 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     if(bDemo) Dt=1.f/60;
     Clock+=Dt;
     PageAge+=Dt;
+    LastPose=Car.State;
+    if(Page==PageId::Map) Atlas.Update(Dt);
+    else if(Page==PageId::Road && !Solo && Run.phase==RivWay::Phase::Drive && GPS.Active())
+        GPS.Update(Car.State,Dt);
     Slide*=std::exp(-18*Dt);
     NoteLife-=Dt;
     bool Debug=false;
@@ -738,7 +820,7 @@ void FRivGame::Showcase(APadCar& Car)
     const TCHAR* Labels[]={TEXT("Garage"),TEXT("Cars"),TEXT("Upgrade"),TEXT("Paint"),
         TEXT("Gear"),TEXT("Map"),TEXT("Grid"),TEXT("Pursuit"),TEXT("Pause"),
         TEXT("Police"),TEXT("Intercept"),TEXT("Goals"),TEXT("Records"),TEXT("Help"),
-        TEXT("Slide"),TEXT("Impact"),TEXT("Return"),TEXT("Fuel"),TEXT("Hideout"),TEXT("Beacon"),TEXT("Goal"),TEXT("Siren")};
+        TEXT("Slide"),TEXT("Impact"),TEXT("Return"),TEXT("Fuel"),TEXT("Hideout"),TEXT("Beacon"),TEXT("Goal"),TEXT("Siren"),TEXT("MapZoom"),TEXT("MapWide"),TEXT("GPS")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
@@ -796,6 +878,17 @@ void FRivGame::Showcase(APadCar& Car)
                 Run.noticeTime=0; Run.clock=10;
                 break;
             }
+            case 22:
+                Workshop(Car); Run.profile.police=false;
+                Menu(0); SelectDestination(1); Atlas.Magnify(1.63); NoteLife=0;
+                break;
+            case 23:
+                Atlas.Magnify(.24);
+                Atlas.Pan((768-Atlas.target.x)*Atlas.zoom,(512-Atlas.target.y)*Atlas.zoom);
+                break;
+            case 24:
+                Filter(6); RouteTo(Car); NoteLife=0;
+                break;
             case 21:
                 Run.profile.police=true;
                 Launch(Car,0);
@@ -935,6 +1028,9 @@ void FRivGame::CheckGame(APadCar& Car)
         const int Balance=Run.profile.bank;
         Workshop(Car);
         Check(LastGarage==10 && Run.profile.bank==Balance+3210 && !Run.pursuit && !Run.unbanked,TEXT("hideout-bank"));
+        OpenMap(false); Filter(6); RouteTo(Car);
+        Check(OnRoad() && GPS.Active() && GPS.goal>=RivWay::EventCount,TEXT("map-to-service"));
+        GPS={};
         RivWay::ScenarioBot Bot(2);
         for(int Frame=0;Frame<4000 && !Bot.done && Bot.game.cleared<2;++Frame) Bot.Drive();
         Run=Bot.game; Car.State=Bot.player;

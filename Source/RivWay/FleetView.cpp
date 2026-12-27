@@ -335,6 +335,7 @@ void FFleetView::Create(APadCar& Player)
         if(I<RivWay::CarCount)
             Thumbs.Emplace(LoadObject<UTexture2D>(nullptr,*(Root+TEXT("T_")+Name)));
     }
+    TerrainMap.Reset(LoadObject<UTexture2D>(nullptr,TEXT("/Game/UI/T_IslandAtlas")));
     Finish.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_Enamel"))));
     Box.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
     Jet.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cone.Cone")));
@@ -373,7 +374,7 @@ void FFleetView::Create(APadCar& Player)
 }
 bool FFleetView::Ready() const
 {
-    if(!Finish || !Box || !Jet || !Walls || Cars.Num()!=Bodies+2 || Thumbs.Num()!=RivWay::CarCount) return false;
+    if(!TerrainMap || !Finish || !Box || !Jet || !Walls || Cars.Num()!=Bodies+2 || Thumbs.Num()!=RivWay::CarCount) return false;
     for(const auto& Mesh:Cars) if(!Mesh) return false;
     for(const auto& Image:Thumbs) if(!Image) return false;
     return true;

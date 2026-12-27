@@ -1,0 +1,204 @@
+#pragma once
+#include "RoadSession.h"
+#include <queue>
+
+namespace RivWay
+{
+struct IslandGuide
+{
+    static constexpr int Count=EventCount+StationCount;
+    static constexpr int Filters=8;
+    static Lane At(int id)
+    {
+        static const auto markers=[] {
+            std::array<Lane,Count> out;
+            for(int i=0;i<EventCount;++i) out[i]=Events[i].Line();
+            for(int i=0;i<StationCount;++i) out[EventCount+i]=Roadside()[GarageCount+i].lane;
+            return out;
+        }();
+        return markers[id];
+    }
+    static bool Matches(const Profile& p,int filter,int id)
+    {
+        if(id<0 || id>=Count) return false;
+        if(id>=EventCount) return filter==0 || filter==6;
+        const auto& e=Events[id];
+        if(!e.Available(p.police)) return false;
+        switch(filter)
+        {
+            case 1: return p.police ? e.kind==Event::Intercept : e.kind==Event::Race || e.kind==Event::Duel;
+            case 2: return e.kind==Event::Sweep || e.kind==Event::Pursuit;
+            case 3: return e.kind==Event::Trial || e.kind==Event::Response;
+            case 4: return p.police ? e.tier==3 : e.kind==Event::Escape;
+            case 5: return e.kind==Event::Cruise;
+            case 6: return false;
+            case 7: return e.kind!=Event::Cruise && !p.Driver().stars[id];
+            default: return true;
+        }
+    }
+    int pin=0,filter=0;
+    Point centre{},target{};
+    double zoom=1.22,desired=1.22,age=0;
+    bool atPlayer=false;
+    void Focus(int id)
+    {
+        if(id<0 || id>=Count) return;
+        pin=id;
+        atPlayer=false;
+        target=Plan(At(id).Centre());
+        age=0;
+    }
+    void Open(int id,const Car* car)
+    {
+        filter=0;
+        Focus(id);
+        if(car) { atPlayer=true; target=Plan({car->x,car->y}); }
+        centre=target;
+        zoom=.64;
+        desired=1.24;
+    }
+    bool ChangeFilter(const Profile& p,int next)
+    {
+        next=(next+Filters)%Filters;
+        int best=-1;
+        double distance=1e9;
+        for(int i=0;i<Count;++i) if(Matches(p,next,i))
+        {
+            const double d=(Plan(At(i).Centre())-target).length();
+            if(d<distance) { distance=d; best=i; }
+        }
+        if(best<0) return false;
+        filter=next;
+        Focus(best);
+        return true;
+    }
+    void Step(const Profile& p,int direction)
+    {
+        int n=pin;
+        for(int j=0;j<Count;++j)
+        {
+            n=(n+direction+Count)%Count;
+            if(Matches(p,filter,n)) { Focus(n); return; }
+        }
+    }
+    void Pan(double dx,double dy)
+    {
+        target.x=Limit(target.x+dx/zoom,0,1536);
+        target.y=Limit(target.y+dy/zoom,0,1024);
+        atPlayer=false;
+    }
+    void Magnify(double factor)
+    {
+        desired=Limit(desired*factor,.48,3.7);
+    }
+    void Update(double dt)
+    {
+        age+=dt;
+        centre=centre+(target-centre)*(1-std::exp(-dt*10.8));
+        const double gap=(target-centre).length();
+        const double z=desired-(desired-.48)*Smooth(gap/410)*.65;
+        zoom+=(z-zoom)*(1-std::exp(-dt*10));
+    }
+};
+
+// A route is made of actual lane segments. A* only changes roads at shared
+// junctions, using the same elevation-aware topology as the traffic planner.
+struct Guidance
+{
+    std::vector<Point> path;
+    int goal=-1;
+    double length=0,refresh=0;
+    bool Build(Lane origin,int destination)
+    {
+        path.clear();
+        length=0;
+        goal=-1;
+        refresh=1.4;
+        if(destination<0 || destination>=IslandGuide::Count) return false;
+        const auto end=IslandGuide::At(destination);
+        const auto finish=end.Centre();
+        const int count=int(Roads().size())*2;
+        std::vector<int> parent(count,-1);
+        std::vector<double> cost(count,1.e12);
+        using Node=std::pair<double,int>;
+        std::priority_queue<Node,std::vector<Node>,std::greater<Node>> open;
+        const auto begin=origin.Centre();
+        for(int i=0;i<2;++i)
+        {
+            cost[origin.edge]=-origin.offset;
+            open.emplace(-origin.offset,origin.edge);
+            origin.Reverse();
+        }
+        while(!open.empty())
+        {
+            auto [key,edge]=open.top(); open.pop();
+            const Lane l{edge};
+            if(key>cost[edge]+(l.Centre()-finish).length()+.0001) continue;
+            if(edge/2==end.edge/2)
+            {
+                const double offset=edge==end.edge ? end.offset : l.Road().length-end.offset;
+                if(cost[edge]+offset<-.0001) continue;
+                goal=destination;
+                length=std::max(0.,cost[edge]+offset);
+                path.push_back(finish);
+                for(int here=edge;parent[here]>=0;here=parent[here])
+                    path.push_back(Lane{here}.Centre());
+                path.push_back(begin);
+                std::reverse(path.begin(),path.end());
+                return true;
+            }
+            const double distance=cost[edge]+l.Road().length;
+            for(const int next:l.Options())
+                if(distance+.0001<cost[next])
+                {
+                    parent[next]=edge;
+                    cost[next]=distance;
+                    open.emplace(distance+(Lane{next}.Centre()-finish).length(),next);
+                }
+        }
+        return false;
+    }
+    bool Active() const { return goal>=0 && path.size()>1; }
+    void Update(const Car& driver,double dt)
+    {
+        if(!Active()) return;
+        refresh-=dt;
+        const auto p=Point{driver.x,driver.y};
+        const auto end=IslandGuide::At(goal);
+        if((p-end.Centre()).length()<33 && (driver.mainRoad==end.Road().main() || DeckRise(p)<4))
+        {
+            *this={};
+            return;
+        }
+        if(refresh<=0) { Build(Lane::Under(driver),goal); return; }
+        // Keep the ribbon attached to the road below the car between A* runs.
+        // Search a short prefix only, so a later crossing cannot skip a loop.
+        double nearest=20,used=0,walk=0;
+        size_t segment=0;
+        Point closest=path.front();
+        for(size_t i=1;i<path.size() && walk<205;++i)
+        {
+            const auto delta=path[i]-path[i-1];
+            const auto dist=delta.length();
+            if(dist<.001) continue;
+            const double t=Limit((p-path[i-1]).dot(delta)/(dist*dist),0,1);
+            const Point q=path[i-1]+delta*t;
+            const double gap=(p-q).length();
+            if(gap<nearest)
+            {
+                nearest=gap;
+                used=walk+dist*t;
+                segment=i-1;
+                closest=q;
+            }
+            walk+=dist;
+        }
+        if(used>.001)
+        {
+            path.erase(path.begin(),path.begin()+segment);
+            path.front()=closest;
+            length=std::max(0.,length-used);
+        }
+    }
+};
+}

@@ -132,6 +132,17 @@ void Dash::Radar()
             Last=Next;
         }
     }
+    else if(G.GPS.Active() && !G.Solo)
+    {
+        Vec Last(0,0);
+        for(const auto Pt:G.GPS.path)
+        {
+            const auto Next=Transform(Pt);
+            if(Last.SizeSquared()<(R+18)*(R+18)) Stroke(Last,Next,Mint,3.2);
+            Last=Next;
+        }
+        if(Last.SizeSquared()<(R-7)*(R-7)) Badge(Place,Middle.X+Last.X,Middle.Y+Last.Y,8,Mint);
+    }
     auto Pin=[&](Point A,int Symbol,Color Tint)
     {
         const auto Offset=Transform(A);
@@ -142,7 +153,7 @@ void Dash::Radar()
     };
     for(const auto& Site:RivWay::Roadside())
         if(Site.OnLevel(Car))
-            Pin(Site.Centre(),Site.garage>=0 ? Exit : Service,
+            Pin(Site.Centre(),Site.garage>=0 ? House : Pump,
                 Site.garage>=0 ? White : S.ServiceWait()>0 ? Muted : Mint);
     if(!S.Mission().gates)
     {
@@ -269,7 +280,7 @@ void Dash::Markers()
     };
     for(const auto& Stop:RivWay::Roadside())
         if((Stop.Centre()-Here).length()<230 && Stop.OnLevel(Car))
-            IconAt(Stop.lane,Stop.garage<0 ? Service : Exit,
+            IconAt(Stop.lane,Stop.garage<0 ? Pump : House,
                    Stop.garage<0 ? S.ServiceWait()>0 ? Muted : Mint : White);
     if(!S.Mission().gates)
     {
@@ -371,6 +382,12 @@ void Dash::Navigator()
             Rect(42,404,258,61,Glass);
             Text(Events[Id],58,422,17,White,0,228);
             Button(TEXT("E"),TEXT("Почати подію"),59,448);
+        }
+        else if(G.GPS.Active() && !G.Solo)
+        {
+            Shade(56,408,207,53,.27,19);
+            Text(G.GPS.goal>=RivWay::EventCount ? TEXT("ЗАПРАВКА") : Events[G.GPS.goal],159,421,16,White,.5,199);
+            Text(Distance(G.GPS.length),159,447,19,Mint,.5);
         }
         else Text(TEXT("M    Карта подій"),158,451,17,White,.5);
         if(!G.Solo && S.suspects)

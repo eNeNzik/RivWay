@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RoadSession.h"
+#include "IslandGuide.h"
 
 class APadCar;
 class APadHud;
@@ -41,6 +41,11 @@ struct FRivGame
     bool bCheck=false,bCheckOK=true;
     int LastGarage=0;
     FString Note, Plate, Driver=TEXT("ВОДІЙ"), SteamId, SyncText;
+    RivWay::IslandGuide Atlas;
+    RivWay::Guidance GPS;
+    RivWay::Car LastPose;
+    bool bPanning=false;
+    FVector2D PanMouse=FVector2D::ZeroVector;
     RivWay::RaceRoute PreviewRoute;
     RivWay::Setup Preview;
     TArray<FBox2D> HitAreas;
@@ -60,6 +65,8 @@ struct FRivGame
     void Confirm(APadCar& Car);
     void Resume(APadCar& Car);
     void OpenMap(bool FromRoad);
+    void Filter(int Next);
+    void RouteTo(APadCar& Car);
     void Launch(APadCar& Car,int Id,bool Rolling=false);
     void Workshop(APadCar& Car);
     void Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt);
