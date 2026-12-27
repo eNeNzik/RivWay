@@ -248,97 +248,13 @@ public:
     }
 };
 
-void FFleetView::Sites(UWorld* World)
+void FFleetView::FrameScene(APadCar& Player,const FVector& Eye,const FVector& Target,double FOV)
 {
-    auto Material=[&](uint32 Hex,float Emission=0.f)
-    {
-        auto* M=UMaterialInstanceDynamic::Create(Finish.Get(),Hangar);
-        M->SetVectorParameterValue(TEXT("Color"),RGB(Hex));
-        M->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.31f,Emission,0));
-        M->SetScalarParameterValue(TEXT("Metallic"),.18f);
-        M->SetScalarParameterValue(TEXT("Roughness"),.65f);
-        return M;
-    };
-    auto* Concrete=Material(0x96a2ab);
-    auto* Glass=Material(0x13212c);
-    auto* Trim=Material(0xf4f3e9,.25f);
-    auto* Aqua=Material(0x25f3ab,1.6f);
-    auto* Fire=Material(0xff8123,.92f);
-    auto* Police=Material(0x1585ff,1.6f);
-    auto* Light=Material(0xe5faff,2.9f);
-    for(bool Patrol:{false,true}) for(const auto& Site:RivWay::Roadside(Patrol))
-    {
-        if(Patrol && Site.bay) continue;
-        auto* Orange=Patrol ? Police : Fire;
-        RivWay::Car Anchor;
-        Site.lane.Place(Anchor,0);
-        if(Site.bay)
-        {
-            const auto Centre=Site.Centre();
-            Anchor.x=Centre.x; Anchor.y=Centre.y;
-            Anchor.heading=Site.bay->forward.heading();
-        }
-        const double Edge=Site.lane.Road().startWidth+1.7;
-        auto* Assembly=Rig(World);
-        Stops.Add(Assembly);
-        Assembly->SetActorTransform(RoadTransform(Anchor));
-        auto Block=[&](FVector P,FVector Size,UMaterialInstanceDynamic* Surface)
-        {
-            auto* Component=Part(Assembly,Box.Get(),nullptr,P*100,Size);
-            Component->SetMaterial(0,Surface);
-            Component->SetCullDistance(64000);
-        };
-        if(Site.garage>=0)
-        {
-            // Pull-in workshop on the outside of the guard rail. Its trigger
-            // stays on the driveable shoulder and works from both directions.
-            Block({0,Edge+4.75,1.6},{16,9.5,7.8},Glass);
-            Block({0,Edge+4.75,5.65},{16.8,10.4,.4},Concrete);
-            Block({0,Edge-.52,5.55},{16.8,.3,.42},Orange);
-            for(int I=-1;I<=1;++I)
-            {
-                Block({5.1*I,Edge-.05,2.1},{4.66,.16,4.2},Concrete);
-                Block({5.1*I,Edge-.11,2.8},{4.48,.15,.67},Glass);
-                Block({5.1*I,Edge-.3,4.55},{4.05,.25,.095},Light);
-                for(int J=0;J<=5;++J)
-                    Block({5.1*I,Edge-.15,.3+J*.4},{4.57,.03,.047},Glass);
-            }
-            for(int A:{-1,1})
-            {
-                Block({7.92*A,Edge+4.3,2.8},{.4,8.8,1.7},Orange);
-                Block({8.1*A,Edge+4.3,2.8},{.2,5.3,.27},Light);
-            }
-            continue;
-        }
-        // The workshop canopy only spans the side lane. Pumps and the
-        // service booth sit outside the driveable envelope.
-        Block({0,0,5.44},{14.8,11.35,.65},Glass);
-        Block({0,0,5.85},{15,11.55,.18},Trim);
-        Block({0,0,5.14},{15,11.55,.11},Aqua);
-        Block({0,8.35,1.42},{15.5,6.1,6.6},Glass);
-        Block({0,8.35,4.79},{16,6.5,.35},Concrete);
-        Block({0,5.17,2.8},{14.8,.15,1.7},Concrete);
-        Block({0,5.03,3.96},{15,.18,.14},Aqua);
-        for(int I=-2;I<=2;++I)
-            Block({I*2.87,5.06,2.8},{2.7,.15,1.5},Glass);
-        for(int A:{-1,1})
-        {
-            Block({A*7.42,0,5.53},{.16,11.5,.32},Aqua);
-            Block({A*5.,0,5.02},{.39,9.1,.075},Light);
-            Block({0,A*5.03,-.13},{14.9,.62,.59},Concrete);
-            Block({0,A*5.03,1.15},{1.84,.65,2.1},Trim);
-            Block({0,A*5.03,1.64},{1.96,.73,.89},Glass);
-            Block({0,A*5.03,.48},{1.88,.75,.26},Aqua);
-            for(int B:{-1,1})
-            {
-                Block({B*5.4,A*5.,2.51},{.56,.56,5.28},Trim);
-                Block({B*5.4,A*5.,3.9},{.62,.62,1.36},Aqua);
-            }
-            Block({A*7.3,0,5.82},{.46,3.2,2.32},Glass);
-            Block({A*7.56,0,5.88},{.08,1.75,.49},Aqua);
-            Block({A*7.56,0,5.88},{.08,.49,1.75},Aqua);
-        }
-    }
+    if(!Camera) return;
+    Camera->SetActorLocationAndRotation(Eye,(Target-Eye).Rotation());
+    Camera->GetCameraComponent()->SetFieldOfView(float(FOV));
+    auto* PC=Player.GetWorld()->GetFirstPlayerController();
+    if(PC && PC->GetViewTarget()!=Camera) PC->SetViewTarget(Camera);
 }
 
 void FFleetView::Create(APadCar& Player)
@@ -377,7 +293,6 @@ void FFleetView::Create(APadCar& Player)
         Plane(FVector(1406*Sign,0,450),FVector(12,2420,900));
         Plane(FVector(0,1206*Sign,450),FVector(2820,12,900));
     }
-    Sites(W);
     Camera=W->SpawnActor<ACameraActor>(StudioOrigin,FRotator::ZeroRotator);
     auto* Cam=Camera->GetCameraComponent();
     Cam->SetConstraintAspectRatio(false);
@@ -410,8 +325,6 @@ void FFleetView::Destroy()
 {
     for(auto& Mesh:Models) Mesh->Destroy();
     Models.Reset();
-    for(auto* Site:Stops) if(IsValid(Site)) Site->Destroy();
-    Stops.Reset();
     if(IsValid(Hangar)) Hangar->Destroy();
     if(IsValid(Fragments)) Fragments->Destroy();
     Fragments=nullptr;
@@ -563,7 +476,6 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
         bStudio=Room;
         bPolice=Police;
         Hangar->SetActorHiddenInGame(!Room);
-        for(auto* Site:Stops) Site->SetActorHiddenInGame(Room);
         Walls->SetVectorParameterValue(TEXT("Tone"),Police ? FLinearColor(.31f,.56f,.99f) : FLinearColor(1,.625f,.31f));
     }
     auto* World=Player.GetWorld();
@@ -574,7 +486,8 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
     const FTransform Body=Room ? FTransform(StudioOrigin) : Impact ? Accident(Player,Game) : Player.GetActorTransform();
     Models[0]->Pose(Room ? RivWay::Car{} : Player.State,Body,
                     Game.Clock,Room || Emergency,!Room && S.boosting);
-    if(Room) Studio(Player,Game,Dt);
+    if(!Game.Gallery.IsEmpty()) FrameScene(Player,Game.ShotEye,Game.ShotTarget,Game.ShotFov);
+    else if(Room) Studio(Player,Game,Dt);
     else if(S.phase==RivWay::Phase::Intro) Introduction(Player,Game);
     else if(auto* PC=World->GetFirstPlayerController(); !Impact && PC && PC->GetViewTarget()==Camera)
         PC->SetViewTarget(&Player);

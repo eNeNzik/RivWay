@@ -63,7 +63,8 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     RivText::Use(Run.profile.settings.language);
     bCapture=Capture;
     bDiagnostics=FParse::Param(FCommandLine::Get(),TEXT("RivWayDebug"));
-    bDemo=FParse::Param(FCommandLine::Get(),TEXT("RivWayShowcase"));
+    FParse::Value(FCommandLine::Get(),TEXT("RivWayGallery="),Gallery);
+    bDemo=!Gallery.IsEmpty() || FParse::Param(FCommandLine::Get(),TEXT("RivWayShowcase"));
     bPad=bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayPad"));
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayDriftShot"))) ReplayFrame=14*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayProof"))) ReplayFrame=25*76;
@@ -992,6 +993,7 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     const bool WasOnRoad=OnRoad();
     if(bInputCheck) ReadInput(Car,PC,Dt);
     else if(bCheck) CheckGame(Car);
+    else if(!Gallery.IsEmpty()) InspectScenery(Car);
     else if(bDemo) Showcase(Car);
     else if(!bCapture && !Debug) ReadInput(Car,PC,Dt);
     bSharedStep=false;

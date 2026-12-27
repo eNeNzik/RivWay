@@ -17,6 +17,7 @@ class FFleetView
 public:
     void Create(APadCar& Player);
     void Update(APadCar& Player,const FRivGame& Game,double Dt);
+    void FrameScene(APadCar& Player,const FVector& Eye,const FVector& Target,double FOV);
     void Destroy();
     UTexture2D* Thumbnail(int I) const { return Thumbs[I].Get(); }
     UTexture2D* IslandAtlas() const { return TerrainMap.Get(); }
@@ -24,7 +25,6 @@ public:
     bool Skidding() const;
 private:
     friend class FRivMesh;
-    void Sites(UWorld* World);
     void Studio(APadCar& Player,const FRivGame& Game,double Dt);
     void Introduction(APadCar& Player,const FRivGame& Game);
     FTransform Accident(APadCar& Player,const FRivGame& Game);
@@ -37,7 +37,6 @@ private:
     TArray<TSharedPtr<FRivMesh>> Models;
     ACameraActor* Camera=nullptr;
     AActor* Hangar=nullptr;
-    TArray<AActor*> Stops;
     AActor* Fragments=nullptr;
     AActor* Rubber=nullptr;
     TSharedPtr<class FTyreEffects> Tyres;

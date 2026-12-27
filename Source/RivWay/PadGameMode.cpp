@@ -214,6 +214,7 @@ void ARivPad::OnConstruction(const FTransform& Xform)
         Group->AddInstance(FTransform(Rot,FVector(P.x,P.y,P.z)*100-Rot.RotateVector(Bounds.Origin*Scale),Scale));
     });
     for(auto& Entry:Groups) Entry.Value->RegisterComponent();
+    BuildScenery();
 }
 void ARivPad::BeginPlay()
 {

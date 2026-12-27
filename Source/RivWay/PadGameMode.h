@@ -9,6 +9,17 @@
 class UCameraComponent;
 class USpringArmComponent;
 
+// FName resolves against PrefabList.inl. Transforms use editor centimetres.
+USTRUCT(BlueprintType)
+struct FRivPrefabPlacement
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere,Category="Layout")
+    FName Prefab=NAME_None;
+    UPROPERTY(EditAnywhere,Category="Layout",meta=(MakeEditWidget=true))
+    FTransform Transform=FTransform::Identity;
+};
+
 UCLASS()
 class RIVWAY_API ARivPad : public AActor
 {
@@ -17,6 +28,18 @@ public:
     ARivPad();
     virtual void Tick(float DeltaSeconds) override;
     void BuildSurface(class UMaterialInterface* Base);
+    void BuildScenery();
+
+    UPROPERTY(EditAnywhere,Category="Island|Layout")
+    int32 ScenerySeed=392;
+    UPROPERTY(EditAnywhere,Category="Island|Layout",meta=(ClampMin="0",ClampMax="2"))
+    float PlantDensity=1;
+    UPROPERTY(EditAnywhere,Category="Island|Layout")
+    TMap<FName,TObjectPtr<class UStaticMesh>> PrefabOverrides;
+    UPROPERTY(EditAnywhere,Category="Island|Layout")
+    TArray<FRivPrefabPlacement> ExtraPrefabs;
+    UPROPERTY(EditAnywhere,Category="Island|Layout")
+    TArray<FBox> Clearings;
     virtual void OnConstruction(const FTransform& Transform) override;
     virtual void BeginPlay() override;
 };

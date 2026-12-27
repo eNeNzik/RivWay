@@ -10,6 +10,8 @@ struct FIslandSection
 {
     TArray<FVector> Positions,Normals;
     TArray<int32> Indices;
+    TArray<FVector2D> Coordinates;
+    TArray<FColor> Tints;
 
     void Triangle(FVector A,FVector B,FVector C)
     {
@@ -140,6 +142,10 @@ void TunnelSegment(TMap<uint32,FIslandSection>& Sections,const RivWay::Segment& 
 void ARivPad::BuildSurface(UMaterialInterface* Base)
 {
     using namespace RivWay;
+    constexpr uint32 GroundKey=0x1000000;
+    auto* AsphaltMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Road.M_Road"));
+    auto* Landscape=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Land.M_Land"));
+    auto* Rock=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Stone.M_Stone"));
     TMap<uint32,UMaterialInstanceDynamic*> Paint;
     TMap<uint32,FIslandSection> Sections;
     auto Flush=[&](bool Asphalt=false,bool Elevated=false)
@@ -164,11 +170,13 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             auto*& Mat=Paint.FindOrAdd(Color);
             if(!Mat)
             {
-                Mat=UMaterialInstanceDynamic::Create(Base,this);
-                Mat->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(FColor(Color>>16,(Color>>8)&255,Color&255)));
+                auto* Parent=Asphalt ? AsphaltMaterial : Color==GroundKey ? Landscape : Rock;
+                Mat=UMaterialInstanceDynamic::Create(Parent ? Parent : Base,this);
+                const FColor Tint=Color==GroundKey ? FColor::White : FColor(Color>>16,(Color>>8)&255,Color&255);
+                Mat->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(Tint));
             }
             const auto& Mesh=Entry.Value;
-            Tile->CreateMeshSection(Index,Mesh.Positions,Mesh.Indices,Mesh.Normals,{},{},{},Asphalt);
+            Tile->CreateMeshSection(Index,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,Mesh.Tints,{},Asphalt);
             Tile->SetMaterial(Index++,Mat);
         }
         Tile->RegisterComponent();
@@ -183,6 +191,10 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         for(const auto& S:Roads())
         {
             if(S.bridge()!=Elevated) continue;
+            // Lateral distance in metres keeps paired tyre wear continuous
+            // around bends, on each fork and through changes of road width.
+            const double W=S.startWidth,T=S.endWidth;
+            Road.Coordinates.Append({{-W,0},{W,0},{T,S.length},{T,S.length},{-T,S.length},{-W,0}});
             Road.Strip(RoadVertex(S.edge(-1,false),0,S.main()),RoadVertex(S.edge(1,false),0,S.main()),
                        RoadVertex(S.edge(1,true),0,S.main()),RoadVertex(S.edge(-1,true),0,S.main()));
         }
@@ -261,23 +273,45 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     // grid coordinates and the diagonal used for placing scenery in Ground().
     constexpr int N=64;
     TArray<FVector> Points;
-    Points.SetNumUninitialized((N+1)*(N+1));
+    TArray<FVector> SmoothNormals;
+    TArray<FColor> SoilColors;
+    constexpr int Pitch=N+3;
+    Points.SetNumUninitialized(Pitch*Pitch);
+    SmoothNormals.SetNumUninitialized(Pitch*Pitch);
+    SoilColors.SetNumUninitialized(Pitch*Pitch);
     for(int TY=-5;TY<=1;TY++)
     for(int TX=-5;TX<=4;TX++)
     {
-        for(int J=0;J<=N;J++)
-        for(int I=0;I<=N;I++)
+        // Overlap by one sample. Normals and soil weights match on both
+        // sides of a tile seam, including the steep cut below the summit.
+        for(int J=-1;J<=N+1;++J)
+        for(int I=-1;I<=N+1;++I)
         {
             const Point P{(TX*N+I)*Grid,(TY*N+J)*Grid};
-            Points[J*(N+1)+I]=FVector(P.x,P.y,TerrainVertex(P));
+            Points[(J+1)*Pitch+I+1]=FVector(P.x,P.y,TerrainVertex(P));
         }
-        auto Face=[&](FVector A,FVector B,FVector C)
+        for(int J=0;J<=N;++J)
+        for(int I=0;I<=N;++I)
         {
+            const int K=(J+1)*Pitch+I+1;
+            const FVector P=Points[K];
+            const FVector V=((Points[K+1]-Points[K-1])^(Points[K+Pitch]-Points[K-Pitch])).GetSafeNormal();
+            SmoothNormals[K]=V;
+            const uint32 Tint=TerrainColor({P.X,P.Y},P.Z,V.Size2D());
+            SoilColors[K]=FColor(Tint>>16,(Tint>>8)&255,Tint&255);
+        }
+        auto Face=[&](int U,int V,int W)
+        {
+            const FVector A=Points[U],B=Points[V],C=Points[W];
             if(FMath::Max3(A.Z,B.Z,C.Z)<SeaLevel) return;
             const FVector Centre=(A+B+C)/3;
-            const FVector Normal=((C-A)^(B-A)).GetSafeNormal();
-            const auto Color=TerrainColor({Centre.X,Centre.Y},Centre.Z,Normal.Size2D());
-            Sections.FindOrAdd(Color).Triangle(A,B,C);
+            auto& Soil=Sections.FindOrAdd(GroundKey);
+            const int Start=Soil.Positions.Num();
+            Soil.Triangle(A,B,C);
+            Soil.Normals[Start]=SmoothNormals[U];
+            Soil.Normals[Start+1]=SmoothNormals[V];
+            Soil.Normals[Start+2]=SmoothNormals[W];
+            Soil.Tints.Append({SoilColors[U],SoilColors[V],SoilColors[W]});
             if(RiverDistance({Centre.X,Centre.Y})<138)
             {
                 auto Water=[](FVector V) { return RoadVertex({V.X,V.Y},-14); };
@@ -287,9 +321,9 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         for(int J=0;J<N;J++)
         for(int I=0;I<N;I++)
         {
-            const int K=J*(N+1)+I;
-            Face(Points[K],Points[K+N+1],Points[K+N+2]);
-            Face(Points[K],Points[K+N+2],Points[K+1]);
+            const int K=(J+1)*Pitch+I+1;
+            Face(K,K+Pitch,K+Pitch+1);
+            Face(K,K+Pitch+1,K+1);
         }
         Flush();
     }

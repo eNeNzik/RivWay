@@ -16,7 +16,7 @@ struct Part
     bool barrier=false;
 };
 // Clip both shoulders at side roads, including the angled mouths of T turns.
-template<class Emit> void RoadEdges(const Segment& s,int side,Emit emit)
+template<class Emit> void JunctionEdges(const Segment& s,int side,Emit emit)
 {
     if(s.sharedDeck() && s.insideEdge(side)) return;
     const Point a=BayEdge(s,side,false), b=BayEdge(s,side,true);
@@ -43,6 +43,45 @@ template<class Emit> void RoadEdges(const Segment& s,int side,Emit emit)
         }
     }
 }
+// Trim existing road furniture at a building, and put the visible
+// contact edge on the far side of the apron. A pump plinth is its own curb.
+template<class Emit,class Curb> void SiteEdges(const Segment& s,int side,Emit edge,Curb curb)
+{
+    const auto* drive=DrivewayAt(s);
+    const auto* bay=ServiceAt(s);
+    if(drive && drive->side!=side) drive=nullptr;
+    if(bay && bay->side!=side) bay=nullptr;
+    if(!drive && !bay) { JunctionEdges(s,side,edge); return; }
+    const auto axis=drive ? drive->forward : bay->forward;
+    const auto origin=drive ? drive->origin : bay->origin;
+    const double half=drive ? Driveway::Mouth : 8.38;
+    JunctionEdges(s,side,[&](Point a,Point b) {
+        const double x=(a-origin).dot(axis),v=(b-a).dot(axis);
+        if(std::abs(v)<.0001) { if(std::abs(x)>half) edge(a,b); return; }
+        const double t0=Limit((-half-x)/v,0,1),t1=Limit((half-x)/v,0,1);
+        const double lo=std::min(t0,t1),hi=std::max(t0,t1);
+        if(lo>1.e-5) edge(a,a+(b-a)*lo);
+        if(hi<1.-1.e-5) edge(a+(b-a)*hi,b);
+        if(!drive || hi-lo<1.e-5) return;
+        auto at=[&](double t) {
+            const auto p=a+(b-a)*t;
+            return p+axis.normal()*drive->Extra(drive->Along(p));
+        };
+        const int steps=int(std::ceil((hi-lo)*(b-a).length()/.56));
+        auto prev=at(lo);
+        for(int i=1;i<=steps;++i)
+        {
+            const auto next=at(lo+(hi-lo)*i/steps);
+            curb(prev,next);
+            prev=next;
+        }
+    });
+}
+template<class Emit> void RoadEdges(const Segment& s,int side,Emit emit)
+{
+    SiteEdges(s,side,emit,[](Point,Point){});
+}
+
 template<class Emit> void BuildPad(Emit emit)
 {
     constexpr unsigned white=0xf7f3dd, steel=0xaabac1, dark=0x394952, wood=0x885536;
@@ -189,7 +228,7 @@ template<class Emit> void BuildPad(Emit emit)
             const Point outward=s.dir.normal()*side;
             const bool sea=coast && side==1;
             const bool fence=!sea && farm && !s.bridge() && !s.tunnel();
-            RoadEdges(s,side,[&](Point a,Point b){
+            SiteEdges(s,side,[&](Point a,Point b){
                 const double length=(b-a).length(),angle=(b-a).heading()*180/Pi;
                 beam(a-outward*.75,b-outward*.75,.032,.16,.017,white);
                 if(viaduct)
@@ -229,6 +268,9 @@ template<class Emit> void BuildPad(Emit emit)
                     if(!sea) emit(Part{p.x,p.y,z+(fence?.44:.28),.19,.22,fence?1.5:1.18,fence?wood:dark,0,angle});
                     if(i==0) emit(Part{p.x,p.y,z+(sea?.82:(fence?1.11:.88)),.32,sea?.47:.28,.09,0xff7419,0,angle});
                 }
+            },[&](Point a,Point b) {
+                beam(a,b,.088,.27,.217,0x747270,true);
+                beam(a,b,.212,.24,.044,0xe69232);
             });
             if(const auto* bay=ServiceAt(s); bay && side==bay->side)
             {

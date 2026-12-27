@@ -1141,6 +1141,7 @@ void Dash::Paint()
 }
 void FRivGame::Draw(APadCar& Car,APadHud& Hud,UCanvas& Canvas)
 {
+    if(!Gallery.IsEmpty()) return;
     if(!Visuals || !Visuals->Ready() || Canvas.SizeX<2 || Canvas.SizeY<2) return;
     RivHUD::Dash(*this,Car,Hud,Canvas).Paint();
 }

@@ -78,6 +78,10 @@ struct FRivGame
     bool bCheck=false,bCheckOK=true,bInputCheck=false;
     double ProbeSpeed=0;
     int ProofSheet=0;
+    FString Gallery;
+    FVector ShotEye=FVector::ZeroVector,ShotTarget=FVector::ZeroVector;
+    double ShotFov=62;
+    void InspectScenery(APadCar& Car);
     int LastGarage=0,MapCard=-1;
     double CardReveal[3]{};
     FString Note, Plate, Driver=TEXT("ВОДІЙ"), SteamId, SyncText;

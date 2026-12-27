@@ -1,0 +1,110 @@
+"""Seamless procedural surface maps. No external image files are inputs.
+R = occlusion, G = microsurface roughness, B = albedo detail or caustics.
+The normal maps are signed gradients of the same height signal.
+"""
+from pathlib import Path
+import sys
+import numpy as np
+from PIL import Image
+
+OUT = Path(__file__).resolve().parents[2]/'Saved/Scenery/Textures'
+OUT.mkdir(parents=True,exist_ok=True)
+
+class Field:
+    def __init__(self,n,seed):
+        self.n=n
+        self.random=np.random.default_rng(seed)
+        self.x=np.arange(n,dtype=np.float32)[None,:]/n
+        self.y=self.x.T
+
+    def noise(self,k,h=None):
+        w,h=k,h or k
+        if w==h==self.n:
+            return self.random.standard_normal((h,w),dtype=np.float32)
+        # Wrap a cubic filter across the tile boundary before scaling.
+        a=self.random.standard_normal((h,w),dtype=np.float32)
+        e=2
+        img=Image.fromarray(np.pad(a,e,mode='wrap'))
+        return np.asarray(img.resize((self.n,self.n),Image.Resampling.BICUBIC,
+                                     box=(e,e,w+e,h+e)),np.float32)
+
+    def grains(self,period,warp=0.):
+        a=self.random.random((period,period,2),dtype=np.float32)
+        p=self.x*period + (warp*self.noise(7) if warp else 0)
+        q=self.y*period + (warp*self.noise(7) if warp else 0)
+        u,v=np.floor(p).astype(np.int32),np.floor(q).astype(np.int32)
+        near=second=np.full((self.n,self.n),10.,dtype=np.float32)
+        for i in (-1,0,1):
+            for j in (-1,0,1):
+                d=a[(v+j)%period,(u+i)%period]
+                delta=(p-u-i-d[:,:,0])**2+(q-v-j-d[:,:,1])**2
+                second=np.minimum(second,np.maximum(near,delta))
+                near=np.minimum(near,delta)
+        return np.sqrt(near),np.sqrt(second)-np.sqrt(near)
+
+    def write(self,name,height,rough,detail,strength=1.,cavity=0.):
+        def save(suffix,*channels):
+            data=np.stack(channels,axis=-1)
+            assert np.isfinite(data).all()
+            data=np.rint(np.clip(data,0.,1.)*255).astype('uint8')
+            assert all(ch.std()>=1. for ch in data.transpose(2,0,1)[:2])
+            Image.fromarray(data).save(OUT/('T_'+name+'_'+suffix+'.png'),compress_level=3)
+        def grad(axis):
+            return (np.roll(height,1,axis)-np.roll(height,-1,axis))*strength
+        dx,dy=grad(1),grad(0)
+        inv=1/np.sqrt(1+dx*dx+dy*dy)
+        horizon=0.
+        for step in (2,7,23):
+            local=sum(np.roll(height,step*s,axis) for s in (-1,1) for axis in (0,1))*.25
+            horizon+=np.maximum(0.,local-height)*(.22 if step<10 else .13)
+        save('N',dx*inv*.5+.5,.5+dy*inv*.5,inv*.5+.5)
+        save('ORM',.985-horizon-cavity,rough,detail)
+        print(name,self.n,'rms',round(float(dx.std()),3))
+
+def road():
+    f=Field(2048,971)
+    gravel,gap=f.grains(461)
+    bed=f.noise(109)*.35+f.noise(265)*.5+f.noise(840)*.24
+    pits=np.maximum(0,f.noise(623)-1.34)**1.25
+    fleck=f.noise(f.n)
+    exposed=np.maximum(0.,.38-gravel)*1.85
+    bitumen=.10*f.noise(9)+.05*f.noise(26)+.025*f.noise(62)
+    cracks=np.maximum(0.,1-f.grains(7,.41)[1]*85)**2*np.clip(f.noise(13)+.3,0,1)
+    wear=np.clip(-.6+f.noise(52,12)+.7*f.noise(132,21),0,1)
+    height=.43*exposed+.12*bed+.064*fleck-.27*pits-.43*cracks+.06*wear
+    detail=.445+bitumen*.52+bed*.058+fleck*.042+exposed*.24-pits*.22-.39*cracks+.038*wear
+    f.write('Aggregate',height,.79+bitumen+.09*bed-.20*exposed,detail,.85,.28*cracks)
+
+def grit():
+    f=Field(1024,442)
+    fine=f.noise(1024)
+    pock=np.maximum(0,f.noise(217)-1.22)**1.4
+    stone=f.noise(32)*.09+f.noise(8)*.1+f.noise(86)*.08
+    hair=.045*f.noise(170,21)+.03*f.noise(416,37)
+    height=stone+.06*fine-pock*.36+hair
+    f.write('Grain',height,.63+stone*.55+.15*pock+hair,.51+height*.59,.87)
+
+def soil():
+    f=Field(2048,735)
+    dust,edges=f.grains(122,.84)
+    rock=np.maximum(.01,.52-dust)**.85
+    pebble=np.clip(f.noise(79)*.5+.5,0,1)
+    foliage=np.maximum(0.,f.noise(450,213))*.15+np.maximum(0.,f.noise(313,509))*.12
+    base=f.noise(8)*.27+f.noise(13)*.14+f.noise(35)*.21+f.noise(132)*.14
+    sand=.105*f.noise(f.n)
+    height=rock*pebble+base+foliage+sand-np.maximum(0,.11-edges)
+    f.write('Loam',height,.84+.08*base-.16*pebble,.43+base*.25+foliage*.47+sand*.54+rock*.2,1.15)
+
+def water():
+    f=Field(1024,556)
+    dist,edges=f.grains(12,.64)
+    spray=np.maximum(0.,1-edges*10)
+    curl=np.sin(2*np.pi*(27*f.y+6*f.x)+.32*f.noise(12))
+    ripple=.1*f.noise(82,215)+.16*f.noise(47,13)
+    waves=ripple+.37*f.noise(16,39)+.24*curl+.2*f.noise(41)
+    f.write('Swell',waves,.16+.035*waves+.015*ripple,.89*spray**2+.08*dist,.99)
+
+if __name__=='__main__':
+    for recipe in (grit,road,soil,water):
+        if len(sys.argv)==1 or recipe.__name__ in sys.argv:
+            recipe()

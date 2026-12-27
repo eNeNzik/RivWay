@@ -1,5 +1,5 @@
 #pragma once
-#include "RoadMap.h"
+#include "Driveway.h"
 #include <array>
 
 namespace RivWay
@@ -104,7 +104,10 @@ inline Point BayEdge(const Segment& s,int side,bool end)
 inline double Clearance(const RoadHit& road,Point p,Point& outward)
 {
     if(road.distance>road.halfWidth-2.5)
+    {
         if(const auto* bay=ServiceAt(*road.segment)) return bay->Clearance(p,road,outward);
+        if(const auto* entry=DrivewayAt(*road.segment)) return entry->Clearance(p,road,outward);
+    }
     return road.railClearance(p,&outward);
 }
 }

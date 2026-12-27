@@ -34,8 +34,13 @@ struct Destination
         return l;
     }
 };
+constexpr Destination District(int index)
+{
+    const auto& site=Hideouts[index];
+    return {Event::Cruise,MapPosition(site.x,site.y),site.heading,0,0,0,0,0};
+}
 constexpr Destination Events[]={
-    {Event::Cruise,MapPosition(767,725),0,0,0,0,0,0},
+    District(0),
     {Event::Race,MapPosition(887,676),0,2600,9,1,0,8000},
     {Event::Pursuit,MapPosition(105,609),-.45,4600,14,2,0,15000},
     {Event::Trial,MapPosition(340,191),0,1950,7,1,36,8000},
@@ -45,9 +50,9 @@ constexpr Destination Events[]={
     {Event::Race,MapPosition(758,54),2.7,6900,18,3,0,19000,true},
     {Event::Trial,MapPosition(502,473),-.5,3300,10,2,82,12000},
     {Event::Escape,MapPosition(249,126),2.8,0,0,3,30,16000,true},
-    {Event::Cruise,MapPosition(320.098436,183.686029),.48663,0,0,0,0,0},
-    {Event::Cruise,MapPosition(1193,177),-.4,0,0,0,0,0},
-    {Event::Cruise,MapPosition(86.200020,627.704288),-.88379,0,0,0,0,0},
+    District(1),
+    District(2),
+    District(3),
     {Event::Intercept,MapPosition(875,678),0,3600,10,1,38,9500},
     {Event::Response,MapPosition(455,718),-.4,2360,8,1,55,8500},
     {Event::Sweep,MapPosition(1353,353),0,4400,14,2,0,16000},
@@ -78,18 +83,18 @@ constexpr Destination Events[]={
     {Event::Response,MapPosition(254,484),-.1,5200,20,3,148,21000},
 
     // 40 — additional hideouts
-    {Event::Cruise,MapPosition(1436.751,775.364),-3.1354,0,0,0,0,0},
-    {Event::Cruise,MapPosition(794.604,53.84),-3.0087,0,0,0,0,0},
-    {Event::Cruise,MapPosition(365.225,890.078),-0.5648,0,0,0,0,0},
-    {Event::Cruise,MapPosition(1076.092,525.728),3.1057,0,0,0,0,0},
-    {Event::Cruise,MapPosition(1480.6,413.196),0.7967,0,0,0,0,0},
-    {Event::Cruise,MapPosition(684.592,387.856),2.0023,0,0,0,0,0},
-    {Event::Cruise,MapPosition(52.051,287.407),0.6577,0,0,0,0,0},
-    {Event::Cruise,MapPosition(1041.652,889.772),-0.7133,0,0,0,0,0},
-    {Event::Cruise,MapPosition(358.996,487.212),2.7113,0,0,0,0,0},
-    {Event::Cruise,MapPosition(947.555,267.947),0.4636,0,0,0,0,0},
-    {Event::Cruise,MapPosition(1439.063,122.136),1.5653,0,0,0,0,0},
-    {Event::Cruise,MapPosition(585.223,854.028),-0.906,0,0,0,0,0},
+    District(4),
+    District(5),
+    District(6),
+    District(7),
+    District(8),
+    District(9),
+    District(10),
+    District(11),
+    District(12),
+    District(13),
+    District(14),
+    District(15),
 
     // 52 — Race
     {Event::Race,MapPosition(277.804,275.36),0.3625,2850,10,1,0,11000},
@@ -184,25 +189,6 @@ constexpr int RecordsPerPage=8;
 constexpr int RecordPages(bool police) { return (EventTotal(police)+RecordsPerPage-1)/RecordsPerPage; }
 // A district owns two independent entrances. Keep the original cruise
 // key for saves, contracts and GPS while changing the spawn with the role.
-struct DistrictPost { int key; double x,y,heading; };
-constexpr DistrictPost PolicePosts[]={
-    {0,817.367615,805.033666,0.69563},
-    {10,337.719241,129.26825,2.88072},
-    {11,1106.489767,229.608836,-0.5947},
-    {12,111.830867,733.377406,2.31941},
-    {40,1328.899509,802.679777,-0.73126},
-    {41,815.926499,140.543373,0.19451},
-    {42,210.532406,823.621382,-2.75642},
-    {43,1167.935556,491.853863,-0.75621},
-    {44,1378.287285,389.196805,1.2939},
-    {45,750.170088,464.66008,-0.39412},
-    {46,181.024126,256.615758,2.56166},
-    {47,1129.517581,840.500477,-3.11783},
-    {48,519.892972,496.268659,-2.21149},
-    {49,908.608891,383.691181,-2.92441},
-    {50,1438.909136,237.547828,1.30956},
-    {51,495.508464,833.31798,0.59086},
-};
 inline int Precinct(int key)
 {
     for(int n=0;n<int(std::size(PolicePosts));++n) if(PolicePosts[n].key==key) return n+1;
