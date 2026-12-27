@@ -73,6 +73,7 @@ private:
 public:
     bool bSteamLoggedIn = false;
     FString SteamApp;
+    bool UsesHighView() const { return bHighView; }
     TSharedPtr<class FDriveLobby> Lobby;
     bool bShowFPS=false;
     int32 FPS=0;

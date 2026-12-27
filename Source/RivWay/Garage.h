@@ -118,8 +118,14 @@ struct Career
     }
     int Rank(bool cop) const { return std::min(60,1+std::max(points/15000,lists.Completed(cop))); }
 };
+struct Preferences
+{
+    int language=0; // Ukrainian, English, Russian
+    bool miles=false,glitch=true;
+};
 struct Profile
 {
+    Preferences settings;
     int bank=25000, selected=0;
     bool police=false;
     std::array<Setup,CarCount> cars;

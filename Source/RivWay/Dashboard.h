@@ -1,5 +1,6 @@
 #pragma once
 #include "RoadGame.h"
+#include "RivText.h"
 #include "PadGameMode.h"
 #include "Engine/Canvas.h"
 
@@ -13,7 +14,7 @@ inline Color Fade(Color C,float Alpha) { C.A=Alpha; return C; }
 inline const Color White(.96f,.977f,1),Muted(.43f,.5f,.57f),Gold(1,.77f,.12f),Amber(1,.375f,.065f);
 inline const Color Ink(.005f,.008f,.012f),Glass(.001f,.002f,.004f,.31f),Steel(.24f,.28f,.31f,.36f);
 inline const Color Blue(.08f,.55f,1),Red(1,.048f,.08f),Mint(.23f,1,.53f),Chrome(.46f,.55f,.59f,.55f);
-inline const TCHAR* Events[]={
+inline constexpr auto Events=RivText::Labels(
     TEXT("ПОРТОВА ДАМБА"),TEXT("ГОРИЗОНТ"),TEXT("СИРЕНИ НА УЗБЕРЕЖЖІ"),
     TEXT("АЛЬПІЙСЬКИЙ СХИЛ"),TEXT("ЗНИКНУТИ З РАДАРА"),TEXT("ПІВНІЧНИЙ ДВОБІЙ"),
     TEXT("КОЛО ОСТРОВА"),TEXT("СХІДНИЙ ВІТЕР"),TEXT("ГІРСЬКИЙ РИТМ"),
@@ -26,24 +27,24 @@ inline const TCHAR* Events[]={
     TEXT("ТІНЬ МАЯКА"),TEXT("БЕЗ СЛІДУ"),TEXT("ТРЕТІЙ З’ЇЗД"),
     TEXT("ПЕРЕСЛІДУВАННЯ В ЛІСІ"),TEXT("ПАСТКА НА МОСТУ"),TEXT("ПЕРШИЙ ПАТРУЛЬ"),
     TEXT("КІЛЬЦЕ НА МИСІ"),TEXT("ОСТАННІЙ РУБІЖ"),TEXT("ЧЕРГУВАННЯ"),
-    TEXT("ДОПОМОГА В ДОРОЗІ"),TEXT("СИГНАЛ ІЗ БУХТИ"),TEXT("СЕРПАНТИН")};
-static_assert(UE_ARRAY_COUNT(Events)==RivWay::EventCount);
-inline const TCHAR* Kinds[]={TEXT("Вільна їзда"),TEXT("Гонка"),TEXT("Гаряча погоня"),
-    TEXT("На час"),TEXT("Втеча"),TEXT("Дуель"),TEXT("Перехоплення"),TEXT("Виклик"),TEXT("Облава")};
-inline const TCHAR* Levels[]={TEXT(""),TEXT("ЛЕГКО"),TEXT("СЕРЕДНЬО"),TEXT("СКЛАДНО")};
-inline const TCHAR* Stats[]={TEXT("Максимальна швидкість"),TEXT("Розгін  0–100 км/год"),TEXT("Керованість"),
-    TEXT("Гальмування  100–0"),TEXT("Міцність"),TEXT("Запас нітро")};
-inline const TCHAR* Gadgets[]={TEXT("Ударна хвиля"),TEXT("Турбо"),TEXT("ЕМІ"),TEXT("Глушник"),TEXT("Міна"),TEXT("Щит"),TEXT("Шипи")};
-inline const TCHAR* GadgetHints[]={TEXT("Відкидає машини в радіусі дії"),TEXT("Короткочасно прискорює авто"),
+    TEXT("ДОПОМОГА В ДОРОЗІ"),TEXT("СИГНАЛ ІЗ БУХТИ"),TEXT("СЕРПАНТИН"));
+static_assert(Events.Num()==RivWay::EventCount);
+inline constexpr auto Kinds=RivText::Labels(TEXT("Вільна їзда"),TEXT("Гонка"),TEXT("Гаряча погоня"),
+    TEXT("На час"),TEXT("Втеча"),TEXT("Дуель"),TEXT("Перехоплення"),TEXT("Виклик"),TEXT("Облава"));
+inline constexpr auto Levels=RivText::Labels(TEXT(""),TEXT("ЛЕГКО"),TEXT("СЕРЕДНЬО"),TEXT("СКЛАДНО"));
+inline constexpr auto Stats=RivText::Labels(TEXT("Максимальна швидкість"),TEXT("Розгін  0–100 км/год"),TEXT("Керованість"),
+    TEXT("Гальмування  100–0"),TEXT("Міцність"),TEXT("Запас нітро"));
+inline constexpr auto Gadgets=RivText::Labels(TEXT("Ударна хвиля"),TEXT("Турбо"),TEXT("ЕМІ"),TEXT("Глушник"),TEXT("Міна"),TEXT("Щит"),TEXT("Шипи"));
+inline constexpr auto GadgetHints=RivText::Labels(TEXT("Відкидає машини в радіусі дії"),TEXT("Короткочасно прискорює авто"),
     TEXT("Вимикає електроніку цілі попереду"),TEXT("Зриває наведення поліції"),
-    TEXT("Залишає заряд позаду"),TEXT("Пом’якшує зіткнення та атаки"),TEXT("Сповільнює автомобіль позаду")};
-inline const TCHAR* PaintNames[]={TEXT("Скарлет"),TEXT("Мандарин"),TEXT("Сонце"),TEXT("Блакить"),TEXT("Гранат"),
+    TEXT("Залишає заряд позаду"),TEXT("Пом’якшує зіткнення та атаки"),TEXT("Сповільнює автомобіль позаду"));
+inline constexpr auto PaintNames=RivText::Labels(TEXT("Скарлет"),TEXT("Мандарин"),TEXT("Сонце"),TEXT("Блакить"),TEXT("Гранат"),
     TEXT("Порцеляна"),TEXT("Кобальт"),TEXT("Лайм"),TEXT("Титан"),TEXT("Графіт"),TEXT("Онікс"),TEXT("Бірюза"),
-    TEXT("Аметист"),TEXT("Фуксія")};
-inline const TCHAR* RimNames[]={TEXT("Графіт"),TEXT("Карбон"),TEXT("Срібло"),TEXT("Бронза"),TEXT("Білий"),TEXT("Червоний")};
-inline const TCHAR* StripeNames[]={TEXT("Без смуг"),TEXT("Сніг"),TEXT("Карбон"),TEXT("Червоні")};
-inline const TCHAR* Cosmetics[]={TEXT("Фарба"),TEXT("Диски"),TEXT("Смуги"),TEXT("Номер")};
-inline const TCHAR* Medals[]={TEXT("БЕЗ МЕДАЛІ"),TEXT("БРОНЗА"),TEXT("СРІБЛО"),TEXT("ЗОЛОТО")};
+    TEXT("Аметист"),TEXT("Фуксія"));
+inline constexpr auto RimNames=RivText::Labels(TEXT("Графіт"),TEXT("Карбон"),TEXT("Срібло"),TEXT("Бронза"),TEXT("Білий"),TEXT("Червоний"));
+inline constexpr auto StripeNames=RivText::Labels(TEXT("Без смуг"),TEXT("Сніг"),TEXT("Карбон"),TEXT("Червоні"));
+inline constexpr auto Cosmetics=RivText::Labels(TEXT("Фарба"),TEXT("Диски"),TEXT("Смуги"),TEXT("Номер"));
+inline constexpr auto Medals=RivText::Labels(TEXT("БЕЗ МЕДАЛІ"),TEXT("БРОНЗА"),TEXT("СРІБЛО"),TEXT("ЗОЛОТО"));
 inline Color Medal(int N) { return N>=3 ? Gold : N==2 ? White : N==1 ? Amber : Muted; }
 inline FString Vehicle(int Id)
 {
@@ -57,8 +58,8 @@ inline FString Time(double Seconds)
 }
 inline FString Distance(double Metres)
 {
-    return Metres<1000 ? FString::Printf(TEXT("%d м"),int(FMath::Max(0.,Metres))) :
-        FString::Printf(TEXT("%.1f км"),Metres*.001);
+    return Metres<1000 ? RivText::Format(TEXT("%d м"),int(FMath::Max(0.,Metres))) :
+        RivText::Format(TEXT("%.1f км"),Metres*.001);
 }
 inline FString Money(int V)
 {
@@ -134,6 +135,7 @@ struct Dash
     void Pause();
     void Controls();
     void Friends();
+    void Settings();
     void Conflict();
     void Finish();
     void Meters();

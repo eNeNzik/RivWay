@@ -16,6 +16,7 @@ Dash::Dash(FRivGame& Game,APadCar& Car,APadHud& Hud,UCanvas& Canvas)
       K(FMath::Min(C.SizeX/1280.f,C.SizeY/720.f)),L((C.SizeX-1280*K)/2),T((C.SizeY-720*K)/2),
       Accent(P.police ? Blue : Amber)
 {
+    RivText::Use(P.settings.language);
     G.UiScale=K; G.UiLeft=L; G.UiTop=T;
     // UE 5.9 asks the UObject for its cache type even with a Slate typeface.
     // FCoreStyle provides a composite font, with no UFont as its FontObject.
@@ -25,6 +26,7 @@ Dash::Dash(FRivGame& Game,APadCar& Car,APadHud& Hud,UCanvas& Canvas)
         H.CanvasFont->FontCacheType=EFontCacheType::Runtime;
     }
     G.Cursor=-1;
+    G.HotKey=FKey();
     G.HitAreas.Reset();
 }
 void Dash::Rect(double X,double Y,double W,double Height,Color Tint)
@@ -316,6 +318,19 @@ void Dash::Button(FString Key,FString Label,double X,double Y,bool Right)
     const bool Pair=Key==TEXT("A  D") || Key==TEXT("A   D") || Key==TEXT("W  S") || Key==TEXT("+  –");
     const double W=Pair ? 48 : Key==TEXT("Enter") ? 24 : FMath::Max(23.,11.+Key.Len()*7.15);
     const double Start=Right ? X-W-Label.Len()*7.2-9 : X;
+    const double Length=W+9+Label.Len()*7.2;
+    if(G.Ask==ERivAsk::Nothing && G.Page!=Page::Road &&
+       FBox2D(Vec(Start-5,Y-16),Vec(Start+Length+6,Y+16)).IsInsideOrOn(G.Mouse))
+    {
+        const bool Left=G.Mouse.X<Start+24;
+        if(Pair) G.HotKey=Key[0]=='W' ? (Left ? EKeys::W : EKeys::S) :
+                          Key[0]=='+' ? (Left ? EKeys::Equals : EKeys::Hyphen) : (Left ? EKeys::A : EKeys::D);
+        else if(Key==RIV_TEXT("Пробіл")) G.HotKey=EKeys::SpaceBar;
+        else if(Key==TEXT("Esc")) G.HotKey=EKeys::Escape;
+        else G.HotKey=FKey(FName(*Key));
+        Soft(Start-6,Y-14,Length+12,28,3,Fade(White,.29f),Fade(White,.025f));
+        Gradient(Start-5,Y+13,Length+10,1,Fade(White,.85f),Fade(White,0));
+    }
     if(Pair) { Keycap(Key.Left(1),Start,Y,22); Keycap(Key.Right(1),Start+26,Y,22); }
     else Keycap(Key,Start,Y,W);
     Text(Label,Start+W+9,Y-.2,16,White,0,Right ? X-Start-W-9 : 0);
@@ -373,8 +388,13 @@ void Dash::ChromeFrame(FString Title)
                      Fade(Tint,float(.49*Sweep*(1-J/18.))),1.07);
         }
     }
-    Text(Title.ToUpper(),130-28*(1-Sweep),63,30,White,0,650,false,.775);
+    Text(RivText::Upper(Title),130-28*(1-Sweep),63,30,White,0,650,false,.775);
     const int Tab=G.Page==Page::Map ? 0 : G.Page==Page::Records ? 2 : G.Page==Page::Friends ? 3 : 1;
+    if(G.InGarage() && G.Ask==ERivAsk::Nothing && FMath::Abs(G.Mouse.Y-90)<13)
+    {
+        if(G.Mouse.X>131 && G.Mouse.X<192) G.HotKey=EKeys::PageUp;
+        if(G.Mouse.X>284 && G.Mouse.X<358) G.HotKey=EKeys::PageDown;
+    }
     Keycap(TEXT("Page Up"),135,90,53);
     Keycap(TEXT("Page Down"),288,90,66);
     for(int I=0;I<4;++I)
@@ -392,18 +412,19 @@ void Dash::ChromeFrame(FString Title)
     Badge(Person,1106.5,72,19.5,Fade(White,.91f));
     Badge(RankRing,1151,70,20.5,Accent);
     Text(FString::FromInt(D.Rank(P.police)),1151,70,18,White,.5,25);
-    Text(G.Driver,869,82,15,Fade(White,.75f),1,174);
+    Text(G.SteamId.IsEmpty() ? FString(RivText::Tr(*G.Driver)) : G.Driver,869,82,15,Fade(White,.75f),1,174);
 }
 void Dash::Home()
 {
-    ChromeFrame(P.police ? TEXT("ШТАБ ПОЛІЦІЇ") : TEXT("ГАРАЖ"));
-    const TCHAR* Rows[]={P.police ? TEXT("Вийти на патрулювання") : TEXT("Виїхати з гаража"),TEXT("Огляд кар’єри"),
-        P.police ? TEXT("Змінити наказ") : TEXT("Змінити Speedlist"),TEXT("Вибір авто"),TEXT("Техніка погоні"),TEXT("Персоналізація"),
-        TEXT("Поліпшення"),P.police ? TEXT("Стати гонщиком") : TEXT("Стати поліцейським")};
+    ChromeFrame(P.police ? RIV_TEXT("ШТАБ ПОЛІЦІЇ") : RIV_TEXT("ГАРАЖ"));
+    const TCHAR* Rows[]={P.police ? RIV_TEXT("Вийти на патрулювання") : RIV_TEXT("Виїхати з гаража"),RIV_TEXT("Налаштування"),
+        P.police ? RIV_TEXT("Змінити наказ") : RIV_TEXT("Змінити Speedlist"),RIV_TEXT("Вибір авто"),RIV_TEXT("Техніка погоні"),RIV_TEXT("Персоналізація"),
+        RIV_TEXT("Поліпшення"),RIV_TEXT("Онлайн"),P.police ? RIV_TEXT("Стати гонщиком") : RIV_TEXT("Стати поліцейським")};
     Glow(34,343,477+L/K,315,Fade(Color::Black,.26f));
-    for(int I=0;I<8;++I)
+    constexpr int Icons[]={Exit,Cog,List,Auto,Tech,Style,Tune,Network,Law};
+    for(int I=0;I<9;++I)
     {
-        const double Age=G.SelectionAge<G.PageAge-.001 ? 1.0 : G.PageAge-.083*I;
+        const double Age=G.SelectionAge<G.PageAge-.001 ? 1.0 : G.PageAge-.074*I;
         if(Age<0) continue;
         const double Y=147+47*I;
         const bool Active=G.Home==I;
@@ -413,18 +434,18 @@ void Dash::Home()
         Selection(X,Y,409,42,Active,G.Cursor==I);
         const float Sweep=float(1-RivWay::Smooth(Age/.265));
         if(Sweep>0) Soft(X,Y,432,42,2.5,Fade(White,.82f*Sweep),Fade(White,0));
-        const Color Base=I==7 ? P.police ? Amber : Color(.10f,.65f,.79f) : White;
+        const Color Base=I==8 ? P.police ? Amber : Color(.10f,.65f,.79f) : White;
         const Color Tint=Active ? Fade(White,A) : G.Cursor==I ? White : Fade(Base,A*.59f);
-        Badge(I,139+X-110,Y+21,Active ? 15 : 11.8,Tint);
-        Text(FString(Rows[I]).ToUpper(),X+(Active ? 56 : 49),Y+21,Active ? 27 : 21,Tint,0,293,false,.8);
+        Badge(Icons[I],139+X-110,Y+21,Active ? 15 : 11.8,Tint);
+        Text(RivText::Upper(Rows[I]),X+(Active ? 56 : 49),Y+21,Active ? 27 : 21,Tint,0,293,false,.8);
     }
     Objectives(899,238,268);
-    Button(TEXT("M"),TEXT("Карта"),122,641);
-    Button(TEXT("Пробіл"),G.bResume ? TEXT("Продовжити поїздку") : TEXT("Вільна їзда"),221,641);
-    Button(TEXT("F1"),TEXT("Керування"),794,641);
-    Button(TEXT("I"),TEXT("Друзі"),929,641);
-    Button(TEXT("Enter"),TEXT("Вибрати"),1164,641,true);
-    Text(G.SyncText,122,675,14,Muted,0,760);
+    Button(TEXT("M"),RIV_TEXT("Карта"),122,641);
+    Button(RIV_TEXT("Пробіл"),G.bResume ? RIV_TEXT("Продовжити поїздку") : RIV_TEXT("Вільна їзда"),221,641);
+    Button(TEXT("F1"),RIV_TEXT("Керування"),794,641);
+    Button(TEXT("I"),RIV_TEXT("Запросити"),927,641);
+    Button(TEXT("Enter"),RIV_TEXT("Вибрати"),1164,641,true);
+    Text(RivText::Tr(*G.SyncText),122,675,14,Muted,0,760);
     Text(TEXT("R I V W A Y"),1164,675,14,Fade(White,.5f),1,0,true);
 }
 
@@ -454,7 +475,7 @@ void Dash::StatsPanel()
         const double Y=218+42*I;
         if(Selected) Selection(114,Y-17,345,40,true);
         Text(Stats[I],132,Y,17,Selected ? White : Fade(White,.86f),0,183);
-        const TCHAR* UnitSuffix[]={TEXT(" км/год"),TEXT(" с"),TEXT(" g"),TEXT(" м"),TEXT(""),TEXT(" с")};
+        const TCHAR* UnitSuffix[]={RIV_TEXT(" км/год"),RIV_TEXT(" с"),TEXT(" g"),RIV_TEXT(" м"),TEXT(""),RIV_TEXT(" с")};
         const FString Before=Value(I,Now.Stat(I));
         const FString Label=(Selected && Upgrade ? Before+TEXT(" › ")+Value(I,After.Stat(I)) : Before)+UnitSuffix[I];
         Text(Label,440,Y,17,Selected && Upgrade ? Mint : White,1,130);
@@ -475,8 +496,8 @@ void Dash::StatsPanel()
 void Dash::GearPanel()
 {
     Panel(112,137,365,270,.26);
-    Text(TEXT("ОБЛАДНАННЯ"),134,163,22);
-    Text(TEXT("W / S   змінити слот"),457,163,15,Muted,1);
+    Text(RIV_TEXT("ОБЛАДНАННЯ"),134,163,22);
+    Text(RIV_TEXT("W / S   змінити слот"),457,163,15,Muted,1);
     const auto& Set=P.Current();
     for(int I=0;I<2;++I)
     {
@@ -490,14 +511,14 @@ void Dash::GearPanel()
     Line(134,305,453,305,Chrome);
     Text(Gadgets[G.Choice],134,330,21,Accent);
     Text(GadgetHints[G.Choice],134,356,18,White,0,318);
-    Text(FString::Printf(TEXT("Рівень  %d / %d"),Set.tech[G.Choice],RivWay::TechLimit),134,383,17,Muted);
+    Text(RivText::Format(TEXT("Рівень  %d / %d"),Set.tech[G.Choice],RivWay::TechLimit),134,383,17,Muted);
     if(G.Price()) Text(FString(TEXT("U   "))+Money(G.Price()),454,383,17,Gold,1);
 }
 void Dash::ModPanel()
 {
     Panel(112,137,310,263,.26);
-    Text(TEXT("СТИЛЬ АВТО"),130,164,22);
-    Text(TEXT("W / S   розділ"),397,164,15,Muted,1);
+    Text(RIV_TEXT("СТИЛЬ АВТО"),130,164,22);
+    Text(RIV_TEXT("W / S   розділ"),397,164,15,Muted,1);
     for(int I=0;I<4;++I)
     {
         const int Y=189+45*I;
@@ -508,7 +529,7 @@ void Dash::ModPanel()
             I==2 ? StripeNames[A.stripe] : FString(ANSI_TO_TCHAR(A.plate.data()));
         Text(Val,399,Y+20,18,I==G.Row ? White : Muted,1,152);
     }
-    if(P.police) Text(TEXT("Патрульне оформлення закріплено за службою"),112,426,16,White);
+    if(P.police) Text(RIV_TEXT("Патрульне оформлення закріплено за службою"),112,426,16,White);
 }
 void Dash::Cards()
 {
@@ -610,20 +631,20 @@ void Dash::Cards()
     if(VehicleList)
     {
         Title=Vehicle(G.Choice);
-        Action=G.Price() ? Money(G.Price()) : G.Choice==P.selected ? TEXT("Вибрано") : TEXT("У гаражі");
+        Action=G.Price() ? Money(G.Price()) : G.Choice==P.selected ? RIV_TEXT("Вибрано") : RIV_TEXT("У гаражі");
     }
     else if(Upgrade || TechList)
     {
         const int Level=Upgrade ? P.Current().levels[G.Choice] : P.Current().tech[G.Choice];
         Title=FString::Printf(TEXT("%s    %d / %d"),Upgrade ? Stats[G.Choice] : Gadgets[G.Choice],
                          Level,Upgrade ? RivWay::MaxLevel : RivWay::TechLimit);
-        Action=TechList && Level ? TEXT("Встановити") : G.Price() ? Money(G.Price()) : TEXT("Максимум");
+        Action=TechList && Level ? RIV_TEXT("Встановити") : G.Price() ? Money(G.Price()) : RIV_TEXT("Максимум");
     }
     else
     {
         Title=Cosmetics[G.Row];
         Action=G.Row==0 ? FString(PaintNames[G.Choice]) : G.Row==1 ? FString(RimNames[G.Choice]) :
-            G.Row==2 ? FString(StripeNames[G.Choice]) : G.bPlate ? TEXT("A–Z   0–9   Del   до 7 знаків") : TEXT("Ввести номер");
+            G.Row==2 ? FString(StripeNames[G.Choice]) : G.bPlate ? RIV_TEXT("A–Z   0–9   Del   до 7 знаків") : RIV_TEXT("Ввести номер");
     }
     Text(Title,640,Y+16,17,Fade(White,LabelFade),.5,235);
     Text(Action,640,Y+37,17,Fade(Gold,LabelFade),.5,236);
@@ -633,24 +654,24 @@ void Dash::Workshop()
     const bool Cars=G.Page==Page::Cars;
     const bool Gear=G.Page==Page::Equipment;
     const bool StylePage=G.Page==Page::Personalise;
-    ChromeFrame(FString(P.police ? TEXT("ШТАБ") : TEXT("ГАРАЖ"))+TEXT("  /  ")+
-        (Cars ? TEXT("ВИБІР АВТО") : Gear ? TEXT("ТЕХНІКА ПОГОНІ") : StylePage ? TEXT("ПЕРСОНАЛІЗАЦІЯ") : TEXT("ПОЛІПШЕННЯ")));
+    ChromeFrame(FString(P.police ? RIV_TEXT("ШТАБ") : RIV_TEXT("ГАРАЖ"))+TEXT("  /  ")+
+        (Cars ? RIV_TEXT("ВИБІР АВТО") : Gear ? RIV_TEXT("ТЕХНІКА ПОГОНІ") : StylePage ? RIV_TEXT("ПЕРСОНАЛІЗАЦІЯ") : RIV_TEXT("ПОЛІПШЕННЯ")));
     if(Gear) GearPanel(); else if(StylePage) ModPanel(); else StatsPanel();
     Cards();
-    Button(TEXT("A  D"),TEXT("Вибір"),120,640);
-    if(Gear) Button(TEXT("U"),TEXT("Поліпшити"),260,640);
-    Button(TEXT("Enter"),StylePage ? TEXT("Застосувати") : Cars && G.Price() ? TEXT("Купити") : TEXT("Вибрати"),945,640);
-    Button(TEXT("Esc"),TEXT("Назад"),1164,640,true);
+    Button(TEXT("A  D"),RIV_TEXT("Вибір"),120,640);
+    if(Gear) Button(TEXT("U"),RIV_TEXT("Поліпшити"),260,640);
+    Button(TEXT("Enter"),StylePage ? RIV_TEXT("Застосувати") : Cars && G.Price() ? RIV_TEXT("Купити") : RIV_TEXT("Вибрати"),945,640);
+    Button(TEXT("Esc"),RIV_TEXT("Назад"),1164,640,true);
 }
 
 void Dash::Records()
 {
-    ChromeFrame(TEXT("ОГЛЯД КАР’ЄРИ"));
+    ChromeFrame(RIV_TEXT("ОГЛЯД КАР’ЄРИ"));
     Rect(110,143,355,441,Glass); Box(110,143,355,441);
-    Text(P.police ? TEXT("ПОЛІЦІЯ") : TEXT("ГОНЩИК"),135,175,24,Accent);
-    Text(FString::Printf(TEXT("Ранг   %d"),D.Rank(P.police)),437,175,20,White,1);
-    const TCHAR* Keys[]={TEXT("Кар’єрні SP"),TEXT("Медалі"),TEXT("Перемоги"),TEXT("Затримання"),
-        TEXT("Втечі"),TEXT("Рекорд швидкості"),TEXT("Зона швидкості"),TEXT("Авто в гаражі")};
+    Text(P.police ? RIV_TEXT("ПОЛІЦІЯ") : RIV_TEXT("ГОНЩИК"),135,175,24,Accent);
+    Text(RivText::Format(TEXT("Ранг   %d"),D.Rank(P.police)),437,175,20,White,1);
+    const TCHAR* Keys[]={RIV_TEXT("Кар’єрні SP"),RIV_TEXT("Медалі"),RIV_TEXT("Перемоги"),RIV_TEXT("Затримання"),
+        RIV_TEXT("Втечі"),RIV_TEXT("Рекорд швидкості"),RIV_TEXT("Зона швидкості"),RIV_TEXT("Авто в гаражі")};
     int Owned=0;
     for(const auto& Item:P.cars) if(Item.owned) ++Owned;
     const int Values[]={D.points,D.medals,D.wins,D.busts,D.escapes,D.bestSpeed,D.bestZone,Owned};
@@ -658,13 +679,13 @@ void Dash::Records()
     {
         double Y=237+40*I;
         Text(Keys[I],135,Y,19,Muted);
-        Text(FString::FromInt(Values[I])+(I==5 || I==6 ? TEXT(" км/год") : I==7 ? TEXT(" / 10") : TEXT("")),437,Y,19,White,1);
+        Text(FString::FromInt(Values[I])+(I==5 || I==6 ? RIV_TEXT(" км/год") : I==7 ? TEXT(" / 10") : TEXT("")),437,Y,19,White,1);
     }
     Bar(135,204,301,D.Rank(P.police)>=60 ? 1 : D.points%15000/15000.,Accent);
     Rect(490,143,674,441,Glass); Box(490,143,674,441);
-    Text(TEXT("ПОДІЯ"),517,175,18,Muted);
-    Text(TEXT("МЕДАЛЬ"),937,175,18,Muted,1);
-    Text(TEXT("ЧАС"),1139,175,18,Muted,1);
+    Text(RIV_TEXT("ПОДІЯ"),517,175,18,Muted);
+    Text(RIV_TEXT("МЕДАЛЬ"),937,175,18,Muted,1);
+    Text(RIV_TEXT("ЧАС"),1139,175,18,Muted,1);
     int Row=0;
     for(int I=1;I<RivWay::EventCount;++I)
     {
@@ -678,44 +699,44 @@ void Dash::Records()
         Text(D.bestMs[I] ? Time(D.bestMs[I]*.001) : TEXT("—"),1139,Y,18,White,1);
     }
     Text(FString::Printf(TEXT("◀    %d   /   %d    ▶"),G.Row+1,P.police ? 2 : 3),835,559,16,White,.5);
-    Button(TEXT("Esc"),TEXT("Назад"),123,640);
-    Button(TEXT("A   D"),TEXT("Сторінка"),284,640);
-    Button(TEXT("Enter"),TEXT("Карта"),1160,640,true);
+    Button(TEXT("Esc"),RIV_TEXT("Назад"),123,640);
+    Button(TEXT("A   D"),RIV_TEXT("Сторінка"),284,640);
+    Button(TEXT("Enter"),RIV_TEXT("Карта"),1160,640,true);
 }
 
 void Dash::Pause()
 {
     Fill(Fade(Ink,.58f));
-    ChromeFrame(TEXT("ПАУЗА"));
-    const TCHAR* Items[]={TEXT("Продовжити"),TEXT("Карта"),S.phase==RivWay::Phase::Drive ? TEXT("На дорогу") : TEXT("Рестарт"),
-        TEXT("У гараж"),TEXT("Друзі у Steam"),TEXT("Керування"),TEXT("Вийти з гри")};
-    for(int I=0;I<7;++I)
+    ChromeFrame(RIV_TEXT("ПАУЗА"));
+    const TCHAR* Items[]={RIV_TEXT("Продовжити"),RIV_TEXT("Карта"),S.phase==RivWay::Phase::Drive ? RIV_TEXT("На дорогу") : RIV_TEXT("Рестарт"),
+        RIV_TEXT("У гараж"),RIV_TEXT("Онлайн"),RIV_TEXT("Керування"),RIV_TEXT("Налаштування"),RIV_TEXT("Вийти з гри")};
+    for(int I=0;I<8;++I)
     {
-        const double Y=157+55*I;
+        const double Y=145+54*I;
         Hot(I,113,Y,383,48);
         Selection(113,Y,425,48,G.PauseRow==I,G.Cursor==I);
-        Text(FString(Items[I]).ToUpper(),143,Y+24,23,G.PauseRow==I ? White : Muted);
+        Text(RivText::Upper(Items[I]),143,Y+24,23,G.PauseRow==I ? White : Muted);
     }
     Panel(836,152,327,92);
     Text(Events[S.event],1147,178,21,White,1,297);
     Text(Kinds[int(S.Kind())],1147,215,18,Accent,1,274);
     Objectives(871,269,292);
     Text(Money(S.unbanked),1147,497,23,Gold,1);
-    Button(TEXT("Esc"),TEXT("На дорогу"),123,640);
-    Button(TEXT("Enter"),TEXT("Вибрати"),1162,640,true);
+    Button(TEXT("Esc"),RIV_TEXT("На дорогу"),123,640);
+    Button(TEXT("Enter"),RIV_TEXT("Вибрати"),1162,640,true);
 }
 void Dash::Controls()
 {
     Fill(Fade(Ink,.63f));
-    ChromeFrame(TEXT("КЕРУВАННЯ"));
-    const TCHAR* Keys[]={TEXT("W  S"),TEXT("A  D"),TEXT("Пробіл"),TEXT("Shift"),TEXT("Q  X"),
+    ChromeFrame(RIV_TEXT("КЕРУВАННЯ"));
+    const TCHAR* Keys[]={TEXT("W  S"),TEXT("A  D"),RIV_TEXT("Пробіл"),TEXT("Shift"),TEXT("Q  X"),
         TEXT("C  /  B"),TEXT("R"),TEXT("M"),TEXT("E"),TEXT("H"),TEXT("G"),
         TEXT("I  /  L"),TEXT("Esc"),TEXT("F1  /  F3"),TEXT("PgUp  PgDn"),TEXT("U")};
-    const TCHAR* Info[]={TEXT("Газ, гальма та задній хід"),TEXT("Кермо"),TEXT("Ручник у повороті для дрифту  /  виїзд"),
-        TEXT("Нітро"),TEXT("Лівий та правий пристрої"),TEXT("Змінити камеру  /  дивитися назад"),TEXT("Повернути авто на дорогу"),
-        TEXT("Карта подій"),TEXT("Почати подію поряд"),TEXT("Дуель або перехоплення на ходу"),
-        TEXT("Повернутися в гараж і зберегти SP"),TEXT("Запросити у Steam  /  покинути лобі"),
-        TEXT("Пауза або назад"),TEXT("Керування  /  лічильник FPS"),TEXT("Вкладки гаража"),TEXT("Поліпшити пристрій")};
+    const TCHAR* Info[]={RIV_TEXT("Газ, гальма та задній хід"),RIV_TEXT("Кермо"),RIV_TEXT("Ручник у повороті для дрифту  /  виїзд"),
+        RIV_TEXT("Нітро"),RIV_TEXT("Лівий та правий пристрої"),RIV_TEXT("Змінити камеру  /  дивитися назад"),RIV_TEXT("Повернути авто на дорогу"),
+        RIV_TEXT("Карта подій"),RIV_TEXT("Почати подію поряд"),RIV_TEXT("Дуель або перехоплення на ходу"),
+        RIV_TEXT("Повернутися в гараж і зберегти SP"),RIV_TEXT("Запросити у Steam  /  покинути лобі"),
+        RIV_TEXT("Пауза або назад"),RIV_TEXT("Керування  /  лічильник FPS"),RIV_TEXT("Вкладки гаража"),RIV_TEXT("Поліпшити пристрій")};
     for(int I=0;I<16;++I)
     {
         const double X=117+532*(I/8),Y=155+52*(I%8);
@@ -723,37 +744,123 @@ void Dash::Controls()
         Text(Keys[I],X+55,Y+24,19,Accent,.5,98);
         Text(Info[I],X+117,Y+24,18,White,0,380);
     }
-    Button(TEXT("Esc"),TEXT("Назад"),120,640);
+    Button(TEXT("Esc"),RIV_TEXT("Назад"),120,640);
 }
+void Dash::Settings()
+{
+    if(!G.InGarage()) Fill(Fade(Ink,.29f));
+    ChromeFrame(RIV_TEXT("НАЛАШТУВАННЯ"));
+    const auto& Prefs=P.settings;
+    const TCHAR* Labels[]={RIV_TEXT("Мова інтерфейсу"),RIV_TEXT("Спідометр"),RIV_TEXT("Глітч у меню й на карті"),
+        RIV_TEXT("Лічильник FPS"),RIV_TEXT("Камера")};
+    const TCHAR* Languages[]={RIV_TEXT("Українська"),TEXT("English"),RIV_TEXT("Русский")};
+    const auto Toggle=[](bool Value) { return Value ? RIV_TEXT("Увімкнено") : RIV_TEXT("Вимкнено"); };
+    const TCHAR* Values[]={Languages[Prefs.language],Prefs.miles ? TEXT("mph") : RIV_TEXT("км/год"),
+        Toggle(Prefs.glitch),Toggle(Player.bShowFPS),Player.UsesHighView() ? RIV_TEXT("Висока") : RIV_TEXT("За авто")};
+    constexpr int Icons[]={Person,Speed,Signal,Grid,Auto};
+    Shade(132,149,1008,403,.36,58);
+    Badge(Cog,234,186,15,White,G.PageAge*12);
+    Text(RIV_TEXT("ІНТЕРФЕЙС ТА КАМЕРА"),262,186,20,White);
+    Line(209,208,1055,208,Fade(White,.4f));
+    for(int I=0;I<5;++I)
+    {
+        const bool Active=I==G.Row;
+        const double Ease=RivWay::Smooth((G.PageAge-.038*I)/.203);
+        const double Y=224+57*I,X=205-32*(1-Ease);
+        Hot(I,X,Y,864,49);
+        Selection(X,Y,855,49,Active,G.Cursor==I);
+        const Color Light=Fade(White,float(Ease*(Active ? 1 : .72)));
+        Badge(Icons[I],X+29,Y+24,12.5,Light);
+        Text(Labels[I],X+61,Y+24,Active ? 24 : 21,Light,0,416);
+        Text(Values[I],X+611,Y+24,22,Light,.5,226);
+        for(int Side:{-1,1})
+        {
+            const double Centre=X+611+Side*(143+3*Active*std::sin(G.Clock*5.7));
+            Badge(Chevron,Centre,Y+24,10,Light,Side<0 ? -90 : 90);
+        }
+        if(I<4) Gradient(X+17,Y+53,807,1,Fade(White,.25f),Fade(White,0));
+    }
+    Text(RIV_TEXT("Зміни зберігаються автоматично"),228,537,17,Muted);
+    Button(TEXT("Esc"),RIV_TEXT("Назад"),121,640);
+    Button(TEXT("W  S"),RIV_TEXT("Вибір"),282,640);
+    Button(TEXT("A  D"),RIV_TEXT("Змінити"),456,640);
+    Button(TEXT("Enter"),RIV_TEXT("Далі"),1161,640,true);
+}
+
 void Dash::Friends()
 {
-    Fill(Fade(Ink,.58f));
-    ChromeFrame(TEXT("ДРУЗІ   /   STEAM"));
-    Rect(112,158,538,405,Glass);
-    Box(112,158,538,405);
-    Text(G.Driver,140,194,26,White,0,477);
-    Text(G.SteamId.IsEmpty() ? TEXT("Гра без підключення") : FString(TEXT("SteamID   "))+G.SteamId,140,231,18,Muted);
-    Text(G.SyncText,140,269,18,Accent,0,471);
-    Line(140,299,620,299,Chrome);
-    Text(G.LobbyStatus,140,324,18,White,0,482);
-    Hot(0,130,359,484,42);
-    Hot(1,130,404,484,42);
-    if(G.Cursor==0 || G.Cursor==1) Rect(130,359+45*G.Cursor,484,42,Fade(Accent,.28f));
-    Button(TEXT("I"),TEXT("Запросити друга"),140,380);
-    Button(TEXT("L"),TEXT("Покинути лобі"),140,425);
-    if(Player.Lobby && Player.Lobby->Other())
-        Text(Player.Lobby->FriendName(),140,462,19,Mint,0,473);
-    Text(G.Solo ? TEXT("Після виходу відновиться ваш заїзд.") :
-        TEXT("Відкриття лобі зберігає поточний заїзд."),140,497,18,Muted);
-    Text(TEXT("Події й нагороди зараховуються господарю."),140,525,17,Muted,0,487);
-    Button(TEXT("Esc"),TEXT("Назад"),119,640);
+    if(!G.InGarage()) Fill(Fade(Ink,.32f));
+    ChromeFrame(RIV_TEXT("ОНЛАЙН   /   STEAM"));
+    const auto& Lobby=Player.Lobby;
+    const bool Connected=!G.bDemo && Lobby && Lobby->Online();
+    const bool Open=Connected && Lobby->FriendsOnly();
+    const bool Host=Connected && Lobby->Hosting();
+    const bool Visiting=Connected && Lobby->Visiting();
+    const TCHAR* Options[]={RIV_TEXT("Приєднатися"),Open ? RIV_TEXT("Лише за запрошенням") : RIV_TEXT("Відкрити лобі для друзів"),
+        RIV_TEXT("Запросити друга"),RIV_TEXT("Оновити список"),RIV_TEXT("Покинути лобі")};
+    constexpr int Icons[]={Network,House,Person,WayTurn,Exit};
+    Shade(76,143,508,422,.34,52);
+    Text(G.SteamId.IsEmpty() ? FString(RivText::Tr(*G.Driver)) : G.Driver,141,182,26,White,0,342);
+    Badge(Person,115,182,16,White);
+    Text(G.SteamId.IsEmpty() ? RIV_TEXT("Гра без підключення") : FString(TEXT("SteamID   "))+G.SteamId,141,213,17,Muted);
+    for(int I=0;I<5;++I)
+    {
+        const bool Active=!G.bBrowse && G.Row==I;
+        const double Y=243+52*I;
+        const double A=RivWay::Smooth((G.PageAge-I*.04)/.18),X=105-23*(1-A);
+        Hot(I,X,Y,437,46);
+        Selection(X,Y,450,46,Active,G.Cursor==I);
+        const auto Light=Fade(White,float(A*(Active ? 1. : G.Cursor==I ? .89 : .66)));
+        Badge(Icons[I],X+28,Y+23,13,Light);
+        Text(RivText::Upper(Options[I]),X+54,Y+23,Active ? 23 : 20,Light,0,330);
+        if(I==2 || I==4) Keycap(I==2 ? TEXT("I") : TEXT("L"),X+398,Y+23,23);
+    }
+    Text(Connected ? G.LobbyStatus : RIV_TEXT("Steam поза мережею"),118,539,17,Connected ? Mint : Muted,0,441);
+    Panel(623,151,540,402,.27);
+    Text(G.bBrowse ? RIV_TEXT("ВИБЕРІТЬ ДРУГА") : Host || Visiting ? RIV_TEXT("ВАШЕ ЛОБІ") : RIV_TEXT("ДРУЗІ В RIVWAY"),
+        652,185,22,White,0,367);
+    if(Host || Visiting)
+    {
+        Text(Lobby->Other() ? TEXT("2  /  2") : TEXT("1  /  2"),1136,185,20,White,1);
+        Text(G.SteamId.IsEmpty() ? FString(RivText::Tr(*G.Driver)) : G.Driver,657,253,21,White,0,396);
+        Badge(Person,1120,253,12,Mint);
+        Text(Lobby->Other() ? Lobby->FriendName() : RIV_TEXT("Очікуємо на друга…"),657,306,21,White,0,395);
+        Text(Visiting ? RIV_TEXT("Ви гість") : Open ? RIV_TEXT("Для друзів") : RIV_TEXT("Лише за запрошенням"),657,382,18,Mint);
+    }
+    else if(G.Friends.Num())
+    {
+        Text(FString::FromInt(G.Friends.Num()),1136,185,20,Mint,1);
+        const int Start=FMath::Max(0,G.Choice-3);
+        for(int I=Start;I<FMath::Min(Start+4,G.Friends.Num());++I)
+        {
+            const double Y=225+49*(I-Start);
+            Hot(5+I,643,Y,496,44);
+            Selection(643,Y,496,44,G.bBrowse && G.Choice==I,G.Cursor==I+5);
+            Text(G.Friends[I].Name,663,Y+22,20,White,0,373);
+            Text(TEXT("1  /  2"),1118,Y+22,17,Mint,1);
+        }
+    }
+    else
+    {
+        Badge(Network,889,286,29,Fade(White,.68f));
+        Text(Connected ? RIV_TEXT("Немає відкритих лобі друзів") : RIV_TEXT("Увійдіть у Steam і перезапустіть RivWay"),
+            892,347,19,White,.5,456);
+    }
+    Line(652,210,1135,210,Fade(White,.32f));
+    Line(652,437,1135,437,Fade(White,.28f));
+    Text(G.Solo ? RIV_TEXT("Після виходу відновиться ваш заїзд.") :
+        RIV_TEXT("Відкриття лобі зберігає поточний заїзд."),652,474,18,White,0,487);
+    Text(RIV_TEXT("Події й нагороди зараховуються господарю."),652,505,17,Muted,0,487);
+    Button(TEXT("Esc"),RIV_TEXT("Назад"),119,640);
+    Button(TEXT("Enter"),G.bBrowse ? RIV_TEXT("Приєднатися") : RIV_TEXT("Вибрати"),1161,640,true);
+    Text(RivText::Tr(*G.SyncText),122,675,14,Muted,0,740);
 }
 void Dash::Conflict()
 {
     if(!G.Storage || !G.Storage->Disputed()) return;
     Fill(Fade(Ink,.86f));
-    Text(TEXT("ДВІ ВЕРСІЇ ПРОГРЕСУ"),640,116,33,White,.5);
-    Text(TEXT("Виберіть профіль для продовження. Обидві копії залишаться на диску."),640,171,19,Muted,.5);
+    Text(RIV_TEXT("ДВІ ВЕРСІЇ ПРОГРЕСУ"),640,116,33,White,.5);
+    Text(RIV_TEXT("Виберіть профіль для продовження. Обидві копії залишаться на диску."),640,171,19,Muted,.5);
     for(int I=0;I<2;++I)
     {
         const auto& A=G.Storage->Alternative(I);
@@ -763,18 +870,18 @@ void Dash::Conflict()
         Rect(X,223,411,300,Glass);
         Box(X,223,411,300,G.Choice==I ? White : Chrome,G.Choice==I ? 2 : 1);
         Selection(X,224,401,56,G.Choice==I);
-        Text(I ? TEXT("Steam Cloud") : TEXT("Цей комп’ютер"),X+25,251,24);
+        Text(I ? TEXT("Steam Cloud") : RIV_TEXT("Цей комп’ютер"),X+25,251,24);
         Text(FDateTime(int64(A.stamp)).ToString(TEXT("%d.%m.%Y   %H:%M UTC")),X+25,304,17,Muted);
         Text(Vehicle(Profile.selected),X+25,342,21,White,0,360);
         Text(Money(Profile.bank),X+25,379,20,Gold);
-        Text(FString::Printf(TEXT("Медалі   %d   /   Ранг   %d"),Profile.Driver().medals,Profile.Driver().Rank(Profile.police)),
+        Text(RivText::Format(TEXT("Медалі   %d   /   Ранг   %d"),Profile.Driver().medals,Profile.Driver().Rank(Profile.police)),
              X+25,416,19);
-        Text(A.driving ? FString(Events[A.run.event]) : TEXT("Гараж"),X+25,459,18,Accent,0,359);
+        Text(A.driving ? FString(Events[A.run.event]) : RIV_TEXT("Гараж"),X+25,459,18,Accent,0,359);
         if(A.driving) Text(Time(A.run.elapsed),X+25,490,16,White);
     }
-    Button(TEXT("A   D"),TEXT("Обрати"),239,607);
-    Button(TEXT("Esc"),TEXT("Вийти без змін"),501,607);
-    Button(TEXT("Enter"),TEXT("Відновити"),1035,607,true);
+    Button(TEXT("A   D"),RIV_TEXT("Обрати"),239,607);
+    Button(TEXT("Esc"),RIV_TEXT("Вийти без змін"),501,607);
+    Button(TEXT("Enter"),RIV_TEXT("Відновити"),1035,607,true);
 }
 void Dash::Finish()
 {
@@ -793,21 +900,21 @@ void Dash::Finish()
     Gradient(640,174,484,1.25,Fade(White,.65f*A),Fade(White,0));
     Badge(Result.busted ? Law : Result.medal ? AwardMedal : Flag,640,152+Offset,41,Fade(Tone,A));
     Text(Events[S.event],640,216+Offset,24,Light,.5);
-    Text(Result.busted ? (P.police ? TEXT("АВТО РОЗБИТО") : TEXT("ЗАТРИМАНО")) :
-        Result.medal ? Medals[Result.medal] : TEXT("ЗАЇЗД ЗАВЕРШЕНО"),640,280+Offset,59,Fade(Tone,A),.5,935,false,.85);
+    Text(Result.busted ? (P.police ? RIV_TEXT("АВТО РОЗБИТО") : RIV_TEXT("ЗАТРИМАНО")) :
+        Result.medal ? Medals[Result.medal] : RIV_TEXT("ЗАЇЗД ЗАВЕРШЕНО"),640,280+Offset,59,Fade(Tone,A),.5,935,false,.85);
     Line(640-307*Reveal,331,640+307*Reveal,331,Fade(White,.45f*Reveal));
     Text(Time(Result.seconds),640,372,35,Fade(White,Reveal),.5);
-    if(Result.place) Text(FString::Printf(TEXT("%d / %d   МІСЦЕ"),Result.place,S.grid+1),390,372,21,Fade(White,Reveal),.5);
-    if(Result.record) Text(TEXT("ОСОБИСТИЙ РЕКОРД"),885,372,18,Fade(Mint,Reveal),.5);
+    if(Result.place) Text(RivText::Format(TEXT("%d / %d   МІСЦЕ"),Result.place,S.grid+1),390,372,21,Fade(White,Reveal),.5);
+    if(Result.record) Text(RIV_TEXT("ОСОБИСТИЙ РЕКОРД"),885,372,18,Fade(Mint,Reveal),.5);
     const int Value=FMath::RoundToInt((Result.busted ? Result.lost : Result.payout)*RivWay::Smooth((Age-.26)/.68));
     Text(FString(Result.busted ? TEXT("– ") : TEXT("+ "))+Money(Value),640,439,37,Fade(Result.busted ? Red : Gold,Reveal),.5);
-    if(S.pursuit) Text(TEXT("Погоня триває. Відірвіться від поліції, щоб зберегти SP."),640,493,18,Fade(White,Reveal),.5);
+    if(S.pursuit) Text(RIV_TEXT("Погоня триває. Відірвіться від поліції, щоб зберегти SP."),640,493,18,Fade(White,Reveal),.5);
     if(Age<.31) return;
     const double Y=590+21*(1-Reveal);
     Shade(293,Y-22,693,44,.25*Reveal,17);
-    if(S.event>0 && S.Mission().kind!=RivWay::Event::Cruise) Button(TEXT("R"),TEXT("Ще раз"),319,Y);
-    Button(TEXT("G"),TEXT("Гараж"),561,Y);
-    Button(TEXT("Enter"),Result.busted ? TEXT("У гараж") : TEXT("Продовжити"),944,Y,true);
+    if(S.event>0 && S.Mission().kind!=RivWay::Event::Cruise) Button(TEXT("R"),RIV_TEXT("Ще раз"),319,Y);
+    Button(TEXT("G"),RIV_TEXT("Гараж"),561,Y);
+    Button(TEXT("Enter"),Result.busted ? RIV_TEXT("У гараж") : RIV_TEXT("Продовжити"),944,Y,true);
 }
 void Dash::Interference()
 {
@@ -851,7 +958,7 @@ void Dash::Dialog()
     Line(321,Y+76,959,Y+76,Fade(White,A*.15f));
     if(Spend)
     {
-        const TCHAR* Items[]={TEXT("На рахунку"),TEXT("Вартість покупки"),TEXT("Залишок")};
+        const TCHAR* Items[]={RIV_TEXT("На рахунку"),RIV_TEXT("Вартість покупки"),RIV_TEXT("Залишок")};
         const int Points[]={P.bank,G.Price(),P.bank-G.Price()};
         for(int I=0;I<3;++I)
         {
@@ -862,8 +969,8 @@ void Dash::Dialog()
         Line(478,Y+209,802,Y+209,Fade(White,A*.21f));
     }
     else if(G.Ask==ERivAsk::Forfeit)
-        Text(FString(TEXT("Під ризиком   "))+Money(S.unbanked),640,Y+172,25,Fade(Red,A),.5,583);
-    else Text(TEXT("Підтвердьте дію"),640,Y+172,22,Fade(White,A),.5);
+        Text(FString(RIV_TEXT("Під ризиком   "))+Money(S.unbanked),640,Y+172,25,Fade(Red,A),.5,583);
+    else Text(RIV_TEXT("Підтвердьте дію"),640,Y+172,22,Fade(White,A),.5);
     Line(321,Y+273,959,Y+273,Fade(White,A*.15f));
     for(int I=0;I<2;++I)
     {
@@ -874,7 +981,7 @@ void Dash::Dialog()
             Soft(X-55,Y+282,110,68,3,Fade(White,.018f*A),Fade(White,.16f*A),true);
         if(Focused) Keycap(TEXT("Enter"),X-12,Y+302,24);
         else Keycap(I ? TEXT("Esc") : TEXT("A"),X-17,Y+302,34);
-        Text(I ? TEXT("Скасувати") : TEXT("Підтвердити"),X,Y+331,17,Fade(White,A),.5,107);
+        Text(I ? RIV_TEXT("Скасувати") : RIV_TEXT("Підтвердити"),X,Y+331,17,Fade(White,A),.5,107);
         if(Focused) Line(X-40,Y+350,X+40,Y+350,Fade(White,A*.88f));
     }
 }
@@ -933,6 +1040,7 @@ void Dash::Paint()
         case Page::Results: Finish(); break;
         case Page::Help: Controls(); break;
         case Page::Friends: Friends(); break;
+        case Page::Settings: Settings(); break;
         case Page::Conflict: Conflict(); break;
     }
     Interference();

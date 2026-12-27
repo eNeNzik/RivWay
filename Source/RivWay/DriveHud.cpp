@@ -1,4 +1,5 @@
 #include "Terrain.h"
+#include "RivText.h"
 #include "Camera/CameraActor.h"
 #include "Engine/Texture2D.h"
 #include "Async/ParallelFor.h"
@@ -243,16 +244,16 @@ void APadHud::DrawIsland()
         DrawText(Name,White,Left,Top,Font,Zoom);
     };
     Label(TEXT("RIVWAY"),106,38,1.45f);
-    Label(TEXT("ОЗЕРО ЛУНА"),421,147,.84f);
-    Label(TEXT("СРІБНІ ГОРИ"),197,348);
-    Label(TEXT("ЗМІЇНИЙ"),463,378,.77f);
-    Label(TEXT("ПЕРЕВАЛ"),463,402,.77f);
-    Label(TEXT("ЧЕРВОНИЙ КАНЬЙОН"),741,223);
-    Label(TEXT("ПУСТЕЛЯ"),1224,270,1.2f);
-    Label(TEXT("ФЕРМИ"),1160,580,1.1f);
-    Label(TEXT("ХВОЙНИЙ ЛІС"),423,603);
-    Label(TEXT("ПЕРЕДМІСТЯ"),770,680,.9f);
-    Label(TEXT("УЗБЕРЕЖЖЯ"),720,877);
+    Label(RIV_TEXT("ОЗЕРО ЛУНА"),421,147,.84f);
+    Label(RIV_TEXT("СРІБНІ ГОРИ"),197,348);
+    Label(RIV_TEXT("ЗМІЇНИЙ"),463,378,.77f);
+    Label(RIV_TEXT("ПЕРЕВАЛ"),463,402,.77f);
+    Label(RIV_TEXT("ЧЕРВОНИЙ КАНЬЙОН"),741,223);
+    Label(RIV_TEXT("ПУСТЕЛЯ"),1224,270,1.2f);
+    Label(RIV_TEXT("ФЕРМИ"),1160,580,1.1f);
+    Label(RIV_TEXT("ХВОЙНИЙ ЛІС"),423,603);
+    Label(RIV_TEXT("ПЕРЕДМІСТЯ"),770,680,.9f);
+    Label(RIV_TEXT("УЗБЕРЕЖЖЯ"),720,877);
     const AActor* Focus=Flying() ? static_cast<AActor*>(FlightCamera.Get()) : PlayerOwner->GetPawn();
     const auto Location=Focus->GetActorLocation();
     const auto At=Project({Location.X*.01,Location.Y*.01});
@@ -269,10 +270,10 @@ void APadHud::DrawIsland()
         DrawLine(X+Left*K,Y+970*K,X+(Left+55)*K,Y+970*K,Color,Width*K);
         DrawText(Text,White,X+(Left+72)*K,Y+953*K,GEngine->GetMediumFont(),1.45f*K);
     };
-    Key(40,White,9,TEXT("Головні дороги"));
-    Key(351,White,3.7f,TEXT("Інші дороги"));
-    Key(615,FLinearColor(.32f,.86f,1.f),8,TEXT("Мости"));
-    Key(832,FLinearColor(1,.43f,.06f),8,TEXT("Тунелі"));
-    DrawText(FString::Printf(TEXT("%.0f м      M   Закрити"),Location.Z*.01-SeaLevel),
+    Key(40,White,9,RIV_TEXT("Головні дороги"));
+    Key(351,White,3.7f,RIV_TEXT("Інші дороги"));
+    Key(615,FLinearColor(.32f,.86f,1.f),8,RIV_TEXT("Мости"));
+    Key(832,FLinearColor(1,.43f,.06f),8,RIV_TEXT("Тунелі"));
+    DrawText(RivText::Format(TEXT("%.0f м      M   Закрити"),Location.Z*.01-SeaLevel),
         White,X+1220*K,Y+953*K,GEngine->GetMediumFont(),1.45f*K);
 }

@@ -64,7 +64,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=5;
+    static constexpr uint32_t Version=6;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -72,6 +72,9 @@ struct SaveBlob
     Car car;
     bool driving=false, resume=false, highView=false;
     int garage=0;
+    // Keep service numbers independent of how many event pins the atlas has.
+    int gps=-1; // -1 off, 0.. events, -2.. service stations
+    bool showFPS=false;
 
     static SaveChoice Choose(const SaveBlob* local,const SaveBlob* remote,uint64_t accepted)
     {
@@ -156,6 +159,7 @@ private:
     }
     static bool ValidProfile(const Profile& p)
     {
+        if(p.settings.language<0 || p.settings.language>2) return false;
         if(p.bank<0 || p.bank>999999999 || p.selected<0 || p.selected>=CarCount || !p.Current().owned) return false;
         for(const auto& setup:p.cars)
         {
@@ -187,6 +191,7 @@ private:
         if(account!=user || !token || token==parent || number==0 || number>=1000000000000ull ||
            stamp>3155378975999999999ull || (driving && resume)) return false;
         const auto& s=run;
+        if(gps>=EventCount || gps< -StationCount-1) return false;
         if(s.suspects<0 || s.suspects>=(1<<RivalCount) || s.lostContact<0 || s.lostContact>5 ||
            (s.suspects && (!s.profile.police || s.phase!=Phase::Drive))) return false;
         if(s.taskTime<0 || s.taskTime>5 || s.listPrize<0 || s.listPrize>25000) return false;
@@ -236,6 +241,8 @@ public:
         f(run.crash.remaining,run.crash.force,run.crash.side,run.crash.immunity);
         Lists(f);
         f(run.suspects,run.lostContact);
+        auto& prefs=run.profile.settings;
+        f(prefs.language,prefs.miles,prefs.glitch,gps,showFPS);
         uint32_t crc=Archive::Check(f.bytes.data(),f.bytes.size());
         f(crc);
         return std::move(f.bytes);
@@ -295,6 +302,11 @@ public:
         if(version>=3) f(temp.run.crash.remaining,temp.run.crash.force,temp.run.crash.side,temp.run.crash.immunity);
         if(version>=4) temp.Lists(f);
         if(version>=5) f(temp.run.suspects,temp.run.lostContact);
+        if(version>=6)
+        {
+            auto& prefs=temp.run.profile.settings;
+            f(prefs.language,prefs.miles,prefs.glitch,temp.gps,temp.showFPS);
+        }
         if(version<5 && temp.run.event==5 && temp.run.cleared>=0 && temp.run.cleared<=6)
             temp.run.cleared=temp.run.cleared==6 ? 1 : 0;
         if(compact)

@@ -411,7 +411,8 @@ void FFleetView::Destroy()
 void FFleetView::Studio(APadCar& Player,const FRivGame& Game,double Dt)
 {
     const bool Home=Game.Page==ERivPage::Garage || Game.Page==ERivPage::Records ||
-                    Game.Page==ERivPage::Goals || Game.Page==ERivPage::Friends || Game.Page==ERivPage::Help;
+                    Game.Page==ERivPage::Goals || Game.Page==ERivPage::Friends || Game.Page==ERivPage::Help ||
+                    Game.Page==ERivPage::Settings;
     const bool Paint=Game.Page==ERivPage::Personalise;
     const bool Rear=Paint && (Game.Row==3 || Game.bPlate);
     const bool Upgrade=Game.Page==ERivPage::Performance || Game.Page==ERivPage::Equipment;

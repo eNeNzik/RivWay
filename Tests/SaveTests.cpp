@@ -75,16 +75,33 @@ int main()
     assert(recovered.Encode()==bytes);
     // Version 1 predates the drift controller. Upgrade it in memory while
     // keeping the earlier career, AI state and exact checkpoint.
-    for(int version=1;version<=3;++version)
+    for(int version=1;version<=5;++version)
     {
         auto legacy=bytes;
-        const size_t length[]={0,7440,7464,7496};
+        const size_t length[]={0,7440,7464,7496,9212,9224};
         legacy.resize(length[version]);
         legacy[4]=static_cast<unsigned char>(version);
         const auto check=Archive::Check(legacy.data(),legacy.size()-4);
         std::memcpy(legacy.data()+legacy.size()-4,&check,4);
         assert(Read(recovered,legacy) && recovered.Encode()==bytes);
     }
+    for(int language:{0,1,2}) for(int gps:{-1,5,-2,-1-StationCount,EventCount-1})
+    {
+        auto preferences=saved;
+        preferences.run.profile.settings={language,true,false};
+        preferences.gps=gps;
+        preferences.showFPS=true;
+        assert(Read(recovered,preferences.ForCloud()) && recovered.Encode()==preferences.Encode());
+        assert(recovered.run.profile.settings.language==language && recovered.run.profile.settings.miles);
+        assert(!recovered.run.profile.settings.glitch && recovered.showFPS && recovered.gps==gps);
+    }
+    auto invalid=saved;
+    invalid.run.profile.settings.language=3;
+    assert(!Read(recovered,invalid.Encode()));
+    invalid=saved; invalid.gps=-StationCount-2;
+    assert(!Read(recovered,invalid.Encode()));
+    invalid.gps=EventCount;
+    assert(!Read(recovered,invalid.Encode()));
     auto sliding=saved; sliding.car.driftSide=-.82; sliding.car.coastWindow=.18;
     assert(Read(recovered,sliding.Encode()) && recovered.car.driftSide==-.82 && recovered.car.coastWindow==.18);
     auto bad=saved; bad.run.profile.selected=CarCount;

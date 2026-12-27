@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "IslandGuide.h"
 #include "Instruments.h"
+#include "DriveLobby.h"
+#include "InputCoreTypes.h"
 
 class APadCar;
 class APadHud;
@@ -19,7 +21,7 @@ struct FSoloDrive;
 enum class ERivPage
 {
     Garage, Records, Goals, Cars, Equipment, Personalise, Performance, Map,
-    Road, Pause, Results, Friends, Help, Conflict
+    Road, Pause, Results, Friends, Settings, Help, Conflict
 };
 enum class ERivAsk { Nothing, Buy, Improve, Research, Abandon, Forfeit, Exit };
 
@@ -31,6 +33,9 @@ struct FRivGame
     TSharedPtr<FProgressStore> Storage;
     TSharedPtr<FSoloDrive> Solo;
     FString LobbyStatus;
+    TArray<FJoinableDrive> Friends;
+    bool bBrowse=false,bRefresh=false;
+    FKey HotKey;
     double LobbyTestStart=0;
     bool bLobbyCheck=false,bInvite=false,bLeave=false;
     bool bSharedStep=false;
@@ -42,7 +47,7 @@ struct FRivGame
     double Alert=0;
     double SelectionAge=0,SlideStart=0,DialogAge=0;
     double BarValues[RivWay::StatCount]{};
-    bool bGlitch=true,bMiles=false,bDiagnostics=false;
+    bool bDiagnostics=false;
     bool bMapFromRoad=false, bDemo=false, bCapture=false, bResume=false;
     bool bPlate=false, bYes=false, bLookBack=false;
     bool bCheck=false,bCheckOK=true;
@@ -81,6 +86,8 @@ struct FRivGame
     void Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt);
     void Showcase(APadCar& Car);
     void CheckGame(APadCar& Car);
+    void ChangeOption(APadCar& Car,int Direction);
+    void OnlineAction(APadCar& Car);
     void Visit(APadCar& Car);
     void Restore(APadCar& Car);
     void Network(APadCar& Car,APlayerController* PC);

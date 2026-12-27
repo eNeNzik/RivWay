@@ -7,22 +7,22 @@ namespace
 using Lists=RivWay::Speedlist;
 const TCHAR* Branch(bool Cop,int Side)
 {
-    const TCHAR* Labels[][3]={{TEXT("Гонки"),TEXT("Погоні"),TEXT("Водіння")},
-        {TEXT("Патруль"),TEXT("Під прикриттям"),TEXT("Силовий відділ")}};
+    const TCHAR* Labels[][3]={{RIV_TEXT("Гонки"),RIV_TEXT("Погоні"),RIV_TEXT("Водіння")},
+        {RIV_TEXT("Патруль"),RIV_TEXT("Під прикриттям"),RIV_TEXT("Силовий відділ")}};
     return Labels[int(Cop)][Side];
 }
 FString GoalText(const RivWay::Assignment& Card,int Index,float Value)
 {
     using enum RivWay::Objective;
     const auto Goal=Card.goals[Index];
-    if(Goal.kind==Medal) return FString(TEXT("Медаль   /   "))+Events[Card.event];
-    const TCHAR* Names[]={TEXT(""),TEXT("Швидкість"),TEXT("Дистанція"),TEXT("Дрифт"),
-        TEXT("Близькі обгони"),TEXT("Витратити нітро"),TEXT("Використати техніку"),TEXT("Влучання"),
-        TEXT("Втечі від поліції"),TEXT("Затримання"),TEXT("Час погоні"),TEXT("Контрольні точки"),
-        TEXT("Тарани"),TEXT("Удари в бік"),TEXT("Удари з нітро")};
+    if(Goal.kind==Medal) return FString(RIV_TEXT("Медаль   /   "))+Events[Card.event];
+    const TCHAR* Names[]={TEXT(""),RIV_TEXT("Швидкість"),RIV_TEXT("Дистанція"),RIV_TEXT("Дрифт"),
+        RIV_TEXT("Близькі обгони"),RIV_TEXT("Витратити нітро"),RIV_TEXT("Використати техніку"),RIV_TEXT("Влучання"),
+        RIV_TEXT("Втечі від поліції"),RIV_TEXT("Затримання"),RIV_TEXT("Час погоні"),RIV_TEXT("Контрольні точки"),
+        RIV_TEXT("Тарани"),RIV_TEXT("Удари в бік"),RIV_TEXT("Удари з нітро")};
     static_assert(UE_ARRAY_COUNT(Names)==int(NitroHit)+1);
-    const TCHAR* Unit=Goal.kind==Peak ? TEXT(" км/год") : Goal.kind==Travel || Goal.kind==Slide ? TEXT(" м") :
-        Goal.kind==Chase || Goal.kind==Boost ? TEXT(" с") : TEXT("");
+    const TCHAR* Unit=Goal.kind==Peak ? RIV_TEXT(" км/год") : Goal.kind==Travel || Goal.kind==Slide ? RIV_TEXT(" м") :
+        Goal.kind==Chase || Goal.kind==Boost ? RIV_TEXT(" с") : TEXT("");
     return FString::Printf(TEXT("%s   %d / %d%s"),Names[int(Goal.kind)],int(Value),Goal.amount,Unit);
 }
 }
@@ -39,12 +39,12 @@ void Dash::Objectives(double X,double Y,double W)
     Gradient(X,Y,W,43,Fade(White,.015f),Fade(White,.115f));
     Box(X,Y,W,Height,Fade(White,.34f),.8);
     Line(X,Y+43,X+W,Y+43,Chrome);
-    Text(P.police ? TEXT("Поточний наказ") : TEXT("Поточні цілі"),X+W-14,Y+21,19,White,1);
+    Text(P.police ? RIV_TEXT("Поточний наказ") : RIV_TEXT("Поточні цілі"),X+W-14,Y+21,19,White,1);
     if(Id<0)
     {
-        Text(D.contract ? Events[D.contract] : TEXT("Оберіть новий список"),X+W-14,Y+73,18,White,1,W-28);
-        Text(D.contract ? TEXT("Медаль    +2 500 SP") :
-            FString::Printf(TEXT("Виконано   %d / 60"),Book.Completed(P.police)),X+W-14,Y+107,17,Gold,1,W-28);
+        Text(D.contract ? Events[D.contract] : RIV_TEXT("Оберіть новий список"),X+W-14,Y+73,18,White,1,W-28);
+        Text(D.contract ? RIV_TEXT("Медаль    +2 500 SP") :
+            RivText::Format(TEXT("Виконано   %d / 60"),Book.Completed(P.police)),X+W-14,Y+107,17,Gold,1,W-28);
         return;
     }
     const auto Card=Lists::Get(P.police,Id);
@@ -70,8 +70,8 @@ void Dash::Goals()
     Fill(Fade(Ink,.75f));
     Glow(615,344,932,662,Fade(Tone,.44f));
     for(int I=0;I<9;++I) Line(-235+I*182,720,450+I*182,0,Fade(White,.034f),I%3 ? .6 : 4);
-    ChromeFrame(P.police ? TEXT("НАКАЗИ ПОЛІЦІЇ") : TEXT("ЗМІНИТИ SPEEDLIST"));
-    Text(FString::Printf(TEXT("РОЗДІЛ    %02d   /   20"),Chapter+1),640,156,25,White,.5);
+    ChromeFrame(P.police ? RIV_TEXT("НАКАЗИ ПОЛІЦІЇ") : RIV_TEXT("ЗМІНИТИ SPEEDLIST"));
+    Text(RivText::Format(TEXT("РОЗДІЛ    %02d   /   20"),Chapter+1),640,156,25,White,.5);
     for(int I=0;I<Lists::Chapters;++I)
     {
         const double X=431+21*I;
@@ -103,7 +103,7 @@ void Dash::Goals()
         Line(X,Y+65,X+W,Y+65,Fade(Edge,.46f));
         Badge(Locked ? Lock : Done ? Check : P.police ? (I==0 ? Law : I==1 ? Speed : Shield) :
               (I==0 ? Flag : I==1 ? Heat : Handling),X+34,Y+33,16,Hue);
-        Text(FString(Branch(P.police,I)).ToUpper(),X+65,Y+32,23,White,0,W-86);
+        Text(RivText::Upper(Branch(P.police,I)),X+65,Y+32,23,White,0,W-86);
         for(int J=0;J<3;++J)
         {
             const double V=Y+92+45*J;
@@ -114,16 +114,16 @@ void Dash::Goals()
             Bar(X+48,V+15,W-72,Open*Scores[J]/Card.goals[J].amount,Achieved ? Mint : Hue,1.8);
         }
         Line(X+20,Y+224,X+W-20,Y+224,Chrome);
-        const auto Status=Done ? TEXT("ВИКОНАНО") : Locked ? TEXT("НЕДОСТУПНО") :
-            Id==D.lists.active ? TEXT("АКТИВНО") : TEXT("ВИНАГОРОДА");
+        const auto Status=Done ? RIV_TEXT("ВИКОНАНО") : Locked ? RIV_TEXT("НЕДОСТУПНО") :
+            Id==D.lists.active ? RIV_TEXT("АКТИВНО") : RIV_TEXT("ВИНАГОРОДА");
         Text(Status,X+21,Y+255,16,Hue,0,147);
         Text(FString(TEXT("+ "))+Money(Card.reward),X+W-21,Y+255,21,Done ? Mint : Gold,1,145);
     }
-    Text(Locked ? TEXT("Виконайте один список попереднього розділу") :
-        FString::Printf(TEXT("Виконано списків    %d / 60"),D.lists.Completed(P.police)),640,568,19,White,.5);
-    Button(TEXT("Esc"),TEXT("Назад"),123,640);
-    Button(TEXT("W  S"),TEXT("Розділ"),284,640);
-    Button(TEXT("A  D"),TEXT("Список"),448,640);
-    Button(TEXT("Enter"),TEXT("Вибрати"),1160,640,true);
+    Text(Locked ? RIV_TEXT("Виконайте один список попереднього розділу") :
+        RivText::Format(TEXT("Виконано списків    %d / 60"),D.lists.Completed(P.police)),640,568,19,White,.5);
+    Button(TEXT("Esc"),RIV_TEXT("Назад"),123,640);
+    Button(TEXT("W  S"),RIV_TEXT("Розділ"),284,640);
+    Button(TEXT("A  D"),RIV_TEXT("Список"),448,640);
+    Button(TEXT("Enter"),RIV_TEXT("Вибрати"),1160,640,true);
 }
 }

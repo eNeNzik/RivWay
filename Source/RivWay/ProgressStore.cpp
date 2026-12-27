@@ -1,4 +1,5 @@
 #include "ProgressStore.h"
+#include "RivText.h"
 #include "PadGameMode.h"
 #include "RoadGame.h"
 #include "HAL/FileManager.h"
@@ -175,6 +176,9 @@ FProgressStore::Blob FProgressStore::Snapshot(const FRivGame& Game,const APadCar
     Data.resume=Game.bResume && !Data.driving;
     Data.garage=Game.LastGarage;
     Data.highView=Car.bHighView;
+    Data.showFPS=Car.bShowFPS;
+    const int Target=Game.GPS.goal;
+    Data.gps=Target<RivWay::EventCount ? Target : -2-(Target-RivWay::EventCount);
     Data.stamp=uint64(FDateTime::UtcNow().GetTicks());
     Data.token=Token();
     return Data;
@@ -184,15 +188,24 @@ void FProgressStore::Load(FRivGame& Game,APadCar& Car,const Blob& Data)
     Serial=Data.token;
     Version=Data.number;
     Game.Run=Data.run;
+    RivText::Use(Game.Run.profile.settings.language);
     Car.State=Data.car;
     Car.bHighView=Data.highView;
     Game.LastGarage=Data.garage;
+    Car.bShowFPS=Data.showFPS;
+    Game.GPS={};
+    if(Data.gps!=-1 && Game.Run.phase==RivWay::Phase::Drive)
+    {
+        const int Target=Data.gps>=0 ? Data.gps : RivWay::EventCount-2-Data.gps;
+        const auto Start=Data.driving || Data.resume ? RivWay::Lane::Under(Car.State) : RivWay::Events[Data.garage].Line();
+        Game.GPS.Build(Start,Target);
+    }
     LastGate=Game.Run.cleared;
     Game.bResume=Data.resume;
     Game.SelectDestination(Game.Run.profile.Driver().contract ? Game.Run.profile.Driver().contract : Data.garage);
     Game.Navigate(!Data.driving ? ERivPage::Garage : Game.Run.phase==RivWay::Phase::Results ?
                   ERivPage::Results : ERivPage::Pause);
-    if(Data.driving && Game.Page==ERivPage::Pause) Game.Notify(TEXT("Заїзд відновлено   /   Enter   продовжити"),4);
+    if(Data.driving && Game.Page==ERivPage::Pause) Game.Notify(RIV_TEXT("Заїзд відновлено   /   Enter   продовжити"),4);
 }
 bool FProgressStore::CloudRead(Blob& Remote,bool& Exists)
 {
@@ -252,7 +265,7 @@ void FProgressStore::Open(FRivGame& Game,APadCar& Car)
         Accepted=FCString::Strtoui64(*Marker,nullptr,10);
     bool HaveLocal=ReadLocal(File,Account,Local);
     const bool Backup=!HaveLocal && ReadLocal(File+TEXT(".bak"),Account,Local);
-    if(Backup) { HaveLocal=true; Game.Notify(TEXT("Відновлено резервну копію профілю"),5); }
+    if(Backup) { HaveLocal=true; Game.Notify(RIV_TEXT("Відновлено резервну копію профілю"),5); }
     bHadSave=HaveLocal;
     bool HaveCloud=false;
     bOnline=CloudRead(Remote,HaveCloud);
@@ -272,7 +285,7 @@ void FProgressStore::Open(FRivGame& Game,APadCar& Car)
         auto& Current=RemoteNewer ? Remote : Local;
         Load(Game,Car,Current);
         if(RemoteNewer || Backup)
-            if(!LocalCopy(Current,Current.Encode())) Game.Notify(TEXT("Не вдалося створити локальну копію"),5);
+            if(!LocalCopy(Current,Current.Encode())) Game.Notify(RIV_TEXT("Не вдалося створити локальну копію"),5);
         if(Pick==Choice::Same || RemoteNewer) Complete(Serial);
         else if(Account && !bBlocked) Pending=Current.Encode();
     }
@@ -296,7 +309,7 @@ void FProgressStore::Resolve(FRivGame& Game,APadCar& Car,int Which)
     if(!Disputed() || Which<0 || Which>1) return;
     if(!Preserve(Directory,*Alternatives[0]) || !Preserve(Directory,*Alternatives[1]))
     {
-        Game.Notify(TEXT("Бракує місця для резервних копій"));
+        Game.Notify(RIV_TEXT("Бракує місця для резервних копій"));
         return;
     }
     const uint64 Highest=FMath::Max(Alternatives[0]->number,Alternatives[1]->number);
@@ -305,7 +318,7 @@ void FProgressStore::Resolve(FRivGame& Game,APadCar& Car,int Which)
     Alternatives[0].Reset();
     Alternatives[1].Reset();
     Save(Game,Car);
-    Game.Notify(TEXT("Профіль відновлено. Обидві попередні копії є на диску."),5);
+    Game.Notify(RIV_TEXT("Профіль відновлено. Обидві попередні копії є на диску."),5);
 }
 void FProgressStore::Poll()
 {

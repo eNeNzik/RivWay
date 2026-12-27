@@ -1,4 +1,5 @@
 #include "DriveLobby.h"
+#include "RivText.h"
 #include "SharedRoad.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -14,9 +15,11 @@ struct FDriveLobby::FImpl
 {
     static constexpr int Channel=10100;
     static constexpr const char* Protocol="rivway-convoy-9";
+    static constexpr const char* RoomKey="rivway_room";
     TAtomic<uint64> Requested{0};
     CCallbackManual<FImpl,GameLobbyJoinRequested_t> Invitation;
-    CSteamID Lobby, Owner, Peer, Joining;
+    CSteamID Lobby, Owner, Peer, Joining, Expected;
+    bool Discoverable=false,Listed=false;
     SteamAPICall_t Call=0;
     bool Host=false, Cancelled=false, ShowDialog=false;
     double CheckAt=0, SendAt=0, NoticeUntil=0, Started=0;
@@ -47,6 +50,86 @@ struct FDriveLobby::FImpl
         NoticeUntil=FPlatformTime::Seconds()+5;
         UE_LOG(LogTemp,Display,TEXT("RivWay lobby | %s"),Text);
     }
+    static bool Online()
+    {
+        return SteamUser() && SteamUser()->BLoggedOn() && SteamNetworkingMessages() &&
+               SteamUtils() && SteamFriends() && SteamMatchmaking();
+    }
+    static FString DisplayName(CSteamID Id)
+    {
+        const char* Nick=SteamFriends()->GetFriendPersonaName(Id);
+        return Nick && Nick[0] ? FString(UTF8_TO_TCHAR(Nick)).Replace(TEXT("\n"),TEXT(" ")).Replace(TEXT("\r"),TEXT(" ")) :
+            RIV_TEXT("Друг");
+    }
+    static FString Presence(CSteamID Id)
+    {
+        return FString(ANSI_TO_TCHAR(Protocol))+TEXT("/")+LexToString(Id.ConvertToUint64());
+    }
+    static bool Available(CSteamID Friend,CSteamID& Room)
+    {
+        FriendGameInfo_t Game{};
+        if(!Friend.IsValid() || SteamFriends()->GetFriendRelationship(Friend)!=k_EFriendRelationshipFriend ||
+           !SteamFriends()->GetFriendGamePlayed(Friend,&Game) || Game.m_gameID.AppID()!=SteamUtils()->GetAppID())
+            return false;
+        Room=Game.m_steamIDLobby;
+        if(!Room.IsValid() || !Room.IsLobby()) return false;
+        // Spacewar and unrelated test projects can all use AppID 480. Only
+        // offer this build's rooms, published by their actual owner.
+        const char* Tag=SteamFriends()->GetFriendRichPresence(Friend,RoomKey);
+        return Tag && !FCStringAnsi::Strcmp(Tag,TCHAR_TO_UTF8(*Presence(Room)));
+    }
+    void List(TArray<FJoinableDrive>& Out) const
+    {
+        Out.Reset();
+        if(!Online()) return;
+        const int Count=SteamFriends()->GetFriendCount(k_EFriendFlagImmediate);
+        for(int I=0;I<Count;++I)
+        {
+            const auto Id=SteamFriends()->GetFriendByIndex(I,k_EFriendFlagImmediate);
+            CSteamID Room;
+            if(Available(Id,Room) && Room!=Lobby)
+                Out.Add(FJoinableDrive{DisplayName(Id),Id.ConvertToUint64(),Room.ConvertToUint64()});
+        }
+        Out.Sort([](const FJoinableDrive& A,const FJoinableDrive& B)
+        { return A.Name==B.Name ? A.Owner<B.Owner : A.Name<B.Name; });
+    }
+    void Publish()
+    {
+        if(!SteamFriends()) return;
+        if(Host && Discoverable && Lobby.IsValid() && !Peer.IsValid())
+        {
+            Listed=SteamFriends()->SetRichPresence(RoomKey,TCHAR_TO_UTF8(*Presence(Lobby)));
+            if(!Listed) Info(RIV_TEXT("Лобі створено. Скористайтеся запрошенням"));
+        }
+        else if(Listed)
+        {
+            SteamFriends()->SetRichPresence(RoomKey,nullptr);
+            Listed=false;
+        }
+    }
+    void ToggleAccess()
+    {
+        if(!Online()) { Info(RIV_TEXT("Steam недоступний")); return; }
+        if(Call) return;
+        if(!Lobby.IsValid()) { Begin(CSteamID(),false,true); return; }
+        if(!Host) { Info(RIV_TEXT("Доступ змінює господар")); return; }
+        if(!SteamMatchmaking()->SetLobbyType(Lobby,Discoverable ? k_ELobbyTypePrivate : k_ELobbyTypeFriendsOnly))
+        { Info(RIV_TEXT("Не вдалося змінити доступ")); return; }
+        Discoverable=!Discoverable;
+        NoticeUntil=0;
+        Publish();
+    }
+    void Join(const FJoinableDrive& Drive)
+    {
+        if(!Online()) { Info(RIV_TEXT("Steam недоступний")); return; }
+        if(Lobby.IsValid() || Call) { Info(RIV_TEXT("Спершу вийдіть із поточного лобі")); return; }
+        CSteamID Room;
+        const CSteamID Friend(Drive.Owner);
+        if(!Available(Friend,Room) || Room.ConvertToUint64()!=Drive.Room)
+        { Info(RIV_TEXT("Лобі вже недоступне. Оновіть список")); return; }
+        Begin(Room,false);
+        Expected=Friend;
+    }
     void DropPeer()
     {
         if (Peer.IsValid() && SteamNetworkingMessages())
@@ -60,6 +143,9 @@ struct FDriveLobby::FImpl
     void Leave(const TCHAR* Why=nullptr)
     {
         DropPeer();
+        Discoverable=false;
+        Publish();
+        Expected.Clear();
         if (Lobby.IsValid() && SteamMatchmaking()) SteamMatchmaking()->LeaveLobby(Lobby);
         Lobby.Clear(); Owner.Clear();
         Cancelled=Call!=0;
@@ -68,18 +154,20 @@ struct FDriveLobby::FImpl
     }
     void Invite()
     {
-        if (!SteamUtils()->IsOverlayEnabled()) { Info(TEXT("Увімкніть оверлей Steam для запрошень")); return; }
+        if (!SteamUtils()->IsOverlayEnabled()) { Info(RIV_TEXT("Увімкніть оверлей Steam для запрошень")); return; }
         SteamFriends()->ActivateGameOverlayInviteDialog(Lobby);
     }
-    void Begin(CSteamID Destination,bool Test)
+    void Begin(CSteamID Destination,bool Test,bool Open=false)
     {
         Joining=Destination; Cancelled=false;
+        Expected.Clear();
+        Discoverable=Open && !Joining.IsValid();
         Started=FPlatformTime::Seconds();
         NoticeUntil=0;
-        ShowDialog=!Test && !Joining.IsValid();
+        ShowDialog=!Test && !Joining.IsValid() && !Open;
         Call=Joining.IsValid() ? SteamMatchmaking()->JoinLobby(Joining)
-            : SteamMatchmaking()->CreateLobby(k_ELobbyTypePrivate,2);
-        if (!Call) Info(TEXT("Лобі недоступне. Спробуйте ще раз"));
+            : SteamMatchmaking()->CreateLobby(Discoverable ? k_ELobbyTypeFriendsOnly : k_ELobbyTypePrivate,2);
+        if (!Call) Info(RIV_TEXT("Лобі недоступне. Спробуйте ще раз"));
     }
     template<class T> bool Result(T& Value)
     {
@@ -105,21 +193,23 @@ struct FDriveLobby::FImpl
                 && Out.m_ulSteamIDLobby==Joining.ConvertToUint64()) Lobby=Joining;
         }
         Call=0;
-        if (Cancelled) { Leave(TEXT("Створення лобі скасовано")); return; }
-        if (!Lobby.IsValid()) { Leave(TEXT("Лобі заповнене або недоступне")); return; }
+        if (Cancelled) { Leave(RIV_TEXT("Створення лобі скасовано")); return; }
+        if (!Lobby.IsValid()) { Leave(RIV_TEXT("Лобі заповнене або недоступне")); return; }
         Owner=MM->GetLobbyOwner(Lobby);
         if (Host)
         {
             if (Owner!=SteamUser()->GetSteamID() || !MM->SetLobbyData(Lobby,"drive100",Protocol)
                 || MM->GetLobbyMemberLimit(Lobby)!=2)
-            { Leave(TEXT("Помилка налаштування лобі")); return; }
+            { Leave(RIV_TEXT("Помилка налаштування лобі")); return; }
         }
         else if (FCStringAnsi::Strcmp(MM->GetLobbyData(Lobby,"drive100"),Protocol)!=0 ||
-            Owner==SteamUser()->GetSteamID() || SteamFriends()->GetFriendRelationship(Owner)!=k_EFriendRelationshipFriend)
-        { Leave(TEXT("Потрібна однакова версія RivWay з другом")); return; }
+            (Expected.IsValid() && Expected!=Owner) || Owner==SteamUser()->GetSteamID() ||
+            SteamFriends()->GetFriendRelationship(Owner)!=k_EFriendRelationshipFriend)
+        { Leave(RIV_TEXT("Потрібна однакова версія RivWay з другом")); return; }
         NoticeUntil=0; CheckAt=0;
         UE_LOG(LogTemp,Display,TEXT("RivWay lobby | %s ready | limit=%d protocol=%hs"),
             Host ? TEXT("HOST") : TEXT("GUEST"),MM->GetLobbyMemberLimit(Lobby),MM->GetLobbyData(Lobby,"drive100"));
+        Publish();
         if (ShowDialog) Invite();
         ShowDialog=false;
     }
@@ -129,7 +219,7 @@ struct FDriveLobby::FImpl
         CheckAt=Now+0.25;
         const int Count=MM->GetNumLobbyMembers(Lobby);
         if (Count<1 || Count>2 || Owner!=MM->GetLobbyOwner(Lobby))
-        { Leave(TEXT("Господар вийшов. Соло")); return; }
+        { Leave(RIV_TEXT("Господар вийшов. Соло")); return; }
         CSteamID Friend;
         bool FoundSelf=false;
         for (int i=0;i<Count;++i)
@@ -139,14 +229,14 @@ struct FDriveLobby::FImpl
             else if (SteamFriends()->GetFriendRelationship(Id)==k_EFriendRelationshipFriend) Friend=Id;
         }
         if (!FoundSelf || (!Host && Friend!=Owner) || (Count==2 && !Friend.IsValid()))
-        { Leave(TEXT("Лобі закрито. Соло")); return; }
+        { Leave(RIV_TEXT("Лобі закрито. Соло")); return; }
         if (Friend==Peer) return;
         DropPeer();
-        if (!Friend.IsValid()) return;
+        if (!Friend.IsValid()) { Publish(); return; }
         Peer=Friend; SendAt=0;
         Convoy=RivWay::Convoy(Lobby.ConvertToUint64(),Host);
-        const char* Nick=SteamFriends()->GetFriendPersonaName(Peer);
-        Name=Nick && Nick[0] ? FString(UTF8_TO_TCHAR(Nick)).Replace(TEXT("\n"),TEXT(" ")).Replace(TEXT("\r"),TEXT(" ")) : TEXT("Друг");
+        Name=DisplayName(Peer);
+        Publish();
     }
     void Exchange(RivWay::RoadSession& Run,RivWay::Car& Car,RivWay::Input Keys,double Dt,bool Pause)
     {
@@ -178,7 +268,7 @@ struct FDriveLobby::FImpl
         // The normal road loop has already advanced the host and all AI once.
         if(Host) Convoy.HostStep(Run,Car,Dt,Pause);
         else Convoy.GuestStep(Run,Car,Keys,Dt);
-        if(Convoy.pair.silence>20) { Leave(TEXT("Зв’язок втрачено. Соло")); return; }
+        if(Convoy.pair.silence>20) { Leave(RIV_TEXT("Зв’язок втрачено. Соло")); return; }
         if(Now<SendAt) return;
         SendAt=Now+1.0/30;
         SteamNetworkingIdentity Id{};
@@ -196,11 +286,10 @@ struct FDriveLobby::FImpl
     {
         const double Now=FPlatformTime::Seconds();
         const CSteamID Request(Requested.Exchange(0));
-        if (Exit) Leave(TEXT("Ви вийшли з лобі. Соло"));
-        else if (!SteamUser() || !SteamUser()->BLoggedOn() || !SteamNetworkingMessages() ||
-            !SteamUtils() || !SteamFriends() || !SteamMatchmaking())
+        if (Exit) Leave(RIV_TEXT("Ви вийшли з лобі. Соло"));
+        else if (!Online())
         {
-            if (Lobby.IsValid() || Ask) Leave(TEXT("Steam недоступний"));
+            if (Lobby.IsValid() || Call || Ask) Leave(RIV_TEXT("Steam недоступний"));
             return;
         }
         else if (!Call && !Test && Request.IsValid() && Request.IsLobby() && Request!=Lobby)
@@ -211,8 +300,8 @@ struct FDriveLobby::FImpl
         else if (Ask && !Call)
         {
             if (!Lobby.IsValid()) Begin(CSteamID(),Test);
-            else if (!Host) Info(TEXT("Запрошує лише господар"));
-            else if (Peer.IsValid()) Info(TEXT("Лобі заповнене   2/2"));
+            else if (!Host) Info(RIV_TEXT("Запрошує лише господар"));
+            else if (Peer.IsValid()) Info(RIV_TEXT("Лобі заповнене   2/2"));
             else if (!Test) Invite();
         }
         if (Call && SteamUtils()) Poll();
@@ -222,18 +311,25 @@ struct FDriveLobby::FImpl
     {
         const double Now=FPlatformTime::Seconds();
         if (Now<NoticeUntil) return Notice;
-        if (Call && Now-Started>15) return TEXT("Очікування Steam   /   L   скасувати");
-        if (Call) return Joining.IsValid() ? TEXT("Приєднання до друга…") : TEXT("Створення закритого лобі…");
-        if (!Lobby.IsValid()) return TEXT("СОЛО   /   I   запросити друга");
-        if (!Peer.IsValid()) return TEXT("ГОСПОДАР   1/2   /   I   запросити     L   вийти");
-        if (!Convoy.pair.received || Convoy.pair.silence>2) return TEXT("З’єднання…   /   L   вийти");
-        return Host ? TEXT("ГОСПОДАР   2/2   /   L   вийти") : TEXT("ГІСТЬ   2/2   /   L   вийти");
+        if (Call && Now-Started>15) return RIV_TEXT("Очікування Steam   /   L   скасувати");
+        if (Call) return Joining.IsValid() ? RIV_TEXT("Приєднання до друга…") : RIV_TEXT("Створення лобі…");
+        if (!Online()) return RIV_TEXT("Steam поза мережею");
+        if (!Lobby.IsValid()) return RIV_TEXT("СОЛО   /   I   запросити друга");
+        if (Host && !Peer.IsValid() && Discoverable) return RIV_TEXT("ДЛЯ ДРУЗІВ   1/2   /   I   запросити     L   вийти");
+        if (!Peer.IsValid()) return RIV_TEXT("ГОСПОДАР   1/2   /   I   запросити     L   вийти");
+        if (!Convoy.pair.received || Convoy.pair.silence>2) return RIV_TEXT("З’єднання…   /   L   вийти");
+        return Host ? RIV_TEXT("ГОСПОДАР   2/2   /   L   вийти") : RIV_TEXT("ГІСТЬ   2/2   /   L   вийти");
     }
 };
 FDriveLobby::FDriveLobby() : Impl(MakeUnique<FImpl>()) {}
 FDriveLobby::~FDriveLobby()=default;
 void FDriveLobby::Control(bool Invite,bool Leave,bool Test)
 { Impl->Control(Invite,Leave,Test); }
+void FDriveLobby::FindDrives(TArray<FJoinableDrive>& Out) const { Impl->List(Out); }
+void FDriveLobby::Join(const FJoinableDrive& Drive) { Impl->Join(Drive); }
+void FDriveLobby::ToggleAccess() { Impl->ToggleAccess(); }
+bool FDriveLobby::FriendsOnly() const { return Hosting() && Impl->Discoverable; }
+bool FDriveLobby::Online() const { return FImpl::Online(); }
 void FDriveLobby::Play(RivWay::RoadSession& Session,RivWay::Car& Car,RivWay::Input Keys,double Dt,bool Pause)
 { Impl->Exchange(Session,Car,Keys,Dt,Pause); }
 void FDriveLobby::Tick(RivWay::Car& Car,RivWay::Input Keys,double Dt,bool Invite,bool Leave,bool Test)
