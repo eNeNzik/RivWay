@@ -117,6 +117,7 @@ RivWay отримує нік та ідентифікатор гравця зі S
 | `Run-Chaos.cmd` | Окремий одиночний прототип Chaos Vehicles з керуванням WASD і ручним гальмом на пробілі |
 | `Build-RivWay.cmd` | Windows x64 Development у `..\RivWay-Win64\Windows\RivWay.exe` |
 | `Build-RivWay.cmd --zip` | Та сама збірка й перевірений архів `..\RivWay-Win64\RivWay-Win64.zip` |
+| `Build-RivWay.cmd --zip --reuse-editor` | Зібрати гру й архів при активному Live Coding. Використовуй, якщо модуль RivWayEditor уже зібрано з поточних джерел. |
 | `python -I Tools\brand_launcher.py --verify` | Перевірка назви та іконки з `Build\Windows\Application.ico` в обох виконуваних файлах |
 | `python -I Tools\archive_windows.py --verify` | Перевірка складу ZIP і вмісту кожного файлу відносно поточної збірки |
 
