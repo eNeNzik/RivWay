@@ -14,6 +14,19 @@ struct Tuning
 {
     double top=240, reverse=30, acceleration=8, brake=14, coast=1.5;
     double lock=32, response=150, fade=7, drift=30, grip=7;
+    // The default setup is also used by the original test car and Steam pair.
+    double lateral=1, boost=0, axle=Wheelbase;
+    bool production=false;
+
+    double Thrust(double v) const
+    {
+        if(!production) return Limit(acceleration/(1+v*.021)-.00048*v*v,-brake,acceleration);
+        // Calibrated launch, then power-limited acceleration against drag.
+        // Positive residual thrust models an electronic speed limiter.
+        constexpr double hundred=100./3.6;
+        const double t=Limit((v-hundred)/std::max(1.,top/3.6-hundred),0,1);
+        return acceleration*(1-.88*t)/(1+2*t)+boost;
+    }
 };
 struct Setting
 {
@@ -107,7 +120,7 @@ struct Car
             const double gravity=-9.81*grade*incline;
             const double old=speed;
             const double v=std::abs(speed);
-            const double vmax=(gas<0 ? tune.reverse : tune.top)/3.6;
+            const double vmax=(gas<0 ? tune.reverse : tune.top+4*tune.boost)/3.6;
             const bool stopping=brake || speed*gas<0;
             if(stopping) speed=Approach(speed,0,(tune.brake-std::copysign(1.,speed)*gravity)*h);
             else if(!gas)
@@ -118,17 +131,16 @@ struct Car
             }
             else
             {
-                const double power=tune.acceleration/(1+v*.021);
-                const double drag=.00048*v*v;
-                const double drive=Limit(power-drag,-tune.brake,tune.acceleration);
-                speed=Approach(speed,gas*vmax,std::max(.25,drive+gas*gravity)*h);
+                const double drive=tune.Thrust(v);
+                const double rate=v>vmax ? tune.coast+.0009*v*v : std::max(.25,drive+gas*gravity);
+                speed=Approach(speed,gas*vmax,rate*h);
             }
             const double steering=tune.lock*Pi/180/(1+tune.fade*.01*v);
             steer=Approach(steer,turn*steering,tune.response*Pi/180*h);
             // Bicycle model with a finite lateral grip budget. The body and
             // velocity settle separately, most noticeably when braking in a turn.
-            const double demand=speed*std::tan(steer)/Wheelbase;
-            const double grip=(12.8-.032*tune.drift)*(stopping?.68:1);
+            const double demand=speed*std::tan(steer)/tune.axle;
+            const double grip=(12.8-.032*tune.drift)*(stopping?.68:1)*tune.lateral;
             const double limit=grip/std::max(v,1.);
             const double target=Limit(demand,-limit,limit);
             yawRate+=(target-yawRate)*(1-std::exp(-h*(8+tune.grip*.7)));
