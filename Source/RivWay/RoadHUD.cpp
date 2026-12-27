@@ -19,73 +19,106 @@ const TCHAR* Notices[]={
     TEXT("Повернення на трасу"),TEXT("Утікач зник"),TEXT("Електроніка недоступна"),TEXT("Атаку відбито"),
     TEXT("Пристрій перезаряджається"),TEXT("Розпочато переслідування")};
 static_assert(UE_ARRAY_COUNT(Notices)==int(Notice::Siren)+1);
-const TCHAR* Names[]={TEXT("ВИХОР"),TEXT("ШТОРМ"),TEXT("БУРАН"),TEXT("ІСКРА"),TEXT("САПСАН")};
 }
 
+void Dash::Needle(Vec Centre,double Angle,double R)
+{
+    const auto Pt=[&](double Fraction) { return Centre+Polar(R*Fraction,Angle); };
+    const Vec HotEnd=Pt(.78);
+    Glow(HotEnd.X,HotEnd.Y,R*.30,R*.30,Color(1,.46f,.075f,.19f));
+    Line(Pt(-.05),Pt(1.005),Fade(Amber,.18f),R*.078);
+    Line(Pt(-.03),Pt(.65),Color(1,.15f,.034f),1.75);
+    Line(Pt(.24),Pt(1.),Color(1,.61f,.22f),1.76);
+    Line(Pt(.65),Pt(1.),White,1.07);
+}
 void Dash::Meters()
 {
-    const int SpeedNow=FMath::RoundToInt(std::abs(Player.State.speed)*3.6);
-    const auto Perf=P.Specs();
-    const double Speed01=SpeedNow/Perf.top;
-    const int Gear=FMath::Clamp(1+int(FMath::Max(0.,Speed01-.114)*7.),1,7);
-    const double Engine=SpeedNow<2 ? .096 : RivWay::Limit(
-        Gear==1 ? .096+Speed01*3.12 : .50+(Speed01-.114-(Gear-1)/7.)*2.96,.105,.995);
-    const Vec Mid(1091,586);
-    const Color Tone=S.boosting ? Blue : Accent;
-    Dot(Mid.X,Mid.Y,92,Fade(Ink,.65f));
-    Arc(Mid.X,Mid.Y,85,142,398,Fade(White,.45f),1.6);
-    Arc(Mid.X,Mid.Y,67,142,398,Chrome);
-    Arc(Mid.X,Mid.Y,76,142,142+256*Engine,Fade(White,.18f),16);
-    Arc(Mid.X,Mid.Y,66,351,398,Red,3);
+    const auto& View=G.Dials;
+    const int SpeedNow=FMath::RoundToInt(std::abs(Player.State.speed)*(G.bMiles ? 2.23693629 : 3.6));
+    const double Rev=RivWay::Limit(View.rpm*.0001,0,1);
+    constexpr double X=1088,Y=594;
+    const Vec Mid(X,Y);
+    const Color ChromeWhite=Fade(White,.71f),Light=Fade(White,.48f);
+    Glow(X,Y+8,167,120,Fade(Color::Black,.46f));
+    Dot(X,Y,83,Fade(Color::Black,.13f));
+    // A translucent annulus follows the needle. The centre stays open so the
+    // tail of the car remains visible while the camera pivots during a drift.
+    Arc(X,Y,73,135,405,Fade(Color::Black,.19f),19.6);
+    Arc(X,Y,73,135,135+270*Rev,Fade(White,.19f),19.);
+    Arc(X,Y,83,135,405,ChromeWhite,1.1);
+    Arc(X,Y,63,135,405,ChromeWhite,1.1);
+    Arc(X,Y,62,352,405,Color(1,.045f,.135f),2.45);
     for(int I=0;I<=50;++I)
     {
-        const double Angle=142+I*5.12;
+        const double Angle=135+I*5.4;
         const bool Main=I%5==0;
-        Line(Mid+Polar(Main ? 78 : 81,Angle),Mid+Polar(85,Angle),I>42 ? Red : Main ? White : Chrome,Main ? 1.7 : 1);
+        const Color Hue=I>42 ? Fade(Red,.88f) : Main ? ChromeWhite : Light;
+        Line(Mid+Polar(Main ? 78 : 80.5,Angle),Mid+Polar(83,Angle),Hue,Main ? 1.3 : .84);
         if(Main)
         {
-            const Vec A=Mid+Polar(69,Angle);
-            Text(FString::FromInt(I/5),A.X,A.Y,14,White,.5,0,true);
+            const Vec A=Mid+Polar(72.25,Angle);
+            Text(FString::FromInt(I/5),A.X,A.Y,14,White,.5,22,true,1.03);
         }
     }
-    const double Angle=142+Engine*256;
-    Line(Mid-Polar(6,Angle),Mid+Polar(72,Angle),Fade(Tone,.18f),5);
-    Line(Mid-Polar(6,Angle),Mid+Polar(77,Angle),Tone,2.6);
-    Dot(Mid.X,Mid.Y,4.5,White);
-    Text(TEXT("об/х × 1000"),Mid.X,555,11,Muted,.5);
-    Text(Player.State.speed<-.25 ? TEXT("R") : SpeedNow ? FString::FromInt(Gear) : TEXT("N"),Mid.X,608,21,White,.5);
-    Line(1064,620,1118,620,Chrome);
-    Text(FString::Printf(TEXT("%03d"),SpeedNow),Mid.X,645,43,White,.5,89,true,.76);
-    Text(TEXT("км/год"),Mid.X,673,13,Muted,.5);
-    const double Life=S.health/Perf.armour;
-    Arc(Mid.X,Mid.Y,107,332,404,Fade(White,.18f),5);
-    Arc(Mid.X,Mid.Y,107,404-72*Life,404,Life>.28 ? White : Red,4);
-    Badge(Armor,1213,583,10,Life>.28 ? White : Red);
-    Text(FString::Printf(TEXT("%d"),int(std::ceil(S.health))),1213,603,14,White,.5);
-    const Vec BoostPos(943,622);
-    const double Fuel=S.nitro/Perf.nitro;
-    Dot(BoostPos.X,BoostPos.Y,44,Fade(Ink,.65f));
-    Arc(BoostPos.X,BoostPos.Y,40,132,410,Chrome,2);
-    Arc(BoostPos.X,BoostPos.Y,37,132,132+Fuel*278,Blue,4);
-    Line(BoostPos,BoostPos+Polar(32,132+Fuel*278),Tone,2);
-    Dot(BoostPos.X,BoostPos.Y,3,White);
-    Text(TEXT("N₂O"),BoostPos.X,651,15,White,.5);
-    Text(FString::Printf(TEXT("%.1f с"),S.nitro),BoostPos.X,603,14,White,.5);
+    for(double Angle:{135.,405.}) Line(Mid+Polar(63,Angle),Mid+Polar(83,Angle),ChromeWhite,1.1);
+    Text(TEXT("RPM × 1000"),X,566,10.5,Light,.5);
+    Needle(Mid,135+270*Rev,86);
+    const FString Gear=View.gear<0 ? TEXT("R") : SpeedNow<1 ? TEXT("N") : FString::FromInt(View.gear);
+    Badge(Cog,X-11,626,8.7,White);
+    const double Kick=RivWay::Smooth(View.shift/.18);
+    Text(Gear,X+5,626,19+Kick*4,White,.5);
+    Line(X-21,637,X+21,637,ChromeWhite,1.1);
+    Text(FString::FromInt(SpeedNow),X,655,36,White,.5,86,false,.805);
+    Text(G.bMiles ? TEXT("mph") : TEXT("км/год"),X,678,12.5,White,.5);
+    const double Life=View.energy;
+    const Color Health=Life>.25 ? Fade(White,.9f) : Fade(Red,float(.73+.24*std::sin(G.Clock*6)));
+    Arc(X,Y,113,321,399,Light);
+    Arc(X,Y,119,321,399,Light);
+    Arc(X,Y,116,399-78*Life,399,Health,4.4);
+    for(int I=0;I<=4;++I)
+        Line(Mid+Polar(120,321+I*19.5),Mid+Polar(123,321+I*19.5),Light,.92);
+    Badge(Service,1187,599,8,Health);
+    Text(FString::FromInt(int(std::ceil(S.health))),1220,600,13.5,Health,.5,27);
+    constexpr double BX=940,BY=630;
+    const Vec N2O(BX,BY);
+    const double Fuel=View.boost;
+    Dot(BX,BY,40,Fade(Color::Black,.23f));
+    if(S.boosting) Glow(BX,BY,71,65,Fade(Blue,.22f));
+    Arc(BX,BY,40,135,405,ChromeWhite,1.34);
+    Arc(BX,BY,35.8,135,135+270*Fuel,Fade(S.boosting ? Blue : White,.58f),4.8);
+    for(int I=0;I<=8;++I)
+        Line(N2O+Polar(I%4==0 ? 32.5 : 36.5,135+33.75*I),N2O+Polar(40,135+33.75*I),ChromeWhite,1.);
+    Needle(N2O,135+270*Fuel,38);
+    Text(TEXT("N"),BX-7.4,664,16,White,.5);
+    Text(TEXT("2"),BX,668,10,White,.5);
+    Text(TEXT("O"),BX+7.4,664,16,White,.5);
+    Text(TEXT("0"),BX-32,662,11,White,.5);
+    Text(TEXT("1"),BX+32,662,11,White,.5);
+    Text(TEXT("½"),BX,BY-48,11,ChromeWhite,.5);
+    Text(FString::Printf(TEXT("%.1f с"),S.nitro),BX,645,13.5,White,.5,41);
+    if(View.driftHold>1.0 || S.boosting)
+    {
+        const auto Hue=S.boosting ? Color(.3f,.78f,1) : White;
+        Text(S.boosting ? TEXT("НІТРО") : TEXT("ДРИФТ"),958,563,14,Hue,.5,70);
+    }
+    constexpr double DialY=490;
+    Gradient(972,DialY-16,116,32,Fade(Ink,0),Fade(Color::Black,.28f));
+    Gradient(1088,DialY-16,116,32,Fade(Color::Black,.28f),Fade(Ink,0));
+    const TCHAR* Abbr[]={TEXT("ХВИЛЯ"),TEXT("ТУРБО"),TEXT("ЕМІ"),TEXT("ГЛУШ."),TEXT("МІНА"),TEXT("ЩИТ"),TEXT("ШИПИ")};
     for(int I=0;I<2;++I)
     {
-        const double X=983+120*I;
-        const double Y=464;
+        const double Sign=I ? 1. : -1.,U=X+Sign*72;
         const auto Id=int(P.Current().slots[I]);
-        const Color Ready=S.ammo[I]==0 ? Muted : S.cooldown[I]>0 ? Chrome : White;
-        Rect(X-19,Y-17,115,36,Fade(Ink,.56f));
-        Arc(X,Y,13,0,360,Ready,1.5);
-        Text(FString::FromInt(S.ammo[I]),X,Y,16,Ready,.5);
-        Badge(Wave+Id,X+29,Y,10,Ready);
-        Text(I==0 ? TEXT("Q") : TEXT("X"),X+83,Y,15,Accent,.5);
-        if(S.cooldown[I]>0)
-            Text(FString::Printf(TEXT("%.1f"),S.cooldown[I]),X+57,Y,15,Ready,.5);
-        else Text(FString(Gadgets[Id]).Left(4).ToUpper(),X+57,Y,13,Ready,.5,33);
+        const bool Busy=S.cooldown[I]>0;
+        const auto Ready=S.ammo[I]<=0 ? Fade(White,.4f) : Busy ? Fade(White,.57f) : White;
+        const double Start=I ? -114 : 66;
+        Arc(U,DialY,13.4,Start,Start+228,Ready,1.35);
+        Text(FString::FromInt(S.ammo[I]),U,DialY,17,Ready,.5,14);
+        Text(I==0 ? TEXT("Q") : TEXT("X"),U+Sign*20,DialY,12.5,ChromeWhite,.5);
+        const auto Value=Busy ? FString::Printf(TEXT("%.1f"),S.cooldown[I]) : FString(Abbr[Id]);
+        Text(Value,X+Sign*34,DialY,15.5,Ready,.5,51);
     }
+    Line(X,DialY-6,X,DialY+6,Light);
 }
 
 void Dash::Radar()
@@ -257,6 +290,11 @@ void Dash::Radar()
     Text(TEXT("N"),North.X,North.Y,13,White,.5);
 }
 
+void Dash::WorldTag(const FString& Label,Vec Centre,double Width,double Size,float Opacity)
+{
+    Shade(Centre.X-Width*.5,Centre.Y-Size*.75,Width,Size*1.5,.34*Opacity,12);
+    Text(Label,Centre.X,Centre.Y,Size,Fade(White,Opacity),.5,Width-6);
+}
 void Dash::Markers()
 {
     auto* Controller=Player.GetWorld()->GetFirstPlayerController();
@@ -279,11 +317,11 @@ void Dash::Markers()
             const double Range=(At-Here).length();
             if(Range<260 && Project(At,Friend->mainRoad,2.65,Spot))
             {
-                Rect(Spot.X-90,Spot.Y-27,180,22,Glass);
-                Text(Player.Lobby->FriendName(),Spot.X,Spot.Y-16,16,Mint,.5,166);
-                Tri(Spot+Vec(-6,-3),Spot+Vec(6,-3),Spot+Vec(0,4),Mint);
+                const auto Name=Player.Lobby->FriendName();
+                WorldTag(Name,Spot-Vec(0,19),RivWay::Limit(20+8*Name.Len(),50,178),17);
+                Badge(TipDown,Spot.X,Spot.Y-2,7,White);
             }
-            Text(Player.Lobby->FriendName()+TEXT("   /   ")+Distance(Range),75,96,17,Mint,0,264);
+            WorldTag(Player.Lobby->FriendName()+TEXT("   /   ")+Distance(Range),Vec(186,96),248,17);
         }
         if(Player.Lobby->Waiting() || (G.Solo && S.phase==RivWay::Phase::Results))
         {
@@ -303,20 +341,12 @@ void Dash::Markers()
         const Color Tint=B.Cop() ? Blue : S.Suspect(I) ? Red : Amber;
         const double R=RivWay::Limit(80-D1*.75,14,74);
         const double Health=B.role==RivWay::Role::Enforcer ? 125 : B.Cop() ? 85 : 75;
-        Rect(Spot.X-R*.5-1,Spot.Y-1,R+2,5,Ink);
-        Bar(Spot.X-R*.5,Spot.Y,R,B.health/Health,Tint,3);
-        for(int J=0;J<2;++J)
-        {
-            const double V=Spot.Y-6-J*4;
-            Line(Spot.X-5,V-3,Spot.X,V,Tint,2);
-            Line(Spot.X,V,Spot.X+5,V-3,Tint,2);
-        }
-        if(D1<38)
-        {
-            const TCHAR* Role=B.role==RivWay::Role::Enforcer ? TEXT("БЛОКУВАЛЬНИК") :
-                B.role==RivWay::Role::Interceptor ? TEXT("ПЕРЕХОПЛЮВАЧ") : TEXT("ПАТРУЛЬ");
-            Text(B.Cop() ? Role : Names[I-RivWay::CivilCount],Spot.X,Spot.Y-24,14,White,.5,117);
-        }
+        const float Visible=float(RivWay::Smooth((155-D1)/56.));
+        const double Life=RivWay::Limit(B.health/Health,0,1);
+        Glow(Spot.X,Spot.Y,R*.85,10,Fade(Color::Black,.46f*Visible));
+        Line(Spot.X-R*.5,Spot.Y,Spot.X+R*.5,Spot.Y,Fade(Color::Black,.63f*Visible),4.6);
+        Line(Spot.X-R*.5,Spot.Y,Spot.X-R*.5+R*Life,Spot.Y,Fade(Life<.28 ? Red : White,Visible),2.5);
+        Badge(Chevron,Spot.X,Spot.Y-10.5,8.5,Fade(Tint,Visible),180);
     }
     for(const auto& Trap:S.traps)
     {
@@ -324,6 +354,9 @@ void Dash::Markers()
         Vec A;
         if(Project(Trap.pos,Trap.main,.28,A)) Badge(Trap.spikes ? Spikes : Mine,A.X,A.Y,14,Red);
     }
+    const bool Alert=S.arrest>.02 || S.lockOn>.02 || S.escape>.02 || S.disabled>.02 ||
+        (S.notice==Notice::Start && S.noticeTime>0);
+    const bool Points=S.DriftMetres()>.1 || (S.lastAward && S.awardTime>0) || S.multiplier>1;
     auto IconAt=[&](RivWay::Lane Road,int Kind,Color Tint)
     {
         const auto Dist=(Road.Centre()-Here).length();
@@ -331,8 +364,10 @@ void Dash::Markers()
         Vec A;
         if(Project(Road.At(4.5),Road.Road().main(),3.7,A))
         {
-            Dot(A.X,A.Y,13,Fade(Ink,.86f)); Badge(Kind,A.X,A.Y,9,Tint);
-            if(Dist<90) Text(Distance(Dist),A.X,A.Y+25,14,White,.5);
+            if(FMath::Abs(A.X-640)<204 && ((Alert && A.Y>178 && A.Y<280) ||
+                (Points && A.Y>105 && A.Y<218))) return;
+            Dot(A.X,A.Y,15,Fade(Ink,.45f)); Badge(Kind,A.X,A.Y,12,Tint);
+            if(Dist<90) WorldTag(Distance(Dist),A+Vec(0,29),51,15);
         }
     };
     for(const auto& Stop:RivWay::Roadside())
@@ -347,7 +382,7 @@ void Dash::Markers()
             if((E.start-Here).length()>540) continue;
             const auto Line1=E.Line();
 
-            if(E.Available(P.police) && E.kind!=RivWay::Event::Cruise) IconAt(Line1,Flag,Accent);
+            if(E.Available(P.police) && E.kind!=RivWay::Event::Cruise) IconAt(Line1,EventSymbol(I),Accent);
         }
         return;
     }
@@ -376,51 +411,62 @@ void Dash::Markers()
             Glow(Cap.X,Cap.Y,40,23,Fade(White,float(.72*Pulse*A)));
             Glow(Cap.X,Cap.Y,142,4,Fade(Color(.46f,.8f,1.f),float(.62*A)));
             Glow(Cap.X,Cap.Y,13,9,Fade(White,float(A)));
+            Vec Label=Cap;
+            const double Exclude=Last ? 315 : 221;
+            if(((Alert && Cap.Y>222 && Cap.Y<(Last ? 338 : 308)) ||
+                (Points && Cap.Y<(Last ? 279 : 252))) && FMath::Abs(Cap.X-640)<Exclude)
+            {
+                Label.X=640+(Cap.X<565 ? -Exclude : Exclude);
+                Line(Cap,Label,Fade(White,float(.45*A)),1.);
+            }
             if(Last)
             {
-                Gradient(Cap.X-167,Cap.Y-61,167,58,Fade(Ink,0),Fade(Ink,float(.46*A)));
-                Gradient(Cap.X,Cap.Y-61,167,58,Fade(Ink,float(.46*A)),Fade(Ink,0));
-                Text(TEXT("ФІНІШ"),Cap.X,Cap.Y-32,34,Fade(White,float(A)),.5);
-                Badge(Flag,Cap.X-88,Cap.Y-32,16,Fade(White,float(A)));
+                Gradient(Label.X-248,Label.Y-68,248,62,Fade(Color::Black,0),Fade(Color::Black,float(.43*A)));
+                Gradient(Label.X,Label.Y-68,248,62,Fade(Color::Black,float(.43*A)),Fade(Color::Black,0));
+                Text(TEXT("ФІНІШ"),Label.X,Label.Y-36,37,Fade(White,float(A)),.5);
+                Badge(Flag,Label.X-118,Label.Y-35,24,Fade(White,float(A)));
             }
             else
             {
-                Text(Distance(Gap),Cap.X,Cap.Y-21,18,Fade(White,float(A)),.5);
-                Tri(Cap+Vec(-6,-11),Cap+Vec(6,-11),Cap+Vec(0,-5),Fade(White,float(A)));
+                WorldTag(Distance(Gap),Label-Vec(0,30),80,18,float(A));
+                Badge(TipDown,Label.X,Label.Y-10,8,Fade(White,float(A)));
             }
         }
     }
     if(Gap>25 && S.progress>=Dist-1.5)
     {
-        Rect(495,199,290,31,Glass);
-        Text(TEXT("Точку пропущено   /   R"),640,215,18,Amber,.5);
+        WorldTag(TEXT("Точку пропущено   /   R"),Vec(640,Alert ? 304 : 215),224,18);
     }
 }
 void Dash::Navigator()
 {
     if(S.Mission().gates)
     {
+        Shade(101,395,119,75,.17,29);
         if(S.Kind()==RivWay::Event::Duel) Text(TEXT("ВІЛЬНИЙ МАРШРУТ"),157,421,16,White,.5);
         else
         {
             Text(TEXT("КОНТРОЛЬНІ ТОЧКИ"),157,403,15,White,.5);
-            Text(FString::Printf(TEXT("%d / %d"),S.cleared,S.Mission().gates),157,426,23,White,.5);
+            Text(FString::Printf(TEXT("%d / %d"),S.cleared,S.Mission().gates),157,426,23+G.Dials.gateFlash*6,White,.5);
         }
         Line(97,443,216,443,Chrome);
         Badge(Place,117,460,9,Mint);
-        Text(Distance(S.route.length-S.progress),132,460,18,Mint);
+        const Point Driver{Player.State.x,Player.State.y};
+        const auto Gap=S.Kind()==RivWay::Event::Duel ? (S.route.At(S.route.length).Centre()-Driver).length() :
+            S.route.length-S.progress;
+        Text(Distance(Gap),132,460,18,Mint);
         if(S.cleared<S.Mission().gates)
         {
             const auto& Car=Player.State;
-            const auto D1=S.route.At(FMath::Min(S.progress+126,S.route.length)).Centre()-Point{Car.x,Car.y};
+            const auto D1=S.route.At(S.Kind()==RivWay::Event::Duel ? S.route.length :
+                FMath::Min(S.progress+126,S.route.length)).Centre()-Point{Car.x,Car.y};
             const double Dir=std::remainder(D1.heading()-Car.heading,2*RivWay::Pi)*180/RivWay::Pi;
             if(std::abs(Dir)>12)
             {
-                const Vec Mid(640,144);
-                const double A=Dir-90;
-                Line(Mid-Polar(14,A),Mid+Polar(11,A),Mint,4);
-                Tri(Mid+Polar(20,A),Mid+Polar(11,A-61),Mid+Polar(11,A+61),Mint);
-                if(std::abs(Dir)>103) Text(TEXT("РОЗВОРОТ"),640,182,19,Mint,.5);
+                const auto Route=Vec(165,583)+Polar(103,Dir-90);
+                Glow(Route.X,Route.Y,29,27,Fade(Color::Black,.44f));
+                Badge(WayTurn,Route.X,Route.Y,17,Mint,Dir);
+                if(std::abs(Dir)>103) WorldTag(TEXT("РОЗВОРОТ"),Vec(165,367),117,17);
             }
         }
     }
@@ -430,13 +476,13 @@ void Dash::Navigator()
         const int Garage=RivWay::NearbyGarage(Player.State);
         if(Garage>=0 && !G.Solo)
         {
-            Rect(42,398,258,66,Glass);
+            Shade(46,398,240,62,.28,21);
             Text(Events[Garage],58,417,17,White,0,226);
             Button(TEXT("E"),P.police ? TEXT("У штаб") : TEXT("У гараж"),58,443);
         }
         else if(!S.pursuit && Id>0 && !G.Solo)
         {
-            Rect(42,404,258,61,Glass);
+            Shade(46,404,240,61,.28,21);
             Text(Events[Id],58,422,17,White,0,228);
             Button(TEXT("E"),TEXT("Почати подію"),59,448);
         }
@@ -446,7 +492,7 @@ void Dash::Navigator()
             Text(G.GPS.goal>=RivWay::EventCount ? TEXT("ЗАПРАВКА") : Events[G.GPS.goal],159,421,16,White,.5,199);
             Text(Distance(G.GPS.length),159,447,19,Mint,.5);
         }
-        else Text(TEXT("M    Карта подій"),158,451,17,White,.5);
+        else { Shade(100,437,127,28,.24,16); Button(TEXT("M"),TEXT("Карта подій"),108,451); }
         if(!G.Solo && S.suspects)
         {
             Button(TEXT("H"),TEXT("Завершити погоню"),558,553);
@@ -455,40 +501,216 @@ void Dash::Navigator()
         else if(!G.Solo && !S.pursuit && S.NearbyRival(Player.State,105)>=0)
             Button(TEXT("H"),P.police ? TEXT("Увімкнути сирену") : TEXT("Викликати на дуель"),561,553);
     }
-    if(S.phase==RivWay::Phase::Running)
+    TimeBoard();
+}
+void Dash::TimeBoard()
+{
+    if(S.phase!=RivWay::Phase::Running)
     {
-        Gradient(972,26,257,127,Fade(Ink,0),Fade(Ink,.52f));
-        if(S.Racing())
-        {
-            Text(TEXT("ПОЗ."),1102,61,18,White,1);
-            Badge(Flag,1090,85,11,Gold);
-            Text(FString::Printf(TEXT("%d/%d"),S.Position(),S.grid+1),1205,74,52,White,1,98,true,.79);
-        }
-        else if(S.RacePolice()) Text(FString::Printf(TEXT("ЗАТРИМАНО   %d / %d"),S.busts,S.grid),1207,69,23,White,1);
-        else Text(S.Kind()==RivWay::Event::Escape ? TEXT("ВІДІРВІТЬСЯ") : TEXT("НА ЧАС"),1205,69,24,White,1);
-        Badge(Clock,1191,123,11,White);
-        Text(Time(S.elapsed+S.penalty),1172,123,24,White,1);
-        if(S.Mission().gold) Text(FString(TEXT("Золото   "))+Time(S.Mission().gold),1205,161,17,Gold,1);
-        if(S.penalty>0) Text(FString::Printf(TEXT("+%d с"),int(S.penalty)),1205,185,16,Red,1);
-        Text(Events[S.event],1207,248,18,White,1,258);
-        Text(Kinds[int(S.Kind())],1207,272,17,Accent,1);
+        if(!G.Solo && (S.clock<8 || S.taskTime>0 || S.suspects)) Objectives(927,48,280);
+        return;
     }
-    else if(!G.Solo && (S.clock<8 || S.taskTime>0 || S.busts>0))
-        Objectives(929,47,279);
+    const double SlideX=72*(1-RivWay::Smooth(G.PageAge/.26));
+    const double Right=1205+SlideX;
+    Glow(Right-51,79,186,110,Fade(Color::Black,.44f));
+    if(S.Racing())
+    {
+        Text(TEXT("ПОЗ."),Right-85,58,19,White,1);
+        const auto PlaceNow=S.Position();
+        const auto Tint=Medal(4-PlaceNow);
+        Badge(Flag,Right-99,83,12,Tint);
+        Text(FString::Printf(TEXT("%d/%d"),PlaceNow,S.grid+1),Right,78,60,White,1,83,false,.86);
+    }
+    else if(S.RacePolice())
+    {
+        Text(TEXT("ЗАТРИМАНО"),Right-89,61,18,White,1);
+        Badge(Law,Right-102,87,14,Blue);
+        Text(FString::Printf(TEXT("%d/%d"),S.busts,S.grid),Right,78,55,White,1,83);
+    }
+    else Text(S.Kind()==RivWay::Event::Escape ? TEXT("ВІДІРВІТЬСЯ") : TEXT("НА ЧАС"),Right,69,26,White,1);
+    Badge(Clock,Right-10,140,11,White);
+    Text(Time(S.elapsed+S.penalty),Right-32,140,25,White,1);
+    if(S.Mission().gold) Text(FString(TEXT("Золото   "))+Time(S.Mission().gold),Right,173,18,Gold,1);
+    if(S.penalty>0) Text(FString::Printf(TEXT("+%d с"),int(S.penalty)),Right,196,17,Red,1);
+    // The live objective stays compact during a pursuit, leaving a clear view
+    // of the next gate. The detailed list is always available on the map.
+    Shade(Right-237,265,248,41,.24,22);
+    Badge(EventSymbol(S.event),Right-12,285,11.5,White);
+    Text(Events[S.event],Right-34,285,17,White,1,200);
+    if(S.taskTime>0 && !G.Solo)
+    {
+        const float A=float(RivWay::Smooth(S.taskTime/.42));
+        const FString Title=S.listPrize ? (P.police ? FString(TEXT("НАКАЗ ВИКОНАНО    + ")) : FString(TEXT("SPEEDLIST    + ")))+
+            Money(S.listPrize) : FString(TEXT("ЦІЛЬ ВИКОНАНО"));
+        Glow(Right-142,324,185,34,Fade(Color::Black,.62f*A));
+        Text(Title,Right,324+(1-A)*8,18,Fade(S.listPrize ? Gold : Mint,A),1,314);
+    }
+}
+void Dash::Score()
+{
+    const double Y=37-20*(1-RivWay::Smooth(G.PageAge/.27));
+    Graphic(ScorePlate,640,Y+32.5,260,67,Fade(Color::Black,.27f));
+    Gradient(545,Y+64,95,1.15,Fade(White,0),Fade(White,.53f));
+    Gradient(640,Y+64,95,1.15,Fade(White,.53f),Fade(White,0));
+    Line(541,Y,739,Y,Fade(White,.32f),.93);
+    if(G.Alert>.01)
+    {
+        const auto Cycle=.5+.5*std::sin(G.Clock*11);
+        for(int I=0;I<2;++I)
+        {
+            const double X=I ? 719 : 561;
+            const auto Signal=I ? Blue : Red;
+            const float A=float(G.Alert*(I ? Cycle : 1-Cycle));
+            Glow(X,Y+21,46,19,Fade(Signal,A*.74f));
+            Glow(X,Y+21,36,3,Fade(Signal,A*.94f));
+            Glow(X,Y+21,18,2,Fade(White,A*.70f));
+        }
+    }
+    if(!P.police)
+    {
+        Badge(Heat,578,Y+51,10,Amber);
+        Text(FString::FromInt(S.heat),595,Y+51,19,Amber);
+    }
+    else Badge(Law,584,Y+50,12,Blue);
+    const double Kick=RivWay::Smooth(G.Dials.scoreFlash/.46);
+    Text(Money(FMath::RoundToInt(G.Dials.points)),721,Y+51,20+3*Kick,Gold,1,108);
+    const auto State=P.police ? S.suspects || S.RacePolice() ? TEXT("ПОГОНЯ") : TEXT("ПАТРУЛЬ") :
+        S.pursuit ? TEXT("ПЕРЕСЛІДУВАННЯ") : TEXT("ОЧКИ ЗАЇЗДУ");
+    Text(State,640,Y+21,14,White,.5,133);
+}
+void Dash::Reward()
+{
+    const auto& Dials=G.Dials;
+    const bool Sliding=S.DriftMetres()>.1;
+    const bool Live=Sliding || (S.lastAward && S.awardTime>0);
+    if(!Live && S.multiplier<=1) return;
+    const double Pop=RivWay::Smooth(Dials.scoreFlash/.46);
+    const float A=Sliding ? 1.f : float(RivWay::Smooth(S.awardTime/.51));
+    const float U=FMath::Max(S.multiplier>1 ? .51f : .0f,A);
+    const double Y=173+(1-U)*5;
+    Glow(640,Y,65+129*A,48,Fade(Color::Black,.50f*U));
+    const double Phase=Sliding ? std::fmod(S.DriftMetres()/80.,1.) : S.awardTime>0 ? S.awardTime/1.65 : .21;
+    Arc(640,Y,24+Pop*3,-90,270,Fade(White,.23f*U),2.6);
+    Arc(640,Y,24+Pop*3,-90,-90+360*Phase,Fade(White,.79f*U),2.4);
+    Text(FString::Printf(TEXT("×%d"),S.multiplier),640,Y,29+4*Pop,Fade(White,U),.5,44);
+    if(A<.002f) return;
+    const bool DriftBonus=Sliding || (S.bonus==Notice::Drift && Dials.driftHold>0);
+    const auto BonusName=Sliding ? TEXT("Дрифт") : Notices[int(S.bonus)];
+    Text(BonusName,604-7*Pop,Y-(DriftBonus ? 10 : 0),19,Fade(White,A),1,157);
+    if(DriftBonus) Text(Distance(Dials.skid),604,Y+11,17,Fade(White,A),1,146);
+    const int Price=Sliding ? int(S.DriftMetres())*S.multiplier : S.lastAward;
+    Text(FString::FromInt(Price),677+Pop*8,Y,26+Pop*3,Fade(Gold,A),0,127);
+}
+void Dash::Warnings()
+{
+    if(S.arrest<=.02 && S.lockOn<=.02 && S.escape<=.02 && S.disabled<=.02) return;
+    const bool Good=S.escape>.02 || P.police;
+    const Color Signal=Good ? Mint : Red;
+    const FString Label=S.arrest>.02 ? TEXT("ЗАТРИМАННЯ") : S.disabled>.02 ? TEXT("ЕЛЕКТРОНІКУ ВИМКНЕНО") :
+        S.lockOn>.02 ? TEXT("НАВЕДЕННЯ ЕМІ") : TEXT("ВТЕЧА");
+    const double Ratio=S.arrest>.02 ? S.arrest/(P.police ? 1.6 : 3.) : S.disabled>.02 ? S.disabled/1.75 :
+        S.lockOn>.02 ? S.lockOn : S.escape/5.5;
+    const double Width=162+47*RivWay::Smooth(Ratio*4);
+    Gradient(640-Width,219,Width,45,Fade(Color::Black,0),Fade(Color::Black,.45f));
+    Gradient(640,219,Width,45,Fade(Color::Black,.45f),Fade(Color::Black,0));
+    Text(Label,640,240,23,Signal,.5,364);
+    Bar(536,262,208,Ratio,Signal,2.7);
+    if(S.lockOn>.02 && !Good)
+    {
+        const double Gap=21+74*(1-S.lockOn);
+        const double Y=501+7*std::sin(G.Clock*2);
+        const auto Hue=S.lockOn>.79 ? Red : White;
+        Round(630,Y-10,20,20,1.5,Hue,1.6);
+        Soft(636,Y-4,8,8,.9,Hue,Hue);
+        for(int Sign:{-1,1})
+        {
+            Line(640+Sign*15,Y,640+Sign*Gap,Y,Fade(Hue,.85f),1.3);
+            Line(640+Sign*Gap,Y-10,640+Sign*Gap,Y+10,Hue,3.5);
+        }
+    }
+}
+void Dash::NoticeText()
+{
+    if(S.noticeTime<=0 || S.notice==Notice::None || (S.notice==Notice::EmpWarning && S.lockOn>0)) return;
+    const double In=RivWay::Smooth(G.Dials.noticeAge/.146);
+    const float A=float(In*RivWay::Smooth(S.noticeTime/.285));
+    FString Label=Notices[int(S.notice)];
+    if(S.notice==Notice::Start && S.phase==RivWay::Phase::Running)
+    {
+        if(S.lockOn<=.04 && S.escape<=.04 && S.arrest<=.04 && S.disabled<=.04 && S.DriftMetres()<.1)
+        {
+            Gradient(441,220,199,43,Fade(Color::Black,0),Fade(Color::Black,.38f*A));
+            Gradient(640,220,199,43,Fade(Color::Black,.38f*A),Fade(Color::Black,0));
+            Text(FString(Kinds[int(S.Kind())]).ToUpper()+TEXT("   /   ")+Label,640,242,23,Fade(White,A),.5,389);
+        }
+        return;
+    }
+    if(S.notice==Notice::Zone) Label+=FString::Printf(TEXT("    %d км/год"),S.value);
+    else if(S.notice==Notice::Penalty) Label=FString::Printf(TEXT("Зіткнення   +%d с"),S.value);
+    const double Y=616+(1-In)*17;
+    const double W=277*In;
+    Gradient(640-W,Y-20,W,40,Fade(Color::Black,0),Fade(Color::Black,.41f*A));
+    Gradient(640,Y-20,W,40,Fade(Color::Black,.41f*A),Fade(Color::Black,0));
+    Gradient(640-W,Y+15,W,1,Fade(White,0),Fade(White,A*.48f));
+    Gradient(640,Y+15,W,1,Fade(White,A*.48f),Fade(White,0));
+    Text(Label,640,Y,19,Fade(White,A),.5,447);
+    if(S.notice==Notice::Gate) Badge(Check,640,Y+32,10,Fade(Mint,A));
+}
+void Dash::EventBriefing()
+{
+    const auto& Event=S.Mission();
+    const int Kind=int(S.Kind());
+    const double Age=3.8-S.countdown;
+    const double Entry=RivWay::Smooth(Age/.32);
+    const double End=RivWay::Smooth(S.countdown/.29);
+    const float A=float(Entry*End);
+    const Color Tone=Fade(White,A);
+    const double Y=92-26*(1-Entry);
+    const TCHAR* Mission[]={TEXT("Їдьте островом"),TEXT("Фінішуйте першим"),TEXT("Обійдіть суперників і поліцію"),
+        TEXT("Покажіть найшвидший час"),TEXT("Одірвіться від поліції якнайшвидше"),TEXT("Дістаньтеся фінішу першим будь-якою дорогою"),
+        TEXT("Зупиніть утікача до фінішу"),TEXT("Прибудьте вчасно. Зіткнення додають штрафний час"),
+        TEXT("Затримайте якомога більше гонщиків")};
+    Shade(109,Y,1062,108,.29*A,26);
+    Soft(110,Y,1060,51,1.5,Fade(White,.01f*A),Fade(White,.09f*A));
+    Line(114,Y,1166,Y,Fade(White,.38f*A),1.14);
+    Line(114,Y+52,1166,Y+52,Fade(White,.32f*A),1.21);
+    Badge(EventSymbol(S.event),143,Y+27,15,Fade(Mint,A));
+    Text(Levels[Event.tier],171,Y+16,15,Tone,0,231);
+    Text(Events[S.event],171,Y+36,17,Tone,0,242);
+    Text(FString(Kinds[Kind]).ToUpper(),640,Y+27,29,Tone,.5,418);
+    Text(Mission[Kind],640,Y+79,18,Tone,.5,535);
+    for(int I=0;I<3;++I)
+    {
+        if(S.Kind()==RivWay::Event::Duel && I>0) break;
+        const float FadeIn=float(RivWay::Smooth((Age-I*.082)/.26))*A;
+        const double X=1116+63*(1-FadeIn),V=Y+23+I*52;
+        const Color Hue=Fade(Medal(3-I),FadeIn);
+        if(I==2) Shade(X-138,V-21,182,43,.28*FadeIn,11);
+        const int Percentage=I==0 ? 100 : I==1 ? 70 : 50;
+        const FString Threshold=Event.gold ? Time(Event.gold*(I==0 ? 1. : I==1 ? 1.28 : 1.65)) :
+            S.Kind()==RivWay::Event::Sweep ? FString::Printf(TEXT("%d / %d"),3-I,S.grid) :
+            FString::Printf(TEXT("%d місце"),I+1);
+        Text(Threshold,X,V-9,17,Fade(White,FadeIn),1);
+        Text(Money(Event.reward*Percentage/100),X,V+10,16,Hue,1);
+        Badge(AwardMedal,X+25,V,19,Hue);
+    }
+    const int Digit=FMath::CeilToInt(S.countdown);
+    const double Fraction=Digit-S.countdown;
+    if(Digit<=3)
+    {
+        Glow(640,578,84,77,Fade(Color::Black,.53f*A));
+        Arc(640,578,34,-90,270,Fade(White,.21f*A),1.5);
+        Arc(640,578,34,-90,-90+360*Fraction,Tone,2.);
+        Text(FString::FromInt(Digit),640,578,46+8*RivWay::Smooth(1-Fraction),Tone,.5,88);
+    }
+    if(S.Mission().gates) Text(Distance(S.route.length),640,643,18,Tone,.5);
+    const double Crop=30*Entry*End;
+    Rect(-L/K,-T/K,C.SizeX/K,T/K+Crop,Color::Black);
+    Rect(-L/K,720-Crop,C.SizeX/K,T/K+Crop,Color::Black);
 }
 void Dash::Road()
 {
-    if(S.phase==RivWay::Phase::Intro)
-    {
-        const int N=FMath::CeilToInt(S.countdown);
-        Gradient(-L/K,-T/K,C.SizeX/K,T/K+160,Fade(Ink,.92f),Fade(Ink,0),true);
-        Gradient(-L/K,490,C.SizeX/K,230+T/K,Fade(Ink,0),Fade(Ink,.91f),true);
-        Text(FString(Kinds[int(S.Kind())]).ToUpper(),640,64,25,Accent,.5);
-        Text(Events[S.event],640,103,34,White,.5);
-        Text(N>3 ? TEXT("ГОТОВІ?") : FString::FromInt(N),640,552,N>3 ? 29 : 67+11*(S.countdown-N+1),White,.5,570,true);
-        Text(FString(Levels[S.Mission().tier])+TEXT("    /    ")+Money(S.Mission().reward),640,626,19,Gold,.5);
-        return;
-    }
+    if(S.phase==RivWay::Phase::Intro) { EventBriefing(); return; }
     if(S.hitFlash>0) Fill(Fade(Red,float(FMath::Min(.22,S.hitFlash*.52))));
     if(S.pulse>0) Arc(640,429,(.84-S.pulse)*589,0,360,Fade(Blue,float(S.pulse)),7);
     if(S.shield>0) Arc(640,414,158,0,360,Fade(Mint,.45f),3);
@@ -503,63 +725,15 @@ void Dash::Road()
         }
     }
     Markers();
-    Gradient(-L/K,469,L/K+381,251+T/K,Fade(Ink,.35f),Fade(Ink,0));
-    Gradient(865,470,415+L/K,250+T/K,Fade(Ink,0),Fade(Ink,.37f));
     Radar();
     Meters();
     Navigator();
-    Rect(66,44,141,30,Fade(Ink,.46f));
-    Button(TEXT("Esc"),TEXT("Меню"),77,59);
-    const Color Plate=Fade(Ink,.68f);
-    Rect(517,37,246,58,Plate);
-    Tri(Vec(517,37),Vec(517,95),Vec(497,73),Plate);
-    Tri(Vec(763,37),Vec(763,95),Vec(783,73),Plate);
-    Line(517,37,763,37,Chrome);
-    Line(517,95,763,95,Chrome);
-    if(!P.police)
-    {
-        Badge(Heat,575,75,10,Amber);
-        Text(FString::FromInt(S.heat),595,75,19,Amber);
-    }
-    else Badge(Law,582,74,11,Blue);
-    Text(Money(S.unbanked),729,75,20,Gold,1,117);
-    Text(P.police ? S.suspects ? TEXT("ПОГОНЯ") : TEXT("ПАТРУЛЬ") : S.pursuit ? TEXT("ПЕРЕСЛІДУВАННЯ") : TEXT("ОЧКИ ЗАЇЗДУ"),640,51,14,White,.5);
-    if(S.multiplier>1) Text(FString::Printf(TEXT("× %d"),S.multiplier),640,113,18,White,.5);
-    if(S.arrest>.02 || S.lockOn>.02 || S.escape>.02 || S.disabled>.02)
-    {
-        const bool Good=S.escape>.02 || P.police;
-        const FString Label=S.arrest>.02 ? TEXT("ЗАТРИМАННЯ") : S.disabled>.02 ? TEXT("ЕЛЕКТРОНІКУ ВИМКНЕНО") :
-            S.lockOn>.02 ? TEXT("НАВЕДЕННЯ ЕМІ") : TEXT("ВТЕЧА");
-        const double V=S.arrest>.02 ? S.arrest/(P.police ? 1.6 : 3.) : S.disabled>.02 ? S.disabled/3 :
-            S.lockOn>.02 ? S.lockOn : S.escape/5.5;
-        Rect(499,208,282,38,Glass);
-        Text(Label,640,226,18,White,.5); Bar(499,242,282,V,Good ? Mint : Red);
-    }
-    if(S.noticeTime>0 && S.notice!=Notice::None)
-    {
-        FString Label=Notices[int(S.notice)];
-        if(S.notice==Notice::Zone)
-            Label+=FString::Printf(TEXT("    %d км/год"),S.value);
-        Gradient(393,582,247,44,Fade(Ink,0),Fade(Ink,.75f));
-        Gradient(640,582,247,44,Fade(Ink,.75f),Fade(Ink,0));
-        Line(475,626,805,626,Chrome);
-        Text(Label,640,604,19,White,.5,428);
-    }
-    if(S.awardTime>0 && S.lastAward)
-    {
-        const double Y=326-17*(1-FMath::Min(1.,S.awardTime));
-        Text(FString(TEXT("+ "))+Money(S.lastAward),1189,Y,22,Gold,1);
-        Text(Notices[int(S.bonus)],1189,Y+24,17,White,1,234);
-    }
-    if(S.taskTime>0 && !G.Solo)
-    {
-        const double Alpha=RivWay::Smooth(S.taskTime/.5);
-        const double Y=133+(1-Alpha)*15;
-        Glow(640,Y,287,40,Fade(Ink,float(.83*Alpha)));
-        const FString Title=S.listPrize ? (P.police ? FString(TEXT("НАКАЗ ВИКОНАНО    + ")) : FString(TEXT("SPEEDLIST    + ")))+
-            Money(S.listPrize) : FString(TEXT("ЦІЛЬ ВИКОНАНО"));
-        Text(Title,640,Y,21,Fade(S.listPrize ? Gold : Mint,float(Alpha)),.5,462);
-    }
+    Shade(73,42,112,30,.22,13);
+    Button(TEXT("Esc"),TEXT("Меню"),77,58);
+    Score();
+    Reward();
+    Warnings();
+    NoticeText();
     if(S.jammer>0 || S.shield>0 || S.turbo>0)
     {
         const auto Name=S.jammer>0 ? TEXT("ГЛУШНИК") : S.shield>0 ? TEXT("ЩИТ") : TEXT("ТУРБО");

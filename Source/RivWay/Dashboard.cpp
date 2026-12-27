@@ -778,22 +778,36 @@ void Dash::Conflict()
 }
 void Dash::Finish()
 {
-    Fill(Fade(Ink,.56f));
-    const auto& R=S.result;
-    const Color Tone=R.busted ? Red : Medal(R.medal);
-    Gradient(125,174,1030,373,Fade(Ink,.22f),Fade(Ink,.78f),true);
-    Text(Events[S.event],640,210,25,White,.5);
-    Text(R.busted ? (P.police ? TEXT("АВТО РОЗБИТО") : TEXT("ЗАТРИМАНО")) :
-        R.medal ? Medals[R.medal] : TEXT("ЗАЇЗД ЗАВЕРШЕНО"),640,284,64,Tone,.5,982,true);
-    Line(333,336,947,336,Chrome);
-    Text(Time(R.seconds),640,378,35,White,.5);
-    if(R.place) Text(FString::Printf(TEXT("%d / %d   МІСЦЕ"),R.place,S.grid+1),391,379,21,White,.5);
-    if(R.record) Text(TEXT("ОСОБИСТИЙ РЕКОРД"),890,379,18,Mint,.5);
-    Text(FString(R.busted ? TEXT("– ") : TEXT("+ "))+Money(R.busted ? R.lost : R.payout),640,447,37,Gold,.5);
-    if(S.pursuit) Text(TEXT("Погоня триває. Відірвіться від поліції, щоб зберегти SP."),640,505,18,Amber,.5);
-    Button(TEXT("R"),TEXT("Ще раз"),322,590);
-    Button(TEXT("G"),TEXT("Гараж"),561,590);
-    Button(TEXT("Enter"),R.busted ? TEXT("У гараж") : TEXT("Продовжити"),944,590,true);
+    const auto& Result=S.result;
+    const auto Tone=Result.busted ? Red : Result.medal ? Medal(Result.medal) : White;
+    const double Age=G.PageAge;
+    const double Enter=RivWay::Smooth(Age/.37);
+    const float A=float(Enter);
+    const float Reveal=float(RivWay::Smooth((Age-.18)/.38));
+    const double Offset=27*(1-Enter);
+    const auto Light=Fade(White,A);
+    Fill(Fade(Color::Black,.30f*A));
+    Glow(640,295,741,291,Fade(Tone,.08f*A));
+    Shade(170,176,940,320,.27*A,61);
+    Gradient(156,174,484,1.25,Fade(White,0),Fade(White,.65f*A));
+    Gradient(640,174,484,1.25,Fade(White,.65f*A),Fade(White,0));
+    Badge(Result.busted ? Law : Result.medal ? AwardMedal : Flag,640,152+Offset,41,Fade(Tone,A));
+    Text(Events[S.event],640,216+Offset,24,Light,.5);
+    Text(Result.busted ? (P.police ? TEXT("АВТО РОЗБИТО") : TEXT("ЗАТРИМАНО")) :
+        Result.medal ? Medals[Result.medal] : TEXT("ЗАЇЗД ЗАВЕРШЕНО"),640,280+Offset,59,Fade(Tone,A),.5,935,false,.85);
+    Line(640-307*Reveal,331,640+307*Reveal,331,Fade(White,.45f*Reveal));
+    Text(Time(Result.seconds),640,372,35,Fade(White,Reveal),.5);
+    if(Result.place) Text(FString::Printf(TEXT("%d / %d   МІСЦЕ"),Result.place,S.grid+1),390,372,21,Fade(White,Reveal),.5);
+    if(Result.record) Text(TEXT("ОСОБИСТИЙ РЕКОРД"),885,372,18,Fade(Mint,Reveal),.5);
+    const int Value=FMath::RoundToInt((Result.busted ? Result.lost : Result.payout)*RivWay::Smooth((Age-.26)/.68));
+    Text(FString(Result.busted ? TEXT("– ") : TEXT("+ "))+Money(Value),640,439,37,Fade(Result.busted ? Red : Gold,Reveal),.5);
+    if(S.pursuit) Text(TEXT("Погоня триває. Відірвіться від поліції, щоб зберегти SP."),640,493,18,Fade(White,Reveal),.5);
+    if(Age<.31) return;
+    const double Y=590+21*(1-Reveal);
+    Shade(293,Y-22,693,44,.25*Reveal,17);
+    if(S.event>0 && S.Mission().kind!=RivWay::Event::Cruise) Button(TEXT("R"),TEXT("Ще раз"),319,Y);
+    Button(TEXT("G"),TEXT("Гараж"),561,Y);
+    Button(TEXT("Enter"),Result.busted ? TEXT("У гараж") : TEXT("Продовжити"),944,Y,true);
 }
 void Dash::Interference()
 {

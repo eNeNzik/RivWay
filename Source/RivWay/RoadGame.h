@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "IslandGuide.h"
+#include "Instruments.h"
 
 class APadCar;
 class APadHud;
@@ -41,7 +42,7 @@ struct FRivGame
     double Alert=0;
     double SelectionAge=0,SlideStart=0,DialogAge=0;
     double BarValues[RivWay::StatCount]{};
-    bool bGlitch=true;
+    bool bGlitch=true,bMiles=false,bDiagnostics=false;
     bool bMapFromRoad=false, bDemo=false, bCapture=false, bResume=false;
     bool bPlate=false, bYes=false, bLookBack=false;
     bool bCheck=false,bCheckOK=true;
@@ -50,6 +51,7 @@ struct FRivGame
     FString Note, Plate, Driver=TEXT("ВОДІЙ"), SteamId, SyncText;
     RivWay::IslandGuide Atlas;
     RivWay::Guidance GPS;
+    RivWay::Instruments Dials;
     RivWay::Car LastPose;
     bool bPanning=false;
     FVector2D PanMouse=FVector2D::ZeroVector;

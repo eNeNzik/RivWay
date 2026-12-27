@@ -73,7 +73,7 @@ inline Vec Polar(double R,double Degrees)
 enum Icon { Exit,Grid,List,Auto,Tech,Style,Tune,Law,Flag,Clock,Arrow,Service,Person,Lock,
             Speed,Motor,Handling,Disc,Armor,Bottle,Wave,Boost,Bolt,Signal,Mine,Shield,Spikes,Check,Star,Heat,Place,
             House,Pump,Twin,Flare,Chevron,Cog,Network,ControlsIcon,ReturnKey,TipDown,MarkerTip,MouseWheel,WayTurn,RankRing,Rim,
-            BadgeCount };
+            AwardMedal, ScorePlate, BadgeCount };
 int EventSymbol(int Id);
 
 struct Dash
@@ -137,6 +137,14 @@ struct Dash
     void Conflict();
     void Finish();
     void Meters();
+    void Score();
+    void Reward();
+    void Warnings();
+    void TimeBoard();
+    void EventBriefing();
+    void NoticeText();
+    void Needle(Vec Centre,double Angle,double R);
+    void WorldTag(const FString& Label,Vec Centre,double Width,double Size=16,float Opacity=1);
     void Radar();
     void Road();
     void Markers();

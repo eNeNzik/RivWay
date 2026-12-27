@@ -108,6 +108,12 @@ inline const char* BadgePath(int Id)
 <circle cx="24" cy="24" r="20" stroke="white" stroke-width="2.8" fill="none"/><circle cx="24" cy="24" r="6"/>
 <path d="M23 23L17 5L24 20L31 5L25 23L41 13L28 24L44 26L26 26L40 37L25 28L31 43L24 30L17 43L22 28L8 37L21 26L4 26L20 24L7 13Z" stroke="white" stroke-width="1.6"/>
 <circle cx="24" cy="24" r="3" fill="black"/>)svg";
+        case AwardMedal: return R"svg(
+<path d="M24 2L44 13V35L24 46L4 35V13Z"/>
+<path fill="black" d="M24 6L40 15V33L24 42L8 33V15Z"/>
+<path d="M24 9L28 19L39 20L30 27L33 37L24 31L15 37L18 27L9 20L20 19Z"/>)svg";
+        case ScorePlate: return R"svg(
+<path d="M0 10Q0 7 1 6L5 1H43L47 6Q48 7 48 10V29Q48 31 47 32L43 45Q42 47 41 47H7Q6 47 5 45L1 32Q0 31 0 29Z"/>)svg";
         default: return nullptr;
     }
 }

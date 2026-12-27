@@ -56,6 +56,7 @@ struct FSoloDrive
 void FRivGame::Open(APadCar& Car,bool Capture)
 {
     bCapture=Capture;
+    bDiagnostics=FParse::Param(FCommandLine::Get(),TEXT("RivWayDebug"));
     bDemo=FParse::Param(FCommandLine::Get(),TEXT("RivWayShowcase"));
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayProof"))) ReplayFrame=25*76;
     bCheck=FParse::Param(FCommandLine::Get(),TEXT("RivWayGameTest"));
@@ -326,6 +327,7 @@ void FRivGame::Move(int Direction,int Vertical)
 void FRivGame::Launch(APadCar& Car,int Id,bool Rolling)
 {
     Run.Begin(Id,Car.State,Rolling);
+    Dials={};
     if(Run.Kind()!=RivWay::Event::Cruise) GPS={};
     else if(GPS.Active()) GPS.Build(RivWay::Lane::Under(Car.State),GPS.goal);
     if(Run.Kind()==RivWay::Event::Cruise) LastGarage=Id;
@@ -798,7 +800,7 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     }
     NoteLife-=Dt;
     bool Debug=false;
-    if(!Run.crash.Active() && !Solo && Hud && OnRoad() && (Hud->Flying() || Hud->bTuning || Hud->bMap ||
+    if(bDiagnostics && !Run.crash.Active() && !Solo && Hud && OnRoad() && (Hud->Flying() || Hud->bTuning || Hud->bMap ||
         PC->WasInputKeyJustPressed(EKeys::F4) || PC->WasInputKeyJustPressed(EKeys::F5)))
     {
         if(!Hud->bTuning) Hud->Tune=Run.profile.Specs().tune;
@@ -837,6 +839,8 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     bSharedStep=false;
     if(Live && !Solo && WasOnRoad && OnRoad()) Drive(Car,Hud,PC,Dt);
     if(Live && !bSharedStep && Car.Lobby && Car.Lobby->Active()) CoDrive(Car,PC,Dt);
+    if(Page==PageId::Road)
+        Dials.Update(Dt,Car.State,Run.profile,Run.nitro,Run.health,Run.unbanked,Run.cleared,Run.noticeTime,Run.DriftMetres());
     if(Storage && !Solo) Storage->Tick(*this,Car,Dt);
     Car.SyncPose();
     Visuals->Update(Car,*this,Dt);
@@ -852,7 +856,7 @@ void FRivGame::Showcase(APadCar& Car)
         TEXT("Gear"),TEXT("Map"),TEXT("Grid"),TEXT("Pursuit"),TEXT("Pause"),
         TEXT("Police"),TEXT("Intercept"),TEXT("Goals"),TEXT("Records"),TEXT("Help"),
         TEXT("Slide"),TEXT("Impact"),TEXT("Return"),TEXT("Fuel"),TEXT("Hideout"),TEXT("Beacon"),TEXT("Goal"),TEXT("Siren"),TEXT("MapZoom"),TEXT("MapWide"),TEXT("GPS"),
-        TEXT("Symbols"),TEXT("Blueprints"),TEXT("Purchase"),TEXT("Nitrous")};
+        TEXT("Symbols"),TEXT("Blueprints"),TEXT("Purchase"),TEXT("Nitrous"),TEXT("LockOn"),TEXT("Finish"),TEXT("Busted")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
@@ -938,6 +942,39 @@ void FRivGame::Showcase(APadCar& Car)
                 Menu(6);
                 Move(-1,0);
                 break;
+            case 29:
+                Launch(Car,2);
+                Run.phase=RivWay::Phase::Running;
+                Run.countdown=Run.noticeTime=0;
+                Run.cleared=4;
+                Run.heat=5; Run.unbanked=23100; Run.multiplier=3;
+                Run.elapsed=32.65;
+                Run.progress=Run.route.Gate(4)+14;
+                Run.route.At(Run.progress).Place(Car.State,2.);
+                Car.State.speed=52;
+                break;
+            case 30:
+                Launch(Car,3);
+                Run.phase=RivWay::Phase::Running;
+                Run.countdown=0; Run.elapsed=31.45;
+                Run.cleared=Run.Mission().gates-1;
+                // Sample a real crossing. A single teleport from the grid is
+                // intentionally rejected by the swept checkpoint test.
+                Run.route.At(Run.route.length-16).Place(Car.State,2.);
+                Car.State.speed=58;
+                for(int I=0;I<5 && Run.phase==RivWay::Phase::Running;++I)
+                    Run.Drive(Car.State,1./60,1,0,false,false,Run.profile.Specs().tune);
+                bCheckOK&=Run.phase==RivWay::Phase::Results && Run.result.medal==3;
+                Navigate(PageId::Results);
+                break;
+            case 31:
+                Launch(Car,4);
+                Run.phase=RivWay::Phase::Running;
+                Run.unbanked=8000;
+                for(int I=0;I<1500 && Run.phase!=RivWay::Phase::Results;++I) Run.Tick(1./60,Car.State);
+                bCheckOK&=Run.result.busted;
+                Navigate(PageId::Results);
+                break;
             case 21:
                 Run.profile.police=true;
                 Launch(Car,0);
@@ -958,6 +995,7 @@ void FRivGame::Showcase(APadCar& Car)
             }
         }
     }
+    if(Step==29) Run.lockOn=Frame/85.;
     if(Step==14) Run.Drive(Car.State,1./120,1,-1,Frame<20,false,Run.profile.Specs().tune,Frame<20);
     if(Step==15) Run.Tick(1./60,Car.State);
     if(Step==16) Run.Drive(Car.State,1./60,1,0,false,false,Run.profile.Specs().tune);
