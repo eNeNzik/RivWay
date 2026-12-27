@@ -1,0 +1,160 @@
+#pragma once
+#include "Garage.h"
+#include "RaceRoute.h"
+
+namespace RivWay
+{
+enum class Event { Cruise, Race, Pursuit, Trial, Escape, Duel, Intercept, Response, Sweep };
+struct Destination
+{
+    Event kind;
+    Point start;
+    double heading, metres;
+    int gates, tier, gold, reward;
+    bool ring=false;
+    bool Police() const { return kind==Event::Intercept || kind==Event::Response || kind==Event::Sweep; }
+    bool Available(bool cop) const { return kind==Event::Cruise || Police()==cop; }
+    Lane Line() const
+    {
+        auto l=Lane::From(Nearest(start,-1,ring),heading);
+        // At an exact junction use the arm facing the specified direction,
+        // independent of the order in which the road index visits ties.
+        if((l.Centre()-start).length()<.1 && (l.offset<.1 || l.Road().length-l.offset<.1))
+        {
+            Lane incoming=l;
+            if(incoming.offset<.1) incoming.Reverse();
+            const Point facing{std::cos(heading),std::sin(heading)};
+            l=Lane{incoming.edge^1};
+            for(int edge:incoming.Options())
+            {
+                const Lane option{edge};
+                if((!ring || option.Road().route==0) && option.Dir().dot(facing)>l.Dir().dot(facing)) l=option;
+            }
+        }
+        return l;
+    }
+};
+constexpr Destination Events[]={
+    {Event::Cruise,MapPosition(767,725),0,0,0,0,0,0},
+    {Event::Race,MapPosition(887,676),0,2600,9,1,0,8000},
+    {Event::Pursuit,MapPosition(105,609),-.45,4600,14,2,0,15000},
+    {Event::Trial,MapPosition(340,191),0,1950,7,1,36,8000},
+    {Event::Escape,MapPosition(1350,704),Pi,0,0,2,23,11000},
+    {Event::Duel,MapPosition(1215,43),2.1,1750,6,1,0,6500,true},
+    {Event::Pursuit,MapPosition(410,850),-.45,44500,54,3,0,55000,true},
+    {Event::Race,MapPosition(758,54),2.7,6900,18,3,0,19000,true},
+    {Event::Trial,MapPosition(502,473),-.5,3300,10,2,82,12000},
+    {Event::Escape,MapPosition(249,126),2.8,0,0,3,30,16000,true},
+    {Event::Cruise,MapPosition(400,191),0,0,0,0,0,0},
+    {Event::Cruise,MapPosition(1193,177),-.4,0,0,0,0,0},
+    {Event::Cruise,MapPosition(90,618),-.5,0,0,0,0,0},
+    {Event::Intercept,MapPosition(875,678),0,3600,10,1,38,9500},
+    {Event::Response,MapPosition(455,718),-.4,2360,8,1,55,8500},
+    {Event::Sweep,MapPosition(1353,353),0,4400,14,2,0,16000},
+    {Event::Intercept,MapPosition(471,54),Pi,4900,15,3,55,17500,true},
+    {Event::Sweep,MapPosition(748,788),0,8200,21,3,0,25000,true},
+    {Event::Response,MapPosition(1156,99),Pi,3950,12,2,98,14000,true}
+};
+constexpr int EventCount=sizeof(Events)/sizeof(Destination);
+static_assert(EventCount<=RecordCount);
+constexpr int CivilCount=16, RivalCount=5, UnitCount=4, BotCount=CivilCount+RivalCount+UnitCount;
+constexpr double CivilMax=72/3.6;
+enum class Role { Civilian, Racer, Patrol, Interceptor, Enforcer };
+struct Motorist
+{
+    Role role=Role::Civilian;
+    Lane lane;
+    Car body;
+    int model=0,paint=0;
+    bool active=false, competitor=false, chasing=false, finished=false, passed=false;
+    double progress=0,lateral=0,preferred=0,goal=0,cruise=0,health=100;
+    double impact=0,stun=0,tech=0,lock=0,decision=0,held=0,retired=0;
+    bool Cop() const { return role!=Role::Racer && role!=Role::Civilian; }
+    Point Pos() const { return {body.x,body.y}; }
+};
+enum class Notice
+{
+    None, Start, Gate, Camera, Zone, Repaired, NearMiss, Drift, Speed, Police, Reinforced, Lost,
+    Escaped, EmpWarning, EmpHit, TechHit, Pulse, Turbo, Shield, Jammed, Mine, Spikes, Empty, NoTarget,
+    Wrecked, Busted, Arrest, Penalty, Reset, TargetLost, Disabled, Denied, Cooldown
+};
+enum class Phase { Drive, Intro, Running, Results };
+struct Reward
+{
+    int medal=0, place=0, payout=0, lost=0;
+    double seconds=0;
+    bool record=false, busted=false;
+};
+struct Trap
+{
+    Point pos;
+    double remaining=0;
+    int level=0;
+    bool main=false,spikes=false;
+};
+
+class RoadSession
+{
+    unsigned seed=19551;
+    unsigned Random() { seed=seed*1664525u+1013904223u; return seed>>8; }
+    double unit() { return double(Random()%10000)/10000.; }
+    double refillDelay=0,impact=0,spawnDelay=0,drift=0,fast=0,pursuitClock=0;
+    double cameraDelay=0,zoneTime=0,zoneDistance=0,serviceDelay=0,empDelay=0;
+    int zone=-1;
+    bool rail=false;
+    Point previous;
+    void Spawn(int i,Lane lane,double lateral,double speed,bool rival=false);
+    void FillRoad(const Car& player,bool initial);
+    void Think(int i,const Car& player);
+    void MoveTraffic(double dt,const Car& player);
+    void Collision(double dt,Car& player);
+    void CopAI(double dt,Car& player);
+    void HeatUp();
+    void Damage(double amount);
+    void Hit(int i,double amount,double seconds);
+    void Awards(double dt,const Car& player);
+    void Finish(bool busted=false,bool failure=false);
+    void Refill();
+    void Say(Notice what,int value=0,double duration=2);
+    void Award(int amount,Notice why);
+public:
+    Profile profile;
+    std::array<Motorist,BotCount> bots{};
+    RaceRoute route;
+    Phase phase=Phase::Drive;
+    Reward result;
+    int event=0,cleared=0,grid=0,busts=0;
+    double clock=0,elapsed=0,countdown=0,penalty=0,progress=0;
+    double health=0,nitro=0,hitFlash=0,pulse=0,turbo=0,shield=0,jammer=0,disabled=0;
+    int heat=0,multiplier=1,unbanked=0;
+    bool boosting=false,pursuit=false,dirty=false;
+    double lockOn=0,escape=0,arrest=0,grace=0;
+    std::array<int,2> ammo{};
+    std::array<double,2> cooldown{};
+    std::array<Trap,6> traps{};
+    Notice notice=Notice::None;
+    int value=0;
+    // The real game advances its generator between runs. Test drivers seed it
+    // once per scenario so a report can be replayed in isolation.
+    void SetSeed(unsigned initial) { seed=initial; }
+    double noticeTime=0,awardTime=0;
+    int lastAward=0;
+    Notice bonus=Notice::None;
+    const Destination& Mission() const { return Events[event]; }
+    Event Kind() const { return Mission().kind; }
+    bool Racing() const { return Kind()==Event::Race || Kind()==Event::Duel || Kind()==Event::Pursuit; }
+    bool RacePolice() const { return Kind()==Event::Intercept || Kind()==Event::Sweep; }
+    int Position() const;
+    int ActivePolice() const;
+    int NearbyRival(const Car& player,double range) const;
+    int NearbyEvent(const Car& player,double range) const;
+    void Begin(int id,Car& player,bool rolling=false);
+    void Cruise(Car& player);
+    void Recover(Car& player);
+    void Bank();
+    void Activate(int which,const Car& player);
+    Tuning Controls(double dt,bool nitrous,int gas,const Tuning& base);
+    void Drive(Car& player,double dt,int gas,int steering,bool brake,bool nitrous,const Tuning& base);
+    void Tick(double dt,Car& player);
+};
+}

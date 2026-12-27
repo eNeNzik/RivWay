@@ -1,0 +1,161 @@
+#pragma once
+#include "RoadSession.h"
+
+namespace RivWay
+{
+// Reproducible cases. The bot uses normal game controls and the live traffic
+// simulation. Outcome flags are separate from invariants: losing is legal.
+struct ScenarioBot
+{
+    static constexpr int Cases=24;
+    RoadSession game;
+    Car player;
+    RaceRoute freeRoute;
+    int number=0,frequency=60,frame=0,recoveries=0,contacts=0,uses=0;
+    double lastProgress=0,stalled=0,metres=0,maxCivil=0,maxPlayer=0,aimLane=0,think=0,pace=0;
+    bool parked=false,reset=false,crashTest=false;
+    const char* error=nullptr;
+    bool done=false;
+
+    explicit ScenarioBot(int id):number(id)
+    {
+        const int type=id%Cases,cycle=id/Cases;
+        const int events[Cases]={0,1,2,3,4,5,7,8,9,10,11,12,13,14,15,16,17,18,4,1,2,8,3,6};
+        const int rates[]={30,60,120,45};
+        frequency=rates[(cycle+type)%4];
+        parked=type==18;
+        reset=type==19;
+        crashTest=type==20;
+        const int event=events[type];
+        game.SetSeed(unsigned(id)*7919u+3433u);
+        auto& p=game.profile;
+        p.selected=(7*type+3*cycle)%CarCount;
+        p.cars[p.selected].owned=true;
+        p.police=Events[event].Police();
+        auto& setup=p.Current();
+        for(int i=0;i<StatCount;++i) setup.levels[i]=(id*5+i*7+cycle)%6;
+        setup.tech.fill(1+cycle%TechLimit);
+        setup.Equip(0,p.police ? Gadget::Emp : Gadget::Pulse);
+        setup.Equip(1,p.police ? Gadget::Pulse :
+            type==4 || type==8 ? Gadget::Jammer : Gadget((id%6)+1));
+        game.Begin(event,player);
+        if(!game.Mission().gates && !parked)
+            freeRoute.Build(Lane::Under(player),9000,15);
+    }
+    void Fail(const char* why) { done=true; error=why; }
+    void Drive()
+    {
+        if(done) return;
+        const double dt=1./frequency;
+        ++frame;
+        const Point before{player.x,player.y};
+        const auto specs=game.profile.Specs();
+        const auto status=game.phase;
+        const bool intro=status==Phase::Intro;
+        if(!intro && reset && game.elapsed>=7 && !recoveries)
+        {
+            game.Recover(player); ++recoveries; return;
+        }
+        if(intro || parked)
+            game.Drive(player,dt,0,0,true,false,specs.tune);
+        else
+        {
+            const bool race=game.Mission().gates>0;
+            const auto& route=race ? game.route : freeRoute;
+            const double s=race ? game.progress : freeRoute.Progress(player,std::min(14,int(lastProgress/600)));
+            lastProgress=s;
+            const Point ahead{std::cos(player.heading),std::sin(player.heading)};
+            const int target=game.NearbyRival(player,160);
+            const double distance=target>=0 ? (game.bots[target].Pos()-before).length() : 1e5;
+            if((target>=0 && game.profile.police && distance<135) || (!game.profile.police &&
+                (game.lockOn>.05 || distance<23 || (game.pursuit && game.clock>1.8 && game.clock<2.2))))
+            {
+                for(int i=0;i<2;++i)
+                {
+                    if(game.ammo[i]<=0 || game.cooldown[i]>0) continue;
+                    const auto item=game.profile.Current().slots[i];
+                    if(item==Gadget::Pulse && game.profile.police && distance>25) continue;
+                    if(item==Gadget::Emp && target>=0 && (game.bots[target].Pos()-before).dot(ahead)<=0) continue;
+                    const int was=game.ammo[i];
+                    game.Activate(i,player);
+                    if(game.ammo[i]!=was) ++uses;
+                }
+            }
+            if((think-=dt)<=0)
+            {
+                think=.10;
+                pace=specs.top/3.6+8;
+                for(double d=0;d<570;d+=20)
+                {
+                    const Point curve=route.At(s+d+20).Dir()-route.At(s+d).Dir();
+                    pace=std::min(pace,std::sqrt(8.3*20/std::max(.001,curve.length())+d*17));
+                }
+                aimLane=0;
+                if(game.profile.police && target>=0 && distance<45)
+                {
+                    aimLane=game.bots[target].lateral;
+                    pace=std::min(pace,game.bots[target].body.speed+distance*.65+2.);
+                }
+                else
+                {
+                    for(const auto& b:game.bots)
+                    {
+                        if(!b.active || b.finished || b.chasing) continue;
+                        const auto d=b.Pos()-before;
+                        if(d.dot(ahead)>2 && d.dot(ahead)<std::max(22.,player.speed*.8) &&
+                            std::abs(d.dot(ahead.normal()))<2.6)
+                        { aimLane=b.lateral>0 ? -2.65 : 2.65; break; }
+                    }
+                }
+            }
+            const double look=std::max(12.,player.speed*.65);
+            const Point goal=route.At(s+look).At(aimLane);
+            const double err=std::remainder((goal-before).heading()-player.heading,2*Pi);
+            const bool ram=crashTest && game.elapsed>5 && game.elapsed<5.7;
+            const int steer=ram ? 1 : (err>.009)-(err<-.009);
+            game.Drive(player,dt,player.speed<pace,steer,player.speed>pace+1,player.speed>29 && player.speed<pace-2,specs.tune);
+        }
+        const Point after{player.x,player.y};
+        const double delta=(after-before).length();
+        metres+=delta;
+        maxPlayer=std::max(maxPlayer,std::abs(player.speed)*3.6);
+        if(player.contact) ++contacts;
+        if(!std::isfinite(delta+player.speed+game.nitro+game.health+game.progress)) return Fail("invalid_number");
+        if(delta>dt*145+2) return Fail("jump");
+        if(game.health<0 || game.health>specs.armour+.01 || game.nitro<0 || game.nitro>specs.nitro+.01)
+            return Fail("resources");
+        if(game.cleared>game.Mission().gates || game.Position()>game.grid+1) return Fail("ranking");
+        if(frame%5==0)
+        {
+            if(DrivingRoad(after,player.mainRoad).distance>RecoveryDistance) return Fail("off_road");
+            for(const auto& b:game.bots)
+            {
+                if(!b.active) continue;
+                const double lateral=(b.Pos()-b.lane.Centre()).length();
+                if(!std::isfinite(lateral+b.body.speed) || lateral>b.lane.Road().startWidth-.4) return Fail("bot_lane");
+                if(b.role==Role::Civilian)
+                {
+                    maxCivil=std::max(maxCivil,b.body.speed*3.6);
+                    if(b.body.speed>CivilMax+.001 || b.body.speed<0 || b.chasing) return Fail("civilian");
+                }
+            }
+        }
+        if(game.phase==Phase::Results)
+        {
+            if(parked && !game.result.busted) return Fail("arrest");
+            if(game.result.busted && game.unbanked!=0) return Fail("bank");
+            if(game.result.medal>0 && !game.RacePolice() && game.cleared!=game.Mission().gates)
+                return Fail("skipped_gate");
+            done=true;
+        }
+        else if(game.phase==Phase::Drive && game.clock>=24) done=true;
+        else if(!intro)
+        {
+            stalled=std::abs(player.speed)<1. ? stalled+dt : 0.;
+            if(!parked && stalled>7) return Fail("stalled");
+            if(parked && game.clock>20) return Fail("no_arrest");
+            if(game.clock>85+game.Mission().metres/18) return Fail("timeout");
+        }
+    }
+};
+}

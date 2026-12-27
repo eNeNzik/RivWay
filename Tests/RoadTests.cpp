@@ -1,0 +1,204 @@
+#include "../Source/RivWay/RoadSession.h"
+#include <cassert>
+#include <cstdio>
+#include <cstdlib>
+
+using namespace RivWay;
+
+void Start(RoadSession& s,Car& c,int id)
+{
+    s.profile.police=Events[id].Police();
+    s.Begin(id,c);
+    if(s.phase==Phase::Intro)
+    {
+        assert(s.countdown>3);
+        const auto p=Point{c.x,c.y};
+        for(int j=0;j<230 && s.phase==Phase::Intro;++j) s.Tick(1./60,c);
+        assert(s.phase==Phase::Running && !s.elapsed && (Point{c.x,c.y}-p).length()==0);
+    }
+}
+
+void TrafficAudit(const RoadSession& s)
+{
+    int civilians=0;
+    for(const auto& b:s.bots)
+    {
+        if(!b.active) continue;
+        const auto& car=b.body;
+        const auto p=b.Pos();
+        assert(std::isfinite(car.speed) && car.speed>=0);
+        assert(std::isfinite(car.heading));
+        const double error=(b.lane.Centre()-p).length();
+        if(error>b.lane.Road().startWidth-.5)
+            std::printf("OFF ROAD role %d lane %d side %.1f error %.1f width %.1f\n",
+                int(b.role),b.lane.edge,b.lateral,error,b.lane.Road().startWidth);
+        assert(error<b.lane.Road().startWidth-.45);
+        if(b.role==Role::Civilian)
+        {
+            ++civilians;
+            assert(car.speed<=CivilMax && !b.chasing);
+        }
+    }
+    assert(civilians>=8);
+}
+
+void Course(int id)
+{
+    RoadSession s;
+    Car car;
+    Start(s,car,id);
+    const auto& e=s.Mission();
+    if(!e.gates) return;
+    assert(s.route.gates==e.gates && s.route.At(0).Road().route==e.Line().Road().route);
+    const auto& line=s.route;
+    const auto goal=line.At(line.length);
+    assert(!line.Crossed(goal.Centre()-goal.Dir()*80,car,e.gates));
+    Car high;
+    goal.Place(high,0);
+    assert(!line.Crossed(goal.Centre()+goal.Dir()*4,high,e.gates));
+    assert(!line.Crossed(goal.Centre()-goal.Dir()*80,high,e.gates));
+    // Sweep a reproducible ideal racing line over every joint. A missed
+    // checkpoint or discontinuity on the 54-gate tour is a test failure.
+    const double step=1./30;
+    double s0=0;
+    int frames=0;
+    int repairs=0,cameras=0;
+    while(s.phase==Phase::Running && s0<e.metres+110)
+    {
+        auto lane=line.At(s0);
+        const auto bend=(lane.Dir()-line.At(s0+18).Dir()).length();
+        const double speed=std::min(80.,std::sqrt(12*18/std::max(bend,.001)));
+        const auto next=line.At(s0+step*speed);
+        assert((lane.Centre()-next.Centre()).length()<step*speed+.005);
+        lane.Place(car,.3);
+        car.speed=speed;
+        s.health=125;
+        s.Tick(step,car);
+        if(s.notice==Notice::Repaired) ++repairs;
+        if(s.notice==Notice::Camera) ++cameras;
+        if(frames%31==0) TrafficAudit(s);
+        s0+=step*speed;
+        ++frames;
+    }
+    std::printf("Event %2d   %5.1f km   %2d/%2d gates   %5.1f s   place %d   medal %d   goal %d   grid %d\n",
+        id,e.metres/1000,s.cleared,e.gates,s.elapsed,s.result.place,s.result.medal,e.gold,s.grid);
+    assert(s.phase==Phase::Results);
+    if(!s.RacePolice())
+    {
+        assert(s.cleared==e.gates);
+        assert(s.result.medal>0 && s.profile.Driver().bestMs[id]>0);
+        assert(s.result.payout>0 && s.result.record && !s.result.busted);
+        const int cash=s.profile.bank+s.unbanked;
+        s.Tick(1,car);
+        s.Bank(); s.Bank();
+        assert(s.profile.bank==cash && !s.unbanked);
+    }
+    if(id==6) assert(cameras>0 && repairs>0 && s.grid==5 && s.cleared==54);
+}
+
+void PhysicsRun(int id,int carId)
+{
+    RoadSession s;
+    Car car;
+    s.profile.selected=carId;
+    Start(s,car,id);
+    const auto tune=s.profile.Specs().tune;
+    const double step=1./60;
+    int laneChanges=0;
+    double farthest=0;
+    for(int frame=0;frame<60*180 && s.phase==Phase::Running;++frame)
+    {
+        const double look=std::max(12.,car.speed*.65);
+        const Point goal=s.route.At(s.progress+look).At(.1);
+        const double err=std::remainder((goal-Point{car.x,car.y}).heading()-car.heading,2*Pi);
+        const int steer=(err>.009)-(err<-.009);
+        double pace=95;
+        for(double d=0;d<300;d+=20)
+        {
+            const Point curve=s.route.At(s.progress+d+20).Dir()-s.route.At(s.progress+d).Dir();
+            pace=std::min(pace,std::sqrt(9.*20/std::max(.001,curve.length())+d*19));
+        }
+        const int gas=int(car.speed<pace);
+        car.Update(step,gas,steer,car.speed>pace+1,s.Controls(step,car.speed>30,gas,tune));
+        s.Tick(step,car);
+        if(frame%60==0)
+        {
+            TrafficAudit(s);
+            for(auto& b:s.bots)
+                if(b.competitor)
+                {
+                    if(std::abs(b.lateral-b.preferred)>1.5) ++laneChanges;
+                    farthest=std::max(farthest,b.progress);
+                }
+        }
+    }
+    std::printf("Physics %d/%s time %.2f s, gates %d/%d, HP %.1f, medal %d, rival %.0f m, evasive samples %d\n",
+        id,Fleet[carId].mesh,s.elapsed,s.cleared,s.Mission().gates,s.health,s.result.medal,farthest,laneChanges);
+    assert(s.phase==Phase::Results && !s.result.busted && s.cleared==s.Mission().gates);
+    if(s.Racing()) assert(farthest>s.route.length*.55 && laneChanges>0);
+}
+
+int main()
+{
+    std::setvbuf(stdout,nullptr,_IONBF,0);
+    for(int i=0;i<EventCount;++i) Course(i);
+    PhysicsRun(1,9);
+    PhysicsRun(2,9);
+    PhysicsRun(3,0);
+    PhysicsRun(14,1);
+    RoadSession s;
+    Car c;
+    Start(s,c,0);
+    assert(s.NearbyRival(c,50)>=0);
+    TrafficAudit(s);
+    int moving=0;
+    for(int frame=0;frame<900;++frame)
+    {
+        s.Tick(1./60,c);
+        if(frame%10==0) TrafficAudit(s);
+    }
+    for(const auto& b:s.bots) if(b.active && b.role==Role::Civilian && b.body.speed>3) ++moving;
+    std::printf("Civilian movement %d/%d\n",moving,CivilCount);
+    assert(moving>=10 && !s.pursuit);
+    Start(s,c,4);
+    s.unbanked=1600;
+    const int bank=s.profile.bank;
+    for(int j=0;j<1200 && s.phase==Phase::Running;++j) s.Tick(1./60,c);
+    std::printf("Standing stop arrest %.2f s, lost %d\n",s.arrest,s.result.lost);
+    assert(s.phase==Phase::Results && s.result.busted && s.result.lost==1600 && s.profile.bank==bank);
+    Start(s,c,4);
+    s.Activate(0,c);
+    assert(s.ammo[0]==2 && s.pulse>0 && s.cooldown[0]>0);
+    s.Activate(0,c);
+    assert(s.ammo[0]==2);
+    for(auto& b:s.bots) if(b.Cop()) { b.active=false; b.retired=12; }
+    for(int j=0;j<360;++j) s.Tick(1./60,c);
+    assert(!s.pursuit && s.result.medal==3 && s.profile.Driver().escapes==1);
+    Start(s,c,13);
+    assert(s.grid==1 && s.profile.police);
+    s.profile.Current().tech[2]=4;
+    s.profile.Current().Equip(1,Gadget::Emp);
+    s.Activate(1,c);
+    for(int i=0;i<240 && s.phase==Phase::Running;++i)
+    {
+        if(s.NearbyRival(c,26)>=0) s.Activate(0,c);
+        s.Drive(c,1./60,1,0,false,true,s.profile.Specs().tune);
+    }
+    s.Tick(1./60,c);
+    assert(s.busts==1 && s.phase==Phase::Results && s.result.medal==3);
+    Start(s,c,14);
+    c.contact=true;
+    for(int j=0;j<60;++j) s.Tick(1./60,c);
+    assert(s.penalty==2);
+    Start(s,c,1);
+    const double fuel=s.nitro;
+    for(int i=0;i<60;++i) assert(s.Controls(1./60,true,1,s.profile.Specs().tune).boost>0);
+    assert(std::abs(s.nitro-fuel+1)<1e-5);
+    const auto first=s.route.At(s.route.Gate(1));
+    first.Place(c,1);
+    s.Tick(1./60,c);
+    assert(!s.cleared);
+    s.Recover(c);
+    assert(s.penalty==3 && !s.cleared);
+    std::puts("PASS: traffic, pursuit, arrest, escape, intercept, career, equipment, gates, penalties and nitro");
+}

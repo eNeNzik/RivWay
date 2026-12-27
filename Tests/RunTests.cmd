@@ -14,5 +14,11 @@ for %%T in (DriveTests GarageTests) do (
     if not errorlevel 0 exit /b 1
     if errorlevel 1 exit /b 1
 )
+cl /nologo /EHsc /std:c++20 /utf-8 /W4 /MP4 /O2 /Fe:Saved\Tests\RoadTests.exe /Fo:Saved\Tests\ Tests\RoadTests.cpp Source\RivWay\RoadSession.cpp Source\RivWay\Traffic.cpp
+if not errorlevel 0 exit /b 1
+if errorlevel 1 exit /b 1
+Saved\Tests\RoadTests.exe
+if not errorlevel 0 exit /b 1
+if errorlevel 1 exit /b 1
 popd
 exit /b 0
