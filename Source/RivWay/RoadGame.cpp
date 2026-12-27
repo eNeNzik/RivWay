@@ -22,6 +22,28 @@ int Cycle(int Value,int Step,int N) { return (Value+Step%N+N)%N; }
 constexpr int Styles[]={RivWay::PaintCount,6,4,1};
 const FKey Digits[]={EKeys::Zero,EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,
                       EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine};
+RivWay::Input Controls(APlayerController* PC,bool Debug)
+{
+    auto Down=[PC](FKey K){return PC->IsInputKeyDown(K);};
+    auto Press=[PC](FKey K){return PC->WasInputKeyJustPressed(K);};
+    const bool Forward=Down(EKeys::W) || (!Debug && Down(EKeys::Up)) ||
+        PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis)>.15;
+    const bool Reverse=Down(EKeys::S) || (!Debug && Down(EKeys::Down)) ||
+        PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis)>.15;
+    RivWay::Input Keys;
+    Keys.gas=int(Forward)-int(Reverse);
+    Keys.turn=int(Down(EKeys::D)||(!Debug && Down(EKeys::Right)))-
+        int(Down(EKeys::A)||(!Debug && Down(EKeys::Left)));
+    const double Stick=PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX);
+    if(!Keys.turn && std::abs(Stick)>.13)
+        Keys.axis=std::copysign(RivWay::Limit((std::abs(Stick)-.13)/.87,0,1),Stick);
+    Keys.brake=Down(EKeys::SpaceBar) || (Forward && Reverse) || Down(EKeys::Gamepad_FaceButton_Left);
+    Keys.nitro=Down(EKeys::LeftShift) || Down(EKeys::RightShift) || Down(EKeys::Gamepad_FaceButton_Bottom);
+    Keys.first=Press(EKeys::Q)||Press(EKeys::Gamepad_LeftShoulder);
+    Keys.second=Press(EKeys::X)||Press(EKeys::Gamepad_RightShoulder);
+    Keys.reset=Press(EKeys::R)||Press(EKeys::Gamepad_FaceButton_Top);
+    return Keys;
+}
 }
 struct FSoloDrive
 {
@@ -66,7 +88,6 @@ void FRivGame::Save(APadCar& Car)
 void FRivGame::Visit(APadCar& Car)
 {
     if(Solo) return;
-    if(bTestDrive) Workshop(Car);
     Save(Car);
     Solo=MakeShared<FSoloDrive>();
     Solo->Run=Run; Solo->Pose=Car.State; Solo->High=Car.bHighView;
@@ -118,11 +139,7 @@ void FRivGame::CoDrive(APadCar& Car,APlayerController* PC,float Dt)
         auto Press=[PC](FKey Key){ return PC->WasInputKeyJustPressed(Key); };
         if(Press(EKeys::C)) Car.bHighView=!Car.bHighView;
         bLookBack=Held(EKeys::B);
-        Keys.gas=int(Held(EKeys::W)||Held(EKeys::Up))-int(Held(EKeys::S)||Held(EKeys::Down));
-        Keys.turn=int(Held(EKeys::D)||Held(EKeys::Right))-int(Held(EKeys::A)||Held(EKeys::Left));
-        Keys.brake=Held(EKeys::SpaceBar);
-        Keys.nitro=Held(EKeys::LeftShift)||Held(EKeys::RightShift);
-        Keys.first=Press(EKeys::Q); Keys.second=Press(EKeys::X); Keys.reset=Press(EKeys::R);
+        Keys=Controls(PC,false);
     }
     else Keys.brake=true;
     Car.Lobby->Play(Run,Car.State,Keys,Dt,!OnRoad());
@@ -258,29 +275,8 @@ void FRivGame::Launch(APadCar& Car,int Id,bool Rolling)
     Run.dirty=true;
     Car.SyncPose();
 }
-void FRivGame::TestCar(APadCar& Car)
-{
-    BeforeTest=MakeShared<RivWay::RoadSession>(Run);
-    SavedPose=Car.State;
-    TestEvent=Choice;
-    bTestDrive=true;
-    Run.profile.selected=Choice;
-    Run.profile.cars[Choice].owned=true;
-    Launch(Car,0);
-    Notify(TEXT("Тест-драйв   /   G   повернутися до вибору авто"),4);
-}
 void FRivGame::Workshop(APadCar& Car)
 {
-    if(bTestDrive)
-    {
-        Run=*BeforeTest;
-        Car.State=SavedPose;
-        BeforeTest.Reset();
-        bTestDrive=false;
-        Navigate(PageId::Cars);
-        Choice=TestEvent;
-        return;
-    }
     if(Run.pursuit)
     {
         Run.unbanked=0;
@@ -292,6 +288,7 @@ void FRivGame::Workshop(APadCar& Car)
     Run.Bank();
     Run.Cruise(Car.State);
     Car.State.speed=Car.State.yawRate=Car.State.slip=Car.State.steer=0;
+    Car.State.driftSide=Car.State.brakeWindow=Car.State.coastWindow=0;
     Car.State.lateralG=Car.State.longitudinalG=0;
     Run.health=Run.profile.Specs().armour;
     Run.nitro=Run.profile.Specs().nitro;
@@ -387,7 +384,6 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
             Notify(TEXT("Нове завдання вибрано"));
             break;
         case PageId::Cars:
-            if(Extra) { TestCar(Car); break; }
             if(!P.cars[Choice].owned) Purchase(AskId::Buy);
             else if(P.Select(Choice)) { Run.dirty=true; Notify(TEXT("Автомобіль вибрано")); }
             break;
@@ -435,7 +431,7 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
             }
             if(PauseRow==3)
             {
-                if(bTestDrive || (!Run.pursuit && Run.phase==RivWay::Phase::Drive)) Workshop(Car);
+                if(!Run.pursuit && Run.phase==RivWay::Phase::Drive) Workshop(Car);
                 else { Ask=Run.pursuit ? AskId::Forfeit : AskId::Abandon; bYes=false; }
             }
             if(PauseRow==4 || PauseRow==5)
@@ -478,7 +474,8 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
     auto Held=[PC](FKey K) { return PC->IsInputKeyDown(K); };
     const bool Click=Press(EKeys::LeftMouseButton);
     const bool Accept=Press(EKeys::Enter) || Press(EKeys::Gamepad_FaceButton_Bottom);
-    const bool Exit=Press(EKeys::Escape) || Press(EKeys::Gamepad_FaceButton_Right) || Press(EKeys::RightMouseButton);
+    const bool Exit=Press(EKeys::Escape) || Press(EKeys::Gamepad_FaceButton_Right) ||
+        Press(EKeys::Gamepad_Special_Right) || Press(EKeys::RightMouseButton);
     if(Page==PageId::Conflict)
     {
         if(Exit) { FPlatformMisc::RequestExit(false); return; }
@@ -544,7 +541,6 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
     }
     if(Press(EKeys::BackSpace) && Page!=PageId::Road) { Back(Car); return; }
     if(Press(EKeys::SpaceBar) && Page==PageId::Garage) { Resume(Car); return; }
-    if(Press(EKeys::T) && Page==PageId::Cars) { Enter(Car,true); return; }
     if(Press(EKeys::U) && Page==PageId::Equipment) { Enter(Car,true); return; }
     if(Press(EKeys::R) && Page==PageId::Results) { Launch(Car,Run.event); return; }
     if(Press(EKeys::G) && Page==PageId::Results) { Back(Car); return; }
@@ -597,14 +593,14 @@ void FRivGame::Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     const bool Debug=Hud && Hud->bTuning;
     if(!Debug && Press(EKeys::G))
     {
-        if(bTestDrive || (!Run.pursuit && Run.phase==RivWay::Phase::Drive)) Workshop(Car);
+        if(!Run.pursuit && Run.phase==RivWay::Phase::Drive) Workshop(Car);
         else { Ask=Run.pursuit ? AskId::Forfeit : AskId::Abandon; bYes=false; }
         return;
     }
     if(Press(EKeys::C)) Car.bHighView=!Car.bHighView;
     bLookBack=Held(EKeys::B);
     auto& State=Car.State;
-    if(Run.phase==RivWay::Phase::Drive && !Run.pursuit && !bTestDrive)
+    if(Run.phase==RivWay::Phase::Drive && !Run.pursuit)
     {
         if(Press(EKeys::E))
         {
@@ -619,16 +615,14 @@ void FRivGame::Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
         }
     }
     const auto Tune=Debug ? Hud->Tune : Run.profile.Specs().tune;
+    const auto Keys=Controls(PC,Debug);
     if(Run.phase!=RivWay::Phase::Intro)
     {
-        if(Press(EKeys::R)) Run.Recover(State);
-        if(Press(EKeys::Q)) Run.Activate(0,State);
-        if(Press(EKeys::X)) Run.Activate(1,State);
+        if(Keys.reset) Run.Recover(State);
+        if(Keys.first) Run.Activate(0,State);
+        if(Keys.second) Run.Activate(1,State);
     }
-    const int Gas=int(Held(EKeys::W)||(!Debug && Held(EKeys::Up)))-int(Held(EKeys::S)||(!Debug && Held(EKeys::Down)));
-    const int Turn=int(Held(EKeys::D)||(!Debug && Held(EKeys::Right)))-int(Held(EKeys::A)||(!Debug && Held(EKeys::Left)));
-    const bool Nitro=Held(EKeys::LeftShift) || Held(EKeys::RightShift);
-    Run.Drive(State,Dt,Gas,Turn,Held(EKeys::SpaceBar),Nitro,Tune);
+    Run.Drive(State,Dt,Keys.gas,Keys.Steering(),Keys.brake,Keys.nitro,Tune,Keys.brake);
     if(Run.phase==RivWay::Phase::Results)
     {
         Navigate(PageId::Results);
@@ -768,16 +762,13 @@ void FRivGame::CheckGame(APadCar& Car)
     if(N<10) Choice=N;
     else if(N==10)
     {
-        Choice=8;
-        TestCar(Car);
-        Check(bTestDrive && P.selected==8 && OnRoad(),TEXT("test-drive"));
-        Run.unbanked=8400;
-        Run.Drive(Car.State,.1,1,0,false,true,P.Specs().tune);
+        Choice=9;
+        Enter(Car);
+        Check(P.bank==25000 && P.selected==0 && !P.cars[9].owned && Page==PageId::Cars &&
+              Ask==AskId::Nothing,TEXT("starter-veneno-locked"));
     }
     else if(N==11)
     {
-        Workshop(Car);
-        Check(P.bank==25000 && P.selected==9 && !P.cars[8].owned && !Run.unbanked && !bTestDrive,TEXT("test-drive-restore"));
         Choice=2;
         Enter(Car); Enter(Car);
         Check(P.selected==2 && P.Current().owned && P.bank==7000,TEXT("purchase"));

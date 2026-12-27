@@ -8,9 +8,11 @@ int main()
 {
     static_assert(CarCount==10);
     Profile p;
-    assert(p.Current().owned && p.selected==9);
+    assert(p.Current().owned && p.selected==0);
+    for(int i=1;i<CarCount;++i) assert(!p.cars[i].owned);
+    assert(!p.Select(9) && p.bank==25000 && p.selected==0);
     assert(!p.Select(-1) && !p.Select(CarCount));
-    assert(!p.Select(8) && p.bank==25000 && p.selected==9);
+    assert(!p.Select(8) && p.bank==25000 && p.selected==0);
     assert(p.Select(2) && p.bank==7000 && p.Select(2) && p.bank==7000);
     assert(p.Improve(1) && p.Current().levels[1]==1 && p.bank==5500);
     assert(!p.Improve(6) && !p.Research(7));

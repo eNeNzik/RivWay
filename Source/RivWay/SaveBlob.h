@@ -64,7 +64,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=1;
+    static constexpr uint32_t Version=2;
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
     RoadSession run;
@@ -135,7 +135,8 @@ private:
     {
         return std::abs(c.x)<25000 && std::abs(c.y)<25000 && std::abs(c.speed)<155 &&
             std::abs(c.heading)<6.4 && std::abs(c.steer)<2 && std::abs(c.wheelAngle)<6.4 &&
-            std::abs(c.slip)<4 && std::abs(c.yawRate)<30;
+            std::abs(c.slip)<4 && std::abs(c.yawRate)<30 && std::abs(c.driftSide)<=1 &&
+            c.brakeWindow>=0 && c.brakeWindow<=.26 && c.coastWindow>=0 && c.coastWindow<=.22;
     }
     static bool ValidLane(const Lane& lane)
     {
@@ -213,6 +214,7 @@ public:
         f(tag,version);
         Lane start=run.route.spans.empty() ? Lane{} : run.route.spans.front().lane;
         Visit(f,start);
+        f(car.driftSide,car.brakeWindow,car.coastWindow);
         uint32_t crc=Archive::Check(f.bytes.data(),f.bytes.size());
         f(crc);
         return std::move(f.bytes);
@@ -226,11 +228,23 @@ public:
         Archive::Reader f{data,length-4};
         uint32_t tag=0,version=0;
         f(tag,version);
-        if(tag!=Magic || version!=Version) return false;
+        if(tag!=Magic || version<1 || version>Version) return false;
         SaveBlob temp;
         Lane start;
         temp.Visit(f,start);
+        if(version>=2) f(temp.car.driftSide,temp.car.brakeWindow,temp.car.coastWindow);
         if(!f.good || f.offset!=f.size || !temp.Valid(user,start)) return false;
+        // Earlier builds issued a free Veneno. Open an untouched old garage
+        // on the Cayman. Keep purchases, upgrades and active events intact.
+        auto& p=temp.run.profile;
+        if(version==1 && !temp.driving && p.selected==9 && p.cars[0].owned &&
+           p.Current().levels==Setup{}.levels && p.Current().tech==Setup{}.tech)
+        {
+            p.selected=0;
+            p.cars[9].owned=false;
+            temp.run.health=p.Specs().armour;
+            temp.run.nitro=p.Specs().nitro;
+        }
         const auto& e=temp.run.Mission();
         if(e.gates) temp.run.route.Build(start,e.metres,e.gates);
         temp.run.dirty=false;

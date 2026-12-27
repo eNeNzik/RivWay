@@ -145,6 +145,7 @@ public:
     void SetSeed(unsigned initial) { seed=initial; }
     double noticeTime=0,awardTime=0;
     int lastAward=0;
+    double DriftMetres() const { return drift; }
     Notice bonus=Notice::None;
     const Destination& Mission() const { return Events[event]; }
     Event Kind() const { return Mission().kind; }
@@ -160,7 +161,7 @@ public:
     void Bank();
     void Activate(int which,const Car& player);
     Tuning Controls(double dt,bool nitrous,int gas,const Tuning& base);
-    void Drive(Car& player,double dt,int gas,int steering,bool brake,bool nitrous,const Tuning& base);
+    void Drive(Car& player,double dt,int gas,double steering,bool brake,bool nitrous,const Tuning& base,bool handbrake=false);
     void Tick(double dt,Car& player);
 };
 }

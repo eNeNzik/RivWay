@@ -59,6 +59,8 @@ private:
     bool bLobbyTest=false;
     double TestStart=0;
     bool bHighView = false;
+    double FollowYaw=0,FollowPitch=0,FollowTime=-1,FollowFov=78;
+    bool bRearView=false;
     bool bTestDrive = false;
     bool bBotDrive = false;
     double BotDistance = 0;

@@ -492,7 +492,6 @@ void Dash::Workshop()
     if(Gear) GearPanel(); else if(StylePage) ModPanel(); else StatsPanel();
     Cards();
     Button(TEXT("A  D"),TEXT("Вибір"),120,640);
-    if(Cars) Button(TEXT("T"),TEXT("Тест-драйв"),260,640);
     if(Gear) Button(TEXT("U"),TEXT("Поліпшити"),260,640);
     Button(TEXT("Esc"),TEXT("Назад"),905,640);
     Button(TEXT("Enter"),StylePage ? TEXT("Застосувати") : Cars && G.Price() ? TEXT("Купити") : TEXT("Вибрати"),1164,640,true);
@@ -650,7 +649,7 @@ void Dash::Pause()
     Fill(Fade(Ink,.58f));
     ChromeFrame(TEXT("ПАУЗА"));
     const TCHAR* Items[]={TEXT("Продовжити"),TEXT("Карта"),S.phase==RivWay::Phase::Drive ? TEXT("На дорогу") : TEXT("Рестарт"),
-        G.bTestDrive ? TEXT("Завершити тест-драйв") : TEXT("У гараж"),TEXT("Друзі у Steam"),TEXT("Керування"),TEXT("Вийти з гри")};
+        TEXT("У гараж"),TEXT("Друзі у Steam"),TEXT("Керування"),TEXT("Вийти з гри")};
     for(int I=0;I<7;++I)
     {
         const double Y=157+55*I;
@@ -668,12 +667,12 @@ void Dash::Controls()
     ChromeFrame(TEXT("КЕРУВАННЯ"));
     const TCHAR* Keys[]={TEXT("W  S"),TEXT("A  D"),TEXT("Пробіл"),TEXT("Shift"),TEXT("Q  X"),
         TEXT("C  /  B"),TEXT("R"),TEXT("M"),TEXT("E"),TEXT("H"),TEXT("G"),
-        TEXT("I  /  L"),TEXT("Esc"),TEXT("F1  /  F3"),TEXT("PgUp  PgDn"),TEXT("T  /  U")};
-    const TCHAR* Info[]={TEXT("Газ, гальма та задній хід"),TEXT("Кермо"),TEXT("Гальма на дорозі, швидкий виїзд у гаражі"),
+        TEXT("I  /  L"),TEXT("Esc"),TEXT("F1  /  F3"),TEXT("PgUp  PgDn"),TEXT("U")};
+    const TCHAR* Info[]={TEXT("Газ, гальма та задній хід"),TEXT("Кермо"),TEXT("Ручник у повороті для дрифту  /  виїзд"),
         TEXT("Нітро"),TEXT("Лівий та правий пристрої"),TEXT("Змінити камеру  /  дивитися назад"),TEXT("Повернути авто на дорогу"),
         TEXT("Карта подій"),TEXT("Почати подію поряд"),TEXT("Дуель або перехоплення на ходу"),
         TEXT("Повернутися в гараж і зберегти SP"),TEXT("Запросити у Steam  /  покинути лобі"),
-        TEXT("Пауза або назад"),TEXT("Керування  /  лічильник FPS"),TEXT("Вкладки гаража"),TEXT("Тест-драйв  /  поліпшити пристрій")};
+        TEXT("Пауза або назад"),TEXT("Керування  /  лічильник FPS"),TEXT("Вкладки гаража"),TEXT("Поліпшити пристрій")};
     for(int I=0;I<16;++I)
     {
         const double X=117+532*(I/8),Y=155+52*(I%8);

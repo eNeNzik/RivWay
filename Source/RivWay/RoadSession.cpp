@@ -380,14 +380,14 @@ void RoadSession::Awards(double dt,const Car& player)
         if(fast>=5) { Award(200,Notice::Speed); fast=0; }
     }
     else fast=0;
-    if(std::abs(player.slip)>.07 && speed>12)
+    if(player.Drifting() && !player.contact)
     {
         drift+=dt*speed;
         nitro=std::min(profile.Specs().nitro,nitro+dt*.4);
     }
     else if(drift>0)
     {
-        if(drift>10) Award(10*int(drift/5),Notice::Drift);
+        if(drift>10) Award(int(std::round(drift)),Notice::Drift);
         drift=0;
     }
     // A speed camera and a service point on the approach to each start.
@@ -492,7 +492,7 @@ void RoadSession::Finish(bool busted,bool failure)
     if(profile.police) Bank();
 }
 
-void RoadSession::Drive(Car& player,double dt,int gas,int steering,bool brake,bool nitrous,const Tuning& base)
+void RoadSession::Drive(Car& player,double dt,int gas,double steering,bool brake,bool nitrous,const Tuning& base,bool handbrake)
 {
     // Integrate the player and traffic on the same short steps. A pair of
     // oncoming cars can otherwise pass through one another at low frame rates.
@@ -502,7 +502,7 @@ void RoadSession::Drive(Car& player,double dt,int gas,int steering,bool brake,bo
     {
         const double h=time/steps;
         if(phase!=Phase::Intro)
-            player.Update(h,gas,steering,brake,Controls(h,nitrous,gas,base));
+            player.Update(h,gas,steering,brake,Controls(h,nitrous,gas,base),handbrake);
         Tick(h,player);
     }
 }

@@ -11,26 +11,29 @@ struct Input
     bool brake=false, reset=false;
     Tuning tune{};
     bool nitro=false, first=false, second=false;
+    double axis=0;
+    double Steering() const { return turn ? double(turn) : axis; }
 };
 struct Pose
 {
-    float x,y,heading,speed,steer,angle,slip,yaw;
+    float x,y,heading,speed,steer,angle,slip,yaw,slide;
     uint32_t edge;
     static Pose Pack(const Car& c)
     {
         return {float(c.x),float(c.y),float(c.heading),float(c.speed),float(c.steer),float(c.wheelAngle),
-            float(c.slip),float(c.yawRate),unsigned(c.contact) | (unsigned(c.mainRoad)<<1)};
+            float(c.slip),float(c.yawRate),float(c.driftSide),unsigned(c.contact) | (unsigned(c.mainRoad)<<1)};
     }
     bool Valid() const
     {
         return std::abs(x)<=9000 && std::abs(y)<=17000 && Nearest({x,y}).distance<=RecoveryDistance && std::abs(heading)<=3.15f &&
             speed>=-17 && speed<=145 && std::abs(steer)<=1.f && std::abs(angle)<=3.15f &&
-            std::abs(slip)<=3.15f && std::abs(yaw)<30 && edge<=3;
+            std::abs(slip)<=3.15f && std::abs(yaw)<30 && std::abs(slide)<=1 && edge<=3;
     }
     Car Unpack() const
     {
         Car car{x,y,heading,speed,steer,angle,(edge&1)!=0};
         car.slip=slip;
+        car.driftSide=slide;
         car.yawRate=yaw;
         car.mainRoad=(edge&2)!=0;
         return car;
@@ -43,12 +46,12 @@ struct Packet
     int32_t gas, turn;
     uint32_t brake;
     Pose host, guest;
-    uint32_t reserved;
+    float axis;
 };
-static_assert(sizeof(Packet)==112);
+static_assert(sizeof(Packet)==120);
 struct Pair
 {
-    static constexpr uint32_t version=0x52570006;
+    static constexpr uint32_t version=0x52570007;
     uint64_t lobby;
     bool host;
     Car other, localTarget, otherTarget;
@@ -62,7 +65,7 @@ struct Pair
         Packet p{};
         p.lobby=lobby; p.signature=version; p.sequence=++sent; p.role=host;
         if (host) { p.host=Pose::Pack(local); p.guest=Pose::Pack(other); }
-        else { p.gas=keys.gas; p.turn=keys.turn; p.brake=keys.brake; p.resets=resets; }
+        else { p.gas=keys.gas; p.turn=keys.turn; p.brake=keys.brake; p.resets=resets; p.axis=float(keys.axis); }
         return p;
     }
     bool Read(const Packet& p)
@@ -70,8 +73,9 @@ struct Pair
         if (!lobby || p.lobby!=lobby || p.signature!=version || p.sequence<=received || p.role!=unsigned(!host)) return false;
         if (host)
         {
-            if (p.gas < -1 || p.gas>1 || p.turn < -1 || p.turn>1 || p.brake>1) return false;
+            if (p.gas < -1 || p.gas>1 || p.turn < -1 || p.turn>1 || p.brake>1 || !(std::abs(p.axis)<=1)) return false;
             remote={p.gas,p.turn,bool(p.brake),false};
+            remote.axis=p.axis;
             if (resets!=p.resets) { other.ResetToRoad(); remote.reset=true; }
             resets=p.resets;
         }
@@ -91,7 +95,7 @@ struct Pair
         c.heading=std::remainder(c.heading+a*std::remainder(goal.heading-c.heading,2*Pi),2*Pi);
         c.wheelAngle+=a*std::remainder(goal.wheelAngle-c.wheelAngle,2*Pi);
         c.speed=goal.speed; c.steer=goal.steer; c.contact=goal.contact; c.mainRoad=goal.mainRoad;
-        c.slip=goal.slip; c.yawRate=goal.yawRate;
+        c.slip=goal.slip; c.yawRate=goal.yawRate; c.driftSide=goal.driftSide;
     }
     void Step(Car& local,Input keys,double dt)
     {

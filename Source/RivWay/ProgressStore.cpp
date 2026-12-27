@@ -383,11 +383,7 @@ void FProgressStore::Submit(bool Final)
 void FProgressStore::Save(FRivGame& Game,APadCar& Car,bool Final)
 {
     if(!bStarted || Disputed()) return;
-    if(Game.bTestDrive)
-    {
-        if(Final) Submit(true);
-        return;
-    }
+    if(Game.Solo) return;
     auto Data=Snapshot(Game,Car);
     Data.number=Version+1;
     Data.parent=CloudHead ? CloudHead : Accepted;
@@ -427,7 +423,7 @@ void FProgressStore::Tick(FRivGame& Game,APadCar& Car,float Dt)
         else if(Account) State=TEXT("Профіль зафіксовано. Перезапустіть гру після зміни SteamID.");
     }
     else if(InFlight && CurrentPlayer()==Account) Poll();
-    if(!Game.bTestDrive && (Game.Run.dirty || (Game.OnRoad() && (LastGate!=Game.Run.cleared || SinceDisk>=15))))
+    if(!Game.Solo && (Game.Run.dirty || (Game.OnRoad() && (LastGate!=Game.Run.cleared || SinceDisk>=15))))
         Save(Game,Car);
     if(!Pending.empty() && (SinceCloud>=25 || Game.InGarage() || Game.Page==ERivPage::Results))
         Submit(false);

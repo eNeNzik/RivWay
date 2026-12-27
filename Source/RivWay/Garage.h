@@ -18,7 +18,7 @@ struct Vehicle
 };
 constexpr Vehicle Fleet[]={
     {"Porsche","Cayman S","Cayman",2013,283,5.00,1.03,34.8,270,5.2,2.475,1.53,.333,1.295,3,0},
-    {"BMW","M3 GTS","GTS",2010,305,4.40,1.01,33.0,315,4.8,2.761,1.55,.341,1.39,1,0},
+    {"BMW","M3 GTS","GTS",2010,305,4.40,1.01,33.0,315,4.8,2.761,1.55,.341,1.39,1,14500},
     {"Mercedes-Benz","SLS AMG Black Series","SLS",2013,315,3.60,.98,36.3,340,4.6,2.68,1.68,.348,1.26,5,18000},
     {"Audi","R8 V10 plus","R8",2013,317,3.50,.96,35.5,310,5.0,2.65,1.62,.34,1.25,6,24000},
     {"Ferrari","458 Spider","Spider",2011,320,3.40,1.04,32.8,260,5.6,2.65,1.64,.343,1.211,0,32000},
@@ -26,7 +26,7 @@ constexpr Vehicle Fleet[]={
     {"Lamborghini","Aventador LP 700-4","Aventador",2011,350,2.90,.95,32.7,320,5.1,2.70,1.71,.355,1.136,7,52000},
     {"Porsche","918 Spyder","Hybrid",2013,345,2.60,1.10,34.1,285,5.8,2.73,1.64,.35,1.167,8,64000},
     {"McLaren","P1","P1",2013,350,2.80,1.09,30.2,280,6.0,2.67,1.63,.346,1.188,2,72000},
-    {"Lamborghini","Veneno","Veneno",2013,355,2.80,1.07,31.5,300,5.4,2.70,1.74,.352,1.165,9,0}
+    {"Lamborghini","Veneno","Veneno",2013,355,2.80,1.07,31.5,300,5.4,2.70,1.74,.352,1.165,9,125000}
 };
 constexpr int CarCount=sizeof(Fleet)/sizeof(Vehicle);
 constexpr uint32_t Paints[]={0xec2825,0xff640f,0xffc800,0x30a8e8,0x9c172b,0xf2f3f5,0x2656e2,
@@ -112,7 +112,7 @@ struct Career
 };
 struct Profile
 {
-    int bank=25000, selected=CarCount-1;
+    int bank=25000, selected=0;
     bool police=false;
     std::array<Setup,CarCount> cars;
     std::array<Career,2> careers{};

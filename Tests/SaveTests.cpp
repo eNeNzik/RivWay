@@ -72,6 +72,16 @@ int main()
         bytes[i]=old;
     }
     assert(recovered.Encode()==bytes);
+    // Version 1 predates the drift controller. Upgrade it in memory while
+    // keeping the earlier career, AI state and exact checkpoint.
+    auto legacy=bytes;
+    legacy.resize(legacy.size()-3*sizeof(double));
+    legacy[4]=1;
+    const auto check=Archive::Check(legacy.data(),legacy.size()-4);
+    std::memcpy(legacy.data()+legacy.size()-4,&check,4);
+    assert(Read(recovered,legacy) && recovered.Encode()==bytes);
+    auto sliding=saved; sliding.car.driftSide=-.82; sliding.car.coastWindow=.18;
+    assert(Read(recovered,sliding.Encode()) && recovered.car.driftSide==-.82 && recovered.car.coastWindow==.18);
     auto bad=saved; bad.run.profile.selected=CarCount;
     assert(!Read(recovered,bad.Encode()));
     bad=saved; bad.run.bots[0].lane.edge=999999;

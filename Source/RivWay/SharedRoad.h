@@ -153,6 +153,7 @@ struct MotionBuffer
         out.speed=a.speed+t*(b.speed-a.speed);
         out.slip=Angle(a.slip,b.slip,t);
         out.yawRate=a.yaw+t*(b.yaw-a.yaw);
+        out.driftSide=a.slide+t*(b.slide-a.slide);
         return out;
     }
     void Sample(double dt,Car& owner,Car& guest,RoadSession& scene)
@@ -324,7 +325,7 @@ struct Convoy
             for(auto* v:{&support.pulse,&support.shield,&support.jammer,&support.turbo,&support.impact,
                 &support.cooldown[0],&support.cooldown[1],&support.noticeTime})
                 *v=std::max(0.,*v-step);
-            visitor.Update(step,keys.gas,keys.turn,keys.brake,support.Controls(step,keys.nitro,keys.gas,tune));
+            visitor.Update(step,keys.gas,keys.Steering(),keys.brake,support.Controls(step,keys.nitro,keys.gas,tune),keys.brake);
             const int before=s.busts;
             SwitchDriver(s);
             if(!j) for(int i=0;i<2;++i) if(requests[i]) s.Activate(i,visitor);

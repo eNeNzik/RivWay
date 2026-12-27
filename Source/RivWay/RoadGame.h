@@ -36,14 +36,12 @@ struct FRivGame
     int ReplayFrame=0, MoveDir=0;
     double Clock=0, PageAge=0, Slide=0, NoteLife=0, Repeat=0;
     bool bMapFromRoad=false, bDemo=false, bCapture=false, bResume=false;
-    bool bPlate=false, bYes=false, bLookBack=false, bTestDrive=false;
+    bool bPlate=false, bYes=false, bLookBack=false;
     bool bCheck=false,bCheckOK=true;
-    TSharedPtr<RivWay::RoadSession> BeforeTest;
-    int LastGarage=0, TestEvent=0;
+    int LastGarage=0;
     FString Note, Plate, Driver=TEXT("ВОДІЙ"), SteamId, SyncText;
     RivWay::RaceRoute PreviewRoute;
     RivWay::Setup Preview;
-    RivWay::Car SavedPose;
     TArray<FBox2D> HitAreas;
     int Cursor=-1;
     FVector2D Mouse=FVector2D::ZeroVector;
@@ -61,7 +59,6 @@ struct FRivGame
     void Confirm(APadCar& Car);
     void Resume(APadCar& Car);
     void OpenMap(bool FromRoad);
-    void TestCar(APadCar& Car);
     void Launch(APadCar& Car,int Id,bool Rolling=false);
     void Workshop(APadCar& Car);
     void Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt);

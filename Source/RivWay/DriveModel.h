@@ -25,7 +25,11 @@ struct Tuning
         // Positive residual thrust models an electronic speed limiter.
         constexpr double hundred=100./3.6;
         const double t=Limit((v-hundred)/std::max(1.,top/3.6-hundred),0,1);
-        return acceleration*(1-.88*t)/(1+2*t)+boost;
+        const double engine=acceleration*(1-.88*t)/(1+1.42*t);
+        // Boost builds after the driven wheels bite. Mid-range thrust tapers
+        // towards the limiter instead of snapping back to an unboosted speed.
+        const double charge=.50+Smooth((v-4)/11)*(1.50-1.60*Smooth((t-.11)/.55));
+        return engine+boost*charge;
     }
 };
 struct Setting
@@ -55,6 +59,10 @@ struct Car
     double slip=0, yawRate=0, lateralG=0, longitudinalG=0;
 
     bool mainRoad=false;
+    double driftSide=0,brakeWindow=0,coastWindow=0;
+    bool Drifting() const { return std::abs(driftSide)>.19 && std::abs(slip)>.065 && speed>10; }
+    double Course() const { return heading+slip; }
+    Point Direction() const { return {std::cos(Course()),std::sin(Course())}; }
 
     void Recover(const RoadHit& hit)
     {
@@ -93,7 +101,7 @@ struct Car
         const double along=tangent.length();
         if(along<.18 || along<.22*into)
         {
-            speed=slip=yawRate=0;
+            speed=slip=yawRate=driftSide=brakeWindow=coastWindow=0;
             return;
         }
         const double sign=speed<0 ? -1. : 1.;
@@ -102,7 +110,56 @@ struct Car
         yawRate=Approach(yawRate,Limit(slip*4,-1.6,1.6),9*dt);
     }
 
-    void Update(double dt,int gas,int turn,bool brake,const Tuning& tune={})
+    void DriftInput(double h,int gas,double turn,bool hand,const Tuning& tune)
+    {
+        if(!tune.production || speed<10 || tune.drift<=0)
+        {
+            brakeWindow=coastWindow=0;
+            driftSide=Approach(driftSide,0,7*h);
+            return;
+        }
+        // A quick brake tap just before turn-in also works. Keep the slide on
+        // throttle, release steering to settle, counter-steer to catch it early.
+        const bool initiate=hand || gas<0;
+        brakeWindow=initiate && speed>14 ? .26 : std::max(0.,brakeWindow-h);
+        const bool counter=driftSide*turn<-.03;
+        const bool enter=std::abs(turn)>.15 && !counter && brakeWindow>0 && speed>14;
+        if(enter || (std::abs(driftSide)>.1 && std::abs(turn)>.1 && !counter && gas>0)) coastWindow=.22;
+        else coastWindow=counter ? 0 : std::max(0.,coastWindow-h);
+        double target=0;
+        if(enter) target=turn;
+        else if(coastWindow>0 && driftSide!=0) target=std::copysign(.24+.66*std::abs(turn),driftSide);
+        if(counter) brakeWindow=0;
+        driftSide=Approach(driftSide,target,h*(counter ? 6.8 : target!=0 ? 3.8 : 4.1));
+    }
+    void Corner(double h,double turn,bool stopping,double v,double ds,const Tuning& tune)
+    {
+        const double lock=tune.lock*Pi/180/(1+tune.fade*.01*v);
+        const double slide=std::abs(driftSide);
+        const bool counter=driftSide*turn<0;
+        const double rate=std::min(tune.response*Pi/180,lock*(turn!=0 ? 8. : 11.));
+        steer=Approach(steer,turn*lock,h*rate*(counter ? 1.65 : 1.));
+        const double input=Limit(steer/std::max(.001,lock),-1,1);
+        const double mechanical=(12.8-.032*tune.drift)*tune.lateral;
+        const double downforce=1+.59*Smooth((v-15)/55);
+        const double grip=mechanical*(downforce+slide*(.96+.48*Smooth((v-20)/45)));
+        const double cap=grip/std::max(1.,v)*(stopping && slide<.12 ? .89 : 1.);
+        const double demand=speed*std::tan(lock)/tune.axle;
+        const double factor=input*(1-.28*slide)+driftSide*.28;
+        const double target=Limit(demand,-cap,cap)*factor;
+        yawRate+=(target-yawRate)*(1-std::exp(-h*(9+tune.grip*.76)));
+        const double course=Course();
+        // Tyre slip is relative to the direction of travel. Rotating the body
+        // on entry or catching the rear on exit never teleports the velocity.
+        const double slipTarget=-Limit(v/14,0,1)*(driftSide*(.29+.006*tune.drift)+
+            Limit(yawRate*.067,-.072,.072)*(1-slide));
+        const double recovery=counter ? 12. : slide>.15 ? 7.7 : tune.grip*1.53;
+        slip+=(slipTarget-slip)*(1-std::exp(-recovery*h));
+        const double direction=course+yawRate*h*.5;
+        x+=std::cos(direction)*ds; y+=std::sin(direction)*ds;
+        heading=std::remainder(course+yawRate*h-slip,2*Pi);
+    }
+    void Update(double dt,int gas,double turn,bool brake,const Tuning& tune={},bool handbrake=false)
     {
         if(dt<=0) return;
         const auto road=DrivingRoad({x,y},mainRoad);
@@ -114,14 +171,15 @@ struct Car
         contact=false;
         for(int i=0;i<steps;i++)
         {
-            const Point forward{std::cos(heading),std::sin(heading)};
+            const Point forward=tune.production ? Direction() : Point{std::cos(heading),std::sin(heading)};
             const double grade=Gradient({x,y},mainRoad).dot(forward);
             const double incline=1/std::sqrt(1+grade*grade);
             const double gravity=-9.81*grade*incline;
             const double old=speed;
             const double v=std::abs(speed);
             const double vmax=(gas<0 ? tune.reverse : tune.top+4*tune.boost)/3.6;
-            const bool stopping=brake || speed*gas<0;
+            if(tune.production) DriftInput(h,gas,turn,handbrake,tune);
+            const bool stopping=brake || handbrake || speed*gas<0;
             if(stopping) speed=Approach(speed,0,(tune.brake-std::copysign(1.,speed)*gravity)*h);
             else if(!gas)
             {
@@ -134,6 +192,21 @@ struct Car
                 const double drive=tune.Thrust(v);
                 const double rate=v>vmax ? tune.coast+.0009*v*v : std::max(.25,drive+gas*gravity);
                 speed=Approach(speed,gas*vmax,rate*h);
+            }
+            if(tune.production)
+            {
+                const double loss=std::abs(driftSide);
+                if(speed>0 && loss>0)
+                {
+                    const double scrub=1.82+.125*v+(!stopping && gas>0 ? .64*tune.Thrust(v) : 0);
+                    speed=std::max(0.,speed-h*loss*scrub);
+                }
+                Corner(h,turn,stopping,v,speed*h*incline,tune);
+                Confine(h);
+                lateralG+=(Limit(speed*yawRate/9.81,-2.4,2.4)-lateralG)*(1-std::exp(-9*h));
+                longitudinalG+=(Limit((speed-old)/(h*9.81),-1.7,1.35)-longitudinalG)*(1-std::exp(-10*h));
+                wheelAngle=std::remainder(wheelAngle+speed*h/WheelRadius,2*Pi);
+                continue;
             }
             const double steering=tune.lock*Pi/180/(1+tune.fade*.01*v);
             steer=Approach(steer,turn*steering,tune.response*Pi/180*h);

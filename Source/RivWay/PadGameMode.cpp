@@ -409,11 +409,36 @@ void APadCar::SyncPose()
             FriendHubs[I]->SetRelativeRotation(FRotator(-Deg*Other->wheelAngle,I<2 ? Deg*Other->steer : 0,0));
     }
     const float Pace=FMath::Clamp(float(FMath::Abs(State.speed)/65),0.f,1.f);
+    if(Game)
+    {
+        const double Dt=Game->Clock-FollowTime;
+        const bool Reverse=Game->bLookBack;
+        const double Aim=Rotation.Yaw+Deg*RivWay::Limit(State.slip,-.66,.66)*.79+(Reverse ? 180. : 0.);
+        const double Pitch=Reverse ? -9.-Rotation.Pitch : bHighView ? -53. : Rotation.Pitch-9.3;
+        const double Fov=74.+Pace*7.+(Game->Run.boosting ? 7. : 0.)+std::abs(State.driftSide)*2;
+        if(FollowTime<0 || Dt>.25 || bRearView!=Reverse || Game->PageAge<.015 ||
+           std::abs(std::remainder(Aim-FollowYaw,360.))>70.)
+        {
+            FollowYaw=Aim; FollowPitch=Pitch; FollowFov=Fov;
+        }
+        else
+        {
+            FollowYaw+=std::remainder(Aim-FollowYaw,360.)*(1-std::exp(-15*Dt));
+            FollowPitch+=(Pitch-FollowPitch)*(1-std::exp(-11*Dt));
+            FollowFov+=(Fov-FollowFov)*(1-std::exp(-(Game->Run.boosting ? 10. : 5.4)*Dt));
+        }
+        FollowTime=Game->Clock;
+        bRearView=Reverse;
+        const double Roll=Rotation.Roll*.25-State.lateralG*.58;
+        Arm->SetRelativeLocation(FVector(0,0,bHighView ? 115 : 140));
+        Arm->TargetArmLength=bHighView && !Reverse ? 1830.f : float(616+48*Pace+(FollowFov-74)*3.);
+        Arm->SetWorldRotation(FRotator(FollowPitch,FollowYaw,Roll));
+        View->SetFieldOfView(float(FollowFov));
+        return;
+    }
     Arm->TargetArmLength = bHighView ? 1830.f : 680.f+68.f*Pace;
     Arm->SetWorldRotation(FRotator(bHighView ? -53 : Rotation.Pitch-13,Rotation.Yaw,Rotation.Roll*.2));
-    if(Game && Game->bLookBack) Arm->SetWorldRotation(FRotator(-11,Rotation.Yaw+180,0));
-    const float TargetFov=78+Pace*7+(Game && Game->Run.boosting ? 9.f : 0.f);
-    View->SetFieldOfView(Game ? FMath::Lerp(View->FieldOfView,TargetFov,.13f) : TargetFov);
+    View->SetFieldOfView(78+Pace*7);
 }
 void APadCar::TickBot()
 {

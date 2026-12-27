@@ -346,15 +346,14 @@ void Dash::Navigator()
     else if(S.phase==RivWay::Phase::Drive && !S.pursuit)
     {
         const int Id=S.NearbyEvent(Player.State,80);
-        if(G.bTestDrive) Text(TEXT("G    Завершити тест-драйв"),159,450,17,Gold,.5);
-        else if(Id>0)
+        if(Id>0 && !G.Solo)
         {
             Rect(42,404,258,61,Glass);
             Text(Events[Id],58,422,17,White,0,228);
             Button(TEXT("E"),TEXT("Почати подію"),59,448);
         }
         else Text(TEXT("M    Карта подій"),158,451,17,White,.5);
-        if(!G.bTestDrive && S.NearbyRival(Player.State,105)>=0)
+        if(!G.Solo && S.NearbyRival(Player.State,105)>=0)
             Button(TEXT("H"),P.police ? TEXT("Перехопити") : TEXT("Викликати на дуель"),565,505);
     }
     if(S.phase==RivWay::Phase::Running)
@@ -375,7 +374,7 @@ void Dash::Navigator()
         Text(Events[S.event],1207,248,18,White,1,258);
         Text(Kinds[int(S.Kind())],1207,272,17,Accent,1);
     }
-    else if(D.contract>0 && !G.bTestDrive)
+    else if(D.contract>0 && !G.Solo)
     {
         Text(TEXT("ЗАВДАННЯ"),1208,65,16,Accent,1);
         Text(Events[D.contract],1208,89,18,White,1,281);
