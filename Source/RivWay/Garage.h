@@ -6,8 +6,8 @@
 namespace RivWay
 {
 // Production benchmarks and model years are documented in Docs/Cars.md.
-// Handling, stopping distance (where not published), armour and boost are
-// gameplay values. All distances are in metres, all times in seconds.
+// Handling is the steady cornering limit in g. See Docs/Cars.md for which
+// readings are test data vs estimates. Armour and boost are game parameters.
 struct Vehicle
 {
     const char *make, *model, *mesh;
@@ -17,16 +17,16 @@ struct Vehicle
     int paint, price;
 };
 constexpr Vehicle Fleet[]={
-    {"Porsche","Cayman S","Cayman",2013,283,5.00,7.4,34.5,108,5.2,2.475,1.53,.333,1.295,3,0},
-    {"BMW","M3 GTS","GTS",2010,305,4.40,7.0,34.0,128,4.8,2.761,1.55,.341,1.39,1,0},
-    {"Mercedes-Benz","SLS AMG Black Series","SLS",2013,315,3.60,7.3,33.5,136,4.6,2.68,1.68,.348,1.26,5,18000},
-    {"Audi","R8 V10 plus","R8",2013,317,3.50,7.9,33.2,124,5.0,2.65,1.62,.34,1.25,6,24000},
-    {"Ferrari","458 Spider","Spider",2011,320,3.40,8.3,32.8,104,5.6,2.65,1.64,.343,1.211,0,32000},
-    {"Ferrari","599 GTO","GTO",2010,335,3.35,7.5,32.5,132,5.0,2.75,1.65,.35,1.326,4,40000},
-    {"Lamborghini","Aventador LP 700-4","Aventador",2011,350,2.90,8.0,32.0,130,5.1,2.70,1.71,.355,1.136,7,52000},
-    {"Porsche","918 Spyder","Hybrid",2013,345,2.60,8.8,31.2,114,5.8,2.73,1.64,.35,1.167,8,64000},
-    {"McLaren","P1","P1",2013,350,2.80,8.6,30.2,112,6.0,2.67,1.63,.346,1.188,2,72000},
-    {"Lamborghini","Veneno","Veneno",2013,355,2.80,8.2,31.5,120,5.4,2.70,1.74,.352,1.165,9,0}
+    {"Porsche","Cayman S","Cayman",2013,283,5.00,1.03,34.8,270,5.2,2.475,1.53,.333,1.295,3,0},
+    {"BMW","M3 GTS","GTS",2010,305,4.40,1.01,33.0,315,4.8,2.761,1.55,.341,1.39,1,0},
+    {"Mercedes-Benz","SLS AMG Black Series","SLS",2013,315,3.60,.98,36.3,340,4.6,2.68,1.68,.348,1.26,5,18000},
+    {"Audi","R8 V10 plus","R8",2013,317,3.50,.96,35.5,310,5.0,2.65,1.62,.34,1.25,6,24000},
+    {"Ferrari","458 Spider","Spider",2011,320,3.40,1.04,32.8,260,5.6,2.65,1.64,.343,1.211,0,32000},
+    {"Ferrari","599 GTO","GTO",2010,335,3.35,1.02,32.5,330,5.0,2.75,1.65,.35,1.326,4,40000},
+    {"Lamborghini","Aventador LP 700-4","Aventador",2011,350,2.90,.95,32.7,320,5.1,2.70,1.71,.355,1.136,7,52000},
+    {"Porsche","918 Spyder","Hybrid",2013,345,2.60,1.10,34.1,285,5.8,2.73,1.64,.35,1.167,8,64000},
+    {"McLaren","P1","P1",2013,350,2.80,1.09,30.2,280,6.0,2.67,1.63,.346,1.188,2,72000},
+    {"Lamborghini","Veneno","Veneno",2013,355,2.80,1.07,31.5,300,5.4,2.70,1.74,.352,1.165,9,0}
 };
 constexpr int CarCount=sizeof(Fleet)/sizeof(Vehicle);
 constexpr uint32_t Paints[]={0xec2825,0xff640f,0xffc800,0x30a8e8,0x9c172b,0xf2f3f5,0x2656e2,
@@ -77,7 +77,7 @@ struct Performance
     }
     double Bar(int i) const
     {
-        const double values[]={(top-130)/260,2.05/sprint,handling/10,23/stop,armour/205,nitro/10};
+        const double values[]={(top-130)/260,2.05/sprint,(handling-.44)/.82,23/stop,armour/475,nitro/10};
         return Limit(values[i],0,1);
     }
 };
@@ -86,7 +86,7 @@ inline Performance BuildPerformance(int id,const Setup& car)
     const auto& spec=Fleet[id];
     const auto& level=car.levels;
     Performance p{spec.top+6*level[0],spec.sprint*(1-.04*level[1]),
-        spec.handling+.24*level[2],spec.stop*(1-.045*level[3]),spec.armour+13*level[4],
+        spec.handling+.03*level[2],spec.stop*(1-.045*level[3]),spec.armour+25*level[4],
         spec.nitro+.8*level[5],{}};
     auto& t=p.tune;
     t.production=true;
@@ -95,10 +95,10 @@ inline Performance BuildPerformance(int id,const Setup& car)
     constexpr double hundred=100/3.6;
     t.acceleration=hundred/p.sprint;
     t.brake=hundred*hundred/(2*p.stop);
-    t.lateral=.36+.088*p.handling;
-    t.response=82+12*p.handling;
-    t.drift=64-4*p.handling;
-    t.grip=1+.87*p.handling;
+    t.response=155+90*(p.handling-.85);
+    t.drift=36-26*(p.handling-.9);
+    t.grip=6+6*(p.handling-.9);
+    t.lateral=9.81*p.handling/(12.8-.032*t.drift);
     return p;
 }
 

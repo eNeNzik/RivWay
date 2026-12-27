@@ -85,10 +85,16 @@ struct ScenarioBot
             {
                 think=.10;
                 pace=specs.top/3.6+8;
-                for(double d=0;d<570;d+=20)
+                // Leave enough grip for correcting the line while braking.
+                // Delaying braking until turn-in sends heavier cars down the
+                // side road at the eastern fork of the long pursuit.
+                const double lateral=9.81*specs.handling*.76;
+                const double braking=specs.tune.brake*.72;
+                for(double d=0;d<650;d+=20)
                 {
                     const Point curve=route.At(s+d+20).Dir()-route.At(s+d).Dir();
-                    pace=std::min(pace,std::sqrt(8.3*20/std::max(.001,curve.length())+d*17));
+                    const double room=std::max(0.,d-std::max(0.,player.speed)*.38);
+                    pace=std::min(pace,std::sqrt(lateral*20/std::max(.001,curve.length())+2*braking*room));
                 }
                 aimLane=0;
                 if(game.profile.police && target>=0 && distance<45)

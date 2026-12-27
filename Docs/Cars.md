@@ -15,7 +15,24 @@
 | [McLaren P1](https://paultan.org/2013/10/22/mclaren-p1-performance-figures-confirmed/) | 2013 | 350 | 2,80 |
 | [Lamborghini Veneno](https://preview.thenewsmarket.com/Previews/lamb/DocumentAssets/275788.PDF#page=1) | 2013 | 355 | 2,80 |
 
-Для двох Ferrari гра бере граничне значення з таблиці. Гальмівний шлях зі 100 км/год для 458 Spider (32,8 м) та P1 (30,2 м) взято з наведених джерел. Решта гальмівних дистанцій, оцінка керованості, міцність, нітро та ефекти тюнінгу підібрані для гри. Геометрія кузова і налаштування шасі є художніми наближеннями.
+Для двох Ferrari гра бере граничне значення з таблиці. Міцність становить 260–340 одиниць до тюнінгу і зростає на 25 за рівень. Міцність, нітро й ефекти тюнінгу є ігровими величинами. Геометрія кузова та налаштування шасі є художніми наближеннями.
+
+## Гальмування та керованість
+
+В основній моделі керованість обмежує бокове прискорення через зчеплення шин. Для п’яти моделей використано заміри на круговому майданчику. Перерахунок відстані з футів до метрів для іншої початкової швидкості передбачає стале сповільнення за формулою `м = фути × 0,3048 × (100 / (милі_за_годину × 1,609344))²`. Покриття, шини, діаметри кола й умови тестів відрізняються. Ці орієнтири призначені для гри.
+
+| Версія | 100–0, м | Бокове прискорення, g | Основа |
+|---|---:|---:|---|
+| Cayman S | 34,8 | 1,03 | [Car and Driver, 145 футів із 70 миль/год](https://www.caranddriver.com/reviews/a15101988/2014-porsche-cayman-s-long-term-test-review/) |
+| M3 GTS | 33,0 | 1,01 | Обидві величини оцінено |
+| SLS AMG Black Series | 36,3 | 0,98 | [Car and Driver, 151 фут із 70 миль/год](https://www.caranddriver.com/reviews/a15112172/2014-mercedes-benz-sls-amg-black-series-test-review/) |
+| R8 V10 plus | 35,5 | 0,96 | [Car and Driver, 148 футів із 70 миль/год](https://www.caranddriver.com/reviews/a15115500/2014-audi-r8-v-10-plus-test-review/) |
+| 458 Spider | 32,8 | 1,04 | Гальмування з технічних даних вище, зчеплення оцінено |
+| 599 GTO | 32,5 | 1,02 | [Ferrari, гальмування](https://iacpfa.org/wp-content/uploads/2020/12/599-GTO-product-information-May-2010-1.pdf#page=14), зчеплення оцінено |
+| Aventador LP 700-4 | 32,7 | 0,95 | [MotorTrend, 100 футів із 60 миль/год](https://www.motortrend.com/features/20-best-60-to-0-distances-recorded), [Car and Driver, зчеплення](https://www.caranddriver.com/reviews/a15122583/2012-lamborghini-aventador-lp700-4-road-test-review/) |
+| 918 Spyder | 34,1 | 1,10 | [Car and Driver, 142 фути із 70 миль/год](https://www.caranddriver.com/features/a15104983/1989-porsche-959-vs-2015-porsche-918-spyder-feature/) |
+| P1 | 30,2 | 1,09 | Гальмування з технічних даних вище, зчеплення оцінено |
+| Veneno | 31,5 | 1,07 | Обидві величини оцінено |
 
 ## Ігрові орієнтири
 

@@ -36,6 +36,11 @@ int main()
         std::printf("%-12s %.2f s   %g km/h\n",Fleet[i].mesh,secs,spec.top);
         std::fflush(stdout);
         assert(std::abs(secs-spec.sprint)<.012);
+        car={start.x,start.y,0,100./3.6};
+        for(int j=0;j<480 && car.speed>0;++j) car.Update(1./120,0,0,true,spec.tune);
+        assert(std::abs(car.x-start.x-spec.stop)<.16);
+        assert(std::abs(spec.tune.lateral*(12.8-.032*spec.tune.drift)-spec.handling*9.81)<.001);
+        assert(spec.armour>=260);
         double speed=0;
         for(int j=0;j<120*85;++j)
             speed=Approach(speed,spec.top/3.6,spec.tune.Thrust(speed)/120);
