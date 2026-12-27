@@ -1,5 +1,6 @@
 #include "PadGameMode.h"
 #include "DriveLobby.h"
+#include "RoadGame.h"
 #include "SprintPhysics.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -256,6 +257,23 @@ APadCar::APadCar()
 void APadCar::BeginPlay()
 {
     Super::BeginPlay();
+    const auto* Args=FCommandLine::Get();
+    bTestDrive=FParse::Param(Args,TEXT("RivWayTest"));
+    bBotDrive=FParse::Param(Args,TEXT("RivWayBot"));
+    bCapture=FParse::Param(Args,TEXT("RivWayCapture"));
+    bLobbyTest=bCapture && FParse::Param(Args,TEXT("RivWayLobbyTest"));
+    FString CameraName;
+    const bool Inspect=bCapture && (FParse::Value(Args,TEXT("RivWayView="),CameraName) ||
+        FParse::Param(Args,TEXT("RivWayAerial")) || FParse::Param(Args,TEXT("RivWayMap")) ||
+        FParse::Param(Args,TEXT("RivWaySetup")) || bLobbyTest);
+    if(!bTestDrive && !bBotDrive && !Inspect)
+    {
+        TestStart=SampleStart=FPlatformTime::Seconds();
+        UpdateSteam();
+        Game=MakeShared<FRivGame>();
+        Game->Open(*this,bCapture);
+        return;
+    }
     FPadBuilder Builder;
     Builder.Body(GetRootComponent());
     BodyMesh=FindComponentByClass<UStaticMeshComponent>();
@@ -284,8 +302,6 @@ void APadCar::BeginPlay()
         Builder.Put(Hubs[P.hub].Get(),P);
         Builder.Put(FriendHubs[P.hub].Get(),P);
     });
-    bTestDrive = FParse::Param(FCommandLine::Get(),TEXT("RivWayTest"));
-    bBotDrive = FParse::Param(FCommandLine::Get(),TEXT("RivWayBot"));
     if (bBotDrive)
     {
         const auto start = RivWay::Nearest(RivWay::Lake, -1, true);
@@ -293,7 +309,6 @@ void APadCar::BeginPlay()
         State.heading = start.dir.heading();
         UE_LOG(LogRivWayBot, Display, TEXT("START route=lakeside_coast target_m=1000"));
     }
-    bCapture = FParse::Param(FCommandLine::Get(),TEXT("RivWayCapture"));
     FString Spot;
     if(bCapture && FParse::Value(FCommandLine::Get(),TEXT("RivWayView="),Spot))
     {
@@ -326,7 +341,6 @@ void APadCar::BeginPlay()
         bHighView=FParse::Param(FCommandLine::Get(),TEXT("RivWayHigh"));
     }
     SyncPose();
-    bLobbyTest = bCapture && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
     TestStart=SampleStart=FPlatformTime::Seconds();
     UE_LOG(LogRivWayDrive,Display,TEXT("START mode=%s road_segments=%d hubs=%d"),
         bBotDrive ? TEXT("bot") : bTestDrive ? TEXT("test") : bCapture ? TEXT("capture") : TEXT("drive"),
@@ -335,6 +349,7 @@ void APadCar::BeginPlay()
 }
 void APadCar::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if(Game) { Game->Close(*this); Game.Reset(); }
     UE_LOG(LogRivWayDrive,Display,TEXT("END x=%.1f y=%.1f speed_kmh=%.1f"),State.x,State.y,State.speed*3.6);
     Lobby.Reset();
     if (IsValid(FriendCar)) FriendCar->Destroy();
@@ -384,8 +399,8 @@ void APadCar::SyncPose()
     if(BodyMesh) BodyMesh->SetRelativeRotation(FRotator(State.longitudinalG*1.65,0,-State.lateralG*2.1));
     for(int32 I=0; I<Hubs.Num(); ++I)
         Hubs[I]->SetRelativeRotation(FRotator(-Deg*State.wheelAngle,I<2 ? Deg*State.steer : 0,0));
-    const auto* Other=Lobby ? Lobby->Other() : nullptr;
-    if (FriendCar->IsHidden() == (Other!=nullptr)) FriendCar->SetActorHiddenInGame(!Other);
+    const auto* Other=FriendCar && Lobby ? Lobby->Other() : nullptr;
+    if (FriendCar && FriendCar->IsHidden() == (Other!=nullptr)) FriendCar->SetActorHiddenInGame(!Other);
     if (Other)
     {
         const RivWay::Point Q{Other->x,Other->y};
@@ -396,7 +411,9 @@ void APadCar::SyncPose()
     const float Pace=FMath::Clamp(float(FMath::Abs(State.speed)/65),0.f,1.f);
     Arm->TargetArmLength = bHighView ? 1830.f : 680.f+68.f*Pace;
     Arm->SetWorldRotation(FRotator(bHighView ? -53 : Rotation.Pitch-13,Rotation.Yaw,Rotation.Roll*.2));
-    View->SetFieldOfView(78+Pace*7);
+    if(Game && Game->bLookBack) Arm->SetWorldRotation(FRotator(-11,Rotation.Yaw+180,0));
+    const float TargetFov=78+Pace*7+(Game && Game->Run.boosting ? 9.f : 0.f);
+    View->SetFieldOfView(Game ? FMath::Lerp(View->FieldOfView,TargetFov,.13f) : TargetFov);
 }
 void APadCar::TickBot()
 {
@@ -443,8 +460,8 @@ void APadCar::Tick(float DeltaSeconds)
         PC->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0),
             Key, Event, Event==IE_Pressed ? 1.0f : 0.0f, false, FPlatformTime::Cycles64()));
     };
-    if ((bCapture || bTestDrive) && TestFrame==5) KeyEvent(EKeys::F3,IE_Pressed);
-    if ((bCapture || bTestDrive) && TestFrame==6) KeyEvent(EKeys::F3,IE_Released);
+    if (((bCapture && !Game) || bTestDrive) && TestFrame==5) KeyEvent(EKeys::F3,IE_Pressed);
+    if (((bCapture && !Game) || bTestDrive) && TestFrame==6) KeyEvent(EKeys::F3,IE_Released);
     if (bTestDrive && TestFrame==40) KeyEvent(EKeys::F3,IE_Pressed);
     if (bTestDrive && TestFrame==41) KeyEvent(EKeys::F3,IE_Released);
     auto* Hud=Cast<APadHud>(PC->GetHUD());
@@ -478,8 +495,8 @@ void APadCar::Tick(float DeltaSeconds)
     }
     if(bCapture && (TestFrame==7 || TestFrame==8) && FParse::Param(FCommandLine::Get(),TEXT("RivWayAerial")))
         KeyEvent(EKeys::F4,TestFrame==7 ? IE_Pressed : IE_Released);
-    if(Hud) Hud->HandlePanel(DeltaSeconds,false,Lobby && Lobby->Other() && !Lobby->Hosting());
-    if(bCapture && TestFrame==10 && Hud)
+    if(Hud && !Game) Hud->HandlePanel(DeltaSeconds,false,Lobby && Lobby->Other() && !Lobby->Hosting());
+    if(bCapture && !Game && TestFrame==10 && Hud)
     {
         if(Hud->Flying())
         {
@@ -510,6 +527,11 @@ void APadCar::Tick(float DeltaSeconds)
         FPS=FMath::RoundToInt32(FrameCount/(Now-SampleStart));
         FrameCount=0;
         SampleStart=Now;
+    }
+    if(Game)
+    {
+        Game->Tick(*this,Hud,PC,DeltaSeconds);
+        if(!bCapture) return;
     }
     if (bCapture)
     {
@@ -650,6 +672,12 @@ void APadHud::DrawHUD()
     Super::DrawHUD();
     if(!Canvas) return;
     if(bMap || Flying()) { DrawPanel(); return; }
+    if(auto* Driver=PlayerOwner ? Cast<APadCar>(PlayerOwner->GetPawn()) : nullptr; Driver && Driver->Game)
+    {
+        Driver->Game->Draw(*Driver,*this,*Canvas);
+        if(bTuning) DrawPanel();
+        return;
+    }
     if(auto* Solo=PlayerOwner ? Cast<ASprintPhysics>(PlayerOwner->GetPawn()) : nullptr)
     {
         DrawRect(FLinearColor(.012f,.021f,.034f,.89f),24,24,424,68);

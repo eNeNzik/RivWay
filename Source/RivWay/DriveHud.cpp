@@ -140,7 +140,7 @@ void APadHud::DrawPanel()
 
 // Shaded relief from the playable height field. Cache the raster and draw
 // the route overlay in screen space so secondary roads remain legible.
-void APadHud::DrawIsland()
+UTexture2D* APadHud::IslandTexture()
 {
     using namespace RivWay;
     constexpr int W=768,H=512;
@@ -192,6 +192,12 @@ void APadHud::DrawIsland()
             TConstArrayView64<uint8>(reinterpret_cast<const uint8*>(Pixels.GetData()),Pixels.Num()*sizeof(FColor)));
         IslandMap->UpdateResource();
     }
+    return IslandMap;
+}
+void APadHud::DrawIsland()
+{
+    using namespace RivWay;
+    IslandTexture();
     const float K=FMath::Min(Canvas->SizeX/1536.f,Canvas->SizeY/1024.f);
     const float X=(Canvas->SizeX-1536*K)*.5f,Y=(Canvas->SizeY-1024*K)*.5f;
     const FLinearColor White=FLinearColor::White,Ink(.003f,.012f,.018f);

@@ -1,0 +1,38 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "UObject/StrongObjectPtr.h"
+#include "RoadSession.h"
+
+class APadCar;
+class ACameraActor;
+class FRivMesh;
+class UTexture2D;
+class UStaticMesh;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+struct FRivGame;
+
+class FFleetView
+{
+public:
+    void Create(APadCar& Player);
+    void Update(APadCar& Player,const FRivGame& Game,double Dt);
+    void Destroy();
+    UTexture2D* Thumbnail(int I) const { return Thumbs[I].Get(); }
+    bool Ready() const;
+private:
+    friend class FRivMesh;
+    void Studio(APadCar& Player,const FRivGame& Game,double Dt);
+    void Introduction(APadCar& Player,const FRivGame& Game);
+    TArray<TStrongObjectPtr<UStaticMesh>> Cars;
+    TArray<TStrongObjectPtr<UTexture2D>> Thumbs;
+    TStrongObjectPtr<UMaterialInterface> Finish;
+    TStrongObjectPtr<UStaticMesh> Box;
+    TStrongObjectPtr<UStaticMesh> Jet;
+    TArray<TSharedPtr<FRivMesh>> Models;
+    ACameraActor* Camera=nullptr;
+    AActor* Hangar=nullptr;
+    UMaterialInstanceDynamic* Walls=nullptr;
+    bool bStudio=false, bPolice=false;
+    double Angle=-.82, Radius=720, Elevation=147, Focus=67, Pan=54, Fov=44;
+};

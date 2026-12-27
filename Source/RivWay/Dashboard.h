@@ -1,0 +1,120 @@
+#pragma once
+#include "RoadGame.h"
+#include "PadGameMode.h"
+#include "Engine/Canvas.h"
+
+namespace RivHUD
+{
+using Color=FLinearColor;
+using Vec=FVector2D;
+using Page=ERivPage;
+using Point=RivWay::Point;
+inline Color Fade(Color C,float Alpha) { C.A=Alpha; return C; }
+inline const Color White(.96f,.977f,1),Muted(.43f,.5f,.57f),Gold(1,.77f,.12f),Amber(1,.375f,.065f);
+inline const Color Ink(.005f,.008f,.012f),Glass(.005f,.011f,.018f,.79f),Steel(.13f,.20f,.27f,.94f);
+inline const Color Blue(.08f,.55f,1),Red(1,.048f,.08f),Mint(.23f,1,.53f),Chrome(.46f,.55f,.59f,.55f);
+inline const TCHAR* Events[]={
+    TEXT("ПОРТОВА ДАМБА"),TEXT("ГОРИЗОНТ"),TEXT("СИРЕНИ НА УЗБЕРЕЖЖІ"),
+    TEXT("АЛЬПІЙСЬКИЙ СХИЛ"),TEXT("ЗНИКНУТИ З РАДАРА"),TEXT("ПІВНІЧНИЙ ДВОБІЙ"),
+    TEXT("КОЛО ОСТРОВА"),TEXT("СХІДНИЙ ВІТЕР"),TEXT("ГІРСЬКИЙ РИТМ"),
+    TEXT("ПЕРЕВАЛ БЕЗ СЛІДУ"),TEXT("ОЗЕРНА СТАНЦІЯ"),TEXT("ВЕРХНЄ МІСТО"),
+    TEXT("ЗАХІДНИЙ БЕРЕГ"),TEXT("ПЕРЕХОПЛЕННЯ НА ДАМБІ"),TEXT("ТЕРМІНОВИЙ ВИКЛИК"),
+    TEXT("ОПЕРАЦІЯ «ШТОРМ»"),TEXT("ПІВНІЧНИЙ КОРДОН"),TEXT("КІЛЬЦЕ БЛОКАДИ"),TEXT("ЧАС РЕАГУВАННЯ")};
+static_assert(UE_ARRAY_COUNT(Events)==RivWay::EventCount);
+inline const TCHAR* Kinds[]={TEXT("Вільна їзда"),TEXT("Гонка"),TEXT("Гаряча погоня"),
+    TEXT("На час"),TEXT("Втеча"),TEXT("Дуель"),TEXT("Перехоплення"),TEXT("Виклик"),TEXT("Облава")};
+inline const TCHAR* Levels[]={TEXT(""),TEXT("ЛЕГКО"),TEXT("СЕРЕДНЬО"),TEXT("СКЛАДНО")};
+inline const TCHAR* Stats[]={TEXT("Максимальна швидкість"),TEXT("Розгін  0–100 км/год"),TEXT("Керованість"),
+    TEXT("Гальмування  100–0"),TEXT("Міцність"),TEXT("Запас нітро")};
+inline const TCHAR* Gadgets[]={TEXT("Ударна хвиля"),TEXT("Турбо"),TEXT("ЕМІ"),TEXT("Глушник"),TEXT("Міна"),TEXT("Щит"),TEXT("Шипи")};
+inline const TCHAR* GadgetHints[]={TEXT("Відкидає машини в радіусі дії"),TEXT("Короткочасно прискорює авто"),
+    TEXT("Вимикає електроніку цілі попереду"),TEXT("Зриває наведення поліції"),
+    TEXT("Залишає заряд позаду"),TEXT("Пом’якшує зіткнення та атаки"),TEXT("Сповільнює автомобіль позаду")};
+inline const TCHAR* PaintNames[]={TEXT("Скарлет"),TEXT("Мандарин"),TEXT("Сонце"),TEXT("Блакить"),TEXT("Гранат"),
+    TEXT("Порцеляна"),TEXT("Кобальт"),TEXT("Лайм"),TEXT("Титан"),TEXT("Графіт"),TEXT("Онікс"),TEXT("Бірюза"),
+    TEXT("Аметист"),TEXT("Фуксія")};
+inline const TCHAR* RimNames[]={TEXT("Графіт"),TEXT("Карбон"),TEXT("Срібло"),TEXT("Бронза"),TEXT("Білий"),TEXT("Червоний")};
+inline const TCHAR* StripeNames[]={TEXT("Без смуг"),TEXT("Сніг"),TEXT("Карбон"),TEXT("Червоні")};
+inline const TCHAR* Cosmetics[]={TEXT("Фарба"),TEXT("Диски"),TEXT("Смуги"),TEXT("Номер")};
+inline const TCHAR* Medals[]={TEXT("БЕЗ МЕДАЛІ"),TEXT("БРОНЗА"),TEXT("СРІБЛО"),TEXT("ЗОЛОТО")};
+inline Color Medal(int N) { return N>=3 ? Gold : N==2 ? White : N==1 ? Amber : Muted; }
+inline FString Vehicle(int Id)
+{
+    const auto& F=RivWay::Fleet[Id];
+    return FString(ANSI_TO_TCHAR(F.make))+TEXT(" ")+ANSI_TO_TCHAR(F.model);
+}
+inline FString Time(double Seconds)
+{
+    const int T=FMath::Max(0,int(Seconds*100));
+    return FString::Printf(TEXT("%02d:%02d.%02d"),T/6000,T/100%60,T%100);
+}
+inline FString Distance(double Metres)
+{
+    return Metres<1000 ? FString::Printf(TEXT("%d м"),int(FMath::Max(0.,Metres))) :
+        FString::Printf(TEXT("%.1f км"),Metres*.001);
+}
+inline FString Money(int V)
+{
+    FString Out=FString::FromInt(V);
+    for(int I=Out.Len()-3;I>0;I-=3) Out.InsertAt(I,TEXT(" "));
+    return Out+TEXT(" SP");
+}
+inline Vec Polar(double R,double Degrees)
+{
+    return Vec(std::cos(Degrees*RivWay::Pi/180),std::sin(Degrees*RivWay::Pi/180))*R;
+}
+enum Icon { Exit,Grid,List,Auto,Tech,Style,Tune,Law,Flag,Clock,Arrow,Camera,Service,Person,Lock,
+            Speed,Motor,Handling,Disc,Armor,Bottle,Wave,Boost,Bolt,Signal,Mine,Shield,Spikes,Check,Star,Heat,Place };
+
+struct Dash
+{
+    FRivGame& G;
+    APadCar& Player;
+    APadHud& H;
+    UCanvas& C;
+    const RivWay::RoadSession& S;
+    const RivWay::Profile& P;
+    const RivWay::Career& D;
+    const float K,L,T;
+    const Color Accent;
+    Dash(FRivGame& Game,APadCar& Car,APadHud& Hud,UCanvas& Canvas);
+    Vec Screen(double X,double Y) const { return Vec(L+X*K,T+Y*K); }
+    void Rect(double X,double Y,double W,double Height,Color Tint);
+    void Fill(Color Tint);
+    void Line(double X,double Y,double A,double B,Color Tint,double W=1);
+    void Line(Vec A,Vec B,Color Tint,double W=1) { Line(A.X,A.Y,B.X,B.Y,Tint,W); }
+    void Box(double X,double Y,double W,double Height,Color Tint=Chrome,double Thick=1);
+    void Tri(Vec A,Vec B,Vec E,Color Tint);
+    void Gradient(double X,double Y,double W,double Height,Color Start,Color End,bool Vertical=false);
+    void Arc(double X,double Y,double R,double From,double To,Color Tint,double W=1);
+    void Dot(double X,double Y,double R,Color Tint);
+    void Text(FString Value,double X,double Y,double Size=18,Color Tint=White,double Anchor=0,double Max=0,
+              bool Heavy=false,double Stretch=.87);
+    void Button(FString Key,FString Label,double X,double Y,bool Right=false);
+    void Badge(int Kind,double X,double Y,double R,Color Tint=White);
+    void Hot(int Id,double X,double Y,double W,double Height);
+    void Bar(double X,double Y,double W,double Ratio,Color Tint,double Height=4);
+    void Selection(double X,double Y,double W,double Height,bool Focus,bool Hover=false);
+    void ChromeFrame(FString Title);
+    void Overlay();
+    void Home();
+    void Workshop();
+    void Cards();
+    void StatsPanel();
+    void GearPanel();
+    void ModPanel();
+    void Records();
+    void Map();
+    void MissionInfo(int Id,double X,double Y,double W);
+    void Pause();
+    void Controls();
+    void Friends();
+    void Finish();
+    void Meters();
+    void Radar();
+    void Road();
+    void Markers();
+    void Navigator();
+    void Paint();
+};
+}

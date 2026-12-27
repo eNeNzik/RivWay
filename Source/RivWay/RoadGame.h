@@ -1,0 +1,74 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "RoadSession.h"
+
+class APadCar;
+class APadHud;
+class APlayerController;
+class UCanvas;
+class UTexture2D;
+class FFleetView;
+class FProgressStore;
+
+// The workshop is a camera on the same level. Opening a menu never travels
+// or destroys a car, so an interrupted drive can be resumed in place.
+enum class ERivPage
+{
+    Garage, Records, Goals, Cars, Equipment, Personalise, Performance, Map,
+    Road, Pause, Results, Friends, Help
+};
+enum class ERivAsk { Nothing, Buy, Improve, Research, Abandon, Forfeit, Exit };
+
+struct FRivGame
+{
+    RivWay::RoadSession Run;
+    TSharedPtr<FFleetView> Visuals;
+    TSharedPtr<FProgressStore> Storage;
+    ERivPage Page=ERivPage::Garage, ReturnTo=ERivPage::Garage;
+    ERivAsk Ask=ERivAsk::Nothing;
+    int Row=0, Home=0, Choice=0, Slot=0, Destination=0, Path=0, PauseRow=0;
+    int ReplayFrame=0, MoveDir=0;
+    double Clock=0, PageAge=0, Slide=0, NoteLife=0, Repeat=0;
+    bool bMapFromRoad=false, bDemo=false, bCapture=false, bResume=false;
+    bool bPlate=false, bYes=false, bLookBack=false, bTestDrive=false;
+    bool bCheck=false,bCheckOK=true;
+    TSharedPtr<RivWay::RoadSession> BeforeTest;
+    int LastGarage=0, TestEvent=0;
+    FString Note, Plate, Driver=TEXT("ВОДІЙ"), SteamId, SyncText;
+    RivWay::RaceRoute PreviewRoute;
+    RivWay::Setup Preview;
+    RivWay::Car SavedPose;
+    TArray<FBox2D> HitAreas;
+    int Cursor=-1;
+    FVector2D Mouse=FVector2D::ZeroVector;
+    float UiScale=1, UiLeft=0, UiTop=0;
+
+    void Open(APadCar& Car,bool Capture);
+    void Close(APadCar& Car);
+    void Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt);
+    void Draw(APadCar& Car,APadHud& Hud,UCanvas& Canvas);
+    void Navigate(ERivPage Next);
+    void SelectDestination(int Id);
+    void Move(int Direction,int Vertical);
+    void Enter(APadCar& Car,bool Extra=false);
+    void Back(APadCar& Car);
+    void Confirm(APadCar& Car);
+    void Resume(APadCar& Car);
+    void OpenMap(bool FromRoad);
+    void TestCar(APadCar& Car);
+    void Launch(APadCar& Car,int Id,bool Rolling=false);
+    void Workshop(APadCar& Car);
+    void Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt);
+    void Showcase(APadCar& Car);
+    void CheckGame(APadCar& Car);
+    void ReadInput(APadCar& Car,APlayerController* PC,float Dt);
+    void Save(APadCar& Car);
+    void Notify(FString Text,double Seconds=2.5) { Note=MoveTemp(Text); NoteLife=Seconds; }
+    int Model() const { return Page==ERivPage::Cars ? Choice : Run.profile.selected; }
+    bool InGarage() const;
+    bool OnRoad() const { return Page==ERivPage::Road && Ask==ERivAsk::Nothing; }
+    int Price() const;
+    FString Prompt() const;
+    const RivWay::Setup& Look() const { return Page==ERivPage::Personalise ? Preview : Run.profile.cars[Model()]; }
+};

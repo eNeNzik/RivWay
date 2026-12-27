@@ -128,19 +128,19 @@ if(n.z>.5 && p.z<1) {
     float joint=1-smoothstep(.0002,.0025,min(seam.x,seam.y));
     float bay=max(abs(p.x)/3.7,abs(p.y)/2.25);
     float patch=1-smoothstep(.9,1.02,bay);
-    float line=1-smoothstep(.009,.014,abs(bay-1.015));
+    float floorLine=1-smoothstep(.009,.014,abs(bay-1.015));
     float ring=1-smoothstep(.004,.011,abs(length(tile)-3.07));
     // Wet, irregular glints stretch away from the windows.
     float3 r=reflect(-Eye,float3(0,0,1));
     float2 reach=(sign(r.xy)*float2(14,12)-tile)*sign(r.xy)/max(.001,abs(r.xy));
-    float3 point=p+r*min(reach.x,reach.y);
-    float across=reach.x<reach.y?point.y:point.x;
+    float3 reflected=p+r*min(reach.x,reach.y);
+    float across=reach.x<reach.y?reflected.y:reflected.x;
     float streak=across+noise*.35+sin(grid.x*27)*.05+smudge*.19;
-    float band=pow(saturate(1-abs(point.z-3.1)*.235),1.2);
+    float band=pow(saturate(1-abs(reflected.z-3.1)*.235),1.2);
     float spec=band*(.18+.32*pow(abs(sin(streak*1.2)),4.0)+.47*pow(abs(sin(streak*.5)),8.0));
     float pale=pow(saturate(1-abs(abs(tile.x)-3.4)*.72),3.0)*.045;
     col+=float3(.038,.043,.049)*patch+.025*smudge+.019*noise+pale;
-    col+=Tone*(spec*(.24+noise*.1)+.11*line+.043*ring);
+    col+=Tone*(spec*(.24+noise*.1)+.11*floorLine+.043*ring);
     col+=cold*(.006+.034*pow(saturate(1-abs(tile.y-1.6)),3.0));
     col*=1-.65*joint;
     // Occlusion at the tyres and undertray.

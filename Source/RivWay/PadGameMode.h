@@ -40,7 +40,9 @@ public:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float DeltaSeconds) override;
     RivWay::Car State;
+    TSharedPtr<struct FRivGame> Game;
 private:
+    friend struct FRivGame;
     UPROPERTY() TObjectPtr<USpringArmComponent> Arm;
     UPROPERTY() TObjectPtr<UCameraComponent> View;
     UPROPERTY() TObjectPtr<class UStaticMeshComponent> BodyMesh;
@@ -80,6 +82,8 @@ class RIVWAY_API APadHud : public AHUD
 public:
     virtual void DrawHUD() override;
     bool HandlePanel(float Dt,bool Chaos,bool Guest=false);
+    class UTexture2D* IslandTexture();
+    UPROPERTY(Transient) TObjectPtr<class UFont> CanvasFont;
     RivWay::Tuning Tune;
     bool bTuning=false;
     bool bMap=false;
