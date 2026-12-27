@@ -179,6 +179,9 @@ void RoadSession::Award(int amount,Notice why)
 {
     if(why==Notice::NearMiss) Track(Objective::Overtake);
     if(why==Notice::TechHit) Track(Objective::Hit,std::max(1,amount/250));
+    if(why==Notice::Ram || why==Notice::NitroRam) Track(Objective::Ram);
+    if(why==Notice::SideSlam || why==Notice::NitroSide) Track(Objective::SideSlam);
+    if(why==Notice::NitroRam || why==Notice::NitroSide) Track(Objective::NitroHit);
     if(why==Notice::Escaped) Track(Objective::Escape);
     if(why==Notice::Arrest) Track(Objective::Arrest);
     lastAward=amount*multiplier;
@@ -401,6 +404,10 @@ void RoadSession::Collision(double dt,Car& player)
         if(!hit) continue;
         const bool attack=profile.police && b.role==Role::Racer;
         const bool empowered=shield>0;
+        const auto strike=hit.Classify(driver,object);
+        const bool sideHit=strike==Contact::Strike::Side;
+        const bool ramming=strike!=Contact::Strike::None;
+        const bool power=ramming && (boosting || turbo>0);
         const double driverMass=driver.mass*(empowered ? 5. : attack ? 1.45 : 1.1);
         const bool stopped=b.chasing && std::abs(player.speed)<3.6;
         const double split=stopped ? 0. : object.mass/(driverMass+object.mass);
@@ -411,13 +418,20 @@ void RoadSession::Collision(double dt,Car& player)
             Damage(Limit(1.5+closing*.34,2,49));
             if(!profile.police && b.Cop() && !pursuit && grace<=0) HeatUp();
             if(empowered && b.role!=Role::Civilian) Award(200,Notice::TechHit);
-            Hit(i,(attack ? 26 : 9)+closing*.39+(empowered ? 40 : 0),attack ? .7 : .22);
+            if(ramming && !b.finished && (attack || (!profile.police && b.role!=Role::Civilian)))
+            {
+                const auto type=sideHit ? (power ? Notice::NitroSide : Notice::SideSlam) :
+                                           (power ? Notice::NitroRam : Notice::Ram);
+                Award((sideHit ? 250 : 175)+(power ? 175 : 0),type);
+            }
+            const double bonus=ramming ? (sideHit ? 10 : 5)+(power ? 14 : 0) : 0;
+            Hit(i,(attack ? 26 : 9)+closing*.39+bonus+(empowered ? 40 : 0),attack ? .7 : .22);
             b.impact=b.Cop() ? 3.8 : 1.3;
         }
         const auto push=hit.normal*(hit.depth+.01);
         const auto impulse=hit.normal*(closing*(1+Contact::Restitution(closing)));
-        Contact::PushDriver(player,push*(-split),impulse*(-split));
-        Shift(b,push*(1-split),impulse*(1-split));
+        Contact::PushDriver(player,push*(-split),impulse*(-split),hit.Rotation(driver,object,impulse*(-split)));
+        Shift(b,push*(1-split),impulse*(1-split),hit.Rotation(object,driver,impulse*(1-split)));
         if(b.role==Role::Civilian && driver.axis.dot(object.axis)<-.5 && player.speed<10 && b.body.speed<6)
         {
             b.impact=std::max(.6,b.impact);

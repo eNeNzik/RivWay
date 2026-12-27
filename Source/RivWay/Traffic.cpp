@@ -303,11 +303,22 @@ void RoadSession::MoveTraffic(double dt,const Car& player)
         const double velocity=car.speed;
         car.speed=Approach(car.speed,desired,dt*(car.speed>desired ? brake : accel));
         if(civil) car.speed=Limit(car.speed,0,CivilMax);
-        const double distance=dt*(velocity+car.speed)*.5;
+        // An impact leaves lateral velocity and rotation. Let tyre grip
+        // recover over several frames before the lane controller takes over.
+        const double spin=car.yawRate;
+        const double shock=Limit(std::abs(car.slip)*7+std::abs(spin),0,1);
+        const double rolling=dt*(velocity+car.speed)*.5;
+        const double distance=rolling*std::cos(car.slip);
+        const double slide=rolling*std::sin(car.slip);
+        if(shock>0)
+        {
+            car.slip=std::abs(car.slip)>.0005 ? car.slip*std::exp(-4.9*dt) : 0;
+            car.yawRate=std::abs(spin)>.003 ? spin*std::exp(-4.5*dt) : 0;
+        }
         const double old=b.lateral;
         const double priorHeading=car.heading;
         const double creep=civil && b.impact>0 ? .82 : 0.;
-        b.lateral=Approach(b.lateral,b.goal,dt*std::min(std::max(creep,car.speed*.24),civil ? 1.4 : b.chasing ? 5.5 : 4.2));
+        b.lateral=slide+Approach(b.lateral,b.goal,dt*(1-.87*shock)*std::min(std::max(creep,car.speed*.24),civil ? 1.4 : b.chasing ? 5.5 : 4.2));
         if(b.competitor)
         {
             b.progress+=distance;
@@ -324,12 +335,17 @@ void RoadSession::MoveTraffic(double dt,const Car& player)
             b.lane.Advance(distance,b.Responding() ? &target : nullptr,civil ? i+1 : 0);
         }
         const double bound=std::min(b.lane.Road().startWidth,b.lane.Road().endWidth)-1.55;
+        if(std::abs(b.lateral)>bound)
+        {
+            if(b.lateral*car.slip>0) car.slip=0;
+            car.yawRate*=.48;
+        }
         b.lateral=Limit(b.lateral,-bound,bound);
         b.lane.Place(car,b.lateral);
-        const double yaw=Limit(std::atan2(b.lateral-old,std::max(.05,distance)),-.23,.23);
+        const double yaw=Limit(std::atan2(b.lateral-old-slide,std::max(.05,distance)),-.23,.23);
         const double goal=std::remainder(car.heading+yaw,2*Pi);
         const double arc=std::remainder(goal-priorHeading,2*Pi);
-        car.heading=std::abs(arc)>1.5 ? goal : std::remainder(priorHeading+arc*(1-std::exp(-16*dt)),2*Pi);
+        car.heading=std::abs(arc)>1.5 ? goal : std::remainder(priorHeading+spin*dt+arc*(1-std::exp(-(16-13*shock)*dt)),2*Pi);
         car.steer=Approach(car.steer,yaw,dt*1.8);
         car.lateralG+=(Limit(arc*car.speed/1.75,-1.25,1.25)-car.lateralG)*(1-std::exp(-9*dt));
         car.wheelAngle=std::remainder(car.wheelAngle+distance/WheelRadius,2*Pi);
@@ -340,12 +356,18 @@ void RoadSession::MoveTraffic(double dt,const Car& player)
 
 // Keep the bot's path coordinate and its body together. Correcting just
 // the visible transform would put the cars back inside each other next tick.
-void RoadSession::Shift(Motorist& b,Point separation,Point impulse)
+void RoadSession::Shift(Motorist& b,Point separation,Point impulse,double rotation)
 {
     const Point dir=b.lane.Dir();
     const double advance=separation.dot(dir);
     const double change=impulse.dot(dir);
     const double old=b.body.speed;
+    const double lateral=impulse.dot(dir.normal());
+    if(std::abs(lateral)>.18 || rotation!=0)
+    {
+        b.body.slip=Limit(b.body.slip+lateral/std::max(13.,old),-.48,.48);
+        b.body.yawRate=Limit(b.body.yawRate+rotation,-2,2);
+    }
     b.body.speed=Limit(old+change,0,b.role==Role::Civilian ? CivilMax : std::min(old+7.,115.));
     if(b.competitor)
     {
@@ -386,8 +408,8 @@ void RoadSession::SeparateTraffic(double dt)
                 const double split=second.mass/(first.mass+second.mass);
                 const auto push=hit.normal*(hit.depth+.008);
                 const auto impulse=hit.normal*(hit.closing*(1+Contact::Restitution(hit.closing)));
-                Shift(a,push*(-split),impulse*(-split));
-                Shift(b,push*(1-split),impulse*(1-split));
+                Shift(a,push*(-split),impulse*(-split),hit.Rotation(first,second,impulse*(-split)));
+                Shift(b,push*(1-split),impulse*(1-split),hit.Rotation(second,first,impulse*(1-split)));
                 if(first.axis.dot(second.axis)<-.5)
                 {
                     // Oncoming traffic steers right on its own side of the road.

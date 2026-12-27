@@ -154,7 +154,8 @@ enum class Notice
 {
     None, Start, Gate, Legacy, Zone, Repaired, NearMiss, Drift, Speed, Police, Reinforced, Lost,
     Escaped, EmpWarning, EmpHit, TechHit, Pulse, Turbo, Shield, Jammed, Mine, Spikes, Empty, NoTarget,
-    Wrecked, Busted, Arrest, Penalty, Reset, TargetLost, Disabled, Denied, Cooldown, Siren
+    Wrecked, Busted, Arrest, Penalty, Reset, TargetLost, Disabled, Denied, Cooldown, Siren,
+    Ram, SideSlam, NitroRam, NitroSide
 };
 enum class Phase { Drive, Intro, Running, Results };
 struct Reward
@@ -195,7 +196,7 @@ class RoadSession
     void Think(int i,const Car& player);
     void Patrol(int i);
     void MoveTraffic(double dt,const Car& player);
-    void Shift(Motorist& bot,Point separation,Point impulse);
+    void Shift(Motorist& bot,Point separation,Point impulse,double rotation=0);
     void SeparateTraffic(double dt);
     void Collision(double dt,Car& player);
     void BeginCrash(Car& player,double energy,double side,bool outside=false);

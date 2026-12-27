@@ -18,7 +18,9 @@ FString GoalText(const RivWay::Assignment& Card,int Index,float Value)
     if(Goal.kind==Medal) return FString(TEXT("Медаль   /   "))+Events[Card.event];
     const TCHAR* Names[]={TEXT(""),TEXT("Швидкість"),TEXT("Дистанція"),TEXT("Дрифт"),
         TEXT("Близькі обгони"),TEXT("Витратити нітро"),TEXT("Використати техніку"),TEXT("Влучання"),
-        TEXT("Втечі від поліції"),TEXT("Затримання"),TEXT("Час погоні"),TEXT("Контрольні точки")};
+        TEXT("Втечі від поліції"),TEXT("Затримання"),TEXT("Час погоні"),TEXT("Контрольні точки"),
+        TEXT("Тарани"),TEXT("Удари в бік"),TEXT("Удари з нітро")};
+    static_assert(UE_ARRAY_COUNT(Names)==int(NitroHit)+1);
     const TCHAR* Unit=Goal.kind==Peak ? TEXT(" км/год") : Goal.kind==Travel || Goal.kind==Slide ? TEXT(" м") :
         Goal.kind==Chase || Goal.kind==Boost ? TEXT(" с") : TEXT("");
     return FString::Printf(TEXT("%s   %d / %d%s"),Names[int(Goal.kind)],int(Value),Goal.amount,Unit);

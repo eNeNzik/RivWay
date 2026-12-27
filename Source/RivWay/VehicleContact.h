@@ -70,9 +70,39 @@ struct Contact
         if(minimum<=0) return {};
         return {nearFace,minimum,std::max(0.,velocity.dot(nearFace))};
     }
+    // The normal points from the initiator to the other car. Only grant
+    // points for the driver's own closing motion, never for being hit.
+    enum class Strike { None, Ram, Side };
+    Strike Classify(const BodyBox& driver,const BodyBox& target) const
+    {
+        const double approach=driver.velocity.dot(normal);
+        if(!*this || driver.velocity.dot(driver.axis)<11 || closing<3.2 ||
+           approach<std::max(2.25,closing*.48) || driver.axis.dot(target.axis)<-.42)
+            return Strike::None;
+        if(std::abs(target.side.dot(normal))>.68) return Strike::Side;
+        if(normal.dot(target.axis)>.64 && normal.dot(driver.axis)>.53 && closing>=5.)
+            return Strike::Ram;
+        return Strike::None;
+    }
+
+    // Approximate the centre of pressure by the midpoint of the common
+    // contact patch. The travel impulse and rotation are independent. A
+    // central blow has no moment, the same blow on opposite corners spins
+    // the car in opposite directions. Inertia is for a uniform rectangle.
+    double Rotation(const BodyBox& car,const BodyBox& other,Point deltaV) const
+    {
+        const Point tangent=normal.normal();
+        const double offset=(other.centre-car.centre).dot(tangent);
+        const double a=car.Project(tangent),b=other.Project(tangent);
+        const double low=std::max(-a,offset-b),high=std::min(a,offset+b);
+        if(high<=low || closing<1.) return 0;
+        const double lever=(high+low)*.5;
+        const double inertia=(car.halfLength*car.halfLength+car.halfWidth*car.halfWidth)/3.;
+        return Limit(-lever*deltaV.dot(normal)*.36/inertia,-1.65,1.65);
+    }
     // Retain tangential velocity on a scrape. Bound kickback and yaw so a
     // side impact remains steerable instead of reversing the car instantly.
-    static void PushDriver(Car& c,Point delta,Point impulse)
+    static void PushDriver(Car& c,Point delta,Point impulse,double rotation=0)
     {
         c.x+=delta.x; c.y+=delta.y;
         const Point f=c.Direction();
@@ -81,7 +111,7 @@ struct Contact
         c.speed=Limit(v+change,v<0 ? -15. : 0.,std::max(8.,v+8.));
         const double kick=Limit(lever/std::max(14.,std::abs(v)),-.24,.24);
         c.slip=Limit(c.slip+kick,-1.,1.);
-        c.yawRate=Limit(c.yawRate-kick*.7,-2,2);
+        c.yawRate=Limit(c.yawRate+rotation-kick*.7,-2,2);
         if(change< -1) c.longitudinalG=std::max(-1.8,change*.14);
         c.Confine(.001);
     }
@@ -89,7 +119,7 @@ struct Contact
     {
         return .06+.13*(1-Smooth(closing/32));
     }
-    static bool PairImpact(Car& a,int first,Car& b,int second,double dt)
+    static bool PairImpact(Car& a,int first,Car& b,int second,double dt,Contact* impact=nullptr)
     {
         if(std::abs(a.x-b.x)>6+dt*260 || std::abs(a.y-b.y)>6+dt*260) return false;
         const BodyBox one(a,first),two(b,second);
@@ -98,8 +128,16 @@ struct Contact
         const double split=two.mass/(one.mass+two.mass);
         const auto push=hit.normal*(hit.depth+.003);
         const auto impulse=hit.normal*(hit.closing*(1+Restitution(hit.closing)));
-        PushDriver(a,push*(-split),impulse*(-split));
-        PushDriver(b,push*(1-split),impulse*(1-split));
+        if(impact) *impact=hit;
+        PushDriver(a,push*(-split),impulse*(-split),hit.Rotation(one,two,impulse*(-split)));
+        PushDriver(b,push*(1-split),impulse*(1-split),hit.Rotation(two,one,impulse*(1-split)));
+        for(int i=0;i<3;++i)
+        {
+            const auto rest=Sweep(BodyBox(a,first),BodyBox(b,second),0);
+            if(!rest || rest.depth<.001) break;
+            if(i%2) PushDriver(b,rest.normal*(rest.depth+.003),{});
+            else PushDriver(a,rest.normal*(-rest.depth-.003),{});
+        }
         return true;
     }
 };

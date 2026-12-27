@@ -7,7 +7,7 @@ namespace RivWay
 {
 // Each chapter offers three routes. The two unselected cards stay available
 // with their own counters, even after the next chapter opens.
-enum class Objective { Medal, Peak, Travel, Slide, Overtake, Boost, Use, Hit, Escape, Arrest, Chase, Gates };
+enum class Objective { Medal, Peak, Travel, Slide, Overtake, Boost, Use, Hit, Escape, Arrest, Chase, Gates, Ram, SideSlam, NitroHit };
 struct Target
 {
     Objective kind;

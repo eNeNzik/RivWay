@@ -105,7 +105,7 @@ struct SharedFrame
            !Events[event].Available((flags&1)!=0) || flags>=32 || driver.boost>1 ||
            cleared<0 || cleared>Events[event].gates || grid<0 || grid>RivalCount ||
            heat<0 || heat>10 || score<0 || score>99999999 || multiplier<1 || multiplier>10 ||
-           busts<0 || busts>100000 || message>uint8_t(Notice::Siren) || suspects>=(1<<RivalCount)) return false;
+           busts<0 || busts>100000 || message>uint8_t(Notice::NitroSide) || suspects>=(1<<RivalCount)) return false;
         if(!(progress>=0 && progress<=Events[event].metres+.01 && elapsed>=0 && elapsed<1e8 &&
              penalty>=0 && penalty<1e8 && health>=0 && health<=475 && nitro>=0 && nitro<=10.01 &&
              countdown>=0 && countdown<4 && ammo[0]<=TechLimit+2 && ammo[1]<=TechLimit+2)) return false;
@@ -366,7 +366,27 @@ struct Convoy
                 support.BeginCrash(visitor,42,1);
                 break;
             }
-            Contact::PairImpact(host,s.profile.selected,visitor,support.profile.selected,step);
+            Contact contact;
+            if(Contact::PairImpact(host,s.profile.selected,visitor,support.profile.selected,step,&contact) &&
+                contact.closing>1.5)
+            {
+                // Use the same damage and recovery limits on the authoritative
+                // side for both people. Friendly collisions never award SP.
+                auto apply=[&](RoadSession& session,Car& car,double sign)
+                {
+                    if(session.shield>0 || session.crash.immunity>0) return;
+                    if(session.impact<=0)
+                    {
+                        session.Damage(Limit(1.5+contact.closing*.34,2,49));
+                        session.impact=.65;
+                    }
+                    if(session.health<=0 || contact.closing>61)
+                        session.BeginCrash(car,contact.closing,sign*contact.normal.dot(car.Direction().normal()));
+                };
+                apply(s,host,1);
+                apply(support,visitor,-1);
+                if(s.crash.Active() || support.crash.Active()) break;
+            }
         }
         requests[0]=requests[1]=false;
         peerBoost=support.boosting;

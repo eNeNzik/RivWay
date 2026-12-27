@@ -195,8 +195,8 @@ private:
         if(!ValidProfile(s.profile) || !ValidCar(car) || !ValidLane(start)) return false;
         if(garage<0 || garage>=EventCount || Events[garage].kind!=Event::Cruise ||
            s.event<0 || s.event>=EventCount || !s.Mission().Available(s.profile.police)) return false;
-        if(int(s.phase)<0 || s.phase>Phase::Results || int(s.notice)<0 || s.notice>Notice::Siren ||
-           int(s.bonus)<0 || s.bonus>Notice::Siren) return false;
+        if(int(s.phase)<0 || s.phase>Phase::Results || int(s.notice)<0 || s.notice>Notice::NitroSide ||
+           int(s.bonus)<0 || s.bonus>Notice::NitroSide) return false;
         if(!driving && (s.event!=0 || s.phase!=Phase::Drive)) return false;
         if(s.grid<0 || s.grid>RivalCount || s.cleared<0 || s.cleared>s.Mission().gates ||
            s.progress<0 || s.progress>s.Mission().metres+.01 || s.multiplier<1 || s.multiplier>10 ||

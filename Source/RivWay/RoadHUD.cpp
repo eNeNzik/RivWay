@@ -17,8 +17,9 @@ const TCHAR* Notices[]={
     TEXT("Міну встановлено"),TEXT("Шипи на дорозі"),TEXT("Немає зарядів"),TEXT("Немає цілі попереду"),
     TEXT("Авто пошкоджено"),TEXT("Вас затримано"),TEXT("Порушника затримано"),TEXT("Зіткнення   +2 с"),
     TEXT("Повернення на трасу"),TEXT("Утікач зник"),TEXT("Електроніка недоступна"),TEXT("Атаку відбито"),
-    TEXT("Пристрій перезаряджається"),TEXT("Розпочато переслідування")};
-static_assert(UE_ARRAY_COUNT(Notices)==int(Notice::Siren)+1);
+    TEXT("Пристрій перезаряджається"),TEXT("Розпочато переслідування"),
+    TEXT("Таран"),TEXT("Удар у бік"),TEXT("Таран із нітро"),TEXT("Бічний удар із нітро")};
+static_assert(UE_ARRAY_COUNT(Notices)==int(Notice::NitroSide)+1);
 }
 
 void Dash::Needle(Vec Centre,double Angle,double R)

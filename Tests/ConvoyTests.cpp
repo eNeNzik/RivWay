@@ -121,8 +121,36 @@ static void Interpolation()
     assert(peak<.57);
     std::printf("Interpolation PASS: max move %.3f m/frame at 216 km/h, 120 fps\n",peak);
 }
+static void PeerCollision()
+{
+    for(bool heavy:{false,true})
+    {
+        RoadSession s,t;
+        Car a,b;
+        s.Begin(0,a);
+        for(auto& bot:s.bots) bot.active=false;
+        const Point pad=MapPosition(421,191);
+        a={pad.x,pad.y,0,heavy ? 72. : 39.};
+        b={pad.x+4.,pad.y,heavy ? Pi : 0.,18.};
+        Convoy owner(55,true),peer(55,false);
+        assert(owner.ReadKeys(peer.SendKeys(t,b,{})));
+        owner.HostStep(s,a,0,true);
+        owner.pair.other=b;
+        const double hp=s.health,hp2=owner.support.health;
+        owner.HostStep(s,a,.005,false);
+        assert(s.health<hp && owner.support.health<hp2 && !s.unbanked);
+        assert(s.crash.Active()==heavy && owner.support.crash.Active()==heavy);
+        auto packet=owner.SendWorld(s,a,false);
+        assert(peer.ReadWorld(packet));
+        peer.GuestStep(t,b,{},.005);
+        assert(t.crash.Active()==heavy && t.health<hp2);
+        assert(!Contact::Sweep(BodyBox(a,0),BodyBox(owner.pair.other,0),0));
+    }
+    std::puts("Peer contact PASS: health, crash camera state and no friendly SP");
+}
 int main()
 {
+    PeerCollision();
     Interpolation();
     Car fast; fast.speed=122.5;
     assert(Pose::Pack(fast).Valid());

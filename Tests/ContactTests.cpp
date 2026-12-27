@@ -106,4 +106,47 @@ static void Traffic()
     assert(s.health>0 && car.speed==0 && s.phase==Phase::Drive);
     std::puts("Traffic contact PASS: two AI cars, heavy damage, recovery after a rail impact");
 }
-int main() { Boxes(); Scene(0); Scene(2); Traffic(); }
+static void Strikes()
+{
+    using Strike=Contact::Strike;
+    Car a{pad.x,pad.y,0,47},b{pad.x+4,pad.y,0,26};
+    const BodyBox first(a,0),second(b,0);
+    auto tap=Contact::Sweep(first,second,.016);
+    assert(tap.Classify(first,second)==Strike::Ram && tap.Rotation(first,second,{-10,0})==0);
+    assert(Contact::Sweep(second,first,.016).Classify(second,first)==Strike::None);
+    b.y+=.65;
+    const auto corner=tap.Rotation(first,BodyBox(b,0),{-10,0});
+    assert(corner>0 && corner<=1.65);
+    b.y-=1.3;
+    assert(std::abs(tap.Rotation(first,BodyBox(b,0),{-10,0})+corner)<1e-8);
+    for(bool side:{false,true}) for(bool boost:{false,true}) for(bool civilian:{false,true})
+    {
+        RoadSession s;
+        Car car;
+        s.Begin(0,car); Empty(s);
+        car=a; car.slip=side ? .165 : 0;
+        const int id=civilian ? 0 : CivilCount;
+        Place(s,id,{pad.x+(side ? .62 : 3.95),pad.y+(side ? 1.78 : 0),0,18});
+        auto& rival=s.bots[id];
+        if(!civilian) { rival.role=Role::Racer; rival.model=1; }
+        s.boosting=boost;
+        s.Tick(.005,car);
+        assert(rival.impact>0 && s.health<s.profile.Specs().armour);
+        if(civilian) assert(!s.unbanked && !s.lastAward && rival.health==100);
+        else
+        {
+            assert(s.lastAward==(side ? 250 : 175)+(boost ? 175 : 0));
+            assert(s.bonus==(side ? boost ? Notice::NitroSide : Notice::SideSlam :
+                                    boost ? Notice::NitroRam : Notice::Ram));
+            if(side) assert(rival.body.slip>0 && rival.body.yawRate<0);
+            else assert(rival.body.speed>18);
+        }
+        const double lateral=rival.lateral;
+        const int total=s.unbanked;
+        for(int i=0;i<8;++i) s.Tick(.01,car);
+        assert(s.unbanked==total && (civilian || !side || rival.lateral>lateral));
+        assert(!civilian || rival.body.speed<=CivilMax);
+    }
+    std::puts("Strikes PASS: centred hit, torque, rear ram, side slam, boost bonus, civilian exclusion, cooldown");
+}
+int main() { Boxes(); Scene(0); Scene(2); Traffic(); Strikes(); }
