@@ -64,7 +64,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=4;
+    static constexpr uint32_t Version=5;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -187,14 +187,16 @@ private:
         if(account!=user || !token || token==parent || number==0 || number>=1000000000000ull ||
            stamp>3155378975999999999ull || (driving && resume)) return false;
         const auto& s=run;
+        if(s.suspects<0 || s.suspects>=(1<<RivalCount) || s.lostContact<0 || s.lostContact>5 ||
+           (s.suspects && (!s.profile.police || s.phase!=Phase::Drive))) return false;
         if(s.taskTime<0 || s.taskTime>5 || s.listPrize<0 || s.listPrize>25000) return false;
         if(s.crash.remaining<0 || s.crash.remaining>CrashShot::Duration || s.crash.force<0 ||
            s.crash.force>108 || std::abs(s.crash.side)!=1 || s.crash.immunity<0 || s.crash.immunity>2.4) return false;
         if(!ValidProfile(s.profile) || !ValidCar(car) || !ValidLane(start)) return false;
         if(garage<0 || garage>=EventCount || Events[garage].kind!=Event::Cruise ||
            s.event<0 || s.event>=EventCount || !s.Mission().Available(s.profile.police)) return false;
-        if(int(s.phase)<0 || s.phase>Phase::Results || int(s.notice)<0 || s.notice>Notice::Cooldown ||
-           int(s.bonus)<0 || s.bonus>Notice::Cooldown) return false;
+        if(int(s.phase)<0 || s.phase>Phase::Results || int(s.notice)<0 || s.notice>Notice::Siren ||
+           int(s.bonus)<0 || s.bonus>Notice::Siren) return false;
         if(!driving && (s.event!=0 || s.phase!=Phase::Drive)) return false;
         if(s.grid<0 || s.grid>RivalCount || s.cleared<0 || s.cleared>s.Mission().gates ||
            s.progress<0 || s.progress>s.Mission().metres+.01 || s.multiplier<1 || s.multiplier>10 ||
@@ -233,6 +235,7 @@ public:
         f(car.driftSide,car.brakeWindow,car.coastWindow);
         f(run.crash.remaining,run.crash.force,run.crash.side,run.crash.immunity);
         Lists(f);
+        f(run.suspects,run.lostContact);
         uint32_t crc=Archive::Check(f.bytes.data(),f.bytes.size());
         f(crc);
         return std::move(f.bytes);
@@ -291,6 +294,9 @@ public:
         if(version>=2) f(temp.car.driftSide,temp.car.brakeWindow,temp.car.coastWindow);
         if(version>=3) f(temp.run.crash.remaining,temp.run.crash.force,temp.run.crash.side,temp.run.crash.immunity);
         if(version>=4) temp.Lists(f);
+        if(version>=5) f(temp.run.suspects,temp.run.lostContact);
+        if(version<5 && temp.run.event==5 && temp.run.cleared>=0 && temp.run.cleared<=6)
+            temp.run.cleared=temp.run.cleared==6 ? 1 : 0;
         if(compact)
         {
             uint32_t vehicles=0;

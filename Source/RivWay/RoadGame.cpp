@@ -647,9 +647,10 @@ void FRivGame::Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
             if(Id>0) { Launch(Car,Id); return; }
             Notify(TEXT("Під’їдьте до старту або натисніть M"));
         }
-        if(Press(EKeys::H) && Run.NearbyRival(State,105)>=0)
+        if(Press(EKeys::H) && Run.profile.police) Run.Siren(State);
+        else if(Press(EKeys::H) && Run.NearbyRival(State,105)>=0)
         {
-            Launch(Car,Run.profile.police ? 13 : 5,true);
+            Launch(Car,5,true);
             return;
         }
     }
@@ -737,7 +738,7 @@ void FRivGame::Showcase(APadCar& Car)
     const TCHAR* Labels[]={TEXT("Garage"),TEXT("Cars"),TEXT("Upgrade"),TEXT("Paint"),
         TEXT("Gear"),TEXT("Map"),TEXT("Grid"),TEXT("Pursuit"),TEXT("Pause"),
         TEXT("Police"),TEXT("Intercept"),TEXT("Goals"),TEXT("Records"),TEXT("Help"),
-        TEXT("Slide"),TEXT("Impact"),TEXT("Return"),TEXT("Fuel"),TEXT("Hideout"),TEXT("Beacon"),TEXT("Goal")};
+        TEXT("Slide"),TEXT("Impact"),TEXT("Return"),TEXT("Fuel"),TEXT("Hideout"),TEXT("Beacon"),TEXT("Goal"),TEXT("Siren")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
@@ -795,6 +796,12 @@ void FRivGame::Showcase(APadCar& Car)
                 Run.noticeTime=0; Run.clock=10;
                 break;
             }
+            case 21:
+                Run.profile.police=true;
+                Launch(Car,0);
+                Run.Siren(Car.State);
+                for(int I=0;I<160;++I) Run.Drive(Car.State,1./60,1,0,false,true,Run.profile.Specs().tune);
+                break;
             case 19: case 20:
             {
                 Launch(Car,1);

@@ -40,7 +40,7 @@ constexpr Destination Events[]={
     {Event::Pursuit,MapPosition(105,609),-.45,4600,14,2,0,15000},
     {Event::Trial,MapPosition(340,191),0,1950,7,1,36,8000},
     {Event::Escape,MapPosition(1350,704),Pi,0,0,2,23,11000},
-    {Event::Duel,MapPosition(1215,43),2.1,1750,6,1,0,6500,true},
+    {Event::Duel,MapPosition(1215,43),2.1,1750,1,1,0,6500,true},
     {Event::Pursuit,MapPosition(410,850),-.45,44500,54,3,0,55000,true},
     {Event::Race,MapPosition(758,54),2.7,6900,18,3,0,19000,true},
     {Event::Trial,MapPosition(502,473),-.5,3300,10,2,82,12000},
@@ -154,7 +154,7 @@ enum class Notice
 {
     None, Start, Gate, Legacy, Zone, Repaired, NearMiss, Drift, Speed, Police, Reinforced, Lost,
     Escaped, EmpWarning, EmpHit, TechHit, Pulse, Turbo, Shield, Jammed, Mine, Spikes, Empty, NoTarget,
-    Wrecked, Busted, Arrest, Penalty, Reset, TargetLost, Disabled, Denied, Cooldown
+    Wrecked, Busted, Arrest, Penalty, Reset, TargetLost, Disabled, Denied, Cooldown, Siren
 };
 enum class Phase { Drive, Intro, Running, Results };
 struct Reward
@@ -200,6 +200,8 @@ class RoadSession
     void Collision(double dt,Car& player);
     void BeginCrash(Car& player,double energy,double side,bool outside=false);
     void EndCrash(Car& player);
+    void Mark(int id);
+    void TrackTargets(double dt,Point p,bool main);
     void CopAI(double dt,Car& player);
     void HeatUp();
     void Damage(double amount);
@@ -218,6 +220,8 @@ public:
     Phase phase=Phase::Drive;
     Reward result;
     CrashShot crash;
+    int suspects=0;
+    double lostContact=0;
     int event=0,cleared=0,grid=0,busts=0;
     double clock=0,elapsed=0,countdown=0,penalty=0,progress=0;
     double health=0,nitro=0,hitFlash=0,pulse=0,turbo=0,shield=0,jammer=0,disabled=0;
@@ -244,6 +248,12 @@ public:
     bool Racing() const { return Kind()==Event::Race || Kind()==Event::Duel || Kind()==Event::Pursuit; }
     bool RacePolice() const { return Kind()==Event::Intercept || Kind()==Event::Sweep; }
     int Position() const;
+    bool Siren(const Car& player);
+    bool Suspect(int id) const
+    {
+        return id>=CivilCount && id<CivilCount+RivalCount && (suspects&(1<<(id-CivilCount)));
+    }
+    int Suspects() const;
     int ActivePolice() const;
     int NearbyRival(const Car& player,double range) const;
     int NearbyEvent(const Car& player,double range) const;

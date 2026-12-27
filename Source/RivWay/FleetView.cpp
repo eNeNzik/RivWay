@@ -533,7 +533,7 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
         Walls->SetVectorParameterValue(TEXT("Tone"),Police ? FLinearColor(.31f,.56f,.99f) : FLinearColor(1,.625f,.31f));
     }
     auto* World=Player.GetWorld();
-    const bool Emergency=S.RacePolice() || S.Kind()==RivWay::Event::Response || S.pursuit;
+    const bool Emergency=S.suspects || S.RacePolice() || S.Kind()==RivWay::Event::Response || S.pursuit;
     Models[0]->Apply(World,Game.Model(),Game.Look(),Police,Room,true);
     const bool Impact=!Room && S.crash.Active();
     if(Fragments && !Impact && !Fragments->IsHidden()) Fragments->SetActorHiddenInGame(true);

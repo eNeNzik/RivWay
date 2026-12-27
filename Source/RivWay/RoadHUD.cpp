@@ -17,8 +17,8 @@ const TCHAR* Notices[]={
     TEXT("Міну встановлено"),TEXT("Шипи на дорозі"),TEXT("Немає зарядів"),TEXT("Немає цілі попереду"),
     TEXT("Авто пошкоджено"),TEXT("Вас затримано"),TEXT("Порушника затримано"),TEXT("Зіткнення   +2 с"),
     TEXT("Повернення на трасу"),TEXT("Утікач зник"),TEXT("Електроніка недоступна"),TEXT("Атаку відбито"),
-    TEXT("Пристрій перезаряджається")};
-static_assert(UE_ARRAY_COUNT(Notices)==int(Notice::Cooldown)+1);
+    TEXT("Пристрій перезаряджається"),TEXT("Розпочато переслідування")};
+static_assert(UE_ARRAY_COUNT(Notices)==int(Notice::Siren)+1);
 const TCHAR* Names[]={TEXT("ВИХОР"),TEXT("ШТОРМ"),TEXT("БУРАН"),TEXT("ІСКРА"),TEXT("САПСАН")};
 }
 
@@ -232,7 +232,7 @@ void Dash::Markers()
         if(D1>155 || (B.body.mainRoad!=Car.mainRoad && RivWay::DeckRise(Here)>4)) continue;
         Vec Spot;
         if(!Project(B.Pos(),B.body.mainRoad,2.15,Spot) || Spot.Y<115) continue;
-        const Color Tint=B.Cop() ? Blue : Amber;
+        const Color Tint=B.Cop() ? Blue : S.Suspect(I) ? Red : Amber;
         const double R=RivWay::Limit(80-D1*.75,14,74);
         const double Health=B.role==RivWay::Role::Enforcer ? 125 : B.Cop() ? 85 : 75;
         Rect(Spot.X-R*.5-1,Spot.Y-1,R+2,5,Ink);
@@ -332,8 +332,12 @@ void Dash::Navigator()
 {
     if(S.Mission().gates)
     {
-        Text(TEXT("КОНТРОЛЬНІ ТОЧКИ"),157,403,15,White,.5);
-        Text(FString::Printf(TEXT("%d / %d"),S.cleared,S.Mission().gates),157,426,23,White,.5);
+        if(S.Kind()==RivWay::Event::Duel) Text(TEXT("ВІЛЬНИЙ МАРШРУТ"),157,421,16,White,.5);
+        else
+        {
+            Text(TEXT("КОНТРОЛЬНІ ТОЧКИ"),157,403,15,White,.5);
+            Text(FString::Printf(TEXT("%d / %d"),S.cleared,S.Mission().gates),157,426,23,White,.5);
+        }
         Line(97,443,216,443,Chrome);
         Badge(Place,117,460,9,Mint);
         Text(Distance(S.route.length-S.progress),132,460,18,Mint);
@@ -369,8 +373,13 @@ void Dash::Navigator()
             Button(TEXT("E"),TEXT("Почати подію"),59,448);
         }
         else Text(TEXT("M    Карта подій"),158,451,17,White,.5);
-        if(!G.Solo && !S.pursuit && S.NearbyRival(Player.State,105)>=0)
-            Button(TEXT("H"),P.police ? TEXT("Перехопити") : TEXT("Викликати на дуель"),565,505);
+        if(!G.Solo && S.suspects)
+        {
+            Button(TEXT("H"),TEXT("Завершити погоню"),558,553);
+            Text(FString::Printf(TEXT("ПОРУШНИКІВ     %d     /     ЗАТРИМАНО     %d"),S.Suspects(),S.busts),640,119,18,White,.5);
+        }
+        else if(!G.Solo && !S.pursuit && S.NearbyRival(Player.State,105)>=0)
+            Button(TEXT("H"),P.police ? TEXT("Увімкнути сирену") : TEXT("Викликати на дуель"),561,553);
     }
     if(S.phase==RivWay::Phase::Running)
     {
@@ -440,7 +449,7 @@ void Dash::Road()
     }
     else Badge(Law,582,74,11,Blue);
     Text(Money(S.unbanked),729,75,20,Gold,1,117);
-    Text(P.police ? TEXT("ПАТРУЛЬ") : S.pursuit ? TEXT("ПЕРЕСЛІДУВАННЯ") : TEXT("ОЧКИ ЗАЇЗДУ"),640,51,14,White,.5);
+    Text(P.police ? S.suspects ? TEXT("ПОГОНЯ") : TEXT("ПАТРУЛЬ") : S.pursuit ? TEXT("ПЕРЕСЛІДУВАННЯ") : TEXT("ОЧКИ ЗАЇЗДУ"),640,51,14,White,.5);
     if(S.multiplier>1) Text(FString::Printf(TEXT("× %d"),S.multiplier),640,113,18,White,.5);
     if(S.arrest>.02 || S.lockOn>.02 || S.escape>.02 || S.disabled>.02)
     {

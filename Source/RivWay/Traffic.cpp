@@ -51,6 +51,7 @@ void RoadSession::FillRoad(const Car& player,bool initial)
         const bool civil=i<CivilCount,unitCar=i>=CivilCount+RivalCount;
         if(b.active && (b.Pos()-p).length()<(b.chasing ? 780 : 930)) continue;
         b.active=false;
+        if(Suspect(i)) suspects&=~(1<<(i-CivilCount));
         if(!civil && !unitCar && Kind()!=Event::Cruise) continue;
         if(unitCar && ((profile.police && Kind()!=Event::Cruise) || Kind()==Event::Trial || Kind()==Event::Duel ||
             i-CivilCount-RivalCount>=(pursuit ? std::min(4,1+heat/2) : 2))) continue;
@@ -120,6 +121,9 @@ void RoadSession::Patrol(int i)
         return racer.active && racer.role==Role::Racer && (racer.Pos()-p).length()<max &&
             (unitCar.body.mainRoad==racer.body.mainRoad || DeckRise(p)<4);
     };
+    if(unitCar.quarry<0 && suspects)
+        for(int k=CivilCount;k<CivilCount+RivalCount;++k)
+            if(Suspect(k) && canSee(bots[k],160)) { unitCar.quarry=k; break; }
     if(unitCar.quarry>=0)
     {
         auto& target=bots[unitCar.quarry];
@@ -208,7 +212,12 @@ void RoadSession::Think(int i,const Car& player)
         }
         if(profile.police && to.length()<140 && b.competitor)
             desired=(std::sin(clock*.83+i)>.2 ? 1 : -1)*3.1;
-        if(!b.competitor)
+        if(Suspect(i))
+        {
+            pace=std::min(Fleet[b.model].top/3.6,b.cruise*1.64);
+            if(to.length()<120) desired=(std::sin(clock*.86+i)>.24 ? 1 : -1)*3.1;
+        }
+        else if(!b.competitor)
             for(int k=CivilCount+RivalCount;k<BotCount;++k)
                 if(bots[k].active && bots[k].quarry==i)
                 {

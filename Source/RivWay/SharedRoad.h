@@ -94,7 +94,7 @@ struct SharedFrame
     int32_t edge=0,event=0,phase=0,cleared=0,grid=0,busts=0,heat=0,score=0,multiplier=1;
     float origin=0,elapsed=0,countdown=0,progress=0,penalty=0,escape=0,arrest=0;
     float nitro=0,health=0,cooldown[2]{},pulse=0,turbo=0,shield=0,jammer=0;
-    uint8_t ammo[2]{},flags=0,message=0;
+    uint8_t ammo[2]{},flags=0,message=0,suspects=0;
     float noticeTime=0;
     float crashTime=0,crashForce=0,crashSide=1;
     bool Valid() const
@@ -105,7 +105,7 @@ struct SharedFrame
            !Events[event].Available((flags&1)!=0) || flags>=32 || driver.boost>1 ||
            cleared<0 || cleared>Events[event].gates || grid<0 || grid>RivalCount ||
            heat<0 || heat>10 || score<0 || score>99999999 || multiplier<1 || multiplier>10 ||
-           busts<0 || busts>100000 || message>uint8_t(Notice::Cooldown)) return false;
+           busts<0 || busts>100000 || message>uint8_t(Notice::Siren) || suspects>=(1<<RivalCount)) return false;
         if(!(progress>=0 && progress<=Events[event].metres+.01 && elapsed>=0 && elapsed<1e8 &&
              penalty>=0 && penalty<1e8 && health>=0 && health<=475 && nitro>=0 && nitro<=10.01 &&
              countdown>=0 && countdown<4 && ammo[0]<=TechLimit+2 && ammo[1]<=TechLimit+2)) return false;
@@ -264,6 +264,7 @@ struct Convoy
             out.edge=start.edge; out.origin=float(start.offset);
         }
         out.event=s.event; out.phase=int(s.phase); out.cleared=s.cleared; out.grid=s.grid; out.busts=s.busts;
+        out.suspects=uint8_t(s.suspects);
         out.heat=s.heat; out.score=s.unbanked; out.multiplier=s.multiplier;
         out.countdown=float(s.countdown); out.elapsed=float(s.elapsed); out.progress=float(s.progress);
         out.penalty=float(s.penalty); out.escape=float(s.escape); out.arrest=float(s.arrest);
@@ -391,6 +392,7 @@ struct Convoy
             local.route.Build(start,e.metres,e.gates);
         }
         local.cleared=frame.cleared; local.grid=frame.grid; local.busts=frame.busts;
+        local.suspects=frame.suspects;
         local.heat=frame.heat; local.unbanked=frame.score; local.multiplier=frame.multiplier;
         local.countdown=frame.countdown; local.elapsed=frame.elapsed; local.progress=frame.progress;
         local.penalty=frame.penalty; local.escape=frame.escape; local.arrest=frame.arrest;
