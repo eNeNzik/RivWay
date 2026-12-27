@@ -14,6 +14,7 @@ class UTexture2D;
 class FFleetView;
 class FProgressStore;
 struct FRivSymbols;
+struct FRivAudio;
 struct FSoloDrive;
 
 // The workshop is a camera on the same level. Opening a menu never travels
@@ -27,8 +28,10 @@ enum class ERivAsk { Nothing, Buy, Improve, Research, Abandon, Forfeit, Exit };
 
 struct FRivGame
 {
+    static constexpr int OptionCount=6;
     RivWay::RoadSession Run;
     TSharedPtr<FFleetView> Visuals;
+    TSharedPtr<FRivAudio> Audio;
     TSharedPtr<FRivSymbols> Symbols;
     TSharedPtr<FProgressStore> Storage;
     TSharedPtr<FSoloDrive> Solo;

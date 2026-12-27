@@ -114,6 +114,10 @@ inline const char* BadgePath(int Id)
 <path d="M24 9L28 19L39 20L30 27L33 37L24 31L15 37L18 27L9 20L20 19Z"/>)svg";
         case ScorePlate: return R"svg(
 <path d="M0 10Q0 7 1 6L5 1H43L47 6Q48 7 48 10V29Q48 31 47 32L43 45Q42 47 41 47H7Q6 47 5 45L1 32Q0 31 0 29Z"/>)svg";
+        case Speaker: return R"svg(
+<path d="M3 16H12L24 6V42L12 32H3Z"/>
+<path fill="none" stroke="white" stroke-width="3.5" stroke-linecap="round"
+ d="M30 16C35 20 35 28 30 32M36 9C46 17 46 31 36 39"/>)svg";
         default: return nullptr;
     }
 }

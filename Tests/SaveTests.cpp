@@ -75,15 +75,33 @@ int main()
     assert(recovered.Encode()==bytes);
     // Version 1 predates the drift controller. Upgrade it in memory while
     // keeping the earlier career, AI state and exact checkpoint.
-    for(int version=1;version<=7;++version)
+    for(int version=1;version<=8;++version)
     {
         auto legacy=bytes;
-        const size_t length[]={0,7440,7464,7496,9212,9224,9235,9363};
+        const size_t length[]={0,7440,7464,7496,9212,9224,9235,9363,10579};
         legacy.resize(length[version]);
         legacy[4]=static_cast<unsigned char>(version);
         const auto check=Archive::Check(legacy.data(),legacy.size()-4);
         std::memcpy(legacy.data()+legacy.size()-4,&check,4);
         assert(Read(recovered,legacy) && recovered.Encode()==bytes);
+    }
+    // v8 cloud files end the integer stream with an empty vehicle bitset
+    // and two fixed-width lists for this fixture. v9 adds a volume just
+    // before them. Keep the floating-point bitset and payload unchanged.
+    {
+        auto empty=saved;
+        for(auto& botState:empty.run.bots) botState.active=false;
+        auto legacy=empty.ForCloud();
+        uint16_t mask=0,reals=0;
+        std::memcpy(&mask,legacy.data()+legacy.size()-8,2);
+        std::memcpy(&reals,legacy.data()+legacy.size()-6,2);
+        const size_t at=legacy.size()-8-mask-reals-17-1;
+        assert(legacy[at]==6 && legacy[at+1]==0);
+        legacy.erase(legacy.begin()+at);
+        legacy[4]=8;
+        const auto check=Archive::Check(legacy.data(),legacy.size()-4);
+        std::memcpy(legacy.data()+legacy.size()-4,&check,4);
+        assert(Read(recovered,legacy) && recovered.Encode()==empty.Encode());
     }
     static_assert(EventCount==116);
     for(int n=0;n<2;++n)
@@ -100,11 +118,12 @@ int main()
     for(int language:{0,1,2}) for(int gps:{-1,5,-2,-1-StationCount,EventCount-1})
     {
         auto preferences=saved;
-        preferences.run.profile.settings={language,true,false};
+        preferences.run.profile.settings={language,true,false,language*5};
         preferences.gps=gps;
         preferences.showFPS=true;
         assert(Read(recovered,preferences.ForCloud()) && recovered.Encode()==preferences.Encode());
         assert(recovered.run.profile.settings.language==language && recovered.run.profile.settings.miles);
+        assert(recovered.run.profile.settings.effects==language*5);
         assert(!recovered.run.profile.settings.glitch && recovered.showFPS && recovered.gps==gps);
     }
     // Compact v8 keeps numeric payloads and validity bits separate. Re-sign
@@ -138,6 +157,12 @@ int main()
     auto invalid=saved;
     invalid.run.profile.settings.language=3;
     assert(!Read(recovered,invalid.Encode()));
+    for(int volume:{-1,11})
+    {
+        invalid=saved;
+        invalid.run.profile.settings.effects=volume;
+        assert(!Read(recovered,invalid.ForCloud()));
+    }
     invalid=saved; invalid.gps=-StationCount-2;
     assert(!Read(recovered,invalid.Encode()));
     invalid.gps=EventCount;

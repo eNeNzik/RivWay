@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=8;
+    static constexpr uint32_t Version=9;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -259,6 +259,7 @@ private:
     static bool ValidProfile(const Profile& p)
     {
         if(p.settings.language<0 || p.settings.language>2) return false;
+        if(p.settings.effects<0 || p.settings.effects>10) return false;
         if(p.bank<0 || p.bank>999999999 || p.selected<0 || p.selected>=CarCount || !p.Current().owned) return false;
         for(const auto& setup:p.cars)
         {
@@ -346,6 +347,7 @@ private:
         f(prefs.language,prefs.miles,prefs.glitch,gps,showFPS);
         TaskVersions(f);
         IslandRecords(f);
+        f(prefs.effects);
         if(masks)
         {
             f(masks->vehicles,masks->completed[0],masks->completed[1]);
@@ -421,6 +423,7 @@ public:
             }
         }
         if(version>=8) temp.IslandRecords(f);
+        if(version>=9) f(temp.run.profile.settings.effects);
         if(version<5 && temp.run.event==5 && temp.run.cleared>=0 && temp.run.cleared<=6)
             temp.run.cleared=temp.run.cleared==6 ? 1 : 0;
         if(compact)

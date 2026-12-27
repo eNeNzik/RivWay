@@ -122,6 +122,7 @@ struct Preferences
 {
     int language=0; // Ukrainian, English, Russian
     bool miles=false,glitch=true;
+    int effects=6; // Ten steps, zero mutes all in-game sounds.
 };
 struct Profile
 {

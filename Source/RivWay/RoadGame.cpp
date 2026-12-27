@@ -1,4 +1,5 @@
 #include "RoadGame.h"
+#include "RoadAudio.h"
 #include "RivText.h"
 #include "FleetView.h"
 #include "DriveLobby.h"
@@ -78,6 +79,12 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     }
     Visuals=MakeShared<FFleetView>();
     Visuals->Create(Car);
+    const bool TestAudio=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayAudioTest"));
+    if((TestAudio || (!bCheck && !bCapture && !bDemo)) && !FParse::Param(FCommandLine::Get(),TEXT("NoSound")))
+    {
+        Audio=MakeShared<FRivAudio>();
+        Audio->Start(Car,TestAudio);
+    }
     Car.SyncPose();
     Visuals->Update(Car,*this,0);
     UE_LOG(LogTemp,Display,TEXT("RivWay garage | cars=%d events=%d bots=%d assets=%d"),
@@ -85,6 +92,7 @@ void FRivGame::Open(APadCar& Car,bool Capture)
 }
 void FRivGame::Close(APadCar& Car)
 {
+    if(Audio) Audio->Stop();
     if(Solo) Restore(Car);
     if(Storage) Storage->Save(*this,Car,true);
     if(Visuals) Visuals->Destroy();
@@ -104,6 +112,7 @@ void FRivGame::ChangeOption(APadCar& Car,int Direction)
         case 2: Options.glitch=!Options.glitch; break;
         case 3: Car.bShowFPS=!Car.bShowFPS; break;
         case 4: Car.bHighView=!Car.bHighView; break;
+        case 5: Options.effects=FMath::Clamp(Options.effects+Direction,0,10); break;
         default: return;
     }
     Run.dirty=true;
@@ -344,7 +353,7 @@ void FRivGame::Move(int Direction,int Vertical)
     switch(Page)
     {
         case PageId::Garage: Home=Cycle(Home,Step,9); break;
-        case PageId::Settings: Row=Cycle(Row,Step,5); break;
+        case PageId::Settings: Row=Cycle(Row,Step,OptionCount); break;
         case PageId::Friends:
             if(bBrowse && Friends.Num()) Choice=Cycle(Choice,Step,Friends.Num());
             else Row=Cycle(Row,Step,5);
@@ -601,7 +610,7 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
             else { Run.Cruise(Car.State); Navigate(PageId::Road); }
             break;
         case PageId::Friends: OnlineAction(Car); break;
-        case PageId::Settings: ChangeOption(Car,1); break;
+        case PageId::Settings: ChangeOption(Car,Row==5 && Run.profile.settings.effects==10 ? -10 : 1); break;
         case PageId::Help: Back(Car); break;
         default: break;
     }
@@ -965,6 +974,7 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     if(Live && !bSharedStep && Car.Lobby && Car.Lobby->Active()) CoDrive(Car,PC,Dt);
     if(Page==PageId::Road)
         Dials.Update(Dt,Car.State,Run.profile,Run.nitro,Run.health,Run.unbanked,Run.cleared,Run.noticeTime,Run.DriftMetres());
+    if(Audio) Audio->Update(*this,Car);
     if(Storage && !Solo) Storage->Tick(*this,Car,Dt);
     Car.SyncPose();
     Visuals->Update(Car,*this,Dt);
@@ -1216,6 +1226,7 @@ void FRivGame::CheckGame(APadCar& Car)
     if(N==0)
     {
         Check(RivText::Validate(),TEXT("translation-dictionary"));
+        Check(FRivAudio::Verify(Car),TEXT("stereo-feedback"));
         Check(Visuals->Ready() && InGarage() && P.bank==25000,TEXT("fleet"));
         Check(FProgressStore::Verify(*this,Car,FParse::Param(FCommandLine::Get(),TEXT("RivWayCloudTest"))),TEXT("storage"));
         Menu(1);
@@ -1225,6 +1236,12 @@ void FRivGame::CheckGame(APadCar& Car)
         ChangeOption(Car,1); Move(0,1); Enter(Car);
         Move(0,1); Enter(Car);
         Check(P.settings.language==0 && P.settings.miles && !P.settings.glitch && Distortion()==0,TEXT("display-options"));
+        Move(0,1); Move(0,1); Move(0,1); ChangeOption(Car,1);
+        Check(Row==5 && P.settings.effects==7,TEXT("audio-volume"));
+        for(int I=0;I<5;++I) ChangeOption(Car,1);
+        Check(P.settings.effects==10,TEXT("audio-limit"));
+        Enter(Car); ChangeOption(Car,-1); Move(0,1);
+        Check(P.settings.effects==0 && Row==0,TEXT("audio-mute"));
         P.settings={};
         Back(Car); Menu(7);
         Check(Page==PageId::Friends && InGarage() && !P.police,TEXT("online-page"));
@@ -1359,6 +1376,8 @@ void FRivGame::CheckGame(APadCar& Car)
     }
     else
     {
+        if(FParse::Param(FCommandLine::Get(),TEXT("RivWayAudioTest")))
+            Check(Audio && Audio->Playing(),TEXT("audio-mixer"));
         UE_LOG(LogTemp,Display,TEXT("RivWay gameplay test %s"),bCheckOK ? TEXT("PASS") : TEXT("FAIL"));
         FPlatformMisc::RequestExit(false);
     }
