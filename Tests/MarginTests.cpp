@@ -102,7 +102,7 @@ int main()
                 // each bumper contact to the independent sampling path.
                 const BankStrip strip(s,side);
                 strip.Each([&](int,const BankStrip::Section& ll,const BankStrip::Section& rr) {
-                    for(int row=0;row<3;++row) for(bool outside:{false,true})
+                    for(int row=0;row<BankStrip::Steps;++row) for(bool outside:{false,true})
                     {
                         const auto a=ll.row[row],b=rr.row[row+1],c=outside ? ll.row[row+1] : rr.row[row];
                         const auto mid=a.p*.35+b.p*.44+c.p*.21;
@@ -112,7 +112,12 @@ int main()
                         assert(std::abs((c.p-a.p).dot(bed.grade)-(c.z-a.z))<1.e-7);
                         ++soilSamples;
                     }
-                    assert(ll.row[1].rise>=.54 && rr.row[1].rise>=.54);
+                    for(const auto* edge:{&ll,&rr})
+                    {
+                        const double depth=(edge->row[1].p-edge->row[0].p).length()*
+                            (RoadsideContact::Lip-edge->row[0].rise)/(edge->row[1].rise-edge->row[0].rise);
+                        assert(edge->row[1].rise>.19 && depth>.04 && depth<.245);
+                    }
                 });
             }
             if(OuterSlope::Drawn(s))
@@ -120,11 +125,11 @@ int main()
                 const OuterSlope slope(s,side);
                 for(const auto* edge:{&slope.left,&slope.right})
                 {
-                    const auto touch=edge->v[0],toe=edge->v[2];
+                    const auto touch=edge->v[0],toe=edge->v[OuterSlope::Rows-1];
                     assert(toe.z<Ground(toe.p)-3.7);
                     assert(std::abs(BankSurface(s,side,touch.p).height-touch.z)<.00001);
                 }
-                for(int row=0;row<2;++row) for(bool outside:{false,true})
+                for(int row=0;row<OuterSlope::Rows-1;++row) for(bool outside:{false,true})
                 {
                     Point xy;
                     const auto bed=slope.Sample(outside ? .28 : .63,row+(outside ? .63 : .28),xy);

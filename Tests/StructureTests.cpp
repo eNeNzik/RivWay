@@ -274,7 +274,7 @@ void Measure(const Parts& parts)
             });
             if(panels)
             {
-                assert(panels==8);
+                assert(panels==2*(OuterSlope::Rows+1));
                 west+=((end ? approach.b : approach.a)-MapPosition(334,191)).length()<.01;
                 ++closures;
             }

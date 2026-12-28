@@ -37,7 +37,9 @@ void CheckProfiles()
     }
     // Every sample on a border is used on both sides, even at the corner
     // between four separate terrain components. No skirts or T-junctions.
-    int counts[3]{},edges=0,faces=0;
+    int counts[3]{},edges=0,faces=0,contacts=0,wet=0;
+    double roughest=1.,beach=1.;
+    int folds=0;
     for(int j=-640;j<256;++j) for(int i=-640;i<640;++i)
     {
         const Cell a(i,j),east(i+1,j),north(i,j+1);
@@ -69,13 +71,34 @@ void CheckProfiles()
             assert(std::abs(sample.height-(h1*.39+h2*.29+h3*.32))<.00001);
             assert(std::abs((v-u).dot(sample.grade)-(h2-h1))<1.e-6);
             assert(std::abs((w-u).dot(sample.grade)-(h3-h1))<1.e-6);
-            assert(sample.height>SeaLevel+1. && std::isfinite(sample.grade.length()));
+            assert(sample.height>=SeaLevel-20.01 && std::isfinite(sample.grade.length()));
+            // The 4 m and 8 m triangles deliberately cross the waterline.
+            // Measure the change of surface normal across every shared edge,
+            // including the transition from a fan to a coarser neighbour.
+            if(sample.height>SeaLevel-2.)
+            {
+                auto probe=[&](Point a,Point b) {
+                    const Point mid=(a+b)*.5;
+                    const auto outward=(b-a).normal();
+                    const auto other=SampleGround(mid+outward*(.003/outward.length())).grade;
+                    const auto n=sample.grade;
+                    const double cosine=(1.+n.dot(other))/std::sqrt((1.+n.dot(n))*(1.+other.dot(other)));
+                    roughest=std::min(roughest,cosine);
+                    folds+=cosine<.8660254;
+                    ++contacts;
+                    if(sample.height<SeaLevel+17.) { ++wet; beach=std::min(beach,cosine); }
+                };
+                probe(u,v); probe(v,w); probe(w,u);
+            }
             ++faces;
         });
     }
     std::printf("Relief PASS: cells %d at 16 m, %d at 8 m, %d at 4 m, %d edge samples, %d faces\n",
                 counts[0],counts[1],counts[2],edges,faces);
+    std::printf("Transition angles: %d >30 degrees of %d, max %.2f, tidal %d max %.2f\n",
+                folds,contacts,std::acos(roughest)*180/Pi,wet,std::acos(beach)*180/Pi);
     std::fflush(stdout);
+    assert(contacts>8000000 && folds<1000 && roughest>.6427 && wet>150000 && beach>.9);
     assert(counts[0]>counts[1] && counts[1]>110000 && counts[2]>14000);
 }
 }

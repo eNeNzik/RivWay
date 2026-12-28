@@ -202,7 +202,11 @@ def cut(api):
     output=api['output']
     normal=node('VertexInterpolator',-4697,1747)
     api['input_pin'](node('VertexNormalWS',-5111,1747),normal,'')
-    tone=api['colour']('Color',(.184,.143,.081,1),-1968)
+    base=api['colour']('Color',(.184,.143,.081,1),-1968)
+    tone=custom('Continuous colour from the foot to the crest',"""
+        float3 c=saturate(Tint);
+        return Base*c*lerp(c,pow(c,1.2),.92);
+    """,-1913,x=-1848,Base=base,Tint=node('VertexColor',-2287,-1588))
     world=custom('Land survey in metres','return P*.01;',-667,x=-5153,P=node('WorldPosition',-5557,-693))
     layer,project=projections(api,normal)
     bank=custom('Horizontal joints above the shoulder',"""

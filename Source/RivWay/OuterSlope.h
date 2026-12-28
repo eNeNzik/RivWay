@@ -13,7 +13,10 @@ struct OuterSlope
         Point p;
         double z;
     };
-    static constexpr int Rows=3;
+    // Distance fractions keep extra sections where the fill leaves the
+    // road and where the valley floor first becomes visible below it.
+    static constexpr double Ring[]={0.,.084,.194,.334,.51,.668,.792,.894,1.};
+    static constexpr int Rows=int(std::size(Ring));
     struct Edge
     {
         Vertex v[Rows];
@@ -24,27 +27,43 @@ struct OuterSlope
             const Point a=MarginEdge(s,side,end);
             const double width=end ? s.endWidth : s.startWidth;
             const Point p=a+n*3.5;
-            const Point toe=a+n*std::max(8.,23.-width);
-            const double head=Surface(p,s.main())+bank.Bed(end ? 1. : 0.,3.5);
+            const double t=end ? 1. : 0.;
+            const double head=Surface(p,s.main())+bank.Bed(t,3.5);
+            const auto centre=end ? s.b : s.a;
+            const double face=s.kind==RoadKind::Pass ? PassFace(centre) : 0.;
+            const double flank=face>0 ? face*Smooth((HillsideGradient(centre).dot(n)+.045)/.16) : 0.;
+            const double folds=std::sin(centre.x/39.+centre.y/54.)+.45*std::cos(centre.y/18.-centre.x/10.);
+            const double lift=flank*(29.+7.*folds);
+            const double projection=std::max(8.,23.-width);
+            const Point toe=a+n*(projection+(69.-width-bank.Run(t)-projection)*flank);
             const double bed=std::min(Ground(toe)-3.71,Elevation(toe)-6.71);
             const double reach=(toe-p).length();
-            const double d=std::min(3.19,.34*reach);
-            const Point fold=p+(toe-p)*(d/std::max(.001,reach));
-            // A shallow berm carries low grasses before the steeper
-            // grade. Bound it by the road height near a neighbouring lane.
-            const double drop=Limit((head-bed)*d/std::max(.1,reach),.2,1.62);
-            const double line=Surface(fold,s.main())-.31+.42*bank.Rise(end ? 1. : 0.);
-            const double hold=std::min(head-.479*drop,line);
             v[0]={p,head};
-            v[1]={fold,hold};
-            v[2]={toe,bed};
+            // Interpolate into the actual ground before burying the skirt.
+            // On the outside of a switchback a second, higher rock shoulder
+            // grows from the same lip and blends back into that ground.
+            for(int i=1;i<Rows-1;++i)
+            {
+                const double f=Ring[i];
+                const auto q=p+(toe-p)*f;
+                const double soil=Ground(q);
+                const double crossfall=head-.144*f*reach;
+                const double blend=Smooth(f/.788);
+                const double shelf=crossfall+(std::min(crossfall,soil)-crossfall)*blend;
+                const double clear=flank>0 ? Smooth((Nearest(q).distance-14.)/13.) : 0.;
+                const double taper=Smooth((.894-f)/.438);
+                const double ridge=lift*clear*Smooth(f/.437)*taper;
+                const double bury=Smooth((f-.787)/.213)*std::max(3.71,soil-bed);
+                v[i]={q,shelf+ridge-bury};
+            }
+            v[Rows-1]={toe,bed};
         }
     };
     Edge left,right;
     OuterSlope(const Segment& s,int side) : left(s,side,false),right(s,side,true) {}
     static bool Drawn(const Segment& s)
     {
-        return !s.bridge() && !(s.kind==RoadKind::Pass && !s.tunnel() && (PassFace(s.a)>0 || PassFace(s.b)>0));
+        return !s.bridge();
     }
     // Close the exposed cross section where an earthwork reaches a
     // bridge or an open end at a side road. Start on the last shoulder,
@@ -71,8 +90,10 @@ struct OuterSlope
         const auto edge=Edge(s,side,end);
         const Point axis=end ? s.b : s.a;
         constexpr double lip=-.045;
-        const Vertex top[]={ {axis,Surface(axis,s.main())-.131},
-              {rim,Surface(rim,s.main())+lip},edge.v[0],edge.v[1],edge.v[2] };
+        std::array<Vertex,Rows+2> top;
+        top[0]={axis,Surface(axis,s.main())-.131};
+        top[1]={rim,Surface(rim,s.main())+lip};
+        for(int k=0;k<Rows;++k) top[k+2]=edge.v[k];
         auto toe=[&](Vertex v,double amount) {
             const auto p=v.p+outward*amount;
             return Vertex{p,std::min(Ground(p)-3.12,v.z-2.6)};
@@ -81,10 +102,11 @@ struct OuterSlope
             const auto p=(a.p+b.p)*.5;
             return Vertex{p,std::min(.577*a.z+.423*b.z,Surface(p,s.main())-.682)};
         };
-        for(int j=0;j<4;++j)
+        constexpr double depth=3.984/(Rows+1);
+        for(int j=0;j<Rows+1;++j)
         {
             const auto a=top[j],b=top[j+1];
-            const auto c=toe(a,1.53+.996*j),d=toe(b,1.53+.996*(j+1));
+            const auto c=toe(a,1.53+depth*j),d=toe(b,1.53+depth*(j+1));
             const auto leftCorner=joint(a,c),rightCorner=joint(b,d);
             emit(a,b,rightCorner,leftCorner,outward);
             emit(leftCorner,rightCorner,d,c,outward);
@@ -95,7 +117,7 @@ struct OuterSlope
     // Each side uses a different join length in a bend.
     GroundPatch Sample(double t,double outward,Point& p) const
     {
-        const int row=outward>=1. ? 1 : 0;
+        const int row=std::clamp(int(outward),0,Rows-2);
         const double f=outward-row;
         const Vertex a=left.v[row],b=right.v[row+1];
         const Vertex c=f>=t ? left.v[row+1] : right.v[row];

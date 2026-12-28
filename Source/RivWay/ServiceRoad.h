@@ -180,6 +180,8 @@ inline Point MarginEdge(const Segment& s,int side,bool end)
 struct BankStrip
 {
     static constexpr int Maximum=9;
+    static constexpr double Widths[]={0.,.324,.664,1.021,1.406,1.774,2.142,2.497,2.83,3.16,3.5};
+    static constexpr int Steps=int(std::size(Widths))-1;
     struct Node
     {
         Point p;
@@ -189,7 +191,7 @@ struct BankStrip
     };
     struct Section
     {
-        Node row[4];
+        Node row[Steps+1];
     };
     int count;
     Point a,b,na,nb;
@@ -209,29 +211,36 @@ struct BankStrip
         const auto spot=a+(b-a)*t;
         const auto normal=na+(nb-na)*t;
         const double rise=form.Rise(t);
-        // Keep every road join at the designed profile. Each segment
-        // has its own shoulder sample count, including short tapers.
-        const bool sculpt=j>0 && j<count;
-        const double x=sculpt ? Relief::Noise(spot*(1./3.937)) : 0.;
-        const double y=sculpt ? Relief::Noise(spot*(1./1.697)+Point{52.3,-11.7}) : 0.;
-        const double z=sculpt ? Relief::Noise(spot*(1./5.133)+Point{-15.9,27.3}) : 0.;
-        const double shift=sculpt ? Limit(.578*rise-.26,.283,.838) : 0.;
-        const double high=std::max(0.,rise-1.026);
-        // The toe is worn smoother than the crest. Limit cross-bank
-        // variation over a bumper width so a corner does not snag.
-        const double lip=Limit(.097*x+.061*y,-high*.294,.116);
-        const double crest=Limit(shift*(.536*x+.278*z-.069*y),-.283*rise,.377*rise);
+        // Sample continuous noise at the joins as well as within a span.
+        // Only the interior moves. The two borders connect to the gravel
+        // and the outer fill without needing skirts or collision offsets.
+        const double x=Relief::Noise(spot*(1./4.57));
+        const double y=Relief::Noise(spot*(1./9.777)+Point{52.3,-11.7});
+        const double z=Relief::Noise(spot*(1./2.16)+Point{-15.9,27.3});
+        const double crest=Limit(rise*.392,.39,.794)*(.371*x+.42*y+.179*z);
+        const double lip=Limit(.033*x+.009*z,-.009,.04);
+        const double z0=Surface(a,road.main()),z1=Surface(b,road.main());
+        const double y0=Surface(a+na*3.5,road.main()),y1=Surface(b+nb*3.5,road.main());
+        const double laneZ=z0+(z1-z0)*t,fillZ=y0+(y1-y0)*t;
         auto vertex=[&](double distance,double erosion)
         {
             const Point p=spot+normal*distance;
-            // Linear interpolation keeps contacts on the actual tarmac
-            // plane instead of the analytic hill between two end vertices.
-            const Point p0=a+na*distance,p1=b+nb*distance;
-            const double h0=Surface(p0,road.main()),h1=Surface(p1,road.main());
+            // A switchback can have two equally near road projections.
+            // Continue the edge between the surveyed crossfall endpoints
+            // so the bank cannot jump to the grade of the other lane.
             const double height=form.Bed(t,distance)+erosion;
-            return Node{p,h0+(h1-h0)*t+height,height};
+            return Node{p,laneZ+(fillZ-laneZ)*(distance/3.5)+height,height};
         };
-        return {{vertex(0.,0.),vertex(.81,lip),vertex(1.81,crest),vertex(3.5,0.)}};
+        Section out{};
+        for(int i=0;i<=Steps;++i)
+        {
+            const double f=Widths[i]/3.5;
+            const double r=std::max(0.,(Widths[i]-Widths[1])/(3.5-Widths[1]));
+            const double u=r*(1.-r);
+            const double relief=4.*f*(1.-f)*lip+16.*u*u*crest;
+            out.row[i]=vertex(Widths[i],std::min(1.,rise)*relief);
+        }
+        return out;
     }
     const Section& Shape(int j) const
     {
@@ -254,12 +263,12 @@ struct BankStrip
     }
     template<class Emit> void Each(Emit emit) const
     {
-        Section start=Shape(0);
+        const Section* start=&Shape(0);
         for(int j=1;j<=count;++j)
         {
-            const Section end=Shape(j);
-            emit(j-1,start,end);
-            start=end;
+            const Section& end=Shape(j);
+            emit(j-1,*start,end);
+            start=&end;
         }
     }
     GroundPatch SurfaceAt(Point p) const
@@ -270,21 +279,21 @@ struct BankStrip
         for(;i<count-1;++i)
         {
             const auto& end=Shape(i+1);
-            if((end.row[3].p-end.row[0].p).normal().dot(p-end.row[0].p)*side>0.) break;
+            if((end.row[Steps].p-end.row[0].p).normal().dot(p-end.row[0].p)*side>0.) break;
         }
         const auto& start=Shape(i);
         const auto& finish=Shape(i+1);
         int row=0;
         if(form.Raised())
         {
-            while(row<2)
+            while(row<Steps-1)
             {
                 const auto edge=start.row[row+1].p;
                 if((finish.row[row+1].p-edge).normal().dot(p-edge)*side<=0.) break;
                 ++row;
             }
         }
-        const int next=form.Raised() ? row+1 : 3;
+        const int next=form.Raised() ? row+1 : Steps;
         const auto lo=start.row[row],hi=finish.row[next];
         const auto diagonal=hi.p-lo.p;
         const bool outside=diagonal.normal().dot(p-lo.p)*side>0;

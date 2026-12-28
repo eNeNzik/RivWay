@@ -312,7 +312,7 @@ template<class Emit> void GrassBanks(const Segment& s,int side,const Habitat& zo
             const double f=Limit(row+r.between(-3.317,3.317)/s.length,.069,.931);
             const double d=Limit(reach+r.between(-.336,.317),.043,1.988);
             Point p;
-            auto soil=slope.Sample(f,d,p);
+            auto soil=slope.Sample(f,d*(OuterSlope::Rows-1)*.5,p);
             auto terrain=SampleGround(p);
             if(terrain.height>soil.height) soil=terrain;
             if(soil.grade.length()>.826 || soil.height<SeaLevel+.118) continue;

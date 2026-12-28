@@ -18,6 +18,38 @@ struct FIslandSection
     TArray<FProcMeshTangent> Frames;
     TArray<FColor> Tints;
 
+    // Share the exact same vertices on the batter, the curved crest
+    // and the outside fill. Neighbouring cross sections meet even where
+    // their subdivisions or materials differ.
+    TMap<FIntVector,int32> Knots;
+    int32 Knot(FVector P,FColor Color)
+    {
+        const auto Key=FIntVector(FMath::RoundToInt(P.X*10000.),FMath::RoundToInt(P.Y*10000.),
+                                  FMath::RoundToInt(P.Z*10000.));
+        if(const auto* Id=Knots.Find(Key)) return *Id;
+        const int32 I=Positions.Add(P*100.);
+        Knots.Add(Key,I);
+        Tints.Add(Color);
+        Normals.Add(FVector::ZeroVector);
+        return I;
+    }
+    void Face(int32 A,int32 B,int32 C,int Side)
+    {
+        if(A==B || A==C || B==C) return;
+        if(Side<0) Swap(B,C);
+        const auto N=((Positions[C]-Positions[A])^(Positions[B]-Positions[A])).GetSafeNormal();
+        if(N.IsNearlyZero()) return;
+        Indices.Append({A,B,C});
+        Normals[A]+=N;
+        Normals[B]+=N;
+        Normals[C]+=N;
+    }
+    void Finish()
+    {
+        if(!Knots.Num()) return;
+        for(FVector& N:Normals) N=N.GetSafeNormal(1.e-8,FVector::UpVector);
+        Knots.Empty();
+    }
     void Triangle(FVector A,FVector B,FVector C)
     {
         const int32 I=Positions.Num();
@@ -52,45 +84,6 @@ struct FIslandSection
 FVector RoadVertex(RivWay::Point P,double Offset=0,bool Main=false)
 {
     return {P.x,P.y,RivWay::Surface(P,Main)+Offset};
-}
-
-// Fine rocks meet the shoulder exactly, then run back into the coarse
-// terrain. Shared join vectors give consecutive cuts the same profile.
-void PassShoulder(TMap<uint32,FIslandSection>& Sections,const RivWay::Segment& S,
-                  int Side,FVector VergeA,FVector VergeB)
-{
-    using namespace RivWay;
-    auto Profile=[Side](Point P,Point Join,double Width,FVector* V)
-    {
-        const Point Out=Join*Side;
-        const double Face=PassFace(P);
-        const double Uphill=Smooth((HillsideGradient(P).dot(Out)+.045)/.16);
-        const double Strata=std::sin(P.x/39+P.y/54)+.45*std::cos(P.y/18-P.x/10);
-        const double Height=Face*Uphill*(29+7*Strata);
-        auto Crag=[&](double Reach,double Rise)
-        {
-            const Point Q=P+Out*(Width+3.5+Reach);
-            const double Clear=Smooth((Nearest(Q).distance-14)/10);
-            return RoadVertex(Q,-3+(Rise+3)*Clear);
-        };
-        V[1]=Crag(5+Strata,Height*.44-2);
-        V[2]=Crag(14-Strata,Height*.72-2);
-        V[3]=Crag(25+2*Strata,Height-3);
-        const Point Toe=P+Out*69;
-        V[4]=FVector(Toe.x,Toe.y,FMath::Min(Ground(Toe),Elevation(Toe))-7);
-    };
-    FVector A[5],B[5];
-    A[0]=VergeA;
-    B[0]=VergeB;
-    Profile(S.a,S.leftJoin,S.startWidth,A);
-    Profile(S.b,S.rightJoin,S.endWidth,B);
-    constexpr uint32 Colors[]={0x505863,0x69727a,0x586470,0x788392};
-    for(int I=0;I<4;++I)
-    {
-        auto& Rock=Sections.FindOrAdd(0x4000000|Colors[I]);
-        if(Side>0) Rock.Strip(A[I],A[I+1],B[I+1],B[I]);
-        else Rock.Strip(B[I],B[I+1],A[I+1],A[I]);
-    }
 }
 
 // The lining follows the centreline. The ground above it samples the same
@@ -194,7 +187,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 const FColor Tint=Color==GroundKey ? FColor::White : FColor((Color>>16)&255,(Color>>8)&255,Color&255);
                 Mat->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(Tint));
             }
-            const auto& Mesh=Entry.Value;
+            auto& Mesh=Entry.Value;
+            Mesh.Finish();
             if(Mesh.Indices.IsEmpty()) continue;
             Tile->CreateMeshSection(Index,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,
                 Mesh.Widths,Mesh.Shoulders,Mesh.Local,Mesh.Tints,Mesh.Frames,Physical(Color));
@@ -375,28 +369,56 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 End.Strip(V0,KerbA,OuterA,V3);
                 End.Strip(V2,OuterB,KerbB,V1);
             }
-            else if(MarginData.Raised())
+            auto& Fill=Sections.FindOrAdd(BankKey|0xffffff);
+            auto Tint=[](uint32 RGB) { return FColor(uint8(RGB>>16),uint8((RGB>>8)&255),uint8(RGB&255)); };
+            auto Mix=[](FColor X,FColor Y,double F) {
+                return FMath::Lerp(FLinearColor::FromSRGBColor(X),FLinearColor::FromSRGBColor(Y),
+                                    float(F)).ToFColorSRGB();
+            };
+            const auto Zone=Plan(S.a);
+            const bool Dry=Zone.x>513 && Zone.y<468;
+            const auto FootColor=Tint(MarginData.kind==Margin::Kind::Cliff ?
+                    (Dry ? 0x925743 : 0x6d6a60) : (Dry ? 0x9d754b : 0x696a45));
+            const auto TopColor=Tint(Dry ? 0x896347 : Soil);
+            int32 Crest[BankStrip::Maximum+1]{};
+            int32 Spans=1;
+            if(MarginData.Raised() && MarginData.kind!=Margin::Kind::Walk)
             {
-                const auto Zone=Plan(S.a);
-                const bool Dry=Zone.x>513 && Zone.y<468;
-                const uint32 Bank=MarginData.kind==Margin::Kind::Cliff ?
-                    (Dry ? 0x925743 : 0x6d6a60) : (Dry ? 0x9d754b : 0x696a45);
                 const BankStrip Strip(S,Side);
-                Strip.Each([&](int,const BankStrip::Section& L,const BankStrip::Section& R)
+                Spans=Strip.count;
+                int32 Prior[BankStrip::Steps+1]{};
+                for(int J=0;J<=Spans;++J)
                 {
-                    auto Bed=[](BankStrip::Node Node) { return FVector(Node.p.x,Node.p.y,Node.z); };
-                    for(int I=0;I<3;++I)
+                    const auto& Line=Strip.Shape(J);
+                    const double Drift=.376*Relief::Noise(Line.row[0].p*(1./5.07));
+                    int32 Previous=0,Inner=0;
+                    for(int I=0;I<=BankStrip::Steps;++I)
                     {
-                        const uint32 Finish=I==2 ? (Dry ? (BankKey|0x896347) : Soil) : (Bank|BankKey);
-                        Ribbon(Finish,Bed(L.row[I]),Bed(R.row[I]),Bed(L.row[I+1]),Bed(R.row[I+1]));
+                        const auto& Node=Line.row[I];
+                        const double Crown=Smooth((BankStrip::Widths[I]-1.12+Drift)/1.944);
+                        const int32 Index=Fill.Knot({Node.p.x,Node.p.y,Node.z},Mix(FootColor,TopColor,Crown));
+                        if(I>0 && J>0)
+                        {
+                            Fill.Face(Previous,Prior[I],Index,Side);
+                            Fill.Face(Previous,Index,Inner,Side);
+                        }
+                        Previous=Prior[I];
+                        Inner=Prior[I]=Index;
                     }
-                });
+                    Crest[J]=Prior[BankStrip::Steps];
+                }
             }
-            else Ribbon(Soil,V0,V1,V3,V2);
-            if(!OuterSlope::Drawn(S))
+            else
             {
-                PassShoulder(Sections,S,Side,V3,V2);
-                continue;
+                Crest[0]=Fill.Knot(V3,TopColor);
+                Crest[1]=Fill.Knot(V2,TopColor);
+                if(MarginData.kind!=Margin::Kind::Walk)
+                {
+                    const auto L=Fill.Knot(V0,Tint(Soil));
+                    const auto R=Fill.Knot(V1,Tint(Soil));
+                    Fill.Face(L,Crest[0],Crest[1],Side);
+                    Fill.Face(L,Crest[1],R,Side);
+                }
             }
             const OuterSlope Slope(S,Side);
             for(bool End:{false,true}) OuterSlope::EndCap(S,Side,End,[&](OuterSlope::Vertex W,
@@ -409,10 +431,26 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 if(N.X*Facing.x+N.Y*Facing.y>0) Face.Strip(P,Q,R,T);
                 else Face.Strip(P,T,R,Q);
             });
-            auto Position=[](OuterSlope::Vertex V) { return FVector(V.p.x,V.p.y,V.z); };
+            auto Join=[&](OuterSlope::Vertex V,int Row)
+            {
+                const double F=OuterSlope::Ring[Row];
+                const auto Local=Tint(TerrainColor(V.p,V.z,.32));
+                return Fill.Knot({V.p.x,V.p.y,V.z},Mix(TopColor,Local,Smooth(F/.76)));
+            };
+            int32 L=Crest[0],R=Crest[Spans];
             for(int Row=1;Row<OuterSlope::Rows;++Row)
-                Ribbon(Soil,Position(Slope.left.v[Row-1]),Position(Slope.right.v[Row-1]),
-                            Position(Slope.left.v[Row]),Position(Slope.right.v[Row]));
+            {
+                const int32 L1=Join(Slope.left.v[Row],Row),R1=Join(Slope.right.v[Row],Row);
+                Fill.Face(L,L1,R1,Side);
+                // The inner strip can have more samples than the fill.
+                // Split its first triangle along all matching knots.
+                if(Row==1)
+                {
+                    for(int J=0;J<Spans;++J) Fill.Face(Crest[J],R1,Crest[J+1],Side);
+                }
+                else Fill.Face(L,R1,R,Side);
+                L=L1; R=R1;
+            }
         }
     }
     Flush();

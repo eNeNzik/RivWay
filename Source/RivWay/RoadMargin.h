@@ -19,15 +19,14 @@ struct Profile
     bool Natural() const { return kind==Kind::Slope || kind==Kind::Cliff || kind==Kind::Brush; }
     bool Loose() const { return start>0 || end>0; }
     bool Raised() const { return riseA>0 || riseB>0; }
-    // The 3.5 m outside strip is built in three pieces. A small ledge
-    // carries roadside markers, then gives way to scrub and eroded rock.
+    // At the crest the slope of the lift tends to zero, joining the
+    // crossfall of the fill. Keep the toe within a quarter metre of an
+    // approaching bumper, including at a taper into a safety barrier.
     double Bed(double t,double distance) const
     {
-        const double z=Rise(t);
         const double d=std::max(0.,distance);
-        const double weight=d<.81 ? .69*d/.81 :
-            d<1.81 ? .69+.31*(d-.81) : 1+.14*(d-1.81)/1.69;
-        return -.045-.505*d/3.5+weight*z;
+        const double v=std::max(0.,1.-d/3.5);
+        return -.045-.505*d/3.5+1.14*(1.-v*v*v)*Rise(t);
     }
     double Height(double t,double distance) const
     {

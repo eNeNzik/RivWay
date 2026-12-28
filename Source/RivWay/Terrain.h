@@ -155,13 +155,15 @@ inline double Rise(double open,double maxGrade,double height)
 }
 }
 
-inline double TerrainVertex(Point p,double* displacement=nullptr)
+inline double TerrainVertex(Point p,double* displacement=nullptr,double* margin=nullptr)
 {
     const auto coast=Nearest(p,-1,true);
     const double outside=(p-coast.centre).dot(coast.dir.normal());
     if(displacement) *displacement=0;
+    if(margin) *margin=520;
     if(outside>426) return SeaLevel-20;
     const auto hit=Nearest(p);
+    if(margin) *margin=hit.distance-hit.halfWidth;
     const auto [x,y]=Plan(p);
     const double mountain=Smooth((565-x)/125)*Smooth((524-y)/95);
     const double canyon=Smooth((493-y)/87)*Smooth((x-472)/158)*Smooth((1050-x)/192);
@@ -244,7 +246,10 @@ inline double TerrainVertex(Point p,double* displacement=nullptr)
                                  82.,apron);
         const double breadth=std::min(apron,reach);
         const double foot=breadth*(.487+.24*high+.127*headland);
-        const double blend=Smooth((outside-16.)/foot);
+        // Hold the coast road on a low-gradient shelf. Even on a high
+        // headland both the slope and its rate of change start at zero.
+        const double u=Limit((outside-21.)/foot,0.,1.);
+        const double blend=u*u*u*(10.+u*(6.*u-15.));
         const double point=(.7*rock+.41*groove+.36*shelf);
         const double shelfZ=SeaLevel+2.7+3.7*point+headland*11.+high*28.;
         const double wave=1.26*std::sin(outside*.138+.81*rock);
@@ -277,6 +282,32 @@ struct Catchment
     {
         if(x<left || y<top || x>=left+width || y>=top+height) return -1;
         return (y-top)*width+x-left;
+    }
+
+    // Round the ridgelines and the transitions into the tidal shelf after
+    // drainage has cut the valleys. Limit uphill movement under roads,
+    // keep the graded city platform and the bed of the open sea fixed.
+    void Soften(const std::vector<float>& freedom)
+    {
+        auto tmp=bed;
+        for(int pass=0;pass<5;++pass)
+        {
+            for(int j=1;j<height-1;++j)
+            for(int i=1+j*width;i<(j+1)*width-1;++i)
+            {
+                const double f=freedom[i];
+                const double z=bed[i];
+                if(f<=0. && z<=SeaLevel-19.99) continue;
+                const double h=(bed[i-width-1]+bed[i-width+1]+bed[i+width-1]+bed[i+width+1]+
+                    2.*(bed[i-width]+bed[i-1]+bed[i+1]+bed[i+width]))/12.;
+                const double amount=.412+.31*Smooth(std::abs(h-z)/1.72);
+                // Outside the free terrain only downward erosion is
+                // allowed, so the road is never buried by a neighbour.
+                const double cut=Limit((h-z)*.43,-2.97,0.);
+                tmp[i]=z+(h-z)*amount*f+cut*(1.-f);
+            }
+            tmp.swap(bed);
+        }
     }
 
     void Weather(const std::vector<float>& erode)
@@ -340,16 +371,17 @@ inline const Relief::Catchment& SurveyedTerrain()
     static const auto samples=[] {
         Relief::Catchment land;
         constexpr int left=land.left,top=land.top,w=land.width,h=land.height;
-        struct Survey { double height=0,amplitude=0; };
+        struct Survey { double height=0,amplitude=0,margin=0; };
         constexpr int firstX=-321,firstY=-321,pitch=643,rows=451;
         std::vector<Survey> coarse(pitch*rows);
         auto at=[&](int i,int j)->Survey& { return coarse[(j-firstY)*pitch+i-firstX]; };
         for(int j=firstY;j<firstY+rows;++j) for(int i=firstX;i<firstX+pitch;++i)
         {
             auto& v=at(i,j);
-            v.height=TerrainVertex({i*2*Grid,j*2*Grid},&v.amplitude);
+            v.height=TerrainVertex({i*2*Grid,j*2*Grid},&v.amplitude,&v.margin);
         }
-        std::vector<float> erode;
+        std::vector<float> erode,freedom;
+        freedom.reserve(w*h);
         land.bed.reserve(w*h);
         erode.reserve(w*h);
         for(int j=top;j<top+h;++j) for(int i=left;i<left+w;++i)
@@ -367,10 +399,14 @@ inline const Relief::Catchment& SurveyedTerrain()
                     Relief::Seed(i,j)*.229;
                 z+=amount*talus;
             }
+            const double room=(p.margin+q.margin+r.margin+s.margin)*.25;
+            const double district=Smooth(((Point{i*Grid,j*Grid}-CityHub).length()-515.)/112.);
+            freedom.push_back(float(Smooth((room-9.)/29.)*district*Smooth((z-SeaLevel+20.)/4.)));
             land.bed.push_back(z);
             erode.push_back(float(Smooth((amount-.32)/4.53)*Smooth((z-SeaLevel-15.)/41.)));
         }
         land.Weather(erode);
+        land.Soften(freedom);
         return land;
     }();
     return samples;
@@ -431,14 +467,17 @@ public:
         for(int y=2;y<Catchment::height-3;++y) for(int x=2;x<width-3;++x)
         {
             const int i=y*width+x;
-            if(!weather[i] && !weather[i+1] && !weather[i+width] && !weather[i+width+1]) continue;
             const double a=z[i],b=z[i+width],c=z[i+width+1],d=z[i+1];
-            if(std::min({a,b,c,d})<=SeaLevel+11.) continue;
+            if(std::max({a,b,c,d})<=SeaLevel-1.) continue;
             auto sq=[](double k){return k*k;};
             const double steep=std::max(sq(a-b)+sq(c-b),sq(a-d)+sq(c-d));
-            const bool ridge=std::abs(a+c-b-d)>Grid*.176;
-            if(steep<sq(Grid*.637) && !ridge) continue;
-            levels[i]=steep>sq(Grid*2.04) || (steep>sq(Grid*1.47) && ridge) ? 2 : 1;
+            double bend=std::abs(a+c-b-d);
+            for(int k:{i,i+width,i+width+1,i+1})
+                for(int dir:{1,width})
+                    bend=std::max(bend,std::abs(2.*z[k]-z[k-dir]-z[k+dir]));
+            const bool shore=std::min({a,b,c,d})<SeaLevel+11.;
+            if(steep<sq(Grid*.651) && bend<Grid*.138 && !(shore && bend>.76)) continue;
+            levels[i]=(steep>sq(Grid*1.98) && bend>2.07) || bend>Grid*.413 || (shore && bend>1.97) ? 2 : 1;
             ++active;
         }
         constexpr int neighbours[]={-1,width,1,-width};
@@ -474,7 +513,6 @@ public:
                 };
                 const double raw=interp(z);
                 const double mask=interp(weather)/255.;
-                if(mask<.003) return raw;
                 const double fit=Section(row(ix-width),row(ix),row(ix+width),row(ix+2*width),v);
                 const Point p{(gx*4+a)*Step,(gy*4+b)*Step};
                 const double cut=Noise(p*(1./18.34)+Point{4.421,-5.94});
@@ -482,8 +520,7 @@ public:
                 const double shale=std::sin(raw*.876+p.y*.097+p.x*.122+1.93*fissure);
                 const double crag=.52*cut+.87*(.361-std::abs(fissure))+
                       .231*shale+.253*Seed(gx*4+a,gy*4+b);
-                const double sharp=Limit((fit-raw)*.841,-3.52,3.52);
-                return raw+mask*(sharp+crag*(.869+mask*1.018));
+                return fit+mask*crag*(.226+mask*.243);
             };
             unsigned used=0;
             patch.shape.Each([&](Face face){
