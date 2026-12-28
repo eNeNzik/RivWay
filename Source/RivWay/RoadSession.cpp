@@ -413,7 +413,7 @@ void RoadSession::Collision(double dt,Car& player)
             nitro=std::min(profile.Specs().nitro,nitro+.55);
             b.passed=true;
         }
-        const BodyBox driver(player,profile.selected),object(b.body,b.model);
+        const ContactBody driver(player,profile.selected,profile.police),object(b.body,b.model,b.Cop());
         auto hit=Contact::Sweep(driver,object,dt);
         if(!hit) continue;
         const bool attack=profile.police && b.role==Role::Racer;
@@ -453,7 +453,7 @@ void RoadSession::Collision(double dt,Car& player)
             // Apply the residual to the free side without another impact.
             for(int pass=0;pass<3;++pass)
             {
-                const auto rest=Contact::Sweep(BodyBox(player,profile.selected),BodyBox(b.body,b.model),0);
+                const auto rest=Contact::Sweep(ContactBody(player,profile.selected,profile.police),ContactBody(b.body,b.model,b.Cop()),0);
                 if(!rest || rest.depth<.001) break;
                 if(pass%2) Shift(b,rest.normal*(rest.depth+.003),{});
                 else Contact::PushDriver(player,rest.normal*(-rest.depth-.003),{},0.,{profile.selected,profile.police});

@@ -30,13 +30,17 @@ struct Hull
 {
     double reach[9]{};
     Point outline[8]{};
-    double Ahead(Point local) const
+    static int Corner(Point local)
     {
         // Symmetry across the centre line. The quadrant identifies the
         // neighbouring pair of support planes without a trig function.
         const double x=std::abs(local.x),y=std::abs(local.y);
         const int k=y<x ? (y<x*.414213562373095 ? 0 : 1) : (x<y*.414213562373095 ? 3 : 2);
-        return outline[local.x<0 ? 7-k : k].dot({local.x,y});
+        return local.x<0 ? 7-k : k;
+    }
+    double Ahead(Point local) const
+    {
+        return outline[Corner(local)].dot({local.x,std::abs(local.y)});
     }
     void Fit(const Limits& bounds,const Limits& bar,bool police)
     {

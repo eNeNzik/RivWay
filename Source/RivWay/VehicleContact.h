@@ -1,80 +1,155 @@
 #pragma once
 #include "Garage.h"
+#include "MirrorContact.h"
 
 namespace RivWay
 {
 static_assert(std::size(Body::Shapes)==CarCount+3);
-// Plan-view oriented boxes include the front and rear overhangs. Widths
-// exclude mirrors. The same length table is used to attach the licence plate.
+// Nominal dimensions for axles, plate and effects. Collisions use the
+// independent, measured bumper and mirror contours in VehicleHull.h.
 constexpr int HalfLengthCm[CarCount+3]={219,230,232,222,227,236,239,232,230,251,238,207,237};
 constexpr int HalfWidthCm[CarCount+3]={91,92,97,97,98,98,102,97,98,105,93,90,98};
 constexpr double CollisionMass[CarCount+3]={1.35,1.54,1.61,1.60,1.53,1.61,1.67,1.67,1.49,1.52,1.58,1.36,1.95};
 
-struct BodyBox
+struct ContactBody
 {
     Point centre,axis,side,velocity;
+    int model;
+    const Body::Hull& shell;
     double halfLength,halfWidth,mass;
     bool deck;
-    BodyBox(const Car& c,int model)
+    ContactBody(const Car& c,int choice,bool patrol=false)
         : centre{c.x,c.y},axis{std::cos(c.heading),std::sin(c.heading)},side(axis.normal()),
-          velocity(c.Direction()*c.speed),halfLength(.01*HalfLengthCm[model]),
-          halfWidth(.01*HalfWidthCm[model]),mass(CollisionMass[model]),deck(c.mainRoad) {}
-    double Project(Point n) const
-    {
-        return std::abs(axis.dot(n))*halfLength+std::abs(side.dot(n))*halfWidth;
-    }
+          velocity(c.Direction()*c.speed),model(unsigned(choice)<std::size(Body::Shapes) ? choice : 0),
+          shell(Body::Outline({model,patrol},.5)),halfLength((shell.reach[0]+shell.reach[8])*.5),
+          halfWidth(shell.reach[4]),mass(CollisionMass[model]),deck(c.mainRoad) {}
+    Point World(Point local) const { return axis*local.x+side*local.y; }
+    Point Local(Point n) const { return {axis.dot(n),side.dot(n)}; }
+    double Project(Point n) const { return shell.Ahead(Local(n)); }
 };
 
 struct Contact
 {
     Point normal;
     double depth=0,closing=0;
+    bool mirror=false;
     explicit operator bool() const { return depth>0; }
 
-    // Sweep both oriented boxes on all four separating axes. Resolve the
-    // entry face, even when an impact crosses the mid-plane within one step.
-    static Contact Sweep(const BodyBox& a,const BodyBox& b,double dt)
+    // Take the intersection of the time intervals on both cars' axes.
+    // Front and rear projections differ (particularly with a patrol guard).
+    // Keep the entry plane for a high-speed crossing, even when the front
+    // bumpers pass the centres of the other cars in a single step.
+    static Contact Bumpers(const ContactBody& a,const ContactBody& b,double dt)
     {
-        if(a.deck!=b.deck && DeckRise((a.centre+b.centre)*.5)>3.1) return {};
         const Point d=b.centre-a.centre;
         const Point velocity=a.velocity-b.velocity;
-        double enter=-1,leave=1,minimum=1e6,depth=0;
+        const Point travel=velocity*dt;
+        double enter=-1,leave=1,minimum=1.e6,depth=0;
         Point nearFace,impactFace;
-        for(const Point n:{a.axis,a.side,b.axis,b.side})
+        constexpr double clearance=.004;
+        for(int source=0;source<2;++source)
         {
-            const double bound=a.Project(n)+b.Project(n)+.035;
-            const double end=d.dot(n),change=velocity.dot(n)*dt,begin=end+change;
-            const double overlap=bound-std::abs(end);
-            if(overlap<minimum)
+            const ContactBody& self=source ? b : a;
+            const ContactBody& peer=source ? a : b;
+            const double dir=source ? -1. : 1.;
+            for(int k=0;k<8;++k)
             {
-                minimum=overlap;
-                nearFace=end<0 ? n*(-1) : n;
+                // The first two normals reject most distant, parallel pairs.
+                constexpr int order[]={0,4,2,6,1,3,5,7};
+                const int i=order[k];
+                const auto outward=self.World(Body::Plane[i]);
+                const auto n=outward*dir;
+                const auto local=peer.Local(outward);
+                const double high=self.shell.reach[i]+peer.shell.Ahead(local*(-1))+clearance;
+                const double low=-self.shell.reach[8-i]-peer.shell.Ahead(local)-clearance;
+                const double end=d.dot(n),change=travel.dot(n);
+                if(high-end<minimum) { minimum=high-end; nearFace=n; }
+                if(end-low<minimum) { minimum=end-low; nearFace=n*(-1.); }
+                if(std::abs(change)<1.e-9)
+                {
+                    if(end<=low || end>=high) return {};
+                    continue;
+                }
+                const double first=1.+(change>0 ? end-high : end-low)/change;
+                const double last=1.+(change>0 ? end-low : end-high)/change;
+                if(first>enter)
+                {
+                    enter=first;
+                    impactFace=change>0 ? n : n*(-1.);
+                    depth=change>0 ? high-end : end-low;
+                }
+                leave=std::min(leave,last);
+                if(enter>leave || leave<0) return {};
             }
-            if(std::abs(change)<1e-8)
-            {
-                if(overlap<=0) return {};
-                continue;
-            }
-            const double sign=change<0 ? -1. : 1.;
-            const double first=(begin-sign*bound)/change;
-            const double last=(begin+sign*bound)/change;
-            if(first>enter)
-            {
-                enter=first;
-                impactFace=n*sign;
-                depth=bound-end*sign;
-            }
-            leave=std::min(leave,last);
-            if(enter>leave || leave<0) return {};
         }
         if(enter>=0 && depth>0) return {impactFace,depth,std::max(0.,velocity.dot(impactFace))};
         if(minimum<=0) return {};
         return {nearFace,minimum,std::max(0.,velocity.dot(nearFace))};
     }
+
+    // A housing can catch another housing or the actual door glass. Do
+    // not assign the width of the mirrors to the nose or tail, or treat a
+    // scrape on a flexible mount as a full-speed head-on collision.
+    static Contact Glass(const ContactBody& a,const ContactBody& b,Point d)
+    {
+        const int sa=d.dot(a.side)>=0 ? 1 : -1;
+        const int sb=d.dot(b.side)<=0 ? 1 : -1;
+        const auto& shapeA=Body::Trim(a.model);
+        const auto& shapeB=Body::Trim(b.model);
+        const auto& topA=Body::MirrorCuts[a.model];
+        const auto& topB=Body::MirrorCuts[b.model];
+        Contact best;
+        auto nudge=[&](int partA,int partB,Point move)
+        {
+            const double len=move.length();
+            if(len<1.e-7) return;
+            move=move*(1./len);
+            // Distance to get clear along the outward side of the mirror.
+            // A fore/aft correction would lock two overtaking cars together.
+            double room=1.e6;
+            for(int source=0;source<2;++source)
+            {
+                const auto& self=source ? b : a;
+                for(int i:{4,0,2,6,1,3,5,7})
+                {
+                    const auto n=self.World(Body::Plane[i]);
+                    const auto u=a.Local(n),v=b.Local(n);
+                    const double x=d.dot(n);
+                    const double high=shapeA.Reach(u,partA)+shapeB.Reach(v*(-1.),partB)-x;
+                    const double low=shapeA.Reach(u*(-1.),partA)+shapeB.Reach(v,partB)+x;
+                    if(high<=0 || low<=0) return;
+                    const double k=move.dot(n);
+                    if(k>1.e-6) room=std::min(room,high/k);
+                    if(k< -1.e-6) room=std::min(room,-low/k);
+                }
+            }
+            if(room>best.depth && room<.55)
+                best={move,room,Limit((a.velocity-b.velocity).dot(move),0.,.55),true};
+        };
+        // Negative selectors address the right (-2) and left (-1) pods.
+        const int partA=sa>0 ? -2 : -1,partB=sb>0 ? -2 : -1;
+        if(topA.low<topB.high && topB.low<topA.high)
+            nudge(partA,partB,a.side*sa-b.side*sb);
+        nudge(partA,a.model,a.side*sa);
+        nudge(b.model,partB,b.side*(-sb));
+        return best;
+    }
+    static Contact Sweep(const ContactBody& a,const ContactBody& b,double dt)
+    {
+        if(a.deck!=b.deck && DeckRise((a.centre+b.centre)*.5)>3.1) return {};
+        const Point d=b.centre-a.centre;
+        const double range=5.85+std::abs(dt)*270.;
+        if(d.dot(d)>range*range) return {};
+        const auto impact=Bumpers(a,b,dt);
+        if(impact || d.dot(d)>4.45*4.45) return impact;
+        // Housings are not structural. Only separate them when they still
+        // touch in the displayed frame. A passing brush leaves no impulse.
+        return Glass(a,b,d);
+    }
     // The normal points from the initiator to the other car. Only grant
     // points for the driver's own closing motion, never for being hit.
     enum class Strike { None, Ram, Side };
-    Strike Classify(const BodyBox& driver,const BodyBox& target) const
+    Strike Classify(const ContactBody& driver,const ContactBody& target) const
     {
         const double approach=driver.velocity.dot(normal);
         if(!*this || driver.velocity.dot(driver.axis)<11 || closing<3.2 ||
@@ -90,12 +165,12 @@ struct Contact
     // contact patch. The travel impulse and rotation are independent. A
     // central blow has no moment, the same blow on opposite corners spins
     // the car in opposite directions. Inertia is for a uniform rectangle.
-    double Rotation(const BodyBox& car,const BodyBox& other,Point deltaV) const
+    double Rotation(const ContactBody& car,const ContactBody& other,Point deltaV) const
     {
         const Point tangent=normal.normal();
         const double offset=(other.centre-car.centre).dot(tangent);
-        const double a=car.Project(tangent),b=other.Project(tangent);
-        const double low=std::max(-a,offset-b),high=std::min(a,offset+b);
+        const double low=std::max(-car.Project(tangent*(-1.)),offset-other.Project(tangent*(-1.)));
+        const double high=std::min(car.Project(tangent),offset+other.Project(tangent));
         if(high<=low || closing<1.) return 0;
         const double lever=(high+low)*.5;
         const double inertia=(car.halfLength*car.halfLength+car.halfWidth*car.halfWidth)/3.;
@@ -124,7 +199,7 @@ struct Contact
                            bool patrolA=false,bool patrolB=false)
     {
         if(std::abs(a.x-b.x)>6+dt*260 || std::abs(a.y-b.y)>6+dt*260) return false;
-        const BodyBox one(a,first),two(b,second);
+        const ContactBody one(a,first,patrolA),two(b,second,patrolB);
         const auto hit=Sweep(one,two,dt);
         if(!hit) return false;
         const double split=two.mass/(one.mass+two.mass);
@@ -135,7 +210,7 @@ struct Contact
         PushDriver(b,push*(1-split),impulse*(1-split),hit.Rotation(two,one,impulse*(1-split)),{second,patrolB});
         for(int i=0;i<3;++i)
         {
-            const auto rest=Sweep(BodyBox(a,first),BodyBox(b,second),0);
+            const auto rest=Sweep(ContactBody(a,first,patrolA),ContactBody(b,second,patrolB),0);
             if(!rest || rest.depth<.001) break;
             if(i%2) PushDriver(b,rest.normal*(rest.depth+.003),{},0.,{second,patrolB});
             else PushDriver(a,rest.normal*(-rest.depth-.003),{},0.,{first,patrolA});

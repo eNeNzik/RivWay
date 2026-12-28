@@ -144,7 +144,7 @@ static void PeerCollision()
         assert(peer.ReadWorld(packet));
         peer.GuestStep(t,b,{},.005);
         assert(t.crash.Active()==heavy && t.health<hp2);
-        assert(!Contact::Sweep(BodyBox(a,0),BodyBox(owner.pair.other,0),0));
+        assert(!Contact::Sweep(ContactBody(a,0),ContactBody(owner.pair.other,0),0));
     }
     std::puts("Peer contact PASS: health, crash camera state and no friendly SP");
 }

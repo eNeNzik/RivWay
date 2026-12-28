@@ -137,6 +137,7 @@ def doors(c,side):
 
 def mirrors(c,k):
     m=c.m
+    first=len(m.vertices)
     style=c.style
     base=c.glass_foot(min(style.screen-.184,c.a-c.arch-.157),k)+Z*.012
     out=V((base.x-.117,k*(c.W+.079),base.z+.064))
@@ -146,6 +147,7 @@ def mirrors(c,k):
         out+=V((.041,.011*k,.036))
     m.tube([base-Z*.022,base+Y*k*.055,out-Y*.101*k-Z*.038,out-Y*.041*k],
            [.048,.029,.024,.026],piano,c.steps(12,7,4))
+    housing=len(m.vertices)
     with m.local(out,yaw=-k*.179):
         n=c.steps(24,12,8)
         profile=[(-.063,.085),(-.048,.103),(-.018,.114),(.043,.091),(.079,.057),(.094,.009)]
@@ -157,6 +159,8 @@ def mirrors(c,k):
             line=[(.053-.024*abs(t),k*t*.089,-.003+.004*t) for t in seq(9,-.1,1)]
             m.tube(line,.0051,trim,6)
             m.tube([V(v)+X*.003 for v in line],.0029,pearl,6)
+    if hasattr(m,'mirror_ranges'):
+        m.mirror_ranges[k]=(first,housing,len(m.vertices))
 
 def canopy(c):
     m,s=c.m,c.style

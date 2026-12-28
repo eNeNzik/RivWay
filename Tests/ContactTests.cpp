@@ -37,12 +37,91 @@ static void Boxes()
         b=a; b.speed=60; b.heading=angle+Pi;
         const auto d=a.Direction();
         b.x+=1.85*d.x; b.y+=1.85*d.y;
-        const auto hit=Contact::Sweep(BodyBox(a,i),BodyBox(b,j),1./30.);
+        const auto hit=Contact::Sweep(ContactBody(a,i),ContactBody(b,j),1./30.);
         assert(hit && hit.normal.dot(d)>.99 && hit.closing>151);
         assert(Contact::PairImpact(a,i,b,j,1./30.));
-        assert(!Contact::Sweep(BodyBox(a,i),BodyBox(b,j),0));
+        assert(!Contact::Sweep(ContactBody(a,i),ContactBody(b,j),0));
     }
     std::puts("Body contact PASS: 2704 oriented impacts, low FPS sweep, scrape and bridge separation");
+}
+static void MeasuredContact()
+{
+    int bumpers=0,pods=0,below=0;
+    for(int i=0;i<13;++i) for(int j=0;j<13;++j)
+    {
+        const auto& nose=Body::Outline({i,false},.5);
+        const auto& guard=Body::Outline({i,true},.5);
+        const auto& other=Body::Outline({j,false},.5);
+        const auto& top=Body::MirrorCuts[i];
+        const auto& peer=Body::MirrorCuts[j];
+        const auto& trim=Body::Trim(i);
+        const auto& trimB=Body::Trim(j);
+        for(int n=0;n<16;++n)
+        {
+            const double heading=(n+.31)*Pi/8;
+            Car a{pad.x,pad.y,heading};
+            const auto x=a.Direction(),y=x.normal();
+            const ContactBody plain(a,i),patrol(a,i,true);
+            auto place=[&](double offset,double across){
+                const Point p=pad+x*offset+y*across;
+                return Car{p.x,p.y,heading};
+            };
+            // The same gap clears a civilian nose but touches the steel
+            // push bar. Test both orientations and reciprocal normals.
+            const double offset=(nose.reach[0]+guard.reach[0])*.5+other.reach[8];
+            const ContactBody rear(place(offset,0),j);
+            assert(!Contact::Sweep(plain,rear,0));
+            const auto hit=Contact::Sweep(patrol,rear,0),reverse=Contact::Sweep(rear,patrol,0);
+            assert(hit && reverse && !hit.mirror && !reverse.mirror);
+            assert(hit.normal.dot(x)>.999 && reverse.normal.dot(x)<-.999);
+            assert(std::abs(hit.depth-(guard.reach[0]+other.reach[8]+.004-offset))<1.e-7);
+            assert(std::abs(reverse.depth-hit.depth)<1.e-7);
+            ++bumpers;
+
+            // Align the two outermost points. Contact is only possible
+            // when the two housings are at overlapping heights.
+            const double dx=trim.corner[3].x-trimB.corner[3].x;
+            const double span=(top.housing[4]+peer.housing[4])*.001;
+            const bool same=top.low<peer.high && peer.low<top.high;
+            for(int side:{-1,1})
+            {
+                const ContactBody clear(place(dx,(span+.002)*side),j);
+                const ContactBody close(place(dx,(span-.014)*side),j);
+                assert(!Contact::Sweep(plain,clear,0));
+                const auto m=Contact::Sweep(plain,close,0);
+                const auto r=Contact::Sweep(close,plain,0);
+                assert(!Contact::Bumpers(plain,close,0));
+                if(!same)
+                {
+                    assert(!m && !r);
+                    ++below;
+                    continue;
+                }
+                assert(m && r && m.mirror && r.mirror && m.closing==0.);
+                assert(m.depth>.009 && m.depth<.018 && std::abs(m.depth-r.depth)<1.e-7);
+                assert(m.normal.dot(y)*side>.999 && m.normal.dot(r.normal)<-.999);
+                assert(m.Classify(plain,close)==Contact::Strike::None);
+                ++pods;
+            }
+        }
+    }
+    assert(pods+below==bumpers*2 && below>0);
+    Car a{pad.x,pad.y,0},b{pad.x+4.04,pad.y+1.77,0};
+    // Rectangles overlap by 34 cm, but the curved rear and front corners
+    // still have daylight between the panels.
+    assert(!Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0));
+    b.x-=.18; b.y-=.12;
+    auto corner=Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0);
+    assert(corner && std::abs(corner.normal.dot(Body::Plane[3])-1.)<1.e-8 && corner.depth<.06);
+    b.x+=.14; b.y-=.15;
+    corner=Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0);
+    assert(corner && std::abs(corner.normal.dot(Body::Plane[2])-1.)<1.e-8 && corner.depth<.12);
+    // A glancing, rearward-moving pass across the entire minor axis.
+    a.speed=95; b={pad.x-6,pad.y+1.31,Pi,103};
+    auto catchUp=Contact::Sweep(ContactBody(a,4),ContactBody(b,2),.065);
+    assert(catchUp && catchUp.normal.x>.62 && catchUp.closing>126.);
+    std::printf("Contours PASS: %d guard contacts, %d mirror contacts, %d vertical clearances\n",
+                bumpers,pods,below);
 }
 static void Scene(int id)
 {
@@ -156,7 +235,7 @@ static void Traffic()
         s.Tick(1./60,car);
         auto& a=s.bots[0]; auto& b=s.bots[1];
         assert(a.active && b.active && a.body.speed<=CivilMax && b.body.speed<=CivilMax);
-        assert(Contact::Sweep(BodyBox(a.body,10),BodyBox(b.body,10),0).depth<.01);
+        assert(Contact::Sweep(ContactBody(a.body,10),ContactBody(b.body,10),0).depth<.01);
     }
     assert(s.bots[0].health<initial && s.bots[1].health<initial && !s.unbanked);
     s.health=.5; s.unbanked=3200; s.multiplier=4;
@@ -201,15 +280,15 @@ static void Strikes()
 {
     using Strike=Contact::Strike;
     Car a{pad.x,pad.y,0,47},b{pad.x+4,pad.y,0,26};
-    const BodyBox first(a,0),second(b,0);
+    const ContactBody first(a,0),second(b,0);
     auto tap=Contact::Sweep(first,second,.016);
     assert(tap.Classify(first,second)==Strike::Ram && tap.Rotation(first,second,{-10,0})==0);
     assert(Contact::Sweep(second,first,.016).Classify(second,first)==Strike::None);
     b.y+=.65;
-    const auto corner=tap.Rotation(first,BodyBox(b,0),{-10,0});
+    const auto corner=tap.Rotation(first,ContactBody(b,0),{-10,0});
     assert(corner>0 && corner<=1.65);
     b.y-=1.3;
-    assert(std::abs(tap.Rotation(first,BodyBox(b,0),{-10,0})+corner)<1e-8);
+    assert(std::abs(tap.Rotation(first,ContactBody(b,0),{-10,0})+corner)<1e-8);
     for(bool side:{false,true}) for(bool boost:{false,true}) for(bool civilian:{false,true})
     {
         RoadSession s;
@@ -240,4 +319,4 @@ static void Strikes()
     }
     std::puts("Strikes PASS: centred hit, torque, rear ram, side slam, boost bonus, civilian damage without SP, cooldown");
 }
-int main() { Boxes(); Boundary(); Scene(0); Scene(2); Traffic(); Wrecks(); Strikes(); }
+int main() { Boxes(); MeasuredContact(); Boundary(); Scene(0); Scene(2); Traffic(); Wrecks(); Strikes(); }

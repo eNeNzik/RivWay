@@ -520,7 +520,7 @@ void RoadSession::SeparateTraffic(double dt)
             {
                 auto& b=bots[j];
                 if(!b.active || std::abs(a.body.x-b.body.x)>10 || std::abs(a.body.y-b.body.y)>10) continue;
-                const BodyBox first(a.body,a.model),second(b.body,b.model);
+                const ContactBody first(a.body,a.model,a.Cop()),second(b.body,b.model,b.Cop());
                 const auto hit=Contact::Sweep(first,second,pass ? 0. : dt);
                 if(!hit || hit.depth<.001) continue;
                 any=true;

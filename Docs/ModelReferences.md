@@ -36,6 +36,14 @@
 4. Режим `RIVWAY_TASK=Verify` для `Tools/import_fleet.py` перевіряє збережені ресурси, LOD, секції матеріалів, UV та 15 точок кріплення кожного кузова. Режим `Portraits` оновлює тільки портрети.
 5. В Unreal використовуй `-RenderOffscreen -unattended` і один із наборів `-RivWayGallery=Cars`, `-RivWayGallery=Details` або `-RivWayGallery=MotorPool`. Вони знімають автомобілі в гаражі, деталі крупним планом та цивільні, службові й спортивні машини на дорогах. Кадри в `Saved/Screenshots/Gallery` не входять до Git.
 
+## Контакт між автомобілями
+
+Основний контур лежить на висоті бампера. Для поліцейського варіанта враховано виступ захисної дуги. `VehicleContact.h` перетинає інтервали руху за вісьмома напрямками кожного кузова, з незалежними відстанями до передньої та задньої частин. Перевірка проходить увесь відрізок переміщення за крок симуляції. Для удару на куті обертальний момент залежить від ділянки контакту. Розрахунок спільний для водія, ботів і двох мережевих гравців.
+
+Дзеркала перевіряються окремо на кінцевій позиції. `Tools/measure_mirrors.py` вимірює корпус кожного дзеркала та перерізає трикутники всіх інших моделей на цій висоті. Дотик до дзеркала м’яко розводить машини вбік без шкоди та очок за таран. Якщо дзеркала проходять одне над одним, залишається вільний простір.
+
+Після зміни кузова запусти `Tools/measure_fleet.py` і `Tools/measure_mirrors.py` у Blender. Перенеси `BodyContour.inl` і `MirrorContour.inl` із `Saved/Scenery` до `Source/RivWay`, повтори обидва запуски з `-- verify` і запусти тести `ContactTests`, `BoundaryTests` та `ConvoyTests`.
+
 ## Рослинність острова
 
 Для розгалуження, будови хвої, форми крони та кори моделей використовувалися ботанічні описи й ракурси з довідника NC State Extension. Хвойні охоплюють [ялину](https://plants.ces.ncsu.edu/plants/picea-abies/), [дуґласію](https://plants.ces.ncsu.edu/plants/pseudotsuga-menziesii/), [секвою](https://plants.ces.ncsu.edu/plants/sequoia-sempervirens/) і [модрину](https://plants.ces.ncsu.edu/plants/larix-decidua/). Для листяних орієнтирами були [цукровий клен](https://plants.ces.ncsu.edu/plants/acer-saccharum/), [білий дуб](https://plants.ces.ncsu.edu/plants/quercus-alba/), [береза](https://plants.ces.ncsu.edu/plants/betula-pendula/) та [верба](https://plants.ces.ncsu.edu/plants/salix-babylonica/). Геометрія, фактури й атласи створюються у проєкті з вихідних скриптів.
