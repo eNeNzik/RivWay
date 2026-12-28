@@ -1,5 +1,5 @@
 #pragma once
-#include "RoadSession.h"
+#include "ServicePlots.h"
 #include "Terrain.h"
 
 namespace RivWay
@@ -43,7 +43,7 @@ struct LayoutSettings
     double density=1;
 };
 
-inline Placement SiteSocket(const RoadStop& site,bool police)
+template<class Stop> inline Placement SiteSocket(const Stop& site,bool police)
 {
     auto p=site.Centre();
     const auto f=site.bay ? site.bay->forward : site.lane.Dir();
@@ -59,10 +59,23 @@ inline Placement SiteSocket(const RoadStop& site,bool police)
 inline const auto& SiteSockets()
 {
     static const auto places=[] {
-        std::array<Placement,GarageCount*2+StationCount> list{};
+        // Margin selection needs the building footprints before any lanes
+        // or traffic exist. Read the same sockets in the same index order.
+        std::array<Placement,std::size(Hideouts)+StationCount+std::size(PolicePosts)> list{};
         int i=0;
-        for(bool police:{false,true}) for(const auto& stop:Roadside(police))
-            if(!stop.bay || !police) list[i++]=SiteSocket(stop,police);
+        int plot=0;
+        auto district=[&](Prefab kind) {
+            const auto& entry=DistrictLots().lots[plot++];
+            list[i++]={kind,entry.front,entry.height,entry.forward.heading(),entry.grade};
+        };
+        for(size_t n=0;n<std::size(Hideouts);++n) district(Prefab::Workshop);
+        for(const auto& bay:ServiceBays())
+        {
+            const auto p=bay.Pump();
+            const bool main=Nearest(bay.origin).main();
+            list[i++]={Prefab::Fuel,p,Surface(p,main)-.025,bay.forward.heading(),Gradient(p,main)};
+        }
+        for(size_t n=0;n<std::size(PolicePosts);++n) district(Prefab::Precinct);
         return list;
     }();
     return places;

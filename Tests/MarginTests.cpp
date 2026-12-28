@@ -77,8 +77,75 @@ static void Sweep(const Segment& s,int side,int hz,bool reverse)
     }
     assert(freed>.17 && !car.contact);
 }
+static void OpenLand()
+{
+    // The road catalogue and the mesh catalogue both expose the same
+    // stop sockets. A frontage survey must not shift a working garage.
+    size_t which=0;
+    for(bool patrol:{false,true}) for(const auto& stop:Roadside(patrol))
+    {
+        if(patrol && stop.bay) continue;
+        const auto p=SiteSocket(stop,patrol);
+        const auto& q=SiteSockets().at(which++);
+        assert(p.model==q.model && (p.position-q.position).length()<1.e-6);
+        assert((p.grade-q.grade).length()<1.e-6 && std::abs(p.height-q.height)<1.e-6);
+        assert(std::abs(p.heading-q.heading)<1.e-6);
+    }
+    assert(which==SiteSockets().size());
+    double sand=0.,fields=0.,bends=0.,error=0.;
+    int curves=0;
+    for(const auto& s:Roads()) for(int side:{-1,1})
+    {
+        const auto& edge=EdgeOf(s,side);
+        if(edge.Run(.5)>6.)
+        {
+            assert(edge.Natural() || edge.kind==Kind::Timber);
+            const auto a=MarginEdge(s,side,false),b=MarginEdge(s,side,true);
+            const Ecology::Climate ground((a+b)*.5);
+            (ground.arid>.52 ? sand : fields)+=s.length;
+            for(double t:{.1,.5,.9})
+            {
+                const auto p=a+(b-a)*t;
+                assert(!TownPlan::Settlements().Occupied(p,.2) && !WithinSite(p,.2));
+                assert(Ground(p)<Surface(p,s.main())-.4);
+                assert(DrivingRoad(p,s.main()).distance<RecoveryDistance-2.5);
+            }
+        }
+        if(!CurvingBeam(int(&s-Roads().data()),side)) continue;
+        Point prior{},direction{};
+        int pieces=0;
+        BarrierEdges(s,side,[&](Point a,Point b) {
+            const double length=(b-a).length();
+            assert(length>.51);
+            const Point along=(b-a)*(1./length);
+            if(pieces)
+            {
+                assert((a-prior).length()<1.e-6);
+                assert(along.dot(direction)>.989);
+            }
+            prior=b;
+            direction=along;
+            RailEnds(s,side,a,b,[](Point,Point) { assert(false); });
+            Point n;
+            const auto p=(a+b)*.5;
+            error=std::max(error,std::abs(Clearance(DrivingRoad(p,s.main()),p,n)));
+            ++pieces;
+        });
+        if(pieces>1)
+        {
+            ++curves;
+            if(edge.Run(.5)>1.5 && Margin::Curvature(s,side)>.0023) bends+=s.length;
+        }
+    }
+    std::printf("Open ground: %.1f km sand, %.1f km fields, %.1f km widened bends, %d curves, %.4f m max offset\n",
+                sand*.001,fields*.001,bends*.001,curves,error);
+    std::fflush(stdout);
+    assert(sand>16000. && fields>13000. && bends>6000. && curves>750 && error<.25);
+}
+
 int main()
 {
+    OpenLand();
     const auto& roads=Roads();
     std::array<double,int(Kind::Count)> metres{};
     std::array<int,int(Prefab::Count)> models{};
@@ -230,7 +297,7 @@ int main()
                 models[int(Prefab::RailPost)],models[int(Prefab::RailTie)],models[int(Prefab::MedianCap)]);
     for(const auto v:metres) assert(v>2000.);
     assert(thin==0);
-    assert(fastest<.120001 && widest<=3.4 && widest>=2.58);
+    assert(fastest<.120001 && widest<=RecoveryDistance-RoadHalf-3.5 && widest>14.);
     assert(terrain>.25*total && terrain<.61*total && metres[int(Kind::Steel)]<total*.44);
     assert(trials>5600 && samples>31000 && runs>1000);
     std::printf("Margins: %.1f km on both sides, %.1f%% natural, %.1f%% steel, %.2f m max, %d thin\n",

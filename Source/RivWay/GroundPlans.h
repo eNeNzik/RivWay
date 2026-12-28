@@ -1,5 +1,6 @@
 #pragma once
 #include "Rural.h"
+#include "SiteFoundations.h"
 
 namespace RivWay::GroundPlans
 {
@@ -150,6 +151,18 @@ struct Ground
 
     Ground()
     {
+        // An exact oriented planting mask lets grass reach the masonry.
+        // The larger, axis-aligned scatter exclusion is for bushes and
+        // trees, whose crowns must clear the building by several metres.
+        for(const auto& plot:SiteSockets())
+        {
+            const Foundations::Slab slab(plot.model);
+            const auto dir=Wayside::Head(plot);
+            const double front=plot.model==Prefab::Fuel ? -5.31 : -.47;
+            const double back=slab.back+.21;
+            Put({plot.position+dir.normal()*((front+back)*.5),dir,slab.half+.22,
+                 (back-front)*.5,.652,0.});
+        }
         for(const auto& part:Wayside::Layout().parts) Add(part);
         AddFields();
         const auto& towns=TownPlan::Settlements();

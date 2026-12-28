@@ -1,5 +1,6 @@
 #pragma once
 #include "IslandTowns.h"
+#include "RoadSession.h"
 #include "PadLayout.h"
 #include "Pavement.h"
 #include "RoadPaint.h"

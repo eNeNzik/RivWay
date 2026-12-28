@@ -236,6 +236,44 @@ void FRivGame::InspectScenery(APadCar& Car)
         Label=D.Name;
         View(P,Best->dir*Side,Best->main(),D.Eye,D.Look,D.Lens);
     }
+    else if(Reel==TEXT("Runouts"))
+    {
+        // Fixed road-level views on both sides of the island. Look along
+        // the tyre track, across its planted edge and through a hairpin.
+        constexpr Point Goals[]={{1371,222},{1263,283},{855,148},{751,328},
+            {610,663},{1281,718},{1246,552},{1412,586},
+            {325,292},{413,381},{265,230},{977,146}};
+        if(Step>=int(std::size(Goals))*2) { End(); return; }
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const auto Goal=Goals[Step/2];
+            const auto Target=MapPosition(Goal.x,Goal.y);
+            const auto& Spans=Roads();
+            const bool Arc=Step>=16;
+            int Best=-1,Sign=1;
+            double Cost=1.e12;
+            for(int I=0;I<int(Spans.size());++I) for(int Side:{-1,1})
+            {
+                const auto& S=Spans[I];
+                const auto W=EdgeOf(S,Side).Run(.5);
+                if(Arc ? (!CurvingBeam(I,Side) || Margin::Curvature(S,Side)<.006) : W<8.) continue;
+                const auto Centre=(S.a+S.b)*.5;
+                const double Error=(Centre-Target).length()-(Arc ? 34000*Margin::Curvature(S,Side) : 32.*W);
+                if(Error<Cost) { Best=I; Sign=Side; Cost=Error; }
+            }
+            if(Best<0) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | open verge")); End(); return; }
+            const auto& S=Spans[Best];
+            const auto Origin=(S.edge(Sign,false)+S.edge(Sign,true))*.5;
+            const double W=EdgeOf(S,Sign).Run(.5);
+            if(Arc && Step%2) View(Origin,S.dir*Sign,S.main(),{-6.,W-2.26,1.28},{5.,W-.34,.693},62.);
+            else if(Step%2) View(Origin,S.dir*Sign,S.main(),{-7.,W*.39,1.107},{16.,W*.83,1.24},70.);
+            else View(Origin,S.dir*Sign,S.main(),{-13.6,-4.35,2.54},{12.,W*.691,1.69},74.);
+            UE_LOG(LogTemp,Display,TEXT("RivWay open verge | step=%d piece=%d side=%d extra=%.3f m"),Step,Best,Sign,W);
+        }
+        Label=FString::Printf(TEXT("Runout%02d"),Step);
+    }
     else if(Reel==TEXT("Contact"))
     {
         using SideType=Margin::Kind;
@@ -799,6 +837,26 @@ void FRivGame::InspectScenery(APadCar& Car)
             View(PhotoCar.Pos(),Lane.Dir(),Lane.Road().main(),{Shot.X,Shot.Y,Shot.H},{0,0,.659},47);
         }
     }
+    else if(Reel==TEXT("Pilings"))
+    {
+        // Back directly up to a forested site. Long landscape shots can
+        // put the lens inside a nearby canopy, concealing the abutment.
+        constexpr int Indices[]={0,3,7,12,15,19,25,28,35,36,42,43,47,48,49,52,53,55,56,57,66,70};
+        if(Step>=int(std::size(Indices))) { End(); return; }
+        const auto& Site=SiteSockets()[Indices[Step]];
+        const Foundations::Slab Box(Site.model);
+        Label=FString::Printf(TEXT("Masonry%02d"),Indices[Step]);
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const auto Eye=Structures::At(Site,-Box.half+2.,Box.back+3.84,1.02);
+            const auto Aim=Structures::At(Site,1.07,Box.back,-.53);
+            ShotEye=FVector(Eye.p.x,Eye.p.y,Eye.z)*100.;
+            ShotTarget=FVector(Aim.p.x,Aim.p.y,Aim.z)*100.;
+            ShotFov=79.;
+        }
+    }
     else if(Reel==TEXT("Foundations") || Reel==TEXT("Decks"))
     {
         if(Step>=int(SiteSockets().size())) { End(); return; }
@@ -1304,7 +1362,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         RivCrownReview::Lens(Step,Frame,Hold,Reel==TEXT("Passing"),ShotEye,ShotTarget,ShotFov);
     }
-    else if(Reel==TEXT("RoadViews") || Reel==TEXT("Quality"))
+    else if(Reel==TEXT("RoadViews") || Reel==TEXT("Quality") || Reel==TEXT("Rolling"))
     {
         // The first four camera stations were surveyed from the roads and
         // north bearings on the driver's minimap. Keep the same tyre patch
@@ -1325,7 +1383,8 @@ void FRivGame::InspectScenery(APadCar& Car)
         if(Step>=Count*(Compare ? Graphics::Count : 1)) { End(); return; }
         const auto& V=Views[Step%Count];
         const int Level=Compare ? Step/Count : Run.profile.settings.graphics;
-        Label=FString::Printf(TEXT("View%d_%s"),Level,V.Name);
+        const bool Moving=Reel==TEXT("Rolling");
+        Label=FString::Printf(TEXT("%s%d_%s"),Moving ? TEXT("Rolling") : TEXT("View"),Level,V.Name);
         if(Frame==0)
         {
             auto& P=Run.profile;
@@ -1350,6 +1409,29 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotEye=ShotTarget-Aim*616.;
             ShotFov=74.;
             UE_LOG(LogTemp,Display,TEXT("RivWay detail frame %s error=%.3f heading=%.4f"),*Label,S.distance,D.heading());
+        }
+        if(Moving)
+        {
+            // Repeat exactly the same road samples on every GPU, with the
+            // normal chase lens, Nanite streaming and water reflections.
+            const auto Station=Nearest(MapPosition(V.Coord.x,V.Coord.y));
+            const auto Heading=std::abs(V.Heading)>Pi ? Station.dir.heading()+(V.Heading<0 ? Pi : 0.) : V.Heading;
+            auto CameraLane=Lane::From(Station,Heading);
+            CameraLane.Advance(206.*(double(Frame)/Hold-.639));
+            auto Ahead=CameraLane,Behind=CameraLane;
+            Ahead.Advance(7.);
+            Behind.Advance(-7.);
+            const auto At=CameraLane.At(2.3);
+            const auto Track=Ahead.At(2.3)-Behind.At(2.3);
+            const Point D=Track*(1./std::max(.001,Track.length()));
+            Car.State={At.x,At.y,D.heading()};
+            Car.State.mainRoad=CameraLane.Road().main();
+            const double Slope=(Surface(Ahead.At(2.3),Ahead.Road().main())-
+                                Surface(Behind.At(2.3),Behind.Road().main()))/14.;
+            const double Pitch=std::atan(Slope)-6.6*Pi/180.;
+            ShotTarget=FVector(At.x,At.y,Surface(At,Car.State.mainRoad)+.98)*100.;
+            ShotEye=ShotTarget-FVector(D.x*std::cos(Pitch),D.y*std::cos(Pitch),std::sin(Pitch))*616.;
+            ShotFov=74.;
         }
     }
     else if(Reel==TEXT("Rural"))

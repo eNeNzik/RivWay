@@ -274,11 +274,26 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             ++Count;
             auto& Road=Sections.FindOrAdd(0x414950);
             const auto& Lines=RoadPaint::Survey()[&S-Roads().data()];
-            Pavement::Deck(S,[&](auto A,auto B,auto C){ Road.Paved(A,B,C); });
             const Point Direction=S.sharedDeck() ? Point{1,0} : S.dir;
             const auto A=Lines.At(S,-1,false),B=Lines.At(S,1,false);
             const auto C=Lines.At(S,1,true),D=Lines.At(S,-1,true);
-            for(const auto& V:{A,B,C,A,C,D}) Road.Ink(V,Direction);
+            auto Interpolate=[](RoadPaint::Ink Start,const RoadPaint::Ink& End,double T) {
+                if(T<=0.) return Start;
+                if(T>=1.) return End;
+                Start.uv=Start.uv*(1.-T)+End.uv*T;
+                Start.widths=Start.widths*(1.-T)+End.widths*T;
+                Start.shoulders=Start.shoulders*(1.-T)+End.shoulders*T;
+                Start.local=Start.local*(1.-T)+End.local*T;
+                return Start;
+            };
+            Pavement::Bend(S).Panels([&](auto L,auto R,auto U,auto V,double T0,double T1)
+            {
+                Road.Paved(L,R,U);
+                Road.Paved(L,U,V);
+                const auto M0=Interpolate(A,D,T0),M1=Interpolate(B,C,T0);
+                const auto N0=Interpolate(A,D,T1),N1=Interpolate(B,C,T1);
+                for(const auto& Mark:{M0,M1,N1,M0,N1,N0}) Road.Ink(Mark,Direction);
+            });
         }
         Flush(true,Elevated);
         for(const auto& Joint:Intersection::Layout().links)
@@ -389,9 +404,34 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 }
             };
             const FVector V0=Left(0),V1=Right(0),V3=Left(3.5),V2=Right(3.5);
+            // Use the native field or sand palette where loose gravel
+            // washes out. Both faces of a joint share the same storm
+            // deposits, blending into the planted bank at the far edge.
+            auto Dust=[&](double Width,Point P) {
+                const double Loam=.791+.121*Relief::Noise(P*(1./18.7));
+                return 1.-Loam*Smooth((Width-3.31)/6.72);
+            };
+            const double DustA=MarginData.Loose() ? Dust(MarginData.start,A) : .262;
+            const double DustB=MarginData.Loose() ? Dust(MarginData.end,B) : .262;
             if(MarginData.Loose())
             {
-                Pavement::Shoulder(S,Side,[&](auto L,auto M,auto R)
+                if(DustA<1. || DustB<1.)
+                {
+                    auto& SurfaceMesh=Sections.FindOrAdd(BankKey|0xffffff);
+                    auto Soil=[&](const Pavement::Vertex& V) {
+                        const Point Rim=B-A;
+                        const double T=Limit((V.p-A).dot(Rim)/Rim.dot(Rim),0.,1.);
+                        const double DustRatio=(V.p-A-Rim*T).length()<.0001 ?
+                            DustA*(1.-T)+DustB*T : 1.;
+                        return SurfaceMesh.Knot({V.p.x,V.p.y,V.z},DustRatio,1.);
+                    };
+                    Pavement::Shoulder(S,Side,[&](auto L,auto M,auto R)
+                    {
+                        const int32 I=Soil(L),J=Soil(M),K=Soil(R);
+                        SurfaceMesh.Face(I,J,K,1);
+                    });
+                }
+                else Pavement::Shoulder(S,Side,[&](auto L,auto M,auto R)
                 {
                     Sections.FindOrAdd(GravelKey).Paved(L,M,R);
                 });
@@ -425,7 +465,6 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 End.Strip(V2,OuterB,KerbB,V1);
             }
             auto& Fill=Sections.FindOrAdd(BankKey|0xffffff);
-            const double Dust=MarginData.Loose() ? 1. : .262;
             int32 Crest[BankStrip::Maximum+1]{};
             int32 Spans=1;
             if(MarginData.Raised() && MarginData.kind!=Margin::Kind::Walk)
@@ -441,7 +480,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                     for(int I=0;I<=BankStrip::Steps;++I)
                     {
                         const auto& Node=Line.row[I];
-                        const double GravelMix=Dust*(1.-Smooth(BankStrip::Widths[I]/(1.17+Drift)));
+                        const double GravelMix=FMath::Lerp(DustA,DustB,double(J)/Spans)*
+                            (1.-Smooth(BankStrip::Widths[I]/(1.17+Drift)));
                         const int32 Index=Fill.Knot({Node.p.x,Node.p.y,Node.z},GravelMix,1.);
                         if(I>0 && J>0)
                         {
@@ -460,8 +500,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 Crest[1]=Fill.Knot(V2,0.,1.);
                 if(MarginData.kind!=Margin::Kind::Walk)
                 {
-                    const auto L=Fill.Knot(V0,Dust,1.);
-                    const auto R=Fill.Knot(V1,Dust,1.);
+                    const auto L=Fill.Knot(V0,DustA,1.);
+                    const auto R=Fill.Knot(V1,DustB,1.);
                     Fill.Face(L,Crest[0],Crest[1],Side);
                     Fill.Face(L,Crest[1],R,Side);
                 }

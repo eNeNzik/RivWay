@@ -114,7 +114,7 @@ void Spans(const Segment& s,int side,Point a,Point b,Emit emit)
     // Project the ends of each sloping plank or coping into plan. They
     // rotate around 62.5 cm, at the height of a front bumper. Preserve the
     // exposed end profiles rather than extruding a barrier into a junction.
-    const double dz=Surface(b,s.main())-Surface(a,s.main());
+    const double dz=BorderHeight(s,side,b)-BorderHeight(s,side,a);
     const double tilt=std::abs(dz)/std::hypot(length,dz);
     const double reach=verge.kind==Margin::Kind::Timber ? .5073 :
         verge.kind==Margin::Kind::Stone || verge.kind==Margin::Kind::Coast ? .5057 : metal ? .5046 : .502;
@@ -149,7 +149,7 @@ void Spans(const Segment& s,int side,Point a,Point b,Emit emit)
 template<class Emit>
 void Borders(const Segment& s,int side,Emit emit)
 {
-    SiteEdges(s,side,[&](Point a,Point b) {
+    BorderEdges(s,side,[&](Point a,Point b) {
         Spans(s,side,a,b,emit);
     },[&](Point a,Point b) {
         const double len=(b-a).length();

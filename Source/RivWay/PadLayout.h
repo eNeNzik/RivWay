@@ -48,7 +48,7 @@ template<class Emit> void BuildPad(Emit emit,bool wheelPhysics=true)
         // Lines, arrows and shoulder paint are embedded in M_Road.
         for(int side:{-1,1})
         {
-            SiteEdges(s,side,[&](Point a,Point b){
+            BorderEdges(s,side,[&](Point a,Point b){
                 if(wheelPhysics) RoadsideContact::Spans(s,side,a,b,fixture);
             },[&](Point a,Point b) {
                 beam(a,b,.088,.27,.217,0x747270,true);

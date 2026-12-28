@@ -1,5 +1,6 @@
 #pragma once
 #include "Terrain.h"
+#include "IslandTowns.h"
 #include "TownZones.h"
 #include <array>
 
@@ -47,6 +48,23 @@ struct Target
     Kind kind;
     double room=0,rise=0;
 };
+inline double Curvature(const Segment& s,int side)
+{
+    return (s.rightJoin-s.leftJoin).dot(s.dir)*side/std::max(s.length,.1);
+}
+// Keep even the furthest tyre and the planting strip on the graded
+// platform. A field or dune never consumes an existing front yard.
+inline double ClearWidth(const Segment& s,int side,double metres)
+{
+    const double half=std::max(s.startWidth,s.endWidth);
+    const double room=std::min(metres,RecoveryDistance-3.5-half);
+    const Point edge=(s.edge(side,true)+s.edge(side,false))*.5;
+    const double reach=room*.5;
+    const Point middle=edge+s.dir.normal()*(side*reach);
+    const double margin=std::hypot(reach,s.length*.55)+2.2;
+    if(TownPlan::Settlements().Occupied(middle,margin) || WithinSite(middle,margin)) return 0.;
+    return room;
+}
 inline Target Choose(const Segment& s,Point p,int side,double separation,bool reserved)
 {
     using enum Kind;
@@ -60,15 +78,22 @@ inline Target Choose(const Segment& s,Point p,int side,double separation,bool re
     if(reserved || s.carriageway() || s.kind==RoadKind::Ramp || s.kind==RoadKind::Circle)
         return {Steel};
     const auto beyond=p+toward*52.;
-    const double bend=(s.rightJoin-s.leftJoin).dot(s.dir)*side/std::max(s.length,.1);
+    const double bend=Curvature(s,side);
     const double gradient=(Elevation(beyond)-Elevation(p))/52.;
     const bool pass=s.kind==RoadKind::Pass;
     const bool steep=gradient<-.12;
     const bool water=(RiverDistance(beyond)<71 || LakeDistance(beyond)<LakeRadius+32);
     const bool outside=std::abs(bend)>.00174 && bend>0;
     const bool drop=(water || steep || (pass && gradient<-.025) || (outside && gradient<-.035));
-    if(drop || bend>.0054) return {Steel};
-    if(separation<29.) return {Steel};
+    // Extend the recovery area on the outside of a turn, easing back
+    // towards full-width straights. Narrow streets, overpasses and
+    // junctions retain their surveyed footprint.
+    if(bend>.0017 && separation>52. && !town)
+    {
+        const double width=1.14+3.38*Smooth((bend-.0017)/.0056);
+        return {Steel,ClearWidth(s,side,width)};
+    }
+    if(drop || bend>.0054 || separation<29.) return {Steel};
     if(town) return {Walk};
     // Use a coherent field over many road pieces. Favour the uphill face
     // on a contour and retain long views over the other side of the valley.
@@ -80,6 +105,25 @@ inline Target Choose(const Segment& s,Point p,int side,double separation,bool re
     const double shoulder=2.58+.47*grain+.182*zone;
     if(outside && (s.main() || grain<.16)) return {Steel};
     if(separation<50.) return {grain<0 ? Steel : Stone};
+    if(!pass && separation>69. && std::abs(bend)<.0039 && gradient>-.079 && gradient<.102)
+    {
+        // Wide, gently rolling sand and dirt run-outs. The far boundary
+        // is a planted mound, a rocky bank or the actual paddock fence.
+        const Ecology::Climate soil(p);
+        const auto* area=TownPlan::Neighbourhood(p);
+        const bool fields=soil.crops>.53 || (area && (area->kind==TownPlan::Kind::Vineyard ||
+                                                      area->kind==TownPlan::Kind::Fields));
+        const bool sand=soil.arid>.52 && (soil.dunes>.34 || zone>-.012);
+        if(sand || fields)
+        {
+            const double width=ClearWidth(s,side,(sand ? 14.6 : 12.45)+3.15*grain+1.55*zone);
+            if(width>0.)
+            {
+                if(!sand && zone>.055) return {Timber,width};
+                return {sand || grain<-.18 ? Slope : Brush,width,1.26+.18*zone+.19*grain};
+            }
+        }
+    }
     if((pass && gradient>=-.016) || gradient>.127 ||
        (highland && gradient>.021 && zone>-.439) ||
        (canyon && gradient>.005 && grain>-.28))
@@ -149,6 +193,25 @@ template<class Reserved> std::vector<Row> Survey(Reserved reserved)
                     auto& v=profiles[i][k];
                     v.start=std::min(v.start,v.end+roads[i].length*.12);
                     if(i>first || loop) profiles[i==first ? end-1 : i-1][k].end=v.start;
+                }
+            }
+            // A short symmetric filter rounds the start and finish of
+            // each widening. Clip to the original envelope, leaving all
+            // constrained joints exactly on their surveyed line.
+            for(int pass=0;pass<3;++pass)
+            {
+                double prev=loop ? profiles[end-1][k].start : 0.;
+                const double head=profiles[first][k].start;
+                for(size_t i=first;i<end;++i)
+                {
+                    auto& v=profiles[i][k];
+                    const size_t j=i==first ? end-1 : i-1;
+                    const double u=roads[j].length/(roads[j].length+roads[i].length);
+                    const double next=i+1==end && loop ? head : v.end;
+                    const double filtered=.5*v.start+.5*(prev+u*(next-prev));
+                    prev=v.start;
+                    v.start=std::min(v.start,filtered);
+                    if(i!=first || loop) profiles[j][k].end=v.start;
                 }
             }
         }

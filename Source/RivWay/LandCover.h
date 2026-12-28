@@ -1,5 +1,6 @@
 #pragma once
 #include "IslandPlants.h"
+#include "Pavement.h"
 
 namespace RivWay::Understory
 {
@@ -90,12 +91,11 @@ inline bool Garden(Point p,double margin)
         ((p-CityHub).length()<690. && Civic::District().Occupied(p,margin));
 }
 
-// Civic pavement and drive-through service bays have their own surface.
-// Smaller yards, fence posts and front walks use the exact per-root mask
-// shared with the soil material instead of clearing a 4 m lattice square.
+// Chip away civic paving at the survey level. Buildings, service bays and
+// sidewalks have exact per-root footprints in the soil atlas.
 inline bool Paved(Point p,double margin)
 {
-    return WithinSite(p,margin) || ((p-CityHub).length()<690. && Civic::District().Occupied(p,margin));
+    return (p-CityHub).length()<690. && Civic::District().Occupied(p,margin);
 }
 
 inline double Room(Point p,double z,bool wet,bool lake,bool built)
@@ -176,6 +176,26 @@ template<class Emit> void Shoulders(Emit&& emit)
                 return;
             }
         };
+        if(form.Run(.5)>4.7 && std::min(form.start,form.end)>2.6)
+        {
+            // Root an extra scatter on the actual dirt run-out. Keep the
+            // inner wheel track open, letting tufts, shingle and flowers
+            // colonise the outer half. The diagonal matches Shoulder().
+            Plot apron;
+            apron.nx=apron.ny=1;
+            apron.type=form.Run(.5)>9. ? (dry ? Type::Sand : Type::Meadow) :
+                                         (dry ? Type::Gravel : Type::Verge);
+            for(int end=0;end<2;++end)
+            {
+                const auto a=Pavement::Node(BayEdge(s,side,end!=0),s.main());
+                const auto b=Pavement::Node(MarginEdge(s,side,end!=0),s.main(),form.Bed(end,0.));
+                const double room=BankRoom(s,b.p,b.z,close);
+                const double edge=Smooth((form.Run(end)-2.6)/7.);
+                apron.v[apron.Id(end,0)]={a.p,a.z,.035};
+                apron.v[apron.Id(end,1)]={b.p,b.z,.035+(room-.035)*edge*.884};
+            }
+            sow(apron);
+        }
         if(form.kind!=Margin::Kind::Walk && !ServiceAt(s) && !DrivewayAt(s))
         {
             const BankStrip strip(s,side);
