@@ -88,7 +88,9 @@ int main()
     }
     for(int n:ends) if(n!=6 && n!=12) ++orphan;
     int absent=0;
-    for(int i=int(OverheadLake);i<int(Count);++i)
+    // Rural kits follow the road dressing in PrefabList and are placed
+    // separately. RuralTests checks those parcels and crop supports.
+    for(int i=int(OverheadLake);i<=int(WorkCabin);++i)
     {
         if(!numbers[i]) ++absent;
         std::printf("%s=%d%c",Prefabs[i].name,numbers[i],(i-int(OverheadLake))%4==3 ? '\n' : ' ');

@@ -473,7 +473,9 @@ void FRivGame::InspectScenery(APadCar& Car)
             {MobileCrane,{-4,5.5,5.16},{0,0,4.002},77},
             {MobileCrane,{19,-7,24.61},{9.2,0,24.06},56},
             {MobileCrane,{-41,-28,2.331},{-.39,0,9.118},68,4},
-            {WorkCabin,{-17,-17,6.16},{0,0,2.186},56,2}
+            {WorkCabin,{-17,-17,6.16},{0,0,2.186},56,2},
+            {MobileCrane,{8.91,-3.122,3.576},{4.423,-.476,2.581},51},
+            {MobileCrane,{3.161,-3.384,4.161},{1.213,-.72,3.637},53}
         };
         if(Step>=int(std::size(Shots))) { End(); return; }
         const auto& D=Shots[Step];
@@ -1356,7 +1358,19 @@ void FRivGame::InspectScenery(APadCar& Car)
             const auto D=G.grade.length()>.09 ? G.grade*(1./G.grade.length()) :
                 Point{std::cos(Step*2.107),std::sin(Step*2.107)};
             const auto A=P-D*49.+D.normal()*9.;
-            const double Height=FMath::Max3(Ground(A)+14.,Ground((A+P)*.5)+8.,G.height+6.);
+            double Height=FMath::Max3(Ground(A)+14.,Ground((A+P)*.5)+8.,G.height+6.);
+            for(const auto& Lot:TownPlan::Settlements().Lots())
+            {
+                const Point V=P-A;
+                const double T=Limit((Lot.position-A).dot(V)/V.dot(V),0.,1.);
+                if((Lot.position-(A+V*T)).length()>PlotSize(Lot.model)) continue;
+                if(T<.68) Height=FMath::Max(Height,G.height+(Lot.height+25.-G.height)/(1.-T));
+            }
+            for(int I=1;I<24;++I)
+            {
+                const double T=I/24.;
+                Height=FMath::Max(Height,G.height+(Ground(A+(P-A)*T)+1.9*(1.-T)-G.height)/(1.-T));
+            }
             ShotEye=100.*FVector(A.x,A.y,Height);
             ShotTarget=100.*FVector(P.x,P.y,G.height+.71);
             ShotFov=79.;
@@ -1408,8 +1422,9 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotEye=FVector(Eye.x,Eye.y,Height)*100.;
             if(Step==1 || Step==8)
             {
-                // Keep the subject fixed. Move the inspection camera if
-                // the denser canopy happens to grow through the lens.
+                // Look for a clear sightline below the canopy. In thick
+                // woodland move the lens and subject together around the
+                // same plot. No instance is hidden from the render.
                 TArray<UInstancedStaticMeshComponent*> Nearby;
                 for(TActorIterator<ARivPad> It(Car.GetWorld());It;++It)
                     for(auto* Set:It->GetComponents())
@@ -1417,17 +1432,19 @@ void FRivGame::InspectScenery(APadCar& Car)
                             if(Stand->IsVisible() && Stand->GetStaticMesh() &&
                                Stand->ComponentHasTag(TEXT("IslandBreeze"))) Nearby.Add(Stand);
                 int Best=MAX_int32;
-                for(int I=0;I<17 && Best>0;++I)
+                for(int I=0;I<74 && Best>0;++I)
                 {
                     const double A=I*2.399963;
                     const Point D=F*std::cos(A)+F.normal()*std::sin(A);
-                    const Point Spot=P-D*5.24+D.normal()*1.233;
-                    const FVector Start=100.*FVector(Spot.x,Spot.y,Ground(Spot)+2.45);
-                    const FVector RayEnd=Start*.39+ShotTarget*.61;
+                    const Point Goal=P+D.normal()*(I<17 ? 0. : .33*(I-17));
+                    const Point Spot=Goal-D*(Step==1 ? 3.28 : 5.24)+D.normal()*.693;
+                    const FVector Start=100.*FVector(Spot.x,Spot.y,Ground(Spot)+(Step==1 ? 1.54 : 2.45));
+                    const FVector Target=100.*FVector(Goal.x,Goal.y,Ground(Goal)+.322);
+                    const FVector RayEnd=Start*.13+Target*.87;
                     int Cost=0;
                     for(auto* Stand:Nearby)
                     {
-                        const auto Box=Stand->GetStaticMesh()->GetBoundingBox().ExpandBy(14.);
+                        const auto Box=Stand->GetStaticMesh()->GetBoundingBox().ExpandBy(49.);
                         for(int Id:Stand->GetInstancesOverlappingSphere(Start,478.f,true))
                         {
                             FTransform Pose;
@@ -1439,7 +1456,7 @@ void FRivGame::InspectScenery(APadCar& Car)
                         }
                         if(Cost>=Best) break;
                     }
-                    if(Cost<Best) { Best=Cost; ShotEye=Start; }
+                    if(Cost<Best) { Best=Cost; ShotEye=Start; ShotTarget=Target; }
                 }
             }
             ShotFov=67.;

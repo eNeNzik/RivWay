@@ -145,7 +145,7 @@ def gantry(m,title,route):
 DIRECTIONS=[
     ('Lake','Lake Luna','L3'),('Cape','West Cape','A1'),('Pass','Snake Pass','R6'),
     ('Highway','North Highway','M1'),('Harbour','Harbour Dam','A4'),('Valley','Stone Valley','A7'),
-    ('Forest','Old Forest','F5'),('Canyon','Red Canyon','C4'),('Town','Rivway City','A2')]
+    ('Forest','Old Forest','F5'),('Canyon','Red Canyon','C4'),('Town','Dry Valley','A2')]
 ASSETS={'Overhead'+key:(partial(gantry,title=name,route=num),3) for key,name,num in DIRECTIONS}
 
 

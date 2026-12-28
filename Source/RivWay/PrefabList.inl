@@ -276,3 +276,5 @@ RIV_PREFAB(FieldWall, Rural, 746, true)
 RIV_PREFAB(GrapeTrellis, Rural, 854, true)
 RIV_PREFAB(WindPump, Rural, 1780, true)
 RIV_PREFAB(PumpRotor, Rural, 1780, true)
+
+RIV_PREFAB(CraneGlass, Panes, 2250, false)

@@ -15,7 +15,18 @@ template<class Emit> void BuildFixedIsland(Emit& emit)
     Structures::Build(emit);
     VergeKit::Build(emit);
     for(const auto& p:Street::Components()) emit(p);
-    for(const auto& p:Wayside::Layout().parts) emit(p);
+    for(const auto& p:Wayside::Layout().parts)
+    {
+        emit(p);
+        if(p.model==Prefab::MobileCrane)
+        {
+            // Keep translucent panes off the opaque Nanite body. Reuse
+            // its placement including the terrain grade and clearing key.
+            auto glazing=p;
+            glazing.model=Prefab::CraneGlass;
+            emit(glazing);
+        }
+    }
     for(const auto& p:Rural::Layout().parts) emit(p);
     // Register both sizes of lantern with their actual parents. A clearing
     // can move or hide a complete structure, including its rotating lens.

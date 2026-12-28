@@ -117,6 +117,44 @@ def finish():
     assert assets.save_loaded_asset(mat,False)
     u.log('RIV MATERIAL '+mat.get_name())
 
+def thatch():
+    # UV0 is in metres in either the circular end plate or unwrapped
+    # side, so fibres stay aligned when a bale is placed on a slope.
+    material('Thatch')
+    vertex=node('VertexColor',-1540,-341)
+    coords=uv(0,-134)
+    plane=uv(2,134)
+    grain=custom('Wound straw and stalk fragments',"""
+        float2 p=UV;
+        float r=length(p);
+        float a=atan2(p.y,p.x+.00001);
+        float2 dir=p/max(r,.001);
+        float disk=step(.5,Face.x);
+        float w=lerp(p.x,r,disk);
+        float t=lerp(p.y,a*.215,disk);
+        float pix=max(.0002,length(fwidth(p)));
+        float fine=1.-smoothstep(.0014,.009,pix);
+        float coarse=1.-smoothstep(.009,.049,pix);
+        float2 q=p*float2(31.32,47.28);
+        float ripples=sin(q.x+.28*sin(q.y))+sin(q.y*1.75-.13*cos(q.x*2.11));
+        float wrap=6.2831853*w*19.-a*disk+1.19*ripples+.85*sin(q.x*.73+q.y);
+        float furrow=pow(.5+.5*cos(wrap),2.869);
+        float width=w+(.0026+.0019*disk)*ripples;
+        float phase=width*1397.+7.8*sin(8.*t+13.*w)+1.72*sin(47.*t+231.*w);
+        float chip=width*2047.+3.53*sin(37.12*t-97.*w);
+        float sliver=.5*sin(phase)+.23*cos(chip)+.27*sin(3.13*phase-21.*t);
+        float groove=coarse*(.263*furrow*disk+.071*ripples);
+        float relief=(.097+.074*disk)*fine*sliver+.093*coarse*disk*sin(wrap);
+        float2 n=lerp(float2(1.,0.),dir,disk)*relief;
+        return float3(n,1.03+fine*.287*sliver-groove);
+    """,-124,3,x=-935,UV=coords,Face=plane)
+    output('BASE_COLOR',custom('Golden stems and cut ends',
+        'return pow(saturate(Tint),2.2)*Fields.z;',-322,Tint=vertex,Fields=grain))
+    output('ROUGHNESS',node('Constant',-374,-88,r=.93))
+    output('NORMAL',custom('Ridges in straw',
+        'return normalize(float3(Fields.xy,1.));',206,Fields=grain))
+    finish()
+
 def masonry():
     material('Masonry')
     vertex = node('VertexColor',-1570,-910)
@@ -1026,6 +1064,7 @@ def coach():
 
 def glazing():
     material('Glazing',instanced=False,two_sided=True)
+    lib.set_base_material_usage(mat,u.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
     configure(mat,blend_mode=u.BlendMode.BLEND_TRANSLUCENT,
               shading_model=u.MaterialShadingModel.MSM_UNLIT)
     normal=node('PixelNormalWS',-1408,-281)
@@ -1311,6 +1350,8 @@ if 'Window' in TASK or 'Cladding' in TASK:
         facades.panes(globals())
 if 'Signals' in TASK:
     signals()
+if 'Thatch' in TASK:
+    thatch()
 if 'Masonry' in TASK:
     masonry()
 if 'LandMargin' in TASK or 'Terrain' in TASK:
