@@ -18,6 +18,84 @@ red_light=finish(0xfb320d,.21,.201,1.08)
 harness=finish(0xc44027,.563)
 lime=finish(0x9bcc42,.322,.188,.581)
 
+def insert(c,rows,back,hue,seam):
+    """Padded inlay draped between existing seams on the bucket shell.
+    The stitching is on the raised ribs, including the two front corners.
+    """
+    m=c.m
+    up=X if back else Z
+    formal=c.name in ('R8','Aventador','Veneno','SLS','GTS')
+    sporty=c.name in ('P1','GTO','Spider','Hybrid')
+    material=shade(hue,.82) if not c.civil else shade(cloth,1.49)
+    stations=rows[1:6] if back else rows[1:-2]
+    # Follow the actual bucket's centres and interpolate along its length.
+    def aft(t,u):
+        x=t*(len(stations)-1)
+        i=min(int(x),len(stations)-2)
+        span=[]
+        for band in stations[i:i+2]:
+            mid=V(band[6])
+            edge=V(band[2 if u<0 else 10])
+            a=mid.lerp(edge,abs(u)*.611)
+            a[0 if back else 2]=mid[0 if back else 2]
+            span.append(a)
+        return span[0].lerp(span[1],x-i)
+    def point(t,u):
+        crown=sin(t*pi)*cos(u*pi*.5)
+        ribs=(t*6 if back else t*5)
+        if formal:
+            groove=abs(sin((ribs+1.5*u)*pi)*sin((ribs-1.5*u)*pi))
+        elif sporty:
+            groove=abs(sin((ribs-.44*abs(u))*pi))
+        else:
+            groove=abs(sin(ribs*pi))
+        return aft(t,u)+up*(.009+.007*crown+.009*groove**.711)
+    vs=seq(30 if formal else 18,-1,1)
+    ts=seq(42 if back else 35)
+    skin=[[point(t,u) for u in vs] for t in ts]
+    m.sheet(skin,shade(cloth,1.58) if sporty else material,up)
+    for k in (0,-1):
+        edge=[r[k] for r in skin]
+        m.sheet([edge,[p-up*.020 for p in edge]],cloth,-Y if k==0 else Y)
+        m.tube([p+up*.0016 for p in edge],.00185,shade(seam,.746),5)
+        lip=skin[k]
+        m.sheet([lip,[p-up*.019 for p in lip]],cloth,(-1 if k==0 else 1)*(Z if back else X))
+    # Double topstitch on smooth Italian-style hides. On the pleated
+    # seats use a shadowed thread along each channel instead.
+    if sporty or c.civil:
+        bands=6 if back else 5
+        for i in range(1,bands):
+            line=[point((i+(.44*abs(u) if sporty else 0.))/bands,u)+up*.001 for u in vs]
+            m.tube(line,.0016,shade(hue,.691) if sporty else trim,5)
+
+def webbing(m,s,h,strap):
+    # Flat webbing, folded ends and a cinch bar between two slotted rails.
+    path=[(-.017,.099,h*.692),(-.012,.095,h*.623),(-.003,.087,h*.486),
+          (.019,.079,h*.381),(.031,.081,h*.252),(.046,.091,h*.174),
+          (.068,.109,.086),(.104,.126,.079),(.137,.155,.105)]
+    centres=[V((x,y*s,z)) for x,y,z in path]
+    section=[(-.023,-.002),(-.023,.001),(-.019,.003),(.019,.003),(.023,.001),(.023,-.002)]
+    bands=[]
+    for i,p in enumerate(centres):
+        dir=unit(centres[max(0,i-1)]-centres[min(i+1,len(path)-1)])
+        normal=unit(Y.cross(dir))
+        axis=unit(dir.cross(normal))
+        bands.append([p+axis*u+normal*v for u,v in section])
+    m.sheet(bands,strap,ring=True,cap=True,smooth=False)
+    for idx in (1,4):
+        m.tube([q[idx]+X*.0013 for q in bands],.0013,shade(strap,1.441),5)
+    with m.local(centres[3],pitch=-.16):
+        for k in (-1,1):
+            m.box((.003,.028*k,0),(.011,.008,.056),steel,.002)
+            m.box((.003,0,.024*k),(.011,.056,.008),metal,.002)
+        m.cylinder((.006,0,0),.006,.051,chrome,10,Y)
+        m.box((.004,0,.069),(.008,.048,.041),cloth,.0025)
+        m.box((.009,0,.069),(.003,.029,.004),thread)
+    with m.local(centres[-1],pitch=-.811,roll=-.33*s):
+        m.box((0,0,0),(.013,.057,.047),steel,.004)
+        m.box((.002,.047*s,0),(.008,.051,.027),metal,.002)
+        m.box((.007,.057*s,0),(.003,.017,.011),cut)
+
 def seat(c,k):
     m=c.m
     sporty=not c.civil
@@ -72,11 +150,7 @@ def seat(c,k):
                 m.box((-.065,.096*s,.694*height),(.081,.063,.065),cut,.018,pitch=-.19)
                 loop(m,[(-.021,.098*s+.041*cos(a),.696*height+.037*sin(a)) for a in circle(14)],.0051,steel,5)
                 if c.name in ('GTS','GTO','SLS','Veneno','P1','Hybrid'):
-                    a=V((-.02,s*.093,height*.688))
-                    b=V((.019,s*.079,height*.381))
-                    d=V((.135,s*.122,.093))
-                    m.tube([a,b,d],.018,harness if c.name!='Hybrid' else lime,6)
-                    m.box(b,(.033,.068,.048),steel,.009)
+                    webbing(m,s,height,harness if c.name!='Hybrid' else lime)
             else:
                 m.cylinder((-.143,.073*s,height*.835),.011,.271,metal,8)
         if not sporty:
@@ -91,9 +165,8 @@ def seat(c,k):
                         p=a.lerp(b,(j+.07)/5)+Y*sign*.011
                         q=a.lerp(b,(j+.71)/5)+Y*sign*.011
                         m.beam(p,q,.0021,.0022,seam)
-            for t in seq(6,.21,.59):
-                m.tube([(-.029-.133*(t-.342),q*.129,t*height+.012*q*q) for q in seq(8,-1,1)],
-                       .0035,trim,5)
+            insert(c,rows,True,hue,seam)
+            insert(c,base,False,hue,seam)
             m.box((.067,-k*.241,.151),(.094,.043,.079),rubber,.01,pitch=.133)
             m.box((.072,-k*.241,.19),(.078,.036,.014),scarlet,.006)
 
@@ -335,9 +408,20 @@ def steering(m,race):
     # Local axis X rotates with steering. Wheel, spokes and paddles are
     # independent of the main mesh to avoid rotating an entire dashboard.
     r=.17 if race else .185
-    n=56 if not m.lod else 28
+    n=104 if not m.lod else 28
     pts=[(0,r*cos(a),max(-.135 if race else -.175,r*sin(a))) for a in circle(n)]
-    loop(m,pts,.0217,skin,10 if not m.lod else 6)
+    loop(m,pts,.0217,skin,16 if not m.lod else 6)
+    if not m.lod:
+        for i,a in enumerate(circle(n)):
+            if abs(r*sin(a))>.135 and sin(a)<0:
+                continue
+            with m.local(roll=a):
+                for k in (-1,1):
+                    m.beam((-.017,r-.011,-.0025*k),(-.021,r-.0046,.0025*k),
+                           .00125,.00125,shade(thread,.59) if not race else harness)
+            if i%13==0 and abs(cos(a))>.621:
+                with m.local(roll=a):
+                    m.torus((0,r,0),Z,.02176,.00142,trim,18,5)
     m.cylinder((0,0,0),.076,.068,trim,24,X,.012)
     m.cylinder((-.031,0,0),.069,.033,piano,24,X,.009)
     for a in (-pi*.052,pi*1.052,-pi*.5):
@@ -349,7 +433,15 @@ def steering(m,race):
                 for j in range(3):
                     m.box((-.027,.083+j*.022,.007),(.008,.016,.016),trim,.002)
     m.cylinder((-.05,0,0),.025,.011,metal,16,X,.004)
-    m.cylinder((-.055,0,0),.019,.008,scarlet if race else trim,16,X,.002)
+    m.cylinder((-.055,0,0),.019,.008,scarlet if race else trim,28,X,.002)
+    if not m.lod:
+        for k in (-1,1):
+            m.poly([(-.06,.011*u,.004*k+d) for u,d in
+                    ((-1,-.004),(0,.001),(1,-.004),(0,.005))],pearl,-X)
+            m.box((.032,k*.112,.041),(.004,.016,.0026),pearl)
+            if k>0:
+                m.box((.032,k*.112,.041),(.004,.0026,.016),pearl)
+        m.torus((-.048,0,0),X,.058,.00186,steel,44,6)
     if not m.lod:
         m.cylinder((0,0,r),.0226,.014,indicator,12,Y)
         for k in (-1,1):

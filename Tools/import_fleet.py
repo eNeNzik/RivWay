@@ -87,6 +87,9 @@ def audit():
             bodies.append(key)
         elif key.startswith('SM_Wheel'):
             assert len(lods)==4 and set(slot_names)=={'Coach','Rim'}
+            outer=shape.find_socket('BrakeOuter').get_editor_property('relative_location')
+            for a,b in zip(sockets['BrakeOuter'],[outer.x,outer.y,outer.z]):
+                assert abs(a-b)<.001,(key,outer,sockets)
             wheels.append(key)
         else:
             if key in ('SM_Pilot','SM_Commuter'):

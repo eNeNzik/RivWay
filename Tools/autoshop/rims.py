@@ -1,5 +1,5 @@
 """Profiled tyres, wheel designs, brake packs and emergency fittings."""
-from coach import (X,Y,Z,V,TAU,pi,sin,cos,mix,unit,FRAMES,circle,loop,seq,clamp,
+from coach import (X,Y,Z,V,TAU,pi,sin,cos,mix,unit,smooth,FRAMES,circle,loop,seq,clamp,
                    coat,finish,shade,trim,cut,piano,metal,chrome,carbon,pearl,
                    steel,rubber,scarlet,indicator,glass,lens,ice,bronze,smoke)
 
@@ -29,10 +29,10 @@ def mark(m,text,y,r,start=0.,size=.021):
         # Keep the text on the tyre itself, independent of raster resolution.
         angle=(i-(len(text)-1)*.5)*size*.963/r
         with m.local(pitch=start+angle):
-            m.sign((0,y,r),glyph,size,shade(rubberwall,1.53),size*.917,yaw=pi,bold=True)
+            m.sign((0,y,r),glyph,size,shade(rubberwall,1.94),size*.917,yaw=pi,bold=True)
 
 def tyre(m,h,r):
-    n=(72,42,24,14)[m.lod]
+    n=(112,48,24,14)[m.lod]
     wall=[(-h*.78,r-.016),(-h*.97,r+.002),(-h,r+.017),(-h-.002,.292),
           (-h*.938,.317),(-h*.804,.334),(-h*.652,.34),(h*.652,.34),(h*.814,.335),
           (h*.946,.318),(h,.299),(h+.003,.287),(h+.002,r+.016),(h,r+.006),
@@ -70,25 +70,61 @@ def tyre(m,h,r):
         mark(m,'SPORT  R  -  4S',h+.0045,.282,pi,.0134)
         mark(m,'ZR',h+.0045,.282,pi*.5,.014)
 
-def disc(m,h,diameter,performance):
-    r=diameter*(.789 if performance else .718)
-    y=h-.062
-    n=44 if not m.lod else 24
-    m.cylinder((0,y,0),r,.027,cast,n,Y,bevel=.003 if m.lod==0 else 0)
-    m.cylinder((0,y+.014,0),r*.572,.039,steel,n,Y)
+def friction_track(m,r,y):
+    # Drilled faces have an actual lip and bore into the ventilation gap.
+    # Share cell boundaries in polar coordinates even as the rows sweep.
+    n=24
+    cell=TAU/n
+    outer=.988
+    inner=.611
+    step=(outer-inner)/3
+    edge=[(-1.,-1.),(-.5,-1.),(0.,-1.),(.5,-1.),(1.,-1.),(1.,0.),
+          (1.,1.),(.5,1.),(0.,1.),(-.5,1.),(-1.,1.),(-1.,0.)]
+    def at(index,rho,height):
+        return radial(cell*index+.38*(rho-inner),rho*r,y+height)
+    for a in range(n):
+        for j in range(3):
+            s=inner+(j+.5)*step
+            lead=a+.5
+            centre=at(lead,s,0.)
+            normal=unit(centre-Y*y)
+            across=Y.cross(normal)
+            bound=[at(lead+u*.5,s+v*.5*step,.0135) for u,v in edge]
+            dirs=[unit(normal*v+across*u) for u,v in edge]
+            def ring(rr,z):
+                return [centre+unit_v*rr+Y*z for unit_v in dirs]
+            m.sheet([bound,ring(.00445,.0135)],cast,Y,ring=True,smooth=False)
+            m.sheet([ring(.00445,.0135),ring(.00345,.0124),ring(.00345,.0058)],
+                    lambda i,k:metal if not i else groove,
+                    lambda i,k:-dirs[k],ring=True,smooth=False)
+        # Curved cooling vanes between the two friction faces.
+        path=[at(a,rad,0) for rad in (.602,.693,.836,.986)]
+        m.sheet([[p-Y*.006,p+Y*.006] for p in path],steel,smooth=False)
+        m.box((path[-2]+path[-1])*.5,((path[-1]-path[-2]).length,.012,.004),steel,pitch=cell*a+.54*(outer-inner))
+    profile=[(.0058,inner),(.0058,outer),(.008,1.),(.0118,1.),(.0135,outer)]
+    m.lathe((0,y,0),Y,[(z,r*t) for z,t in profile],cast,4*n,phase=.38*(outer-inner))
+    m.lathe((0,y,0),Y,[(-z,r*t) for z,t in profile[::-1]]+[(-.0058,r*.578),(-.0135,r*.578),
+                      (-.0135,r*outer)],shade(cast,.857),4*n)
+    m.lathe((0,y,0),Y,[(.0135,r*inner),(.0135,r*.578),(.0058,r*.578),(.0058,r*inner)],
+            steel,4*n)
+
+def disc(m,y,r,performance):
+    if m.lod or not performance:
+        m.cylinder((0,y,0),r,.027,cast,32 if m.lod else 72,Y,bevel=.0014 if not m.lod else 0)
+    else:
+        friction_track(m,r,y)
     if m.lod:
+        m.cylinder((0,y+.014,0),r*.591,.039,steel,24,Y)
         return
-    for j in range(9):
-        m.torus((0,y+.01357,0),Y,r*(.623+j*.042),.00093,shade(cast,.843+.171*(j%2)),42,4)
-    for j,a in enumerate(circle(28)):
-        m.box(radial(a,r*.964,y),(.016,.023,.005),rubber,pitch=a)
-        for k in range(3 if performance else 1):
-            p=radial(a+.054*k,r*(.681+.118*k),y+.0146)
-            m.cylinder(p,.0048,.0027,cut,6,Y)
-        if j%2==0:
-            m.cylinder(radial(a,r*.532,y+.036),.0056,.004,metal,6,Y)
-    for i in range(10):
-        m.torus((0,y-.015,0),Y,r*.524+i*.004,.0013,steel,32,4)
+    # A machined hat with a stepped centre and floating bobbin fasteners.
+    m.lathe((0,y,0),Y,[(-.014,r*.55),(-.011,r*.595),(.014,r*.595),
+            (.017,r*.571),(.017,r*.482),(.024,r*.462),(.038,r*.448),(.04,r*.394)],
+            steel,64,cap=True)
+    m.torus((0,y+.018,0),Y,r*.57,.0012,metal,64,5)
+    for angle in circle(12):
+        p=radial(angle,r*.527,y+.017)
+        m.lathe(p,Y,[(0,.0063),(.0024,.0063),(.0035,.0056),(.0035,.0035),(.001,.0035)],metal,12)
+        m.cylinder(p+Y*.002,.0038,.002,cut,6,Y)
 
 def spoke(m,name,centre,splay,slope,h,r,count):
     blade=name in ('Aventador','Veneno','SLS','P1','Hybrid')
@@ -113,7 +149,8 @@ def spoke(m,name,centre,splay,slope,h,r,count):
                 profile=[(-1,-.026),(-1,-.007),(-.783,-.002),(.477,.004),(.843,.003),(1,-.003),(1,-.027)]
             else:
                 profile=[(-1,-.023),(-1,0),(1,0),(1,-.023)]
-            rows.append([mid+v*(w*dt)+Y*dy for dt,dy in profile])
+            # Relieve the inner spoke where it passes the carrier.
+            rows.append([mid+v*(w*dt)+Y*max(-.052-depth,dy) for dt,dy in profile])
         def finish_at(i,j):
             if m.lod==0 and j==2 and blade: return shade(metal,.839)
             if m.lod==0 and j in (0,5) and name=='Veneno': return scarlet
@@ -132,7 +169,11 @@ def wheel(m,name):
     h=clamp((f.width-f.track-.008)*.34/f.tyre,.099,.153)
     r=inches*.0127*.34/f.tyre
     r=clamp(r,.194,.254)
-    n=(56,34,21,12)[m.lod]
+    performance=name not in ('Wagon','Hatch','Saloon')
+    rotor=r*(.789 if performance else .718)
+    bearing=h-.086
+    m.socket('BrakeOuter',(rotor,bearing,0))
+    n=(88,38,21,12)[m.lod]
     tyre(m,h,r)
     rings=[(-h*.938,r-.009),(-h*.901,r+.002),(h*.93,r+.002),(h+.004,r+.004),
            (h+.01,r-.004),(h+.008,r-.013),(h-.019,r-.017),(-h*.938,r-.017),(-h*.938,r-.009)]
@@ -140,13 +181,13 @@ def wheel(m,name):
         rings=[rings[i] for i in (0,2,4,6,7)]
     m.lathe((0,0,0),Y,rings,rim,n)
     if m.lod<2:
-        disc(m,h,r,name not in ('Wagon','Hatch','Saloon'))
+        disc(m,bearing,rotor,performance)
         m.torus((0,h+.008,0),Y,r-.002,.0027,scarlet if name=='Veneno' else chrome,n,5)
     else:
-        m.cylinder((0,h-.055,0),r*.855,.02,steel,n,Y)
+        m.cylinder((0,bearing,0),rotor,.026,steel,n,Y)
     for j,a in enumerate(circle(count if m.lod<3 else min(count,6))):
         spoke(m,name,a,splay if m.lod<3 else 0.,slope,h,r,count)
-    m.cylinder((0,h-.041,0),.08,.044,rim,n,Y,bevel=.006 if m.lod<2 else 0.)
+    m.cylinder((0,h-.041,0),min(.08,rotor*.553),.044,rim,n,Y,bevel=.006 if m.lod<2 else 0.)
     m.cylinder((0,h-.02,0),.038,.024,piano,16,Y)
     if not m.lod:
         m.torus((0,h-.007,0),Y,.035,.0031,chrome,22,6)
@@ -158,28 +199,79 @@ def wheel(m,name):
                 p=radial(a,.058,h-.017)
                 m.cylinder(p,.014,.008,cut,12,Y)
                 m.cylinder(p,.0098,.014,chrome,6,Y)
-        m.cylinder((0,h+.023 if lock else h-.004,0),.014,.007,bronze,12,Y)
-        q=radial(.263,r-.017,h-.004)
-        m.tube([q,q-radial(.263,.015)+Y*.014],.0048,trim,6)
+        cap=h+.024 if lock else h-.003
+        m.cylinder((0,cap,0),.0157,.007,steel,24,Y,.0009)
+        m.torus((0,cap+.003,0),Y,.0139,.00115,chrome,24,6)
+        for k in (-1,1):
+            # Inlaid twin chevrons, deliberately independent of livery.
+            m.poly([(.009*s,cap+.0038,.003*k+d) for s,d in
+                    ((-1,-.004),(0,.001),(1,-.004),(0,.005))],bronze if lock else chrome,Y)
+        if lock:
+            for a in circle(8):
+                m.cylinder(radial(a,.0177,h+.0226),.0014,.0012,cut,7,Y)
+        else:
+            for a in circle(5):
+                m.torus(radial(a,.058,h-.011),Y,.009,.0013,metal,12,5)
+                m.cylinder(radial(a,.058,h-.0099),.0048,.001,trim,6,Y)
+        # A short valve stem between spokes with a knurled cap.
+        v=pi/count+slope*.6
+        q=radial(v,r-.014,h-.006)
+        d=unit(-radial(v,.014)+Y*.018)
+        m.tube([q,q+d*.022],.0048,trim,10)
+        m.cylinder(q+d*.021,.0052,.009,steel,12,d)
+        for i in range(3):
+            m.torus(q+d*(.018+i*.0026),d,.00535,.00055,metal,12,4)
 
 def brake(m):
-    # One floating caliper with its own hub transform. Steers but does not
-    # spin with the disc. The body is coloured by the chosen model.
-    coat_red=coat(0xe03822,.32,.382,slot='Caliper')
-    n=8 if m.lod else 18
-    rows=[]
-    for step in seq(n,-.386,.386):
-        coords=[(.134,-.022),(.133,.003),(.143,.013),(.188,.013),(.206,.004),
-                (.211,-.039),(.198,-.05),(.164,-.047)]
-        rows.append([radial(pi+step,t,y) for t,y in coords])
-    m.sheet(rows,coat_red,ring=True,cap=True,smooth=False)
-    if not m.lod:
-        for k in (-1,1):
-            p=radial(pi+k*.263,.169,.014)
-            m.cylinder(p,.012,.005,steel,8,Y)
-            m.cylinder(p+Y*.004,.008,.005,chrome,6,Y)
-        for h in (.157,.176,.195):
-            m.box((-h,.014,0),(.006,.005,.067),metal,.001)
+    # The centre of the rotor is the origin. The knuckle scales this
+    # carrier in X/Z using the actual rim socket, never around the spin axis.
+    red=coat(0xe03822,.32,.382,slot='Caliper')
+    detailed=not m.lod
+    for s in (-1,1):
+        rows=[]
+        for a in seq(23 if detailed else 8,-.436,.436):
+            end=smooth((abs(a)-.292)/.164)
+            x=.128+.018*end
+            z=.200-.006*end
+            face=.024-.003*end
+            section=[(x,.0164),(x+.004,face-.001),(x+.015,face),
+                     (z-.009,face),(z,face-.003),(z,.0164)]
+            if not detailed:
+                section=section[::2]+[section[-1]]
+            rows.append([radial(pi+a,t,s*y) for t,y in (section if s>0 else section[::-1])])
+        m.sheet(rows,red,ring=True,cap=True,smooth=False)
+        if not detailed:
+            continue
+        # Pads, anti-rattle plates, twin piston arcs and retaining pins.
+        for a in (-.209,.185):
+            with m.local(pitch=a):
+                m.box((-.164,.015*s,0),(.061,.0021,.059),groove,.0019)
+                m.lathe((-.168,.023*s,0),s*Y,[(0,.027),(.0024,.026),(.004,.023),
+                        (.004,.018),(.002,.014)],red,22,cap=True)
+                m.torus((-.168,.0253*s,0),Y,.017,.0013,shade(steel,.77),22,5)
+                m.cylinder((-.168,.0253*s,0),.010,.0031,red,14,Y)
+                m.box((-.138,.022*s,0),(.011,.008,.048),red,.002)
+        for a in (-.347,.347):
+            p=radial(pi+a,.17,.022*s)
+            m.cylinder(p,.008,.007,steel,12,Y)
+            m.cylinder(p+s*Y*.004,.0056,.005,chrome,6,Y)
+            m.cylinder(p+s*Y*.0068,.003,.001,cut,6,Y)
+        for radius in (.187,.193):
+            m.tube([radial(pi+a,radius,.024*s) for a in seq(9,-.241,.241)],.00175,red,6)
+    for angle in (-.279,0,.279):
+        with m.local(pitch=angle):
+            # Bridges run outside the iron ring, leaving a continuous air gap.
+            m.box((-.207,0,0),(.009,.045,.027),red,.003)
+            for s in (-1,1):
+                m.box((-.200,.019*s,0),(.013,.006,.029),red,.0012)
+            if detailed:
+                m.cylinder((-.207,0,0),.003,.053,steel,8,Y)
+                for side in (-1,1):
+                    m.cylinder((-.207,.026*side,0),.0046,.003,metal,6,Y)
+    if detailed:
+        m.tube([radial(pi+a,.139,-.026) for a in seq(10,-.31,.31)],.0022,bronze,7)
+        for a in (-.31,.31):
+            m.cylinder(radial(pi+a,.139,-.025),.004,.011,metal,6,Y)
 
 def police_light(m):
     # LED arrays sit behind a continuous polycarbonate cover.

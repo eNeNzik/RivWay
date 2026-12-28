@@ -13,6 +13,7 @@
 #include "Components/RectLightComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSocket.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -258,17 +259,24 @@ public:
         // sockets on the specific body, also used for the menu portraits.
         const double WheelSize=Socket(TEXT("Axle0")).Z;
         const double Scale=WheelSize/34.;
-        const double Track=FMath::Abs(Socket(TEXT("Axle0")).Y);
-        const double Width=FMath::Clamp((RivWay::HalfWidthCm[Id]-1.6-Track)/Scale,9.9,15.3);
-        BrakeOffset=(Width-4.1)*Scale;
+        // The rim carries a point on the outer radius, halfway between
+        // the friction faces. Scale the carrier in-plane only, keeping
+        // the pad clearance independent of rotor diameter.
+        const auto* Wheel=Library.Cars[Bodies+Id].Get();
+        const auto* BrakeSeat=Wheel ? Wheel->FindSocket(TEXT("BrakeOuter")) : nullptr;
+        const auto Seat=BrakeSeat ? BrakeSeat->RelativeLocation : FVector(20.,4.,0.);
+        BrakeOffset=Seat.Y*Scale;
         for(int I=0;I<4;++I)
         {
             const FVector Size(Scale,Scale*(I%2 ? 1 : -1),Scale);
             const FName Axle(*FString::Printf(TEXT("Axle%d"),I));
             Hubs[I]=Socket(Axle);
-            Wheels[I]=Part(Actor,Library.Cars[Bodies+Id].Get(),nullptr,Hubs[I],Size);
+            // Rotate the left tyre half a turn about its vertical axis.
+            // Reflecting just Y also reverses the moulded sidewall text.
+            Wheels[I]=Part(Actor,Library.Cars[Bodies+Id].Get(),nullptr,Hubs[I],FVector(Size.Y,Size.Y,Size.Z));
             Wheels[I]->SetMaterialByName(TEXT("Rim"),Alloy);
-            Calipers[I]=Part(Actor,Library.Cars[CaliperKit].Get(),nullptr,Hubs[I],Size);
+            const FVector CarrierSize(Size.X*Seat.X/20.,Size.Y,Size.Z*Seat.X/20.);
+            Calipers[I]=Part(Actor,Library.Cars[CaliperKit].Get(),nullptr,Hubs[I],CarrierSize);
             Calipers[I]->SetMaterialByName(TEXT("Caliper"),Brake);
             Calipers[I]->SetCullDistance(3650.f);
         }
@@ -486,7 +494,8 @@ bool FFleetView::Ready() const
             if(!Model->FindSocket(FName(Socket))) return false;
         for(const TCHAR* Slot:{TEXT("Coach"),TEXT("Glazing"),TEXT("Paint"),TEXT("Ice"),TEXT("Lamp")})
             if(Model->GetMaterialIndex(FName(Slot))==INDEX_NONE) return false;
-        if(Cars[Bodies+I]->GetMaterialIndex(TEXT("Rim"))==INDEX_NONE) return false;
+        if(Cars[Bodies+I]->GetMaterialIndex(TEXT("Rim"))==INDEX_NONE ||
+           !Cars[Bodies+I]->FindSocket(TEXT("BrakeOuter"))) return false;
     }
     return true;
 }

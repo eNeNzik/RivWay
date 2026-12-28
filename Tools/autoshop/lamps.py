@@ -12,10 +12,14 @@ orange=finish(0xe15e12,.223,.193,.178)
 
 def projector(p,x,y,rx,ry,halo=False,fog=False,z=.013):
     c=p.c
+    if not fog and not hasattr(p,'emitter'):
+        # Refer to the first actual projection lens on the glass, not a
+        # generic bumper position. Ignore the coarse LOD anti-z-fight bias.
+        p.emitter=p(x,y,z+.023-p.lift)
     if not c.middle:
         p.patch(oval(x,y,rx,ry,8),ice,z+.004,cuts=1)
         return
-    n=24 if c.near else 12
+    n=40 if c.near else 12
     def rim(t):
         return oval(x,y,rx*t,ry*t,n)
     p.patch(rim(1),satin,z,cuts=1,bands=1,seam=(.0062,cut) if c.near else None)
@@ -24,11 +28,20 @@ def projector(p,x,y,rx,ry,halo=False,fog=False,z=.013):
     p.patch(rim(.654),clear,z+.007,cuts=1,bands=2,dome=.0064)
     p.patch(rim(.526),ice if not halo else refl,z+.012,cuts=1,bands=2,dome=.0046)
     if c.near:
+        # Faceted reflector segments backed by a recessed anodised ring.
+        # Each wedge has its own normal, visible through the curved lens.
+        for j in range(20):
+            a=j*pi*.1
+            def edge(k,s,h):
+                return p(x+cos(k)*rx*s,y+sin(k)*ry*s,z+h)
+            inner=[edge(a+t,.699,.0066) for t in (.023,.13,.289)]
+            outer=[edge(a+t,.831,.0097) for t in (.023,.13,.289)]
+            p.m.sheet([inner,outer],lambda i,k:iridium if k else chrome,p.axis,smooth=False)
         if not halo:
             p.line(rim(.576),.0032,smoke,z+.011,True,cuts=1)
         if not fog:
             p.patch(rim(.31),violet,z+.017,cuts=1,bands=1,dome=.0031)
-            p.line(rim(.433)[4:10],.0033,pearl,z+.018,cuts=1)
+            p.line(rim(.433)[7:16],.0033,pearl,z+.018,cuts=1)
         p.patch(rim(.956),lens,z+.013,cuts=1,bands=3,dome=.0121)
 
 def housing(p,outline,rounded=.1,red=False,pivot=None):
@@ -42,9 +55,18 @@ def housing(p,outline,rounded=.1,red=False,pivot=None):
             p.patch(outline,lens,.022,rounded,dome=.0231,pivot=pivot)
 
 def strip(p,points,r=.008,z=.02,mat=ice):
-    if p.c.near:
-        p.line(points,r+.0034,chrome if mat==ice else oxblood,z-.0046)
-    p.line(points,r,mat,z)
+    if not p.c.near:
+        p.line(points,r,mat,z)
+        return
+    line=p.path(points)
+    for radius,lift,coat in ((r+.0034,z-.0046,chrome if mat==ice else oxblood),(r,z,mat)):
+        centres=p.ring(line,lift)
+        first=(centres[0]-centres[1]).normalized()
+        last=(centres[-1]-centres[-2]).normalized()
+        arc=[centres[0]+first*(a*radius) for a in (.94,.62)]
+        arc+=centres+[centres[-1]+last*(a*radius) for a in (.62,.94)]
+        widths=[.33,.794]+[1.]*len(centres)+[.794,.33]
+        p.m.tube(arc,[r0*radius for r0 in widths],coat,12)
 
 def bulbs(p,a,b,n,r=.006,z=.022,mat=ice):
     if not p.c.near:
@@ -158,8 +180,9 @@ def headlamp(c,side):
         shell=[(.092,.411),(.167,.416),(.37,.526),(.535,.685),(.521,.845),
                (.434,.912),(.22,.834),(.166,.762),(.221,.644)]
         housing(p,shell,.187,pivot=(.313,.64))
-        strip(p,bezier((.122,.439),(.234,.471),(.47,.575),(.485,.777),c.steps(19,9,5)),.0123)
-        strip(p,[(.485,.777),(.44,.85),(.218,.787)],.0127)
+        curve=bezier((.122,.439),(.234,.471),(.47,.575),(.485,.777),c.steps(23,9,5))
+        curve.extend(bezier((.485,.777),(.492,.857),(.333,.829),(.218,.797),c.steps(14,7,3))[1:])
+        strip(p,curve,.0123)
         projector(p,.334,.723,.088,.081,True)
         bulbs(p,(.235,.779),(.413,.822),7,.0073)
     else:
@@ -210,8 +233,15 @@ def headlamp(c,side):
         if p==face:
             h=c.style.nose-(.121 if n=='SLS' else .096 if n=='GTS' else .093 if n=='R8' else .142)
             return_light(c,1,.868,h,.062 if n=='R8' else .079,.291 if c.civil else .234)
-        sidepanel.line([(start+.041,t-.017),(start+.134,t-.039)],.0112,orange,.012)
-    c.m.socket('HeadR' if side>0 else 'HeadL',c.face(1,.742*face.w,c.style.nose-.012,.046))
+        sidepanel.patch(oval(start+.086,t-.031,.072,.035,16,-.017),rubber,.003,bands=1,cuts=1)
+        sidepanel.patch(oval(start+.086,t-.031,.063,.025,16,-.014),orange,.005,
+                        dome=.0027,bands=2,cuts=1)
+        if c.near:
+            for j in range(-3,4):
+                u=start+.086+j*.014
+                v=t-.031-j*.0031
+                sidepanel.line([(u-.002,v-.014),(u+.002,v+.014)],.0014,indicator,.007,cuts=1)
+    c.m.socket('HeadR' if side>0 else 'HeadL',p.emitter)
 
 def round_tail(p,u,h,r,ring=True):
     c=p.c
