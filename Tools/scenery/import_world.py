@@ -105,6 +105,8 @@ def verify(mesh, file):
     if levels:
         sizes = dict(Trees=[1.,.415,.175,.061],Ground=[1.,.166,.054,.016],
                      Vehicles=[1.,.262,.088,.031]).get(group,[1.,.27,.105,.04])
+        if group=='Cover':
+            sizes=[1.,.483,.213,.083,.036]
         if group in ('Debris','Edges') and len(levels)==3:
             sizes=[1.,.293,.134,.049] if group=='Debris' else [1.,.389,.151,.051]
         if fleet and file.stem.startswith('SM_Wheel'):

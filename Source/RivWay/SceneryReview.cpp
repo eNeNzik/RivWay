@@ -24,12 +24,17 @@ void FRivGame::InspectScenery(APadCar& Car)
     int Hold=48;
     FParse::Value(FCommandLine::Get(),TEXT("RivWayGalleryHold="),Hold);
     Hold=FMath::Clamp(Hold,18,120);
-    const int Step=ReplayFrame/Hold,Frame=ReplayFrame%Hold;
+    int First=0,LimitViews=0;
+    FParse::Value(FCommandLine::Get(),TEXT("RivWayFirstView="),First);
+    FParse::Value(FCommandLine::Get(),TEXT("RivWayViewCount="),LimitViews);
+    const int ReviewOffset=FMath::Clamp(First,0,4095);
+    const int Step=ReviewOffset+ReplayFrame/Hold,Frame=ReplayFrame%Hold;
     FString Label;
     auto End=[&] {
-        UE_LOG(LogTemp,Display,TEXT("RivWay gallery %s PASS | views=%d"),*Gallery,Step);
+        UE_LOG(LogTemp,Display,TEXT("RivWay gallery %s PASS | views=%d"),*Gallery,Step-ReviewOffset);
         FPlatformMisc::RequestExit(false);
     };
+    if(LimitViews>0 && Step-ReviewOffset>=LimitViews) { End(); return; }
     auto View=[&](Point Anchor,Point Forward,bool Main,FVector Eye,FVector Aim,double Angle)
     {
         auto World=[&](FVector V)
@@ -1113,6 +1118,83 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotEye=ShotTarget-Aim*616.;
             ShotFov=74.;
             UE_LOG(LogTemp,Display,TEXT("RivWay detail frame %s error=%.3f heading=%.4f"),*Label,S.distance,D.heading());
+        }
+    }
+    else if(Gallery==TEXT("Plots"))
+    {
+        // Actual field locations, well clear of the race surface. The last
+        // four stations are on the steeper planted shoulder itself.
+        struct Habitat { const TCHAR* Name; Point Soil; double Angle; };
+        const Habitat Stations[]={
+            {TEXT("Meadow"),{-1178.08,-1688.48},-.6},
+            {TEXT("Forest"),{-5578.08,-40.48},-1.24},
+            {TEXT("Alpine"),{-4762.08,-4408.48},2.8},
+            {TEXT("Snow"),{-4826.08,-5624.48},1.728},
+            {TEXT("Scree"),{-4586.08,-4248.48},-1.78},
+            {TEXT("Reeds"),{-3578.08,-5928.48},1.39},
+            {TEXT("Strand"),{2085.92,1479.52},-.932},
+            {TEXT("Orchard"),{3557.92,-1016.48},.628},
+            {TEXT("Barley"),{5557.92,-1256.48},-.41},
+            {TEXT("Badlands"),{-2090.08,-4456.48},-.189},
+            {TEXT("Sand"),{3733.92,-5384.48},-.299},
+            {TEXT("Common"),{3221.92,-5832.48},.884},
+            {TEXT("Verge"),{-5913.0254,-1987.0309},-1.617},
+            {TEXT("Gravel"),{-936.6417,-3945.5428},-2.246},
+            {TEXT("Roadcut"),{-6060.6458,-2694.8128},-2.079},
+            {TEXT("Saltgrass"),{-1518.0607,760.9939},-2.006}
+        };
+        if(Step>=int(std::size(Stations))) { End(); return; }
+        const auto& Site=Stations[Step];
+        Label=FString::Printf(TEXT("Plot%d_%s"),Run.profile.settings.graphics,Site.Name);
+        if(Frame==0)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const auto P=Site.Soil;
+            const auto Lane=Nearest(P);
+            const bool Edge=Step>=12;
+            const auto F=Edge ? Lane.dir.normal()*((P-Lane.centre).dot(Lane.dir.normal())>0. ? 1. : -1.) :
+                                Point{std::cos(Site.Angle),std::sin(Site.Angle)};
+            const auto Eye=P-F*(Edge ? 3.94 : 5.24)+F.normal()*(Edge ? 1.86 : 1.233);
+            double Z=Ground(P),Height=Ground(Eye)+1.58;
+            if(Edge)
+            {
+                Z=BankSurface(*Lane.segment,(P-Lane.centre).dot(Lane.dir.normal())>0 ? 1 : -1,P).height;
+                Height=Surface(Eye,Lane.main())+1.302;
+            }
+            ShotTarget=FVector(P.x,P.y,Z+.322)*100.;
+            ShotEye=FVector(Eye.x,Eye.y,Height)*100.;
+            ShotFov=67.;
+        }
+    }
+    else if(Gallery==TEXT("Survey"))
+    {
+        // One overhead view per dry sector. The footprint overlaps its
+        // neighbours even at the tallest point in that sector.
+        struct Sector { int X,Y; double Top; };
+        constexpr int W=36,H=64;
+        static const auto Sectors=[] {
+            TArray<Sector> Land;
+            for(int I=-640;I<640;I+=W) for(int J=-640;J<256;J+=H)
+            {
+                double High=SeaLevel-20.;
+                for(int V=J;V<=J+H;++V) for(int U=I;U<=FMath::Min(I+W,640);++U)
+                    High=FMath::Max(High,TerrainSample(U,V));
+                if(High>SeaLevel-.5) Land.Add({I,J,High});
+            }
+            return Land;
+        }();
+        if(Step>=Sectors.Num()) { End(); return; }
+        const auto& Region=Sectors[Step];
+        Label=FString::Printf(TEXT("Sector%03d_%02d_%02d"),Step,(Region.X+640)/W,(Region.Y+640)/H);
+        if(Frame==0)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const double X=(Region.X+W*.5)*Grid,Y=(Region.Y+H*.5)*Grid;
+            ShotEye=FVector(X-3.,Y,Region.Top+731.)*100.;
+            ShotTarget=FVector(X,Y,Region.Top)*100.;
+            ShotFov=79.;
         }
     }
     else if(Gallery==TEXT("Nature"))

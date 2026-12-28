@@ -1258,6 +1258,11 @@ if 'Strata' in TASK:
 if 'Outcrop' in TASK:
     import_textures([SOURCE/('T_'+surface+'_'+suffix+'.png') for surface in ('Flint','RockBed')
                      for suffix in ('ORM','N')])
+if 'Cover' in TASK:
+    import sys
+    sys.path.insert(0,str(ROOT/'Tools'/'scenery'))
+    import field_material
+    field_material.plant(globals())
 if 'Crag' in TASK:
     crag()
 if 'Bank' in TASK or 'Hardscape' in TASK:

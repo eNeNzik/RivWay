@@ -297,13 +297,21 @@ class Kit:
                 if mat.slot=='Cladding':
                     if mat.treatment<0 and major!=2: a,b=b,-a
                     elif major!=2: b=-b
+                if mat.slot=='Sward':
+                    # Retain a triangle's stem root, local offset and height
+                    # through FBX. Project with some Z so vertical blades get
+                    # a valid tangent frame too.
+                    u,v=mat.rough,mat.metal
+                    w,h=self.patch_size
+                    a=pt.x-(u-.5)*w+.421*pt.z
+                    b=pt.y-(v-.5)*h-.207*pt.z
                 uv0.extend((a,1-b))
                 if mat.slot=='Paint':
                     # Livery coordinates in metres are independent of seams.
                     uv1.extend((.5+pt.x/6.,.5-pt.y/6.))
                 else:
                     uv1.extend((mat.rough,1-mat.metal))
-                uv2.extend((mat.glow,1-mat.ao))
+                uv2.extend((pt.z if mat.slot=='Sward' else mat.glow,1-mat.ao))
                 if mat.slot=='Civil': alpha=abs(mat.treatment)/3
                 elif mat.slot=='Cladding': alpha=abs(mat.treatment)/7
                 else: alpha=weights[j] if weights is not None else 0.

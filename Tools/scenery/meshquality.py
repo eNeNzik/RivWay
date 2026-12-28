@@ -10,7 +10,7 @@ assets=u.EditorAssetLibrary
 editor=u.get_default_object(u.StaticMeshEditorSubsystem)
 lib=u.MaterialEditingLibrary
 usage=u.MaterialUsage.MATUSAGE_NANITE
-groups=('Trees','Ground','Edges','Debris','Structures','Districts','Sites','Harbour','Roadside','Civic')
+groups=('Trees','Ground','Edges','Debris','Structures','Districts','Sites','Harbour','Roadside','Civic','Cover')
 checked=set()
 
 
@@ -35,7 +35,7 @@ def preserve(mesh,group,verify=False):
         return
     materials(mesh,verify)
     settings=editor.get_nanite_settings(mesh)
-    vegetation=group in ('Trees','Ground')
+    vegetation=group in ('Trees','Ground','Cover')
     # Retain each imported LOD, including the complete level 0 used near
     # the camera on raster-only hardware. No budget reduction at import.
     wanted=dict(enabled=True,explicit_tangents=True,

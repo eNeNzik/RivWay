@@ -1,0 +1,89 @@
+"""Grounding and wind for the island's dense, fully geometric ground cover."""
+def plant(api):
+    u=api['u']
+    node,uv,custom,output=map(api.get,('node','uv','custom','output'))
+    mat=api['material']('Sward',instanced=True,two_sided=True)
+    api['configure'](mat,shading_model=u.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE,
+                     dithered_lod_transition=True)
+    vertex=node('VertexColor',-2725,-567)
+    shape=uv(2,-1229)
+    flex=(vertex,'A')
+    tone=custom('Grass tips, deep shade at roots and natural stone',"""
+        float3 c=pow(saturate(Pigment),2.09);
+        float mineral=smoothstep(.77,.974,Shape.y);
+        float tip=lerp(smoothstep(-.019,.361,Shape.x),Flex,.57);
+        float3 tint=lerp(float3(.856,.923,1.062),float3(1.154,1.046,.731),Variation);
+        float3 v=lerp(tint*.64,float3(1.277,1.21,1.)*tint,tip);
+        float3 grit=lerp(float3(.619,.612,.59),float3(1.11,1.073,1.029),
+                         smoothstep(-.014,.163,Shape.x));
+        float grain=sin(P.x*.412+.341*P.z-.291*P.y);
+        return c*lerp(v,grit,mineral)*(.982+.071*grain);
+    """,-1454,Pigment=vertex,Shape=shape,Flex=flex,
+           Variation=node('PerInstanceRandom',-1582,-1415),P=node('WorldPosition',-1750,-1908))
+    output('BASE_COLOR',tone)
+    output('SUBSURFACE_COLOR',custom('Backlit grass',"""
+        return Pigment*float3(.546,.569,.274)*(1.-smoothstep(.55,.955,Follow.y));
+    """,-1073,Pigment=tone,Follow=shape))
+    output('ROUGHNESS',api['scalar']('Roughness',.813,-752))
+    output('SPECULAR',api['scalar']('Specular',.188,-577))
+    output('AMBIENT_OCCLUSION',custom('Darken the base',"""
+        return lerp(.677,1.,smoothstep(-.014,.184,Shape.x));
+    """,-218,1,Shape=shape))
+    # Four explicit loads use the integer lattice, without filtering across
+    # unrelated cells. A 4096-wide atlas allows more than six million pegs
+    # to share a single texture. It is rebuilt from the actual map at load.
+    table=node('TextureObjectParameter',-1660,248,parameter_name='PlantSurvey',
+               texture=u.load_asset(api['DEST']+'/T_Flint_ORM'),
+               sampler_type=u.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    def datum(k,y):
+        return node('PerInstanceCustomData',-1720,y,data_index=k)
+    offset=custom('Surface triangles, planted pivots and breeze',"""
+        if (Pack<1.) return float3(0,0,0);
+        uint dims=uint(Pack+.5);
+        uint2 n=uint2(dims&15u,(dims>>4u)&15u);
+        float2 r=clamp(Seed,.0,.99999)*float2(n);
+        uint2 i=(uint2)floor(r);
+        float2 uv=frac(r);
+        uint a=(uint)round(First)+i.x+i.y*(n.x+1u);
+        uint b=a+1u, c=b+n.x, d=c+1u;
+        float4 A=Survey.Load(int3(a&4095u,a>>12u,0));
+        float4 B=Survey.Load(int3(b&4095u,b>>12u,0));
+        float4 C=Survey.Load(int3(c&4095u,c>>12u,0));
+        float4 D=Survey.Load(int3(d&4095u,d>>12u,0));
+        float diag=step(0.,A.w);
+        A.w=abs(A.w); B.w=abs(B.w); C.w=abs(C.w); D.w=abs(D.w);
+        float left=uv.x, up=uv.y;
+        float tog=lerp(max(0.,left+up-1.),min(left,up),diag);
+        float4 mixSlope=A+D-B-C;
+        float4 foot=A+left*(B-A)+up*(C-A)+tog*mixSlope;
+        float2 grad=lerp(step(1.,left+up).xx,float2(step(left,up),1.-step(left,up)),diag);
+        float3 dx=B.xyz-A.xyz+grad.x*mixSlope.xyz;
+        float3 dy=C.xyz-A.xyz+grad.y*mixSlope.xyz;
+        float3 normal=cross(dx,dy);
+        normal=(normal.z<0.?-1.:1.)*normal*rsqrt(max(dot(normal,normal),1.e-7));
+        float3 rise=normalize(lerp(float3(0,0,1),normal,Shape.y)+float3(0,0,.0001));
+        float3 east=normalize(float3(dx.xy,0)+float3(.00001,.00001,0));
+        float3 side=normalize(cross(rise,east)+float3(0.,.00001,0.));
+        east=cross(side,rise);
+        float2 leaf=Offset-float2(.421,-.207)*Shape.x;
+        float3 planted=float3(OX,OY,OZ)+foot.xyz;
+        float amplitude=.911+.13*sin(.432*planted.x-.633*planted.y)
+                             +.128*sin(.982*planted.y+.897*planted.x);
+        float alive=smoothstep(.339,.659,foot.w);
+        float3 detail=(east*leaf.x+side*leaf.y+rise*Shape.x)*amplitude;
+        float phase=.141*planted.x+.096*planted.y-1.964*TimeSec;
+        float wave=sin(phase+.318*sin(planted.x*.917+TimeSec*1.723));
+        float breeze=wave+.528*sin(.76*phase-.81*TimeSec);
+        detail.xy+=float2(.078,.021)*breeze*Flex*min(1.,max(0.,Shape.x)*2.165)*Wind;
+        detail.z-=.006*wave*wave*Flex;
+        // Clearance tapers the shoot into the ground next to walls,
+        // underwater and at the edge of the asphalt.
+        planted+=detail*alive;
+        planted.z-=.29*(1.-alive);
+        return planted*100.-Position;
+    """,584,Survey=table,First=datum(0,479),Pack=datum(1,624),OX=datum(2,772),
+        OY=datum(3,932),OZ=datum(4,1081),Seed=uv(1,1190),Offset=uv(0,1401),Shape=shape,Flex=flex,
+        Position=node('WorldPosition',-1600,1633),TimeSec=node('Time',-1658,1861),
+        Wind=api['scalar']('WindStrength',1.,2065))
+    output('WORLD_POSITION_OFFSET',offset)
+    api['finish']()

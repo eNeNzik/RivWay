@@ -1,5 +1,6 @@
 #include "PadGameMode.h"
 #include "Graphics.h"
+#include "RivPlantedLand.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "RenderUtils.h"
@@ -14,6 +15,7 @@ struct FRivDisplayGroups
         int32 Begin=0,End=0,Wind=0;
     };
     TArray<Entry> All;
+    FRivPlantedLand Land;
     int Level=-1;
     explicit FRivDisplayGroups(ARivPad& Pad)
     {
@@ -41,6 +43,7 @@ void ARivPad::SetGraphics(int Level)
     // and allow Nanite to discard subpixel triangles on the GPU.
     const bool Virtual=Level>=RivWay::Graphics::High && UseNanite(GMaxRHIShaderPlatform);
     DisplayGroups->Level=Level;
+    DisplayGroups->Land.Set(*this,Level,WindScale);
     int32 Unlimited=0,Count=0,Sources=0;
     for(const auto& Item:DisplayGroups->All)
     {
