@@ -40,7 +40,7 @@ def audit():
     folder=OUT/'Clearance'
     folder.mkdir(parents=True,exist_ok=True)
     only=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ()
-    recipes={n:(partial(recipe,name=n),3) for n in TREES}
+    recipes={n:(partial(recipe,name=n),4) for n in TREES}
     for group in (debris,edge,street,spans,SITES,town,docks):
         recipes.update(group)
     count=total=0

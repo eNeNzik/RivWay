@@ -1,6 +1,12 @@
 #include "RoadGame.h"
 #include "PadGameMode.h"
 #include "Scenery.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
+#if WITH_EDITOR
+#include "AssetCompilingManager.h"
+#endif
 #include "Engine/GameViewportClient.h"
 #include "UnrealClient.h"
 
@@ -9,6 +15,11 @@
 void FRivGame::InspectScenery(APadCar& Car)
 {
     using namespace RivWay;
+#if WITH_EDITOR
+    // Imported shaders may still be compiling in an uncooked review.
+    // Wait only in this offscreen gallery, before starting its frame clock.
+    if(ReplayFrame==0) FAssetCompilingManager::Get().FinishAllCompilation();
+#endif
     constexpr int Hold=48;
     const int Step=ReplayFrame/Hold,Frame=ReplayFrame%Hold;
     FString Label;
@@ -655,6 +666,96 @@ void FRivGame::InspectScenery(APadCar& Car)
         {
             Label=TEXT("Skyline");
             View(CityHub,{1,0},true,{-240,-7,28},{50,13,33.3},74);
+        }
+    }
+    else if(Gallery==TEXT("Trees") || Gallery==TEXT("Twigs") ||
+            Gallery==TEXT("GroundCover") || Gallery==TEXT("Boulders"))
+    {
+        // Photograph actual instances on a road edge. The camera takes the
+        // uphill or sun-facing side where practical. This also catches
+        // wrongly scaled assets, missing LODs and exposed roots in situ.
+        using enum Prefab;
+        const bool Detail=Gallery==TEXT("Twigs");
+        const bool Grass=Gallery==TEXT("GroundCover");
+        const bool Stone=Gallery==TEXT("Boulders");
+        const int Index=int(Grass ? BentGrass : Stone ? Granite : Fir)+Step;
+        if(Index>int(Grass ? Fireweed : Stone ? MossPatch : Palm)) { End(); return; }
+        const FName Tag(ANSI_TO_TCHAR(Prefabs[Index].name));
+        Label=Gallery+TEXT("_")+Tag.ToString();
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            double Best=1.e20;
+            for(TActorIterator<ARivPad> It(Car.GetWorld());It;++It)
+            {
+                TArray<UInstancedStaticMeshComponent*> Sets;
+                It->GetComponents(Sets);
+                for(auto* Set:Sets)
+                {
+                    if(!Set->ComponentHasTag(Tag) || !Set->GetStaticMesh()) continue;
+                    const auto Bounds=Set->GetStaticMesh()->GetBoundingBox();
+                    const double Height=Bounds.Max.Z*.01;
+                    const int Limit=FMath::Min(1600,Set->GetInstanceCount());
+                    for(int I=0;I<Limit;++I)
+                    {
+                        FTransform Pose;
+                        if(!Set->GetInstanceTransform(I,Pose,true)) continue;
+                        const FVector Pivot=Pose.GetLocation()*.01;
+                        auto P=Point{Pivot.X,Pivot.Y};
+                        const auto Road=Nearest(P);
+                        if(!Stone && !Grass && (Road.segment->bridge() || Road.segment->tunnel())) continue;
+                        const Point Out=(P-Road.centre)*(1./FMath::Max(.001,Road.distance));
+                        const Point Sunward{.64,-.77};
+                        const double H=Height*Pose.GetScale3D().Z;
+                        const double Grade=SampleGround(P).grade.length();
+                        const double Cost=FMath::Abs(Road.distance-Road.halfWidth-(Grass || Stone ? 4.2 : 9.))
+                            +12.*Grade+7.1*(1.-Out.dot(Sunward))+FMath::Abs(H-Height)*.37;
+                        if(Cost>=Best) continue;
+                        const bool Twig=Detail && (Step%2==0 || Index==int(Spruce) || Index==int(Willow));
+                        const double Canopy=Botany::Radius(Prefab(Index)).leaves*Pose.GetScale3D().X;
+                        double Focus=Twig ? .65*H : Detail ? 1.69 : .472*H;
+                        double Range=Twig ? FMath::Max(6.6,Canopy+1.79) : Detail ? 2.85 : 1.592*H;
+                        double Rise=Twig ? -.91 : Detail ? -.21 : -.201*H;
+                        auto Normal=Out;
+                        FVector Anchor=Pivot;
+                        if(Grass || Stone)
+                        {
+                            const auto Box=Bounds.TransformBy(Pose);
+                            const auto Span=Box.GetSize()*.01;
+                            const double Width=FMath::Max(Span.X,Span.Y);
+                            Anchor=Box.GetCenter()*.01;
+                            Focus=FMath::Max(0.,Pivot.Z+H*.309-Anchor.Z);
+                            Range=FMath::Max(.829*Width,H*1.3);
+                            Rise=(Stone ? .496 : .269)*Range;
+                            Normal=Stone && Width>8. ?
+                                Point{Pose.GetUnitAxis(EAxis::Y).X,Pose.GetUnitAxis(EAxis::Y).Y} : Out;
+                        }
+                        const FVector Aim=Anchor+FVector(0,0,Focus);
+                        const FVector Eye=Aim+FVector(-Range*Normal.x,-Range*Normal.y,Rise);
+                        // A tree on the river bank can have the same planar
+                        // coordinates as a high bridge approach. Keep the
+                        // entire viewing ray clear of embankments and decks.
+                        bool Hidden=false;
+                        for(int K=0;K<=8 && !Hidden;++K)
+                        {
+                            const FVector V=Eye+(Aim-Eye)*(.105*K);
+                            const Point XY{V.X,V.Y};
+                            const auto Hit=Nearest(XY);
+                            const double Clearance=Grass ? .076 : Stone ? .12 : .75;
+                            const bool Near=Hit.distance<Hit.halfWidth+MarginAt(Hit,XY)+3.;
+                            Hidden=V.Z<Ground(XY)+Clearance ||
+                                (Near && V.Z<Surface(XY,Hit.main())+Clearance);
+                        }
+                        if(Hidden && Best<1.e19) continue;
+                        Best=Cost+(Hidden ? 1.e18 : 0.);
+                        ShotTarget=Aim*100.;
+                        ShotEye=Eye*100.;
+                        ShotFov=Grass || Stone ? 73. : Detail ? 51. : 68.;
+                    }
+                }
+            }
+            if(Best>=1.e19) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | %s"),*Label); End(); return; }
         }
     }
     else if(Gallery==TEXT("Nature"))

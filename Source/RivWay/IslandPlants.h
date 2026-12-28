@@ -7,6 +7,18 @@ namespace RivWay
 namespace Botany
 {
 using Species=Prefab;
+struct Footprint { double leaves,wood,height; };
+inline constexpr Footprint Radius(Species tree)
+{
+    switch(tree)
+    {
+#define RIV_TREE(Name,Leaves,Wood,Height) case Prefab::Name: return {Leaves*.001,Wood*.001,Height*.001};
+#include "CrownFootprints.inl"
+#undef RIV_TREE
+        default: return {};
+    }
+}
+
 struct Habitat
 {
     double canopy,meadow,rock;
@@ -187,7 +199,16 @@ template<class Emit> void Woodland(Point p,const Habitat& zone,Scatter& r,Emit& 
     const double width=r.between(.751,1.164)*(far ? 1.24 : 1.);
     const double h=width*r.between(.843,1.183);
     const double yaw=r.noise()*2*Pi;
-    emit(Placement{species,p,bed.height-.093-.197*slope,yaw,{},width,width,h});
+    // The spread of an old oak is several times that of a cypress.
+    // Use the complete, wind-blown crown, including the reduced LODs.
+    // Narrow a roadside sapling a little instead of moving its roots.
+    const auto outline=Radius(species);
+    const double room=lane.distance-lane.halfWidth-MarginAt(lane,p)-.41;
+    const double canopySize=std::min(width,room/outline.leaves);
+    const double crown=canopySize*outline.leaves;
+    if(canopySize<.544 || (crown>6.2 && !FreeSoil(p,crown))) return;
+    const double height=h*std::sqrt(canopySize/width);
+    emit(Placement{species,p,bed.height-.093-.197*slope,yaw,{},canopySize,canopySize,height});
     if(far || slope>.54) return;
     if(r.noise()<zone.meadow*.61)
     {

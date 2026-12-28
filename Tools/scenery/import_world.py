@@ -96,7 +96,7 @@ def verify(mesh, file):
         settings(socket,relative_location=u.Vector(*xyz))
         assert mesh.find_socket(name), (file,name)
     if levels:
-        sizes = dict(Trees=[1.,.24,.095,.038],Ground=[1.,.11,.045,.016],
+        sizes = dict(Trees=[1.,.415,.175,.061],Ground=[1.,.11,.045,.016],
                      Vehicles=[1.,.262,.088,.031]).get(group,[1.,.27,.105,.04])
         if fleet and file.stem.startswith('SM_Wheel'):
             sizes=[1.,.061,.019,.007]

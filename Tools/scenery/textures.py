@@ -96,6 +96,44 @@ def cinder():
     rough=.749-.252*chip-.113*stria+.136*pits+.063*dragged
     f.write('Cinder',h,rough,shade,1.13,.132*pits)
 
+def bark():
+    # Approximately one and a half metres of circumference and three
+    # metres up the bole. Ridges fork lengthwise around younger scales.
+    f=Field(2048,7921)
+    u=f.x+.015*f.noise(5,4)+.0056*f.noise(17,13)+.0019*f.noise(37,28)+.0009*f.noise(98,74)
+    v=f.y+.019*f.noise(7,8)+.0081*f.noise(23,34)+.0027*f.noise(52,113)
+    def plates(across,rings,lip):
+        centres=f.random.random((rings,across,2),dtype=np.float32)
+        u0=u*across
+        v0=v*rings
+        x=np.floor(u0).astype(np.int32)
+        y=np.floor(v0).astype(np.int32)
+        u0=u0-x.astype(np.float32)
+        v0=v0-y.astype(np.float32)
+        near=second=np.full_like(u,23.)
+        for j in range(-1,2):
+            for i in range(-1,2):
+                a=centres[(y+j)%rings,(x+i)%across]
+                dist=(u0-i-a[:,:,0])**2+(v0-j-a[:,:,1])**2
+                second=np.minimum(second,np.maximum(near,dist))
+                near=np.minimum(near,dist)
+        edge=np.sqrt(second)-np.sqrt(near)
+        return np.clip(1.-np.maximum(0.,edge-.018)/lip,0.,1.)**1.38
+    seams=plates(23,9,.313)
+    scales=plates(49,27,.349)
+    fibres=plates(151,34,.37)
+    crest=.225*f.noise(28,8)+.093*f.noise(67,19)
+    rough=.134*f.noise(187,46)+.116*f.noise(413,109)
+    fissure=np.clip(.741+crest-.67*rough,.12,1.24)
+    pock=np.clip(.43*f.noise(618,545)-.32,0.,1.)
+    pores=.058*f.noise(1297)+.023*f.noise(2048)
+    depth=(.746*seams+.245*scales)*fissure+.203*fibres
+    height=crest+.63*rough+pores-depth-.141*pock
+    # Thin pale edges on peeling scales and shaded longitudinal furrows.
+    detail=.62+.304*crest+.406*rough+pores-depth*.567-.103*pock
+    sheen=.85+rough*.21-depth*.143+pores*.41
+    f.write('Rind',height,sheen,detail,1.13,depth*.264)
+
 def grit():
     f=Field(1024,442)
     fine=f.noise(1024)
@@ -191,6 +229,6 @@ def clouds():
     print('Cloud cover',round(float(cover.mean()),3))
 
 if __name__=='__main__':
-    for recipe in (grit,road,cinder,soil,strata,water,erosion,clouds):
+    for recipe in (grit,road,cinder,bark,soil,strata,water,erosion,clouds):
         if len(sys.argv)==1 or recipe.__name__ in sys.argv:
             recipe()

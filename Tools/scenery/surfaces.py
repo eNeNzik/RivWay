@@ -36,6 +36,10 @@ def import_textures(files):
             configure(t,srgb=False,compression_settings=u.TextureCompressionSettings.TC_MASKS)
         else:
             configure(t,srgb=True,compression_settings=u.TextureCompressionSettings.TC_DEFAULT)
+        if p.stem in ('T_Botany','T_Crowns'):
+            clip=.372 if p.stem=='T_Botany' else .296
+            configure(t,do_scale_mips_for_alpha_coverage=True,
+                      alpha_coverage_thresholds=u.Vector4(0.,0.,0.,clip))
         # Generated road sections are absent from the level streaming UV
         # table. Keep the repeating seal coat resident at the start line.
         if p.stem.startswith(('T_Cinder_', 'T_RoadWear_', 'T_Aggregate_')):
@@ -483,50 +487,104 @@ def foliage(name,sprays=False):
     vertex = node('VertexColor',-1520,-912)
     coordinates = uv(0,-515)
     if sprays:
-        configure(mat,blend_mode=u.BlendMode.BLEND_MASKED,opacity_mask_clip_value=.35 if name=='Branches' else .278)
+        configure(mat,blend_mode=u.BlendMode.BLEND_MASKED,opacity_mask_clip_value=.372 if name=='Branches' else .296)
         sprig=sample('Crowns' if name=='Crown' else 'Botany',coordinates,-528)
         output('OPACITY_MASK',sprig,'A')
+        point=node('VertexInterpolator',-1640,-1526)
+        input_pin(node('PreSkinnedPosition',-1991,-1517),point,'')
         tint=custom('Tints across the crown',"""
-            float3 hue=lerp(float3(.866,.914,1.04),float3(1.149,1.073,.838),Variation);
-            return hue*Leaves*pow(saturate(Pigment),1.72);
-        """,-773,Leaves=sprig,Pigment=vertex,Variation=node('PerInstanceRandom',-1072,-1182))
+            float3 hue=lerp(float3(.808,.902,1.071),float3(1.133,1.054,.787),Variation);
+            float height=smoothstep(61.,1060.,LocalTree.z);
+            float tip=.82+.244*height+.086*Flex;
+            float cluster=.041*cos(LocalTree.x*.0396-LocalTree.z*.0215+LocalTree.y*.0331);
+            float3 value=Leaves*pow(saturate(Pigment),1.71);
+            return value*hue*(tip+cluster);
+        """,-773,Leaves=sprig,Pigment=vertex,Variation=node('PerInstanceRandom',-1072,-1182),
+                       Flex=(vertex,'A'),LocalTree=point)
+        if name=='Branches':
+            ridges=sample('Botany_N',coordinates,-1512)
+            output('NORMAL',custom('Veins and curved needles',"""
+                float amount=.67+.426*Flex;
+                return normalize(float3(N.xy*amount,N.z));
+            """,-1291,N=ridges,Flex=(vertex,'A')))
     else:
         tint=custom('Grass, petal or stamen','return pow(saturate(Pigment),2.2);',-773,Pigment=vertex)
     output('BASE_COLOR',tint)
     output('SUBSURFACE_COLOR',custom('Transmission through chlorophyll',"""
         return saturate(Pigment*float3(1.15,1.23,.86)*(.69+.47*Flex));
     """,-410,Pigment=tint,Flex=(vertex,'A')))
-    output('ROUGHNESS',scalar('Roughness',.688,-281))
+    output('ROUGHNESS',custom('Waxy growth and shaded petioles',"""
+        return clamp(.751-.196*Flex+.088*Variation,.431,.874);
+    """,-281,1,Flex=(vertex,'A'),Variation=node('PerInstanceRandom',-1304,-247)))
     output('AMBIENT_OCCLUSION',custom('Dense leaf bases','return saturate(Ambient.y);',
                                       -180,1,Ambient=uv(2,-125)))
     output('EMISSIVE_COLOR',custom('Leaf edges',"""
         float f=pow(1.-saturate(abs(dot(Nrm,Look))),3.);
-        return Pigment*(.044+.134*f);
+        return Pigment*(.033+.081*f);
     """,58,Pigment=tint,Look=node('CameraVectorWS',-1020,227),Nrm=node('PixelNormalWS',-1010,38)))
     breeze(vertex)
     finish()
 
 def wood():
     material('Bark')
-    st = uv(0,-810)
-    bark = uv(1,-121)
-    grain=sample('Grain_ORM',st,-587)
-    wave=custom('Splinter direction',"""
-        return float2(Tex.x*3.65+.095*sin(Tex.y*8.+Tex.x*.41),Tex.y*.53);
-    """,-1037,2,x=-1213,Tex=st)
-    moss=sample('Loam_ORM',wave,-937)
-    normals=sample('Grain_N',wave,257)
-    output('BASE_COLOR',custom('Bark fibre and lichen',"""
-        float relief=clamp(.87+(Maps.b-.5)*1.32+(Detail.b-.43)*1.38,.21,1.95);
-        return pow(saturate(ColorIn),2.2)*relief;
-    """,-727,ColorIn=node('VertexColor',-1512,-1236),Maps=grain,Detail=moss))
-    output('NORMAL',custom('Crevices','return normalize(float3(Fibre.xy*2.7,Fibre.z));',
-                           197,Fibre=normals))
-    output('ROUGHNESS',custom('Rough cut','return saturate(P.x+Coat.g*.23-.09);',
-                              -407,1,P=bark,Coat=grain))
-    output('AMBIENT_OCCLUSION',custom('Trunk hollows','return saturate(Maps.r*AO.y);',
-                                      -218,1,Maps=moss,AO=uv(2,23)))
-    breeze(node('VertexColor',-1512,981))
+    coordinates=uv(0,-1081)
+    surface=uv(1,-119)
+    props=uv(2,-483)
+    vertex=node('VertexColor',-1763,-1476)
+    height=node('VertexInterpolator',-1537,586)
+    input_pin(node('PreSkinnedPosition',-1917,577),height,'')
+    profile=custom('Furrows, horizontal birch flakes and palm rings',"""
+        float type=Props.x;
+        float2 q=UV;
+        if(type>.16 && type<.55)
+            q=float2(1.792*UV.y,UV.x*.594);
+        if(type>.6 && type<.733) q.x*=1.5;
+        return q;
+    """,-1134,2,x=-1374,UV=coordinates,Props=props)
+    scales=sample('Rind_ORM',profile,-1211)
+    clefts=sample('Rind_N',profile,591)
+    fine_uv=custom('Axial grain',"""
+        float2 v=float2(UV.x*4.,UV.y*1.73);
+        return v+.028*sin(UV.yx*26.+.17*v);
+    """,-854,2,x=-1325,UV=coordinates)
+    grain=sample('Grain_ORM',fine_uv,-891)
+    hair=sample('Grain_N',fine_uv,321)
+    lichen=sample('Loam_ORM',coordinates,-399)
+    variance=node('PerInstanceRandom',-1052,-1718)
+    output('BASE_COLOR',custom('Bole plates, sap and moss at the foot',"""
+        float type=Props.x;
+        float high=smoothstep(12.,172.,PointCm.z+147.*(Moss.b-.517));
+        float bark=Rind.b-.463;
+        float grain=Hair.b-.517;
+        float relief=clamp(1.12+1.974*bark+1.33*grain,.184,2.1);
+        float3 heart=pow(saturate(Pigment),2.2)*relief;
+        if(type>.15 && type<.339)
+        {
+            heart=lerp(heart*.47,float3(.913,.84,.683),
+                       smoothstep(.091,.636,Rind.b*.77+grain*.56)*.61);
+            float scar=1.-smoothstep(.027,.173,Rind.b+.44*grain);
+            heart*=1.-.831*scar;
+        }
+        float damp=.673+.347*high;
+        float patches=smoothstep(.584,.743,Moss.b+.128*grain-.127*bark+.193*(1.-high));
+        if(type>.88) patches=0.;
+        if(type>.34 && type<.56) patches*=.44;
+        float3 lichen=lerp(float3(.059,.076,.019),float3(.236,.236,.152),high);
+        float3 value=lerp(heart*damp,lichen*relief,patches*(.711-.427*high));
+        return value*(.862+.246*Variation);
+    """,-713,Rind=scales,Hair=grain,Moss=lichen,Pigment=vertex,Props=props,PointCm=height,Variation=variance))
+    output('NORMAL',custom('Split bark with younger growth across',"""
+        float type=Props.x;
+        float2 mainN=Ridge.xy;
+        if(type>.16 && type<.55) mainN=mainN.yx*.737;
+        float strength=type>.84?.66:type>.57?2.11:1.54;
+        return normalize(float3(mainN*strength+Fibre.xy*.793,Ridge.z));
+    """,352,Ridge=clefts,Fibre=hair,Props=props))
+    output('ROUGHNESS',custom('Bark sheen','return clamp(Rind.g*.796+FinishValue.x*.267-.021,.53,.974);',
+                              -293,1,Rind=scales,FinishValue=surface))
+    output('AMBIENT_OCCLUSION',custom('Trunk hollows','return saturate(Rind.r*Moss.r*Props.y);',
+                                      -89,1,Rind=scales,Moss=lichen,Props=props))
+    breeze(vertex)
     finish()
 
 def crag():
@@ -875,8 +933,10 @@ if 'Strata' in TASK:
     import_textures([SOURCE/'T_Strata_N.png',SOURCE/'T_Strata_ORM.png'])
 if 'Crag' in TASK:
     crag()
+if 'Rind' in TASK:
+    import_textures([SOURCE/'T_Rind_N.png',SOURCE/'T_Rind_ORM.png'])
 if 'Botany' in TASK:
-    import_textures([SOURCE/'T_Botany.png'])
+    import_textures([SOURCE/'T_Botany.png',SOURCE/'T_Botany_N.png'])
 if 'Crowns' in TASK:
     import_textures([SOURCE/'T_Crowns.png'])
 if 'Wind' in TASK:

@@ -103,6 +103,11 @@ int main()
         {
             const auto road=Nearest(p.position);
             assert(road.distance>=road.halfWidth+6.19);
+            const auto profile=Botany::Radius(p.model);
+            const double reach=p.sx*profile.leaves;
+            assert(profile.wood>0 && profile.leaves>=profile.wood);
+            assert(p.sz*profile.height>4.4 && p.sz*profile.height<55.);
+            assert(reach+.409<road.distance-road.halfWidth-MarginAt(road,p.position));
             assert(!WithinSite(p.position,6) && Botany::DryLand(p.position));
             assert(std::abs(p.height-Ground(p.position))<.36);
             assert(!TownPlan::Settlements().Occupied(p.position,5.9));

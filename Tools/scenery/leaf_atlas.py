@@ -5,13 +5,14 @@ Generate once with CPython. No artist bitmaps, online resources or fonts.
 from pathlib import Path
 from math import sin,cos,pi,atan2
 from random import Random
-from PIL import Image,ImageDraw
+from PIL import Image,ImageDraw,ImageFilter
 import numpy as np
 
 OUT=Path(__file__).resolve().parents[2]/'Saved/Scenery/Textures'
 OUT.mkdir(parents=True,exist_ok=True)
 R=Random(287199)
 U=R.uniform
+TONE=Random(89782)
 SIZE=1024
 S=2*SIZE
 TAU=2*pi
@@ -26,10 +27,15 @@ def xy(p):
     return round(p[0]*S),round(p[1]*S)
 
 def line(points,width,c):
-    draw.line([xy(p) for p in points],fill=c,width=max(1,round(width*S)),joint='curve')
+    pts=[xy(p) for p in points]
+    thick=max(1,round(width*S))
+    draw.line(pts,fill=c,width=thick,joint='curve')
+    height.line(pts,fill=181 if thick<=3 else 219,width=thick,joint='curve')
 
 def path(points,c):
-    draw.polygon([xy(p) for p in points],fill=c)
+    pts=[xy(p) for p in points]
+    draw.polygon(pts,fill=c)
+    height.polygon(pts,fill=TONE.randint(92,165))
 
 def arc(start,end,curve,thickness,tone):
     # Tapered midrib in the curved plane of the branch.
@@ -51,7 +57,8 @@ def leaf(p,a,len_,ratio,col,style='oval'):
     def pt(x,y=0):
         return delta(delta(p,a,x*len_),a+pi*.5,(y+bend*sin(x*pi))*w)
     tip=pt(1.03)
-    lum=U(.67,1.23)
+    lum=U(.71,1.22)
+    col=tuple(c*TONE.uniform(.943,1.056) for c in col[:3])
     for side in (-1,1):
         hull=[p]
         for j in range(1,14):
@@ -69,8 +76,19 @@ def leaf(p,a,len_,ratio,col,style='oval'):
         value=lum*(1.1 if side==1 else .91)
         path(hull+[tip],pigment(col,value))
         if len_>.052:
-            for j in range(1,5):
-                line((pt(j*.15),pt(j*.15+.148,.58*side)),.00069,pigment(col,value*1.24))
+            for j in range(1,7):
+                base=.077+j*.109
+                reach=.75-.48*base
+                vein=pt(base+.106,reach*side*.68)
+                end=pt(base+.155,reach*side)
+                line((pt(base),vein,end),.000731,pigment(col,value*1.181))
+                if j<5 and len_>.068:
+                    line((vein,pt(base+.136,reach*side*1.12)),.00051,pigment(col,value*1.086))
+            if TONE.random()<.32:
+                dry=pt(TONE.uniform(.49,.78),TONE.uniform(.07,.42)*side)
+                cx,cy=xy(dry)
+                r=TONE.uniform(.39,1.51)*S*.001
+                draw.ellipse((cx-r,cy-r,cx+r,cy+r),fill=pigment((126,97,56),lum))
     line((p,pt(.4),pt(.76)),max(.00063,w*.044),pigment(col,lum*1.23))
 
 def broad(idx,color):
@@ -122,15 +140,19 @@ def conifer(idx,color):
             length=U(.074,.137)*(1.16-.57*t)
             c=delta(b,heading,length)
             line((b,c),.0041,pigment(color,.68))
-            for n in range(16):
-                pt=delta(b,heading,length*n/16)
+            count=19 if idx!=2 else 15
+            for n in range(count):
+                pt=delta(b,heading,length*n/count)
                 spread=U(.126,1.327)*(-1 if n%2 else 1)
-                size=U(.019,.051)*[1.,1.44,1.13,.87][idx]
+                size=U(.016,.043)*[.86,1.11,1.26,.82][idx]
                 h=heading+spread
-                tone=pigment(color,U(.71,1.25)*(.72+.37*n/16+.12*t))
-                w=size*[.072,.063,.18,.085][idx]
-                path([pt,delta(delta(pt,h,size*.43),h-pi*.5,w),delta(pt,h,size),
-                      delta(delta(pt,h,size*.34),h+pi*.5,w)],tone)
+                tone=pigment(color,U(.742,1.25)*(.73+.37*n/count+.173*t))
+                w=size*[.062,.059,.125,.064][idx]
+                middle=delta(pt,h,size*.52)
+                tip=delta(middle,h+side*.181,size*.48)
+                path([pt,delta(middle,h-pi*.5,w),tip,delta(middle,h+pi*.5,w)],tone)
+                if n%5==3 and size>.023:
+                    line((pt,middle,tip),.00059,pigment(tone[:3],1.201))
     for j in range(51):
         a=U(-pi+.22,-.19)
         line((stem(.956),delta(stem(.956),a,U(.063,.107))),U(.001,.005),pigment(color,U(.94,1.21)))
@@ -173,16 +195,36 @@ def grass(idx,color):
             for i in range(9):
                 leaf(delta(q,a,i*.009),a+(-1 if i%2 else 1)*.47,U(.014,.039),.132,(217,179,113))
 
-COLORS=((111,143,92),(123,149,86),(106,141,99),(169,172,88),
-        (151,165,84),(142,157,72),(158,184,88),(220,141,53),
-        (139,170,103),(133,166,73),(119,147,80),(141,159,93),
+def normals(plate,alpha,index):
+    # The veins, undersides and needle ridges are generated at the same
+    # time as colour. Use a local height gradient for each half of a leaf.
+    def layer(radius):
+        return np.asarray(plate.filter(ImageFilter.GaussianBlur(radius)),np.float32)/255.
+    relief=layer(.71)+.68*layer(1.81)+.61*layer(6.3)
+    relief+=.28*(alpha/255.)
+    x=(np.roll(relief,1,1)-np.roll(relief,-1,1))*.691
+    y=(np.roll(relief,1,0)-np.roll(relief,-1,0))*.691
+    # Gradual longitudinal corrugations on broad blades and fronds.
+    if index in (4,5,6,7,8,9,10,11,14,15):
+        y+=.107*np.sin(np.arange(SIZE)[:,None]*.164)
+        x+=.074*np.sin(np.arange(SIZE)[None,:]*.231)
+    z=1./np.sqrt(x*x+y*y+1.)
+    xyz=np.stack([x*z,y*z,z],axis=-1)
+    return Image.fromarray(np.rint(127.5+xyz*127.5).clip(0,255).astype(np.uint8))
+
+COLORS=((102,131,88),(93,124,85),(87,125,101),(176,168,83),
+        (127,154,86),(125,148,74),(151,173,95),(206,127,49),
+        (132,157,88),(121,148,68),(115,141,81),(125,157,86),
         (142,167,81),(177,160,93),(119,151,81),(125,146,67))
 
 if __name__=='__main__':
     atlas=Image.new('RGBA',(SIZE*4,SIZE*4))
+    relief=Image.new('RGB',atlas.size)
     for i,color in enumerate(COLORS):
         tile=Image.new('RGBA',(S,S))
         draw=ImageDraw.Draw(tile)
+        plate=Image.new('L',(S,S))
+        height=ImageDraw.Draw(plate)
         if i<4:
             conifer(i,color)
         elif i in (8,9,10):
@@ -201,6 +243,10 @@ if __name__=='__main__':
             axis[-edge:,:,3]=0
         coverage=float((pixels[:,:,3]>98).mean())
         print(i,'coverage',round(coverage,3))
-        assert .046<coverage<.81
+        assert .034<coverage<.81
+        normal=normals(plate.resize((SIZE,SIZE),Image.Resampling.LANCZOS),pixels[:,:,3],i)
+        relief.paste(normal,(i%4*SIZE,i//4*SIZE))
         atlas.paste(Image.fromarray(pixels),(i%4*SIZE,i//4*SIZE))
     atlas.save(OUT/'T_Botany.png',compress_level=4)
+    relief.save(OUT/'T_Botany_N.png',compress_level=4)
+    print('RIVWAY LEAF ATLAS PASS')
