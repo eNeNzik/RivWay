@@ -173,7 +173,7 @@ struct ScenarioBot
         if(game.cleared>game.Mission().gates || game.Position()>game.grid+1) return Fail("ranking");
         if(frame%5==0)
         {
-            if(DrivingRoad(after,player.mainRoad).distance>RecoveryDistance) return Fail("off_road");
+            if(BeyondBoundary(DrivingRoad(after,player.mainRoad),after)) return Fail("off_road");
             for(const auto& b:game.bots)
             {
                 if(!b.active) continue;

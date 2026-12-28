@@ -141,7 +141,11 @@ void TunnelSegment(TMap<uint32,FIslandSection>& Sections,const RivWay::Segment& 
 void ARivPad::BuildSurface(UMaterialInterface* Base)
 {
     using namespace RivWay;
-    constexpr uint32 GroundKey=0x1000000;
+    constexpr uint32 GroundKey=0x1000000,PaverKey=0x1000001,GravelKey=0x1000002,BankKey=0x2000000;
+    auto* SoilMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_BankSoil.M_BankSoil"));
+    auto* Paving=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Pavers.M_Pavers"));
+    auto* Gravel=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Gravel.M_Gravel"));
+    const bool WheelPhysics=FParse::Param(FCommandLine::Get(),TEXT("RivWayChaos"));
     auto* AsphaltMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Road.M_Road"));
     auto* Landscape=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Land.M_Land"));
     auto* Rock=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Stone.M_Stone"));
@@ -156,7 +160,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         Tile->SetMobility(EComponentMobility::Static);
         Tile->SetCanEverAffectNavigation(false);
         Tile->SetCastShadow(Elevated || Sections.Contains(GroundKey));
-        if(Asphalt)
+        const bool Solid=Asphalt || (WheelPhysics && Sections.Contains(GravelKey));
+        if(Solid)
         {
             Tile->bUseComplexAsSimpleCollision=true;
             Tile->SetCollisionProfileName(TEXT("BlockAll"));
@@ -169,13 +174,14 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             auto*& Mat=Paint.FindOrAdd(Color);
             if(!Mat)
             {
-                auto* Parent=Asphalt ? AsphaltMaterial : Color==GroundKey ? Landscape : Rock;
+                auto* Parent=Asphalt ? AsphaltMaterial : Color==GroundKey ? Landscape :
+                    Color==PaverKey ? Paving : Color==GravelKey ? Gravel : (Color&BankKey) ? SoilMat : Rock;
                 Mat=UMaterialInstanceDynamic::Create(Parent ? Parent : Base,this);
-                const FColor Tint=Color==GroundKey ? FColor::White : FColor(Color>>16,(Color>>8)&255,Color&255);
+                const FColor Tint=Color==GroundKey ? FColor::White : FColor((Color>>16)&255,(Color>>8)&255,Color&255);
                 Mat->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(Tint));
             }
             const auto& Mesh=Entry.Value;
-            Tile->CreateMeshSection(Index,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,Mesh.Tints,{},Asphalt);
+            Tile->CreateMeshSection(Index,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,Mesh.Tints,{},Asphalt || (WheelPhysics && Color==GravelKey));
             Tile->SetMaterial(Index++,Mat);
         }
         Tile->RegisterComponent();
@@ -234,8 +240,11 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             if(I+1==int(Routes.size()) || Routes[I+1].tunnel()!=S.tunnel()) Flush(false,true);
         }
     }
+    int32 SpanCount=0;
     for(const auto& S:Routes)
     {
+        // Keep the near shoulders and bridge side faces locally cullable.
+        if(SpanCount++%160==0) Flush();
         if(S.bridge())
         {
             const auto A=RoadVertex(S.edge(-1,false),-.015,S.main());
@@ -251,25 +260,84 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         }
         for(int Side:{-1,1})
         {
-            const Point A=BayEdge(S,Side,false),B=BayEdge(S,Side,true);
-            const Point C=B+S.rightJoin*(3.5*Side),D=A+S.leftJoin*(3.5*Side);
-            const FVector V0=RoadVertex(A,-.045,S.main()),V1=RoadVertex(B,-.045,S.main());
-            const FVector V2=RoadVertex(C,-.55,S.main()),V3=RoadVertex(D,-.55,S.main());
+            const auto& MarginData=EdgeOf(S,Side);
+            const Point A=MarginEdge(S,Side,false),B=MarginEdge(S,Side,true);
+            const Point OutA=S.leftJoin*Side,OutB=S.rightJoin*Side;
+            auto Left=[&](double D) { return RoadVertex(A+OutA*D,MarginData.Bed(0,D),S.main()); };
+            auto Right=[&](double D) { return RoadVertex(B+OutB*D,MarginData.Bed(1,D),S.main()); };
+            auto Ribbon=[&](uint32 Key,FVector A0,FVector B0,FVector A1,FVector B1)
+            {
+                auto& Mesh=Sections.FindOrAdd(Key);
+                if(!A0.Equals(A1,.00001))
+                {
+                    if(Side>0) Mesh.Triangle(A0,A1,B1);
+                    else Mesh.Triangle(A0,B1,A1);
+                }
+                if(!B0.Equals(B1,.00001))
+                {
+                    if(Side>0) Mesh.Triangle(A0,B1,B0);
+                    else Mesh.Triangle(A0,B0,B1);
+                }
+            };
+            const FVector V0=Left(0),V1=Right(0),V3=Left(3.5),V2=Right(3.5);
             const bool Coast=S.route==0 && Side>0;
-            const double Drop=Coast ? 850. : 7.;
-            auto& Verge=Sections.FindOrAdd(Coast ? 0x776e60 : 0x7b7955);
-            if(Side>0) Verge.Strip(V0,V3,V2,V1);
-            else Verge.Strip(V1,V2,V3,V0);
+            const uint32 Soil=BankKey|(Coast ? 0x776e60 : 0x7b7955);
+            if(MarginData.Loose())
+            {
+                const FVector InnerA=RoadVertex(BayEdge(S,Side,false),-.045,S.main());
+                const FVector InnerB=RoadVertex(BayEdge(S,Side,true),-.045,S.main());
+                Ribbon(GravelKey,InnerA,InnerB,V0,V1);
+            }
+            if(MarginData.kind==Margin::Kind::Walk)
+            {
+                // Paving and curbs follow the same joins as asphalt, even
+                // around a bend. Use an integer slab count for flush seams.
+                const auto KerbA=RoadVertex(A,.199,S.main()),KerbB=RoadVertex(B,.199,S.main());
+                const auto InnerA=RoadVertex(A+OutA*.294,.199,S.main());
+                const auto InnerB=RoadVertex(B+OutB*.294,.199,S.main());
+                const auto OuterA=RoadVertex(A+OutA*3.25,.196,S.main());
+                const auto OuterB=RoadVertex(B+OutB*3.25,.196,S.main());
+                Ribbon(0xbcb5aa,V0,V1,KerbA,KerbB);
+                Ribbon(0xc8c4b7,KerbA,KerbB,InnerA,InnerB);
+                Ribbon(0x83847c,OuterA,OuterB,V3,V2);
+                const double Count=FMath::Max(1.,FMath::RoundToDouble(S.length/1.11));
+                auto& Slabs=Sections.FindOrAdd(PaverKey);
+                if(Side>0)
+                {
+                    Slabs.Coordinates.Append({{0,0},{0,4},{Count,4},{0,0},{Count,4},{Count,0}});
+                    Slabs.Strip(InnerA,OuterA,OuterB,InnerB);
+                }
+                else
+                {
+                    Slabs.Coordinates.Append({{Count,0},{Count,4},{0,4},{Count,0},{0,4},{0,0}});
+                    Slabs.Strip(InnerB,OuterB,OuterA,InnerA);
+                }
+                auto& End=Sections.FindOrAdd(0x97958b);
+                End.Strip(V0,KerbA,OuterA,V3);
+                End.Strip(V2,OuterB,KerbB,V1);
+            }
+            else if(MarginData.Natural())
+            {
+                const auto Zone=Plan(S.a);
+                const bool Dry=Zone.x>513 && Zone.y<468;
+                const uint32 Bank=MarginData.kind==Margin::Kind::Cliff ?
+                    (Dry ? 0x925743 : 0x6d6a60) : (Dry ? 0x9d754b : 0x696a45);
+                const FVector AnkleA=Left(.81),AnkleB=Right(.81),CrestA=Left(1.81),CrestB=Right(1.81);
+                Ribbon(Bank|BankKey,V0,V1,AnkleA,AnkleB);
+                Ribbon(Bank|BankKey,AnkleA,AnkleB,CrestA,CrestB);
+                Ribbon(Dry ? (BankKey|0x896347) : Soil,CrestA,CrestB,V3,V2);
+            }
+            else Ribbon(Soil,V0,V1,V3,V2);
             if(S.kind==RoadKind::Pass && !S.tunnel() && (PassFace(S.a)>0 || PassFace(S.b)>0))
             {
                 PassShoulder(Sections,S,Side,V3,V2);
                 continue;
             }
-            // Retaining slope hides the gap between the fine road and the coarser ground.
-            FVector LowerA=RoadVertex(A+S.leftJoin*((23.-S.startWidth)*Side),-Drop);
-            FVector LowerB=RoadVertex(B+S.rightJoin*((23.-S.endWidth)*Side),-Drop);
-            if(Side>0) Verge.Strip(V3,LowerA,LowerB,V2);
-            else Verge.Strip(V2,LowerB,LowerA,V3);
+            // Return to the coarse slope below ground level out of sight.
+            const auto LeftToe=A+OutA*(23.-S.startWidth),RightToe=B+OutB*(23.-S.endWidth);
+            const double DownA=Coast ? FMath::Min(Ground(LeftToe),Elevation(LeftToe))-6. : Elevation(LeftToe)-7.;
+            const double DownB=Coast ? FMath::Min(Ground(RightToe),Elevation(RightToe))-6. : Elevation(RightToe)-7.;
+            Ribbon(Soil,V3,V2,{LeftToe.x,LeftToe.y,DownA},{RightToe.x,RightToe.y,DownB});
         }
     }
     Flush();

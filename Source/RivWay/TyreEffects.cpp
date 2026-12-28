@@ -42,7 +42,11 @@ void FTyreEffects::Quad(FVector A,FVector B,FVector C,FVector D,FColor Color,dou
 void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt)
 {
     auto& Slot=Axles[Index];
-    const double Energy=RivWay::Smooth((FMath::Abs(State.slip)*State.speed-1.6)/9.);
+    const RivWay::Point Pos{State.x,State.y};
+    const auto Road=RivWay::DrivingRoad(Pos,State.mainRoad);
+    const double Soil=RivWay::ShoulderLoad(Road,Pos)*RivWay::Smooth((State.speed-5.)/22.);
+    const double Slide=RivWay::Smooth((FMath::Abs(State.slip)*State.speed-1.6)/9.);
+    const double Energy=FMath::Max(Slide,Soil);
     if(Energy<.026 || State.speed<8 || Model<0 || Model>=RivWay::CarCount)
     {
         Slot.Sliding=false;
@@ -59,7 +63,7 @@ void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt)
     }
     const double Length=Slot.Sliding ? (Edge[0]-Slot.Edge[0]).Size()*.01 : 0.;
     if(Slot.Sliding && Length<=.29) return;
-    if(Length>.29 && Length<7.)
+    if(Length>.29 && Length<7. && Slide>.025 && Soil<.22)
     {
         for(int I:{0,2})
             Marks[Start++%Segments]={Slot.Edge[I],Slot.Edge[I+1],Edge[I+1],Edge[I],.08+.75*Energy,Slot.Travel,0};
@@ -79,8 +83,9 @@ void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt)
             FVector(Noise.FRandRange(-90,90),Noise.FRandRange(-90,90),Noise.FRandRange(83,146));
         P.Life=Noise.FRandRange(.55f,.95f);
         P.Age=0; P.Size=Noise.FRandRange(38,65);
-        P.Opacity=.335*Energy;
+        P.Opacity=(Soil>.15 ? .447 : .335)*Energy;
         P.Spark=false;
+        P.Gravel=Soil>.15;
     }
 }
 
@@ -167,7 +172,8 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
             P.Velocity*=std::exp(-Dt*1.9);
         }
         const auto C=P.Centre;
-        Quad(C-X-Y,C+X-Y,C+X+Y,C-X+Y,P.Spark ? FColor(255,121,15,A) : FColor(184,198,208,A),P.Spark ? 4 : 2);
+        Quad(C-X-Y,C+X-Y,C+X+Y,C-X+Y,P.Spark ? FColor(255,121,15,A) :
+             P.Gravel ? FColor(181,147,108,A) : FColor(184,198,208,A),P.Spark ? 4 : 2);
     }
     if((Quads>0)!=Drawing)
     {

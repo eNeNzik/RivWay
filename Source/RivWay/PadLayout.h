@@ -13,13 +13,13 @@ struct Part
     int kind = 0;
     double yaw = 0, pitch = 0, roll = 0;
     int hub = -1;
-    bool barrier=false;
+    bool barrier=false,physicsOnly=false;
 };
 // Clip both shoulders at side roads, including the angled mouths of T turns.
 template<class Emit> void JunctionEdges(const Segment& s,int side,Emit emit)
 {
     if(s.sharedDeck() && s.insideEdge(side)) return;
-    const Point a=BayEdge(s,side,false), b=BayEdge(s,side,true);
+    const Point a=MarginEdge(s,side,false), b=MarginEdge(s,side,true);
     const double span=(b-a).length();
     const int layer=DeckRise((a+b)*.5)>4 ? int(s.main()) : -1;
     if(Nearest((a+b)*.5,s.route,false,layer).distance>HighwayHalf+2.4+span*.5)
@@ -84,24 +84,22 @@ template<class Emit> void RoadEdges(const Segment& s,int side,Emit emit)
 
 template<class Emit> void BuildPad(Emit emit)
 {
-    constexpr unsigned white=0xf7f3dd, steel=0xaabac1, dark=0x394952, wood=0x885536;
+    constexpr unsigned white=0xf7f3dd, steel=0xaabac1, dark=0x394952;
 
     // A sloping beam follows the same two end elevations as the road mesh.
     bool upper=false;
-    auto beam=[&](Point a,Point b,double base,double width,double height,unsigned color,bool solid=false){
+    auto beam=[&](Point a,Point b,double base,double width,double height,unsigned color,bool solid=false,bool collisionOnly=false){
         const double za=Surface(a,upper),zb=Surface(b,upper),len=(b-a).length();
         const Point mid=(a+b)*.5;
         Part part{mid.x,mid.y,base+(za+zb)*.5,std::hypot(len,zb-za)+(solid?.14:.035),width,height,
             color,0,(b-a).heading()*180/Pi,std::atan2(zb-za,len)*180/Pi};
         part.barrier=solid;
+        part.physicsOnly=collisionOnly;
         emit(part);
     };
     for(const auto& s:Roads())
     {
         const Point centre=(s.a+s.b)*.5;
-        const bool coast=s.route==0;
-        const auto [x,y]=Plan(centre);
-        const bool farm=x>986 && y>440;
         const bool viaduct=s.bridge() && (centre-CityHub).length()<650;
         upper=s.main();
         const int layer=DeckRise(centre)>4 ? int(upper) : -1;
@@ -134,38 +132,19 @@ template<class Emit> void BuildPad(Emit emit)
         for(int side:{-1,1})
         {
             const Point outward=s.dir.normal()*side;
-            const bool sea=coast && side==1;
-            const bool fence=!sea && farm && !s.bridge() && !s.tunnel();
             SiteEdges(s,side,[&](Point a,Point b){
-                const double length=(b-a).length(),angle=(b-a).heading()*180/Pi;
-                beam(a-outward*.75,b-outward*.75,.032,.16,.017,white);
+                const auto& margin=EdgeOf(s,side);
+                beam(a-s.leftJoin*(margin.start*side)-outward*.75,
+                     b-s.rightJoin*(margin.end*side)-outward*.75,.032,.16,.017,white);
                 if(viaduct)
                 {
                     beam(a,b,-1.55,.77,2.4,0xdedbd2);
                     beam(a,b,-2.78,.85,.38,0x345263);
-                    beam(a,b,.52,.65,1.14,0xedeae1,true);
-                    beam(a,b,1.14,.64,.13,0xffb638);
-                    return;
                 }
-                if(sea)
-                {
-                    beam(a,b,.35,.44,.76,0xcbc9b9,true);
-                    beam(a,b,.765,.46,.08,white);
-                }
-                else
-                {
-                    if(fence) beam(a,b,.99,.18,.16,wood);
-                    beam(a,b,.57,.26,fence?.32:.42,fence?wood:steel,true);
-                    if(!fence) beam(a,b,.82,.24,.09,white);
-                }
-                const int count=int(std::ceil(length/5.8));
-                for(int i=0;i<count;++i)
-                {
-                    const Point p=a+(b-a)*(double(i)/count);
-                    const double z=Surface(p,upper);
-                    if(!sea) emit(Part{p.x,p.y,z+(fence?.44:.28),.19,.22,fence?1.5:1.18,fence?wood:dark,0,angle});
-                    if(i==0) emit(Part{p.x,p.y,z+(sea?.82:(fence?1.11:.88)),.32,sea?.47:.28,.09,0xff7419,0,angle});
-                }
+                // Visual spans are fitted by VergeKit. This inexpensive
+                // proxy is used only by the optional Chaos vehicle.
+                const bool deck=margin.kind==Margin::Kind::Parapet;
+                beam(a,b,.51,deck ? .49 : .263,deck ? 1.15 : 1.05,steel,true,true);
             },[&](Point a,Point b) {
                 beam(a,b,.088,.27,.217,0x747270,true);
                 beam(a,b,.212,.24,.044,0xe69232);

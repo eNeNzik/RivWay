@@ -725,7 +725,7 @@ void RoadSession::Drive(Car& player,double dt,int gas,double steering,bool brake
         {
             const Point at{player.x,player.y};
             if(!std::isfinite(at.x+at.y) || std::abs(at.x)>20000 || std::abs(at.y)>20000 ||
-               DrivingRoad(at,player.mainRoad).distance>RecoveryDistance)
+               BeyondBoundary(DrivingRoad(at,player.mainRoad),at))
                 BeginCrash(player,std::max(30.,std::abs(player.speed)),1,true);
             else player.Update(h,gas,steering,brake,Controls(h,nitrous,gas,base),handbrake,pedal);
         }

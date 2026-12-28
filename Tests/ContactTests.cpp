@@ -84,13 +84,57 @@ static void Scene(int id)
     std::printf("Crash PASS: %s, %.2f s control lock, %.1f km/h recovery\n",id ? "race" : "cruise",
         CrashShot::Duration,car.speed*3.6);
 }
+static void Boundary()
+{
+    // Test the fallback from less than the old map-wide recovery radius,
+    // after crossing a natural bank in free roam and an active event.
+    for(const auto& s:Roads())
+    {
+        const auto& form=EdgeOf(s,1);
+        if(form.kind!=Margin::Kind::Cliff || form.Run(.5)<1.9) continue;
+        const auto p=(MarginEdge(s,1,false)+MarginEdge(s,1,true))*.5+s.dir.normal()*6.5;
+        const auto hit=DrivingRoad(p,s.main());
+        assert(hit.distance<RecoveryDistance && BeyondBoundary(hit,p));
+        for(int id:{0,1})
+        {
+            RoadSession run;
+            Car driver;
+            run.Begin(id,driver);
+            while(run.phase==Phase::Intro) run.Tick(.05,driver);
+            Empty(run);
+            if(!id)
+            {
+                const auto origin=(s.a+s.b)*.5;
+                driver={origin.x,origin.y,s.dir.heading()};
+                driver.mainRoad=s.main();
+                run.Drive(driver,.016,0,0,false,false,run.profile.Specs().tune);
+            }
+            driver={p.x,p.y,s.dir.heading(),61.};
+            driver.mainRoad=s.main();
+            const int progress=run.cleared;
+            run.Drive(driver,.016,1,0,false,false,run.profile.Specs().tune);
+            assert(run.crash.Active() && driver.speed==0);
+            run.Tick(run.crash.remaining,driver);
+            const auto back=DrivingRoad({driver.x,driver.y},driver.mainRoad);
+            assert(!run.crash.Active() && back.distance<3. && run.cleared==progress);
+            assert(id ? driver.speed>=16. : driver.speed==0.);
+        }
+        std::puts("Natural boundary PASS: local crash and rejoin inside existing map radius");
+        return;
+    }
+    assert(false);
+}
+
 static void Traffic()
 {
     {
         // A rear corner brushes the rail while backing away from a pile-up.
         const auto lane=Lane::From(Nearest(MapPosition(1222.020311,628.188828)),-3.119);
         Car wedged;
-        lane.Place(wedged,lane.Road().startWidth-1.34);
+        const auto& s=lane.Road();
+        const double t=(lane.edge&1) ? 1-lane.offset/s.length : lane.offset/s.length;
+        const auto& margin=EdgeOf(s,(lane.edge&1) ? -1 : 1);
+        lane.Place(wedged,s.startWidth+(s.endWidth-s.startWidth)*t+margin.Run(t)-1.34);
         wedged.heading-=.24;
         wedged.speed=-.07;
         wedged.Confine(1./120);
@@ -196,4 +240,4 @@ static void Strikes()
     }
     std::puts("Strikes PASS: centred hit, torque, rear ram, side slam, boost bonus, civilian damage without SP, cooldown");
 }
-int main() { Boxes(); Scene(0); Scene(2); Traffic(); Wrecks(); Strikes(); }
+int main() { Boxes(); Boundary(); Scene(0); Scene(2); Traffic(); Wrecks(); Strikes(); }

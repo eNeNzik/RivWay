@@ -37,18 +37,6 @@ inline constexpr District Signs[]={
     {Prefab::GuideCanyon,{647,250},110,95},
     {Prefab::GuideTown,{1088,196},101,78}
 };
-inline bool BuiltUp(Point p)
-{
-    const auto* area=TownPlan::Neighbourhood(p);
-    using enum TownPlan::Kind;
-    return area && (area->kind==Town || area->kind==City || area->kind==Port);
-}
-
-inline double VergeZ(const Segment& s,Point p,double offset)
-{
-    return Surface(p,s.main())-.045-.505*offset/3.5;
-}
-
 inline Point PoleSocket(const Placement& pole,int wire)
 {
     return pole.position+Point{-std::sin(pole.heading),std::cos(pole.heading)}*(wire*1.68);
@@ -98,13 +86,19 @@ struct Survey
         if(const auto* bay=ServiceAt(s); bay && bay->side==side) return false;
         if(const auto* drive=DrivewayAt(s); drive && drive->side==side) return false;
         const double t=side==1 ? lane.offset/s.length : 1-lane.offset/s.length;
-        const Point p=lane.At(s.startWidth+(s.endWidth-s.startWidth)*t+offset);
+        const auto& edge=EdgeOf(s,side);
+        if(edge.kind==Margin::Kind::Cliff && (type==Prefab::LinePole || type==Prefab::ConeCluster)) return false;
+        if(edge.kind==Margin::Kind::Walk && type==Prefab::ReflectorPost) return false;
+        if(edge.Natural() && !deck) offset=std::min(offset,type==Prefab::LinePole ? 2.6 : 1.27);
+        const double shoulder=edge.Run(t);
+        const Point p=lane.At(s.startWidth+(s.endWidth-s.startWidth)*t+shoulder+offset);
         const auto road=Nearest(p);
         const auto other=Nearest(p,s.route);
-        if(road.segment->route!=s.route || road.distance<road.halfWidth+offset-.23 ||
+        if(road.segment->route!=s.route || road.distance<road.halfWidth+offset+shoulder-.23 ||
            other.distance<other.halfWidth+room+1. || WithinSite(p,room) ||
            TownPlan::Settlements().Occupied(p,std::min(room,2.4))) return false;
-        const double z=deck ? Surface(p,s.main())+.43 : VergeZ(s,p,offset);
+        const double z=edge.Natural() ? BankSurface(s,side,p).height :
+            Surface(p,s.main())+(deck ? .43 : edge.Height(t,offset));
         if(!Clear(p,z,room)) return false;
         // Plant upright signposts on cambers. Furniture with a wide base
         // follows the running gradient so the stairs and cones stay seated.
@@ -218,7 +212,7 @@ struct Survey
             }
             if(s.bridge() || s.tunnel()) continue;
             const auto* area=TownPlan::Neighbourhood(centre);
-            const bool mainStreet=BuiltUp(centre);
+            const bool mainStreet=TownPlan::BuiltUp(centre);
             if(mainStreet || (area && area->kind==TownPlan::Kind::Peak))
             {
                 if(i%3==0) Stand(Facing(s,i%2 ? -1 : 1),mainStreet ? Prefab::StreetLamp : Prefab::FootLamp,1.43,2.72);
@@ -248,10 +242,12 @@ struct Survey
             const double t=i*.1;
             const auto p=first.position+step*t;
             const auto under=Nearest(p);
-            if(under.segment->route!=route || under.distance<under.halfWidth+.51 ||
+            if(under.segment->route!=route || under.distance<under.halfWidth+MarginAt(under,p)+.51 ||
                WithinSite(p,2.15) || TownPlan::Settlements().Occupied(p,1.97)) return false;
             const double low=first.height+10.4+dz*t-4.8*t*(1-t)*d/60.;
-            if(low<std::max(Ground(p),Surface(p,under.main()))+6.14) return false;
+            const auto& edge=EdgeOf(*under.segment,(p-under.centre).dot(under.dir.normal())>0 ? 1 : -1);
+            if(edge.kind==Margin::Kind::Cliff ||
+               low<std::max(Ground(p),Surface(p,under.main()))+6.14) return false;
         }
         for(int i=-1;i<=1;++i)
         {
@@ -278,7 +274,7 @@ struct Survey
             const auto p=(s.a+s.b)*.5;
             const auto* area=TownPlan::Neighbourhood(p);
             if(s.bridge() || s.tunnel() || s.kind==RoadKind::Ramp || s.kind==RoadKind::Circle ||
-               s.kind==RoadKind::Pass || s.carriageway() || BuiltUp(p) ||
+               s.kind==RoadKind::Pass || s.carriageway() || TownPlan::BuiltUp(p) ||
                (!area && s.route!=0 && std::sin(p.x*.0017+p.y*.004)<.07))
             {
                 candidate=false;
@@ -315,7 +311,7 @@ struct Survey
         {
             ++i;
             const Point p=(s.a+s.b)*.5;
-            const bool town=BuiltUp(p);
+            const bool town=TownPlan::BuiltUp(p);
             const bool pass=s.kind==RoadKind::Pass;
             const bool coast=s.route==0;
             if(s.bridge() || s.tunnel() || s.carriageway()) continue;
@@ -371,7 +367,7 @@ struct Survey
             if(i%103==0) Stand(Facing(s,i%2 ? -1 : 1),Hotline,1.58,3.91);
             if(i%49==0 && s.route==0) Stand(Facing(s,1),WindCone,1.92,5.73);
             if(i%127==0 && s.route!=0) Stand(Facing(s,i%2 ? -1 : 1),ConeCluster,1.39,3.32);
-            if(i%4==0 && !BuiltUp(p)) for(int side:{-1,1})
+            if(i%4==0 && !TownPlan::BuiltUp(p)) for(int side:{-1,1})
                 Stand(Facing(s,side),ReflectorPost,.857,1.53);
         }
         for(const auto& bay:ServiceBays()) for(int side:{-1,1})

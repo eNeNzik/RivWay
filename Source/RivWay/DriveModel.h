@@ -126,20 +126,29 @@ struct Car
         // Resolve tyre/body contact locally. Only cancel motion into the rail.
         // A glancing hit retains tangential velocity and never sets the heading.
         const Point axis{std::cos(heading),std::sin(heading)};
-        double deepest=0;
+        double deepest=0,loose=0;
         Point normal;
         for(double offset:{-1.1,0.,1.1})
         {
             const Point p=Point{x,y}+axis*offset;
             const auto hit=DrivingRoad(p,mainRoad);
             Point outward;
+            loose=std::max(loose,ShoulderLoad(hit,p));
             const double depth=1.24-Clearance(hit,p,outward);
             if(depth<=deepest) continue;
             deepest=depth;
             normal=outward;
         }
+        if(loose>0 && std::abs(speed)>5.)
+        {
+            // Gravel and grass scrub speed progressively before the bank.
+            // At low speed leave enough traction to back out of a ditch.
+            const double drag=loose*(2.65+.175*std::abs(speed)+.00166*speed*speed);
+            speed=Approach(speed,0.,drag*dt);
+            yawRate*=1.-.42*loose*dt;
+        }
         if(deepest<=0) return;
-        const double push=std::min(deepest,1.0);
+        const double push=std::min(deepest,1.58);
         x-=normal.x*push; y-=normal.y*push;
         contact=true;
         const Point velocity=Point{std::cos(heading+slip),std::sin(heading+slip)}*speed;
@@ -214,7 +223,7 @@ struct Car
         pedal=Limit(pedal,0.,1.);
         if(pedal<=0) gas=0;
         const auto road=DrivingRoad({x,y},mainRoad);
-        if(road.distance>RecoveryDistance) { Recover(road); return; }
+        if(BeyondBoundary(road,{x,y})) { Recover(road); return; }
         mainRoad=road.main();
         dt=std::min(dt,.25);
         const int steps=int(std::ceil(dt*120));

@@ -228,7 +228,7 @@ int main()
             const auto* apron=DrivewayAt(*hit.segment);
             const double limit=hit.segment->kind==RoadKind::Flyover ? SharedDeckHalf+.4 :
                 apron ? hit.halfWidth+apron->Extra(apron->Along(sample))+.4 :
-                HighwayHalf+3+(bay ? ServiceBay::Width : 0);
+                std::max(HighwayHalf+3,hit.halfWidth+MarginAt(hit,sample)+.41)+(bay ? ServiceBay::Width : 0);
             Point outward;
             if(Clearance(hit,sample,outward)>=.4 || hit.distance>=limit)
                 std::printf("Rail at %.3f %.3f, route %d distance %.2f width %.2f\n",

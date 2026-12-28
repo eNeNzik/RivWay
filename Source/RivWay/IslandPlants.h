@@ -68,7 +68,10 @@ inline bool DryLand(Point p)
 inline bool FreeSoil(Point p,double margin)
 {
     const auto road=Nearest(p);
-    if(road.distance<road.halfWidth+margin || WithinSite(p,margin) || TownPlan::Settlements().Occupied(p,margin)) return false;
+    if(road.distance<road.halfWidth+margin+MarginAt(road,p) ||
+       WithinSite(p,margin) || TownPlan::Settlements().Occupied(p,margin)) return false;
+    const int flank=road.dir.normal().dot(p-road.centre)>0 ? 1 : -1;
+    if(road.distance<road.halfWidth+margin+12 && EdgeOf(*road.segment,flank).kind==Margin::Kind::Cliff) return false;
     if(road.distance<road.halfWidth+margin+ServiceBay::Width && ServiceAt(*road.segment)) return false;
     return DryLand(p);
 }
@@ -181,20 +184,22 @@ template<class Emit> void Woodland(Point p,const Habitat& zone,Scatter& r,Emit& 
 template<class Emit> void Bank(const Segment& s,int side,Scatter& r,double density,Emit& emit)
 {
     const bool sea=s.route==0 && side==1;
-    const auto start=BayEdge(s,side,false),end=BayEdge(s,side,true);
+    const auto& form=EdgeOf(s,side);
+    const auto start=MarginEdge(s,side,false),end=MarginEdge(s,side,true);
     const auto n=s.dir.normal()*side;
     const auto centre=(start+end)*.5;
     const auto& zone=Zone(centre,s.route==0);
     if(Nearest(centre,s.route).distance<21 || WithinSite(centre,6)) return;
     const double patch=Limit(.814+.482*std::sin(centre.x/19+centre.y/26)+.305*std::cos(centre.y/12),.18,1.43);
-    const double growth=zone.meadow*patch*density;
+    const bool brush=form.kind==Margin::Kind::Brush;
+    const bool cut=form.kind==Margin::Kind::Cliff;
+    const double band=form.kind==Margin::Kind::Walk ? 0. : brush ? 1.714 : cut ? 1.167 : form.Natural() ? 1.461 : 1.;
+    const double growth=zone.meadow*patch*density*band;
     const int tufts=int(s.length*growth*.49+r.noise());
-    const int bushes=int(growth*.93+r.noise());
+    const int bushes=int(growth*(brush ? 1.93 : .93)+r.noise());
     const int flowers=r.noise()<growth*.31 ? 2 : 0;
-    const int litter=int(.379*patch*density+r.noise());
-    // The outer strip falls by 50.5 cm over 3.5 m. Use its crossfall
-    // even in a cambered turn so individual stems touch the shoulder.
-    const auto vergeGrade=Gradient(centre,s.main())-n*(.505/3.5);
+    const int litter=int(.379*patch*density*band+r.noise());
+    const auto grade=Gradient(centre,s.main());
     const auto bloom=r.choose(zone.flowers);
     const auto tuft=r.choose(zone.grasses);
     const double seed=r.between(.25,.75);
@@ -206,16 +211,21 @@ template<class Emit> void Bank(const Segment& s,int side,Scatter& r,double densi
             bush ? r.choose(zone.shrubs) : (r.noise()<.66 ? tuft : r.choose(zone.grasses));
         const double t=flower ? seed+r.between(-.116,.116) : i>=0 && i<tufts ?
             (i+r.between(.11,.89))/tufts : r.noise();
-        const double offset=bush ? r.between(1.92,2.76) : r.between(.92,2.81);
+        const double offset=cut ? r.between(bush ? 1.31 : .58,2.316) :
+            bush ? r.between(1.74,2.76) : r.between(form.Natural() ? .541 : .92,2.81);
         const Point p=start+(end-start)*t+n*offset;
-        const double z=Surface(p,s.main())-.053-.505*offset/3.5;
+        const auto soil=BankSurface(s,side,p);
+        const double z=soil.height-(i<0 ? .087 : bush ? .063 : .032);
+        const double cross=soil.grade.dot(n);
+        const auto vergeGrade=i<0 ? soil.grade :
+            soil.grade+n*(Limit(cross,-.6,bush ? .161 : .79)-cross);
         const double yaw=r.noise()*2*Pi;
         const double size=r.between(.773,1.257);
         const double wide=bush ? size*.95 : size*1.118;
         if(Street::CanPlant(s,p,bush ? 1.49*wide : .27))
             emit(Placement{type,p,z,yaw,vergeGrade,wide,wide,size});
     }
-    if(sea) return;
+    if(sea || cut) return;
     const double face=s.kind==RoadKind::Pass ? PassFace(centre) : 0.;
     const double flank=face*Smooth((HillsideGradient(centre).dot(n)+.045)/.16);
     if(flank>.1)
@@ -226,7 +236,6 @@ template<class Emit> void Bank(const Segment& s,int side,Scatter& r,double densi
         {
             const auto type=r.noise()<.771 ? Prefab::SlateCut : Prefab::PaleCut;
             const double angle=(s.dir*side).heading()+r.between(-.176,.176);
-            const auto grade=Gradient(centre,false);
             const double z=Surface(centre,false)-1.044;
             emit(Placement{type,toe,z,angle,grade,
                            r.between(1.24,1.725),1.32,r.between(1.31,2.526)*flank+.28});

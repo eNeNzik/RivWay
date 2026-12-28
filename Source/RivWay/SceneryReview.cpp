@@ -93,6 +93,62 @@ void FRivGame::InspectScenery(APadCar& Car)
         ShotTarget=FVector(0,0,150000)+D.Target;
         ShotFov=D.Fov;
     }
+    else if(Gallery==TEXT("Margins"))
+    {
+        using Facet=Margin::Kind;
+        struct EdgeView { const TCHAR* Name; Facet Kind; Point Map; FVector Eye,Look; double Lens; };
+        const EdgeView Angles[]={
+            {TEXT("RidgeRoad"),Facet::Cliff,{314,458},{-23,-4,2.5},{13,-2,4.8},71},
+            {TEXT("RockShelf"),Facet::Cliff,{346,315},{-16,-9,3.8},{7,3,4.9},63},
+            {TEXT("CanyonBend"),Facet::Cliff,{654,380},{-26,-5,2.3},{18,1,6.2},70},
+            {TEXT("SteepPass"),Facet::Cliff,{431,344},{-9,-14,8.45},{16,1,6.},69},
+            {TEXT("Gorge"),Facet::Cliff,{228,277},{-32,-5,2.1},{9,-4,3.3},61},
+            {TEXT("Cutting"),Facet::Cliff,{803,313},{-5,-12,2.01},{-2,1,3.7},74},
+            {TEXT("RiseRoad"),Facet::Slope,{827,565},{-17,-5,2.01},{18,-3,3.02},67},
+            {TEXT("DryBank"),Facet::Slope,{1240,330},{-19,-4.82,1.77},{11,-2,3.3},65},
+            {TEXT("Dirt"),Facet::Slope,{1365,652},{-5,-5,1.39},{4,1.2,1.35},69},
+            {TEXT("OpenRoad"),Facet::Slope,{564,662},{-17,-11,2.19},{45,-8,2.32},72},
+            {TEXT("Heather"),Facet::Brush,{730,509},{-12,-4,1.8},{12,-1,2.},67},
+            {TEXT("Brush"),Facet::Brush,{353,677},{-6,-7,1.49},{3,1.5,1.4},58},
+            {TEXT("Promenade"),Facet::Walk,{755,725},{-9,-4,2.1},{13,1,2.5},67},
+            {TEXT("VillageEdge"),Facet::Walk,{889,655},{-5,-8,2.16},{9,2,1.6},58},
+            {TEXT("Walkway"),Facet::Walk,{278,530},{-5,-3,1.06},{1,1.55,1.42},66},
+            {TEXT("FarmFence"),Facet::Timber,{1302,796},{-16,-4,2.41},{21,-1,2.12},73},
+            {TEXT("Paddock"),Facet::Timber,{638,699},{-7,-5,1.5},{8,1,1.4},57},
+            {TEXT("DryStone"),Facet::Stone,{376,478},{-6,-4,1.31},{9,-.4,1.73},68},
+            {TEXT("LimeStone"),Facet::Stone,{1201,648},{-2,-3,1.14},{2,0.,.73},68},
+            {TEXT("Guard"),Facet::Steel,{323,376},{-8,-5,1.53},{5,-.8,1.49},62},
+            {TEXT("GuardNear"),Facet::Steel,{442,737},{-3,-2.22,.85},{0,0.,.78},54},
+            {TEXT("BridgeEdge"),Facet::Parapet,{381,191},{-21,-4.9,2.51},{31,.06,3.3},69},
+            {TEXT("BeachDrive"),Facet::Coast,{113,211},{-17,-6,1.74},{18,-3,1.8},72},
+            {TEXT("CoastEdge"),Facet::Coast,{968,825},{-4,-6,1.36},{4,1.,1.33},56},
+            {TEXT("Tubing"),Facet::Bore,{1200,859},{-10,-4,1.5},{7,0.,2.43},65}
+        };
+        if(Step>=int(std::size(Angles))) { End(); return; }
+        if(!Frame) { Launch(Car,0); Run.bots={}; }
+        const auto& D=Angles[Step];
+        const auto Target=MapPosition(D.Map.x,D.Map.y);
+        const Segment* Best=nullptr;
+        int Side=1;
+        double Range=1.e9;
+        const auto& Segments=Roads();
+        for(int I=4;I+4<int(Segments.size());++I) for(int Sign:{-1,1})
+        {
+            const auto& S=Segments[I];
+            if(EdgeOf(S,Sign).kind!=D.Kind) continue;
+            const auto Pos=(S.a+S.b)*.5;
+            const double Distance=(Pos-Target).length();
+            if(Distance>=Range) continue;
+            double Cost=Distance;
+            for(int J=-4;J<=4;++J)
+                if(EdgeOf(Segments[I+J],Sign).kind!=D.Kind) Cost+=170.;
+            if(Cost<Range) { Range=Cost; Best=&S; Side=Sign; }
+        }
+        if(!Best) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | verge")); End(); return; }
+        const auto P=(MarginEdge(*Best,Side,false)+MarginEdge(*Best,Side,true))*.5;
+        Label=D.Name;
+        View(P,Best->dir*Side,Best->main(),D.Eye,D.Look,D.Lens);
+    }
     else if(Gallery==TEXT("Wind"))
     {
         constexpr int Samples=5;

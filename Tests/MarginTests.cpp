@@ -1,0 +1,158 @@
+#include "../Source/RivWay/Scenery.h"
+#include <cstdio>
+#include <cassert>
+using namespace RivWay;
+using Kind=Margin::Kind;
+
+static void Sweep(const Segment& s,int side,int hz,bool reverse)
+{
+    const auto a=MarginEdge(s,side,false),b=MarginEdge(s,side,true);
+    const auto mid=(a+b)*.5;
+    const auto outward=(b-a).normal()*(side/(b-a).length());
+    const auto p=mid-outward*5.87;
+    Car car;
+    car.mainRoad=s.main();
+    car.x=p.x; car.y=p.y;
+    car.heading=(outward*(reverse ? -1. : 1.)).heading();
+    car.speed=reverse ? -14. : 99.;
+    auto spec=Profile{}.Specs().tune;
+    spec.top=410.; spec.reverse=66.;
+    bool hit=false;
+    for(int i=0;i<hz;++i)
+    {
+        car.Update(1./hz,0,0,false,spec);
+        const auto q=Point{car.x,car.y};
+        const auto center=DrivingRoad(q,car.mainRoad);
+        const auto left=(mid-q).dot(outward);
+        if(left<1.96 || left>7. || FarFromRoad(center,Surface(q,car.mainRoad)))
+        {
+            std::printf("Escape at %.2f %.2f on route %d, step %d/%d, %.3f m from edge\n",
+                     mid.x,mid.y,s.route,i,hz,left);
+            std::fflush(stdout);
+            assert(false);
+        }
+        if(car.contact)
+        {
+            hit=true;
+            assert(left<2.67 && std::abs(car.speed)<2.5);
+            break;
+        }
+    }
+    assert(hit);
+    // Away from the contact the same axle must be able to reverse out.
+    for(int i=0;i<hz/4;++i) car.Update(1./hz,reverse ? 1 : -1,0,false,spec);
+    assert((mid-Point{car.x,car.y}).dot(outward)>2.365);
+}
+int main()
+{
+    const auto& roads=Roads();
+    std::array<double,int(Kind::Count)> metres{};
+    std::array<int,int(Prefab::Count)> models{};
+    double total=0,terrain=0,widest=0,fastest=0;
+    int runs=0,trials=0,samples=0,thin=0,soilSamples=0;
+    for(size_t i=0;i<roads.size();++i)
+    {
+        const auto& s=roads[i];
+        for(int side:{-1,1})
+        {
+            const auto& rim=EdgeOf(s,side);
+            const auto p=(s.a+s.b)*.5;
+            const double width=rim.Run(.5);
+            metres[int(rim.kind)]+=s.length;
+            total+=s.length;
+            if(rim.Natural())
+            {
+                terrain+=s.length;
+                thin+=rim.Rise(.5)<.25;
+                // Compare a point inside both rendered triangles with the
+                // bed used for placing vegetation, rocks and upright signs.
+                const auto a=MarginEdge(s,side,false),b=MarginEdge(s,side,true);
+                double lo=0.;
+                for(double hi:{.81,1.81,3.5})
+                {
+                    const auto p0=a+s.leftJoin*(lo*side),p1=b+s.rightJoin*(hi*side);
+                    const double h0=Surface(p0,s.main())+rim.Bed(0,lo);
+                    const double h1=Surface(p1,s.main())+rim.Bed(1,hi);
+                    for(bool outer:{false,true})
+                    {
+                        const auto p2=outer ? a+s.leftJoin*(hi*side) : b+s.rightJoin*(lo*side);
+                        const double h2=Surface(p2,s.main())+rim.Bed(outer ? 0 : 1,outer ? hi : lo);
+                        const auto mid=p0*.35+p1*.44+p2*.21;
+                        const auto bed=BankSurface(s,side,mid);
+                        assert(std::abs(bed.height-(.35*h0+.44*h1+.21*h2))<1.e-7);
+                        assert(std::abs((p2-p0).dot(bed.grade)-(h2-h0))<1.e-7);
+                        ++soilSamples;
+                    }
+                    lo=hi;
+                }
+            }
+            if(s.bridge()) assert(rim.kind==Kind::Parapet && !rim.Loose());
+            if(s.tunnel()) assert(rim.kind==Kind::Bore && !rim.Loose());
+            if(DrivewayAt(s) || ServiceAt(s)) assert(!rim.Loose());
+            widest=std::max({widest,rim.start,rim.end});
+            fastest=std::max(fastest,std::abs(rim.end-rim.start)/s.length);
+            if(i>0 && roads[i-1].route==s.route)
+            {
+                const auto& prev=EdgeOf(roads[i-1],side);
+                assert(std::abs(prev.end-rim.start)<1.e-6 && std::abs(prev.riseB-rim.riseA)<1.e-6);
+                if(prev.kind!=rim.kind) ++runs;
+            }
+            if(rim.Loose())
+            {
+                const Point a=MarginEdge(s,side,false),b=MarginEdge(s,side,true);
+                for(double t:{.087,.25,.5,.75,.913})
+                {
+                    const auto q=a+(b-a)*t;
+                    const auto hit=DrivingRoad(q,s.main());
+                    Point n;
+                    const double gap=Clearance(hit,q,n);
+                    if(std::abs(gap)>.25)
+                    {
+                        std::printf("Mismatch %.2f %.2f route %d at %.2f t=%.3f\n",q.x,q.y,s.route,gap,t);
+                        std::fflush(stdout);
+                        assert(false);
+                    }
+                    assert(n.dot(s.dir.normal())*side>.72);
+                    ++samples;
+                }
+            }
+            if(std::abs(s.leftJoin.dot(s.dir))>.019 || std::abs(s.rightJoin.dot(s.dir))>.019 ||
+               s.carriageway() || s.kind==RoadKind::Ramp || ServiceAt(s) || DrivewayAt(s) ||
+               s.length<8. || Nearest(p,s.route).distance<49.) continue;
+            if(i%14==0)
+            {
+                for(int hz:{30,60,120}) { Sweep(s,side,hz,false); ++trials; }
+                Sweep(s,side,60,true); ++trials;
+            }
+            if(width>2.37 && std::abs(rim.start-rim.end)<.09 && i%17==0)
+            {
+                Car loose,paved;
+                const auto lane=Street::Facing(s,side);
+                lane.Place(loose,(s.startWidth+s.endWidth)*.5+.733);
+                lane.Place(paved,3.5);
+                loose.speed=paved.speed=39.;
+                auto spec=Profile{}.Specs().tune;
+                loose.Update(.068,0,0,false,spec);
+                paved.Update(.068,0,0,false,spec);
+                assert(!loose.contact && !paved.contact && loose.speed+.35<paved.speed);
+            }
+        }
+    }
+    auto count=[&](const Placement& p)
+    {
+        assert(p.sx>0 && p.sy>0 && p.sz>0);
+        ++models[int(p.model)];
+    };
+    VergeKit::Build(count);
+    for(int m=int(Prefab::WBeam);m<=int(Prefab::LavaRock);++m) assert(models[m]>0);
+    for(const auto v:metres) assert(v>2000.);
+    assert(thin==0);
+    assert(fastest<.120001 && widest<=3.4 && widest>=2.58);
+    assert(terrain>.25*total && terrain<.61*total && metres[int(Kind::Steel)]<total*.44);
+    assert(trials>5600 && samples>31000 && runs>1000);
+    std::printf("Margins: %.1f km on both sides, %.1f%% natural, %.1f%% steel, %.2f m max, %d thin\n",
+        total*.001,100.*terrain/total,100.*metres[int(Kind::Steel)]/total,widest,thin);
+    assert(soilSamples>50000);
+    std::printf("Margins PASS: %d contact samples, %d bank surfaces and %d driving trials\n",
+                samples,soilSamples,trials);
+}

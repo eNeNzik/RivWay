@@ -25,7 +25,7 @@ private:
     {
         FVector Centre,Velocity;
         double Life=0,Age=0,Size=0,Opacity=0;
-        bool Spark=false;
+        bool Spark=false,Gravel=false;
     };
     struct FAxle
     {

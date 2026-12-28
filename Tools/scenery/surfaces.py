@@ -148,6 +148,93 @@ def enamel_sign():
                            552,Micro=normal))
     finish()
 
+def soil_cut():
+    material('BankSoil',instanced=False,two_sided=True)
+    coords=node('WorldPosition',-2020,60)
+    tone=colour('Color',(.184,.143,.081,1),-416)
+    speck=custom('Fine soil and chippings',"""
+        float2 q=P.xy+P.zz*float2(.468,-.304);
+        q+=sin(q.yx*.023)*2.04+sin(q*.038)*1.94;
+        return q/151.;
+    """,-1066,2,x=-1519,P=coords)
+    needles=custom('Litter and roots',"""
+        float2 q=(P.xy+P.zz*float2(.17,.66))*.00264;
+        return q+.12*sin(q.yx*1.767)+.061*sin(q*3.46);
+    """,-1326,2,x=-1470,P=coords)
+    bed=custom('Water flow across the bank',"""
+        float2 q=P.xy+P.zz*float2(-.486,.318);
+        return q*.000659+.084*sin(q.yx*.00166);
+    """,-1514,2,x=-1446,P=coords)
+    mix=sample('Loam_ORM',needles,-1390)
+    particle=sample('Grain_ORM',speck,-1075)
+    strata=sample('Strata_ORM',bed,-1764)
+    earth=sample('Loam_N',needles,314)
+    mineral=sample('Grain_N',speck,646)
+    output('BASE_COLOR',custom('Weathered soil',"""
+        float cover=smoothstep(.315,.649,M.b*.643+A.b*.278+D.b*.249);
+        float t=1.116+1.86*(M.b-.534)+1.243*(D.b-.486);
+        float pebble=smoothstep(.683,.757,A.b+.36*(D.b-.5));
+        float3 chalk=lerp(C,C.rrr*1.163,.471);
+        float3 earth=lerp(C*float3(1.179,.823,.744),C*float3(.843,1.079,1.027),cover);
+        return lerp(earth,chalk,pebble)*clamp(t+(A.b-.511)*1.694,.161,1.673);
+    """,-745,M=mix,A=particle,D=strata,C=tone))
+    output('ROUGHNESS',custom('Bank roughness','return clamp(.724*A.g+.42*P.g,.43,.926);',
+                              -347,1,A=mix,P=particle))
+    output('AMBIENT_OCCLUSION',custom('Grit and seams','return A.r*P.r*D.r;',
+                                      -143,1,A=mix,P=particle,D=strata))
+    output('NORMAL',custom('Soil relief','return normalize(float3(B.xy*1.732+N.xy*1.16,B.z*N.z));',
+                           287,B=earth,N=mineral))
+    finish()
+
+def hardscape():
+    material('Pavers',instanced=False)
+    coords=uv(0,-552)
+    world=node('WorldPosition',-2030,424)
+    uv_grain=custom('Continuous aggregate','return P.xy*.00267;',-913,2,x=-1231,P=world)
+    normal=sample('Grain_N',uv_grain,481)
+    grain=sample('Grain_ORM',uv_grain,-921)
+    grout=custom('Bedded paving slabs',"""
+        float2 t=abs(frac(St)-.5);
+        float2 foot=max(.00025,fwidth(St));
+        float2 e=smoothstep(.482-foot*.54,.498+foot*.54,t);
+        float joint=max(e.x,e.y)*(1.-smoothstep(.075,.51,max(foot.x,foot.y)));
+        float2 cell=floor(St);
+        float shift=frac(13.462*frac(dot(cell,float2(.1031,.7431))));
+        float damp=saturate(.833-St.y)*.21;
+        return float3(shift,joint,damp);
+    """,-611,x=-847,St=coords)
+    output('BASE_COLOR',custom('Weathered limestone',"""
+        float3 slab=lerp(float3(.217,.211,.199),float3(.305,.282,.246),G.x);
+        return slab*(.796+T.b*.427)*(1.-G.y*.58)*(1.-G.z);
+    """,-773,G=grout,T=grain))
+    output('AMBIENT_OCCLUSION',custom('Mortar','return T.r*(1.-G.y*.43);',-431,1,G=grout,T=grain))
+    output('ROUGHNESS',custom('Rain stains','return clamp(T.g+.076-.553*G.z,.39,.88);',
+                              -244,1,G=grout,T=grain))
+    output('NORMAL',custom('Rounded paver edges',"""
+        float2 q=frac(St)-.5;
+        float2 falloff=1.-smoothstep(.0,.21,fwidth(St));
+        float2 seam=sign(q)*smoothstep(.464,.499,abs(q))*.49*falloff;
+        return normalize(float3(Norm.xy*.972+seam,Norm.z));
+    """,273,St=coords,Norm=normal))
+    finish()
+
+    material('Gravel',instanced=False)
+    world=node('WorldPosition',-2010,181)
+    uv0=custom('Crushed gravel','return P.xy*.00163;',-943,2,x=-1311,P=world)
+    uv1=custom('Runoff','return P.xy*.000116;',-1206,2,x=-1235,P=world)
+    normal=sample('Loam_N',uv0,412)
+    orm=sample('Loam_ORM',uv0,-882)
+    grit=sample('Aggregate_ORM',uv1,-1219)
+    noise=sample('Grain_ORM',uv0,-209)
+    output('BASE_COLOR',custom('Dry gravel and tire dust',"""
+        float3 sand=lerp(float3(.119,.097,.076),float3(.261,.205,.143),saturate(A.b*.59+G.b*.411));
+        return sand*clamp(.89+(N.b-.532)*2.+(A.b-.42)*1.069,.46,1.59);
+    """,-727,N=noise,G=grit,A=orm))
+    output('AMBIENT_OCCLUSION',custom('Pebble pockets','return A.r*G.r;',-389,1,A=orm,G=noise))
+    output('ROUGHNESS',custom('Dry soil','return clamp(A.g+.054,.493,.926);',-206,1,A=orm))
+    output('NORMAL',custom('Irregular grains','return normalize(float3(N.xy*1.746,N.z));',219,N=normal))
+    finish()
+
 def pavement(name,map_name,tile):
     material(name,instanced=True,two_sided=True)
     world = node('WorldPosition',-1900,-1160)
@@ -696,6 +783,10 @@ def waterways():
     """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection,P=world,O=point,N=plane))
     finish()
 
+if 'Bank' in TASK or 'Hardscape' in TASK:
+    soil_cut()
+if 'Hardscape' in TASK:
+    hardscape()
 if 'Signs' in TASK:
     enamel_sign()
 if 'Erosion' in TASK:

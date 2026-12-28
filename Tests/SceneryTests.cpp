@@ -111,7 +111,7 @@ int main()
         else if(p.model>=Prefab::BentGrass && p.model<=Prefab::Fireweed)
         {
             const auto road=Nearest(p.position);
-            assert(road.distance>road.halfWidth+.37);
+            assert(road.distance>road.halfWidth+MarginAt(road,p.position)+.37);
             assert(!WithinSite(p.position,1));
             if(p.model<=Prefab::Fallow) ++herb;
             else if(p.model<=Prefab::Yucca) ++bush;

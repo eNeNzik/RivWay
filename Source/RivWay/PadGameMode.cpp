@@ -229,12 +229,13 @@ void ARivPad::OnConstruction(const FTransform& Xform)
     const bool Physics=FParse::Param(FCommandLine::Get(),TEXT("RivWayChaos"));
     TMap<uint32,UInstancedStaticMeshComponent*> Groups;
     RivWay::BuildPad([&](const RivWay::Part& P){
+        if(P.physicsOnly && !Physics) return;
         const bool Small=P.height<1.5 && P.length<20;
         // Keep the junction markings and supports visible in a flyover.
         const RivWay::Point Pos{P.x,P.y};
         const bool Junction=(Pos-RivWay::CityHub).length()<775 ||
             (Pos-RivWay::MapPosition(527,112)).length()<385;
-        auto*& Group=Groups.FindOrAdd((uint32(Junction)<<30)|(uint32(Small)<<29)|(uint32(P.barrier)<<28)|(uint32(P.kind)<<24)|P.rgb);
+        auto*& Group=Groups.FindOrAdd((uint32(Junction)<<30)|(uint32(Small)<<29)|(uint32(P.barrier)<<28)|(uint32(P.physicsOnly)<<27)|(uint32(P.kind)<<24)|P.rgb);
         auto* Mesh=B.Meshes[P.kind];
         if(!Group)
         {
@@ -258,6 +259,12 @@ void ARivPad::OnConstruction(const FTransform& Xform)
                 Group->SetCullDistances(100000,120000);
             }
             else Group->SetCastShadow(false);
+            if(P.physicsOnly)
+            {
+                Group->SetHiddenInGame(true);
+                Group->SetVisibility(false);
+                Group->SetCastShadow(false);
+            }
             if(Physics && P.barrier) Group->SetCollisionProfileName(TEXT("BlockAll"));
             else Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             Group->SetGenerateOverlapEvents(false);

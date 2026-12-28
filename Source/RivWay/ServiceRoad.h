@@ -1,5 +1,6 @@
 #pragma once
 #include "Driveway.h"
+#include "RoadMargin.h"
 #include <array>
 
 namespace RivWay
@@ -101,13 +102,95 @@ inline Point BayEdge(const Segment& s,int side,bool end)
     if(!bay || bay->side!=side) return p;
     return p+(end ? s.rightJoin : s.leftJoin)*(side*bay->Extra(end ? s.b : s.a));
 }
+inline const Margin::Profile& EdgeOf(const Segment& s,int side)
+{
+    static const auto all=Margin::Survey([](const Segment& piece) {
+        return ServiceAt(piece)!=nullptr || DrivewayAt(piece)!=nullptr;
+    });
+    return all[&s-Roads().data()][side>0];
+}
+
+inline Point MarginEdge(const Segment& s,int side,bool end)
+{
+    return BayEdge(s,side,end)+(end ? s.rightJoin : s.leftJoin)*(side*EdgeOf(s,side).Run(end ? 1. : 0.));
+}
+// Intersect the same A0-B1 diagonal as the triangles in IslandMesh. A
+// linear height along the centreline can leave grass in the air when a
+// high bank tapers down to a flat approach in one road segment.
+inline GroundPatch BankSurface(const Segment& s,int side,Point p)
+{
+    const auto& profile=EdgeOf(s,side);
+    const auto a=MarginEdge(s,side,false),b=MarginEdge(s,side,true);
+    const auto na=s.leftJoin*side,nb=s.rightJoin*side;
+    auto beyond=[&](double d) {
+        const auto start=a+na*d;
+        return (b+nb*d-start).normal().dot(p-start)*side>0;
+    };
+    double inner=0,outer=3.5;
+    if(profile.Natural())
+    {
+        if(beyond(1.81)) inner=1.81;
+        else if(beyond(.81)) { inner=.81; outer=1.81; }
+        else outer=.81;
+    }
+    const auto start=a+na*inner,finish=b+nb*outer;
+    const auto diagonal=finish-start;
+    const bool outside=diagonal.normal().dot(p-start)*side>0;
+    const auto corner=outside ? a+na*outer : b+nb*inner;
+    const auto leg=corner-start;
+    const double z0=Surface(start,s.main())+profile.Bed(0,inner);
+    const double z1=Surface(finish,s.main())+profile.Bed(1,outer);
+    const double z2=Surface(corner,s.main())+profile.Bed(outside ? 0 : 1,outside ? outer : inner);
+    const double det=diagonal.normal().dot(leg);
+    if(std::abs(det)<.000001) return {z0,{}};
+    const auto grade=(diagonal.normal()*(z2-z0)-leg.normal()*(z1-z0))*(1./det);
+    return {z0+(p-start).dot(grade),grade};
+}
+
+inline double MarginAt(const RoadHit& hit,Point p)
+{
+    const auto& s=*hit.segment;
+    const int side=(p-hit.centre).dot(s.dir.normal())>0 ? 1 : -1;
+    return EdgeOf(s,side).Run(Limit((hit.centre-s.a).dot(s.dir)/s.length,0,1));
+}
+
+// Amount of tyre contact with gravel or turf, excluding stations, junction
+// tapers and bridge decks. Used by the common player and bot tyre model.
+inline double ShoulderLoad(const RoadHit& hit,Point p)
+{
+    const double offset=hit.distance-hit.halfWidth;
+    if(offset<-.73 || MarginAt(hit,p)<.16) return 0.;
+    return Smooth((offset+.73)/1.92);
+}
+
 inline double Clearance(const RoadHit& road,Point p,Point& outward)
 {
     if(road.distance>road.halfWidth-2.5)
     {
         if(const auto* bay=ServiceAt(*road.segment)) return bay->Clearance(p,road,outward);
         if(const auto* entry=DrivewayAt(*road.segment)) return entry->Clearance(p,road,outward);
+        const auto& s=*road.segment;
+        const int side=(p-road.centre).dot(s.dir.normal())>0 ? 1 : -1;
+        const auto& rim=EdgeOf(s,side);
+        if(rim.Loose())
+        {
+            const Point a=s.edge(side,false)+s.leftJoin*(side*rim.start);
+            const Point b=s.edge(side,true)+s.rightJoin*(side*rim.end);
+            const Point wall=b-a;
+            outward=wall.normal()*(side/std::max(.001,wall.length()));
+            return (a-p).dot(outward);
+        }
     }
     return road.railClearance(p,&outward);
+}
+
+// Last resort for a bad spawn or external pose beyond a solid boundary.
+// A service apron is wider than a regular lane and must remain valid.
+inline bool BeyondBoundary(const RoadHit& road,Point p)
+{
+    if(road.distance>RecoveryDistance) return true;
+    if(road.distance<=road.halfWidth+5.8) return false;
+    Point n;
+    return Clearance(road,p,n)<-5.8;
 }
 }
