@@ -29,7 +29,7 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     void BuildSurface(class UMaterialInterface* Base);
     void BuildScenery();
-    void SetGraphics(int Level);
+    void SetGraphics(int Level,bool Optimize);
     void BuildSky(UStaticMesh* Dome);
     void BindWater();
     void BindYards(class UMaterialInstanceDynamic* Material);
@@ -37,6 +37,7 @@ public:
 
 private:
     TWeakObjectPtr<class UTexture2D> YardAtlas;
+    bool bOptimizeRendering=false;
     TSharedPtr<struct FRivPlanarViews> Planar;
     TSharedPtr<struct FRivDisplayGroups> DisplayGroups;
     TSharedPtr<struct FSeaSwell> Moorings;

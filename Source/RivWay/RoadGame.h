@@ -49,7 +49,9 @@ namespace RivGarage
 
 struct FRivGame
 {
-    static constexpr int OptionCount=7;
+    static constexpr int OptionCount=8;
+    // Device preference only. It must not follow a driver to another PC.
+    bool bOptimizeRendering=false,bRTX=false;
     RivWay::RoadSession Run;
     TSharedPtr<FFleetView> Visuals;
     TSharedPtr<FRivAudio> Audio;

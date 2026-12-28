@@ -5,6 +5,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "RenderUtils.h"
+#include "HAL/IConsoleManager.h"
 
 // Keep the source ranges. Scaling from the last applied values would lose
 // every end distance on the first trip back from an unlimited view.
@@ -20,6 +21,26 @@ struct FRivDisplayGroups
     FRivPlantedLand Land;
     int Level=-1;
     int32 Tracked=0;
+    bool ShadowOverride=false;
+
+    void ApplyShadows(bool Enable)
+    {
+        if(ShadowOverride==Enable) return;
+        auto* Bias=IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.NaniteLODBias"));
+        if(!Bias) return;
+        const FName Tag(TEXT("RivWayShadows"));
+        // This adjusts the auxiliary cascades only. The main view keeps
+        // its original triangle selection, texture scale and resolution.
+        if(Enable) Bias->Set(4.75f,ECVF_SetByGameSetting,Tag);
+        else Bias->Unset(ECVF_SetByGameSetting,Tag);
+        ShadowOverride=Enable;
+        UE_LOG(LogTemp,Display,TEXT("RivWay shadow geometry | optimized=%d bias=%.2f"),
+            int(Enable),Bias->GetFloat());
+    }
+    ~FRivDisplayGroups()
+    {
+        if(ShadowOverride && IsInGameThread() && !IsEngineExitRequested()) ApplyShadows(false);
+    }
     void Track(UInstancedStaticMeshComponent* Group,bool Extra)
     {
         if(!Group || !Group->GetStaticMesh() || Group->bHiddenInGame) return;
@@ -41,16 +62,18 @@ struct FRivDisplayGroups
     }
 };
 
-void ARivPad::SetGraphics(int Level)
+void ARivPad::SetGraphics(int Level,bool Optimize)
 {
     if(!RivWay::Graphics::Valid(Level)) Level=RivWay::Graphics::Low;
     if(!DisplayGroups) DisplayGroups=MakeShared<FRivDisplayGroups>(*this);
-    if(DisplayGroups->Level==Level) return;
+    if(DisplayGroups->Level==Level && bOptimizeRendering==Optimize) return;
+    bOptimizeRendering=Optimize;
     const auto Mode=RivWay::Graphics::Select(Level);
     // At four times the visibility distance the number of tree crowns
     // can grow sixteenfold. Use the original geometry for these views
     // and allow Nanite to discard subpixel triangles on the GPU.
     const bool Virtual=Level>=RivWay::Graphics::High && UseNanite(GMaxRHIShaderPlatform);
+    DisplayGroups->ApplyShadows(Virtual && Optimize);
     DisplayGroups->Level=Level;
     DisplayGroups->Land.Set(*this,Level,WindScale);
     DisplayGroups->IncludeStands();
@@ -81,7 +104,10 @@ void ARivPad::SetGraphics(int Level)
         const float Factor=!Mode.source ? float(Mode.factor) : Full ? 1.f : 4.f;
         Group->SetLODDistanceScale(Factor);
         Group->SetCullDistances(Mode.Visible(Item.Begin),Mode.Visible(Item.End));
-        if(Item.Wind>0) Group->SetWorldPositionOffsetDisableDistance(Mode.Visible(Item.Wind));
+        // Sway is mathematically zero beyond 427 m, even on Ultra.
+        // Surface-conforming grass has a zero cutoff and must always
+        // keep its offset path, including when there is no wind.
+        if(Item.Wind>0) Group->SetWorldPositionOffsetDisableDistance(Optimize ? Item.Wind : Mode.Visible(Item.Wind));
         int32 Near=0,Far=0;
         Group->GetCullDistances(Near,Far);
         ensureAlwaysMsgf(Near==Mode.Visible(Item.Begin) && Far==Mode.Visible(Item.End) &&

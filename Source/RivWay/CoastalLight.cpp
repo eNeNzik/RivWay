@@ -1,5 +1,6 @@
 #include "PadGameMode.h"
 #include "Terrain.h"
+#include "WaterSight.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 #include "Components/DirectionalLightComponent.h"
@@ -55,6 +56,34 @@ struct FRivPlanarViews
     FVector LastDir=FVector::ZeroVector;
     bool bDisabled=FParse::Param(FCommandLine::Get(),TEXT("RivWayNoMirrors")) || !FApp::CanEverRender();
     bool bSeen[NoPlane]{};
+    bool bEconomy=false,bInSight=false;
+    double LastFov=-1.,CheckIn=0.;
+    FVector ProbeEye=FVector::ZeroVector,ProbeDir=FVector::ZeroVector;
+    EPlane Checked=NoPlane;
+    double ProbeFov=-1.;
+
+    bool Exposed(EPlane Body,const FVector& Eye,const FVector& Look,double Fov,float Dt)
+    {
+        if(Body==NoPlane || !bEconomy) return true;
+        CheckIn-=Dt;
+        if(Body==Checked && (Eye-ProbeEye).SizeSquared()<384.*384. && Look.Dot(ProbeDir)>.9988 &&
+           FMath::Abs(Fov-ProbeFov)<1. && (CheckIn>0. ||
+           ((Eye-ProbeEye).SizeSquared()<.5 && Look.Dot(ProbeDir)>.999999))) return bInSight;
+        const auto Unit=Look.GetSafeNormal2D();
+        const RivWay::Shore::Sight View{{Eye.X*.01,Eye.Y*.01},{Unit.X,Unit.Y},Eye.Z*.01,
+                                          FMath::DegreesToRadians(Fov*.5+6.)};
+        using RivWay::Shore::Water;
+        const Water Kind=Body==OceanPlane ? Water::Sea : Body==LakePlane ? Water::Reservoir : Water::Stream;
+        // Retain high-angle and close overhead reflections. The side rays
+        // are conservative for a normal chase view and include FOV padding.
+        bInSight=Look.Z<-.61 || View.Visible(Kind);
+        ProbeEye=Eye;
+        ProbeDir=Look;
+        ProbeFov=Fov;
+        Checked=Body;
+        CheckIn=.109;
+        return bInSight;
+    }
 
     EPlane Select(const FVector& Eye,const FVector& Ahead,RivWay::Point& Bend) const
     {
@@ -87,12 +116,19 @@ struct FRivPlanarViews
         C->bEnableClipPlane=true;
         C->ClipPlaneNormal=FVector::UpVector;
         C->CaptureSource=SCS_SceneColorHDRNoAlpha;
-        C->ShowFlags.SetScreenSpaceReflections(false);
-        C->ShowFlags.SetDynamicShadows(false);
-        C->ShowFlags.SetMotionBlur(false);
-        C->ShowFlags.SetVolumetricFog(false);
-        C->ShowFlags.SetLightShafts(false);
-        C->ShowFlags.SetTemporalAA(false);
+        // Registering a capture copies its archetype flags. Store the
+        // exclusions on the component so registration cannot undo them.
+        TArray<FEngineShowFlagsSetting> Flags;
+        for(const TCHAR* Flag:{TEXT("ScreenSpaceReflections"),TEXT("DynamicShadows"),
+                               TEXT("MotionBlur"),TEXT("VolumetricFog"),TEXT("LightShafts"),
+                               TEXT("TemporalAA"),TEXT("ContactShadows"),TEXT("AmbientOcclusion")})
+        {
+            auto& Setting=Flags.AddDefaulted_GetRef();
+            Setting.ShowFlagName=Flag;
+            Setting.Enabled=false;
+        }
+        C->SetShowFlagSettings(Flags);
+        C->bAlwaysPersistRenderingState=bEconomy;
         auto* Target=NewObject<UTextureRenderTarget2D>(C,NAME_None,RF_Transient);
         Target->ClearColor=FLinearColor::Black;
         Target->InitCustomFormat(MirrorWidth,MirrorHeight,PF_FloatRGBA,true);
@@ -103,25 +139,40 @@ struct FRivPlanarViews
         return C;
     }
 
-    void Update(ARivPad& Owner,const APlayerController& PC,float Dt)
+    void Update(ARivPad& Owner,const APlayerController& PC,float Dt,bool Optimize)
     {
         if(bDisabled || !PC.PlayerCameraManager) return;
         FVector Eye;
         FRotator View;
         PC.GetPlayerViewPoint(Eye,View);
         const FVector Look=View.Vector();
+        const double Fov=PC.PlayerCameraManager->GetFOVAngle();
+        const bool Reconfigure=bEconomy!=Optimize;
+        if(Reconfigure)
+        {
+            bEconomy=Optimize;
+            Checked=NoPlane;
+            if(auto* C=Lens.Get()) C->bAlwaysPersistRenderingState=Optimize;
+        }
         RivWay::Point Bend;
         auto Plane=Select(Eye,Look,Bend);
         if(Plane!=NoPlane && !Surface[Plane].IsValid()) Plane=NoPlane;
-        const bool Changed=Active!=Plane;
+        if(!Exposed(Plane,Eye,Look,Fov,Dt)) Plane=NoPlane;
+        const bool Changed=Active!=Plane || Reconfigure;
         if(Changed && Active!=NoPlane && Surface[Active].IsValid())
             Surface[Active]->SetScalarParameterValue(TEXT("PlaneActive"),0.f);
         Active=Plane;
         if(Plane==NoPlane) return;
 
         Elapsed+=Dt;
-        constexpr double Cadence=1./18.;
-        if(!Changed && Elapsed<Cadence && Look.Dot(LastDir)>.997 && (Eye-LastEye).SizeSquared()<275.*275.) return;
+        // Reprojection uses the last captured camera. The water shader
+        // keeps rippling between captures even with a perfectly still car.
+        const double Moved=(Eye-LastEye).SizeSquared();
+        const double Heading=Look.Dot(LastDir);
+        const bool Still=Moved<16.*16. && Heading>.99996;
+        const double Cadence=Optimize ? (Still ? .34 : 1./12.) : 1./18.;
+        if(!Changed && Elapsed<Cadence && Heading>.997 && Moved<368.*368. && FMath::Abs(Fov-LastFov)<1.5) return;
+        LastFov=Fov;
         Elapsed=Changed ? 0. : FMath::Clamp(Elapsed-Cadence,0.,Cadence*.66);
         LastEye=Eye;
         LastDir=Look;
@@ -141,10 +192,10 @@ struct FRivPlanarViews
         int32 W=0,H=0;
         PC.GetViewportSize(W,H);
         const double Margin=W>0 ? FMath::Max(1.,MirrorRatio*H/W) : 1.;
-        const double Half=FMath::DegreesToRadians(double(PC.PlayerCameraManager->GetFOVAngle())*.5);
+        const double Half=FMath::DegreesToRadians(Fov*.5);
         const double Tangent=FMath::Clamp(FMath::Tan(Half)*Margin*1.13,.15,7.);
         C->FOVAngle=float(FMath::RadiansToDegrees(2.*FMath::Atan(Tangent)));
-        C->LODDistanceFactor=1.65f;
+        C->LODDistanceFactor=Optimize ? 2.65f : 1.65f;
         C->ClipPlaneBase=Point-Normal*.6;
         C->ClipPlaneNormal=Normal;
         Eye-=2.*(Eye-Point).Dot(Normal)*Normal;
@@ -192,5 +243,5 @@ void ARivPad::BindWater()
 }
 void ARivPad::ReflectScene(float DeltaSeconds,const APlayerController& Player)
 {
-    if(Planar) Planar->Update(*this,Player,DeltaSeconds);
+    if(Planar) Planar->Update(*this,Player,DeltaSeconds,bOptimizeRendering);
 }

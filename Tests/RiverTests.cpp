@@ -1,4 +1,4 @@
-#include "../Source/RivWay/Waterline.h"
+#include "../Source/RivWay/WaterSight.h"
 #include <cassert>
 #include <cstdio>
 using namespace RivWay;
@@ -24,6 +24,22 @@ double WaterTriangle(Point p)
 
 int main()
 {
+    // Seeing water through a gap matters just as much as preventing a
+    // capture of a lake on the other side of a mountain.
+    const Shore::Sight eye{{0.,0.},{1.,0.},4.,.65};
+    const auto tide=[](Point,double){return 0.;};
+    const auto plain=[](Point p) { return p.x<104. ? 1. : -1.; };
+    const auto ridge=[&](Point p) { return p.x>32. && p.x<78. ? 13. : plain(p); };
+    const auto inlet=[&](Point p) { return p.y>.279*p.x ? plain(p) : ridge(p); };
+    assert(eye.Clear(1600.,plain,tide,true));
+    assert(!eye.Clear(1600.,ridge,tide,true));
+    assert(eye.Clear(1600.,inlet,tide,true));
+    auto rear=eye;
+    rear.forward={-1.,0.};
+    assert(!rear.Clear(1600.,plain,tide,true));
+    const Shore::Sight high{{0.,0.},{1.,0.},56.,.72};
+    assert(high.Clear(1600.,ridge,tide,true));
+    std::puts("Planar visibility PASS: open shore, ridge, inlet, reverse view and overlook");
     double last=1.e6,minDepth=10000.,worst=0.,spill=0.;
     int count=0,outer=0,open=0,wet=0;
     double length=0.;

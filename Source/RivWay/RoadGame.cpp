@@ -14,12 +14,16 @@
 #include "HAL/PlatformMisc.h"
 #include "InputCoreTypes.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "RHIGlobals.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 
 namespace
 {
+constexpr const TCHAR* RenderSection=TEXT("RivWay.Rendering");
+constexpr const TCHAR* RenderOption=TEXT("Optimize");
 using PageId=ERivPage;
 using AskId=ERivAsk;
 using HomeItem=RivGarage::Item;
@@ -83,6 +87,15 @@ void FRivGame::Open(APadCar& Car,bool Capture)
         Storage=MakeShared<FProgressStore>();
         Storage->Open(*this,Car);
     }
+    bRTX=GRHIAdapterName.Contains(TEXT("RTX"),ESearchCase::IgnoreCase);
+    bOptimizeRendering=bRTX;
+    if(Storage && GConfig)
+        GConfig->GetBool(RenderSection,RenderOption,bOptimizeRendering,GGameUserSettingsIni);
+    int Preferred=0;
+    if(FParse::Value(FCommandLine::Get(),TEXT("RivWayOptimize="),Preferred))
+        bOptimizeRendering=Preferred!=0;
+    UE_LOG(LogTemp,Display,TEXT("RivWay GPU | %s RTX=%d optimized=%d"),
+           *GRHIAdapterName,int(bRTX),int(bOptimizeRendering));
     int Detail=-1;
     if(FParse::Value(FCommandLine::Get(),TEXT("RivWayGraphics="),Detail) && RivWay::Graphics::Valid(Detail))
         Run.profile.settings.graphics=Detail;
@@ -123,6 +136,14 @@ void FRivGame::ChangeOption(APadCar& Car,int Direction)
         case 4: Car.bHighView=!Car.bHighView; break;
         case 5: Options.effects=FMath::Clamp(Options.effects+Direction,0,10); break;
         case 6: Options.graphics=Cycle(Options.graphics,Direction,RivWay::Graphics::Count); break;
+        case 7:
+            bOptimizeRendering=!bOptimizeRendering;
+            if(Storage && GConfig && !bDemo && !bCheck && !bCapture)
+            {
+                GConfig->SetBool(RenderSection,RenderOption,bOptimizeRendering,GGameUserSettingsIni);
+                GConfig->Flush(false,GGameUserSettingsIni);
+            }
+            return;
         default: return;
     }
     Run.dirty=true;
@@ -1027,7 +1048,8 @@ void FRivGame::Showcase(APadCar& Car)
         TEXT("Settings"),TEXT("Online"),TEXT("GarageEN"),TEXT("GarageRU"),TEXT("MapEN"),TEXT("GoalsRU"),
         TEXT("PursuitEN"),TEXT("ResultsRU"),TEXT("SettingsEN"),TEXT("ControlsRU"),
         TEXT("Coast"),TEXT("Island"),TEXT("NorthRepair"),TEXT("NorthGarage"),TEXT("PoliceMap"),TEXT("StationOnline"),TEXT("WreckLoss"),TEXT("ServiceLane"),TEXT("Repaired"),
-        TEXT("GraphicsLow"),TEXT("GraphicsMedium"),TEXT("GraphicsHigh"),TEXT("GraphicsUltra")};
+        TEXT("GraphicsLow"),TEXT("GraphicsMedium"),TEXT("GraphicsHigh"),TEXT("GraphicsUltra"),
+        TEXT("OptimizeOn"),TEXT("OptimizeOff"),TEXT("OptimizeRU")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
@@ -1219,6 +1241,14 @@ void FRivGame::Showcase(APadCar& Car)
                 Menu(HomeItem::Online);
                 bCheckOK&=Page==PageId::Friends && Run.profile.police;
                 break;
+            case 55: case 56: case 57:
+                if(Step==55) Move(0,1);
+                if(bOptimizeRendering!=(Step!=56)) ChangeOption(Car,1);
+                Run.profile.settings.language=Step-55;
+                RivText::Use(Run.profile.settings.language);
+                bCheckOK&=Page==PageId::Settings && Row==7 && bOptimizeRendering==(Step!=56);
+                NoteLife=0;
+                break;
             case 51: case 52: case 53: case 54:
                 if(Step==51)
                 {
@@ -1328,6 +1358,13 @@ void FRivGame::CheckGame(APadCar& Car)
             Check(P.settings.graphics==(SavedLevel+I)%RivWay::Graphics::Count,TEXT("graphics-level"));
         }
         ChangeOption(Car,-1); ChangeOption(Car,1); Move(0,1);
+        const bool InitialGPU=bOptimizeRendering;
+        Check(Row==7,TEXT("optimization-row"));
+        ChangeOption(Car,-1);
+        Check(bOptimizeRendering!=InitialGPU && P.settings.graphics==SavedLevel,TEXT("optimization-off-on"));
+        Enter(Car);
+        Check(bOptimizeRendering==InitialGPU && !Storage,TEXT("optimization-restore"));
+        Move(0,1);
         Check(P.settings.graphics==SavedLevel && Row==0,TEXT("graphics-wrap"));
         P.settings={};
         Back(Car); Menu(HomeItem::Online);

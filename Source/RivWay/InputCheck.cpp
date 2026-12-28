@@ -28,7 +28,8 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
     const int Step=ReplayFrame++-4;
     if(Step<0) return;
     static const FKey Sequence[]={EKeys::Gamepad_DPad_Down,EKeys::Gamepad_FaceButton_Bottom,
-        EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Left,EKeys::Gamepad_FaceButton_Right,
+        EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,
+        EKeys::Gamepad_DPad_Left,EKeys::Gamepad_FaceButton_Right,
         EKeys::Gamepad_Special_Left,EKeys::Gamepad_FaceButton_Top,EKeys::Gamepad_FaceButton_Left,
         EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_RightShoulder,
         EKeys::Gamepad_RightShoulder,EKeys::Gamepad_RightShoulder,EKeys::PageUp,EKeys::PageUp,EKeys::PageUp,
@@ -42,20 +43,22 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
         {
             case 0: Check(Home==1 && bPad,TEXT("pad-selection")); break;
             case 1: Check(Page==P::Settings,TEXT("settings")); break;
-            case 2: Check(Row==5,TEXT("volume-row")); break;
-            case 3: Check(Run.profile.settings.effects==5,TEXT("volume-down")); break;
-            case 4: case 8: Check(Page==P::Garage,TEXT("back")); break;
-            case 5: Check(Page==P::Map,TEXT("map")); break;
-            case 6: Check(Atlas.filter==1 && !bInvite,TEXT("next-filter")); break;
-            case 7: Check(Atlas.filter==0 && !bLeave,TEXT("all-filter")); break;
-            case 9: case 13: Check(Page==P::Friends,TEXT("online-tab")); break;
-            case 10: case 12: Check(Page==P::Map,TEXT("map-tab")); break;
-            case 11: case 14: Check(Page==P::Garage,TEXT("garage-tab")); break;
-            case 16: Check(Home==6,TEXT("seven-rows-wrap")); break;
-            case 18: Check(Home==4,TEXT("skip-parked-rows")); break;
-            case 19: Check(Page==P::Performance,TEXT("garage-upgrades")); break;
-            case 20: Check(Page==P::Garage,TEXT("garage-back")); break;
-            case 21: Check(OnRoad(),TEXT("free-drive")); break;
+            case 2: Check(Row==7,TEXT("optimization-row")); break;
+            case 3: Check(Row==6,TEXT("graphics-row")); break;
+            case 4: Check(Row==5,TEXT("volume-row")); break;
+            case 5: Check(Run.profile.settings.effects==5,TEXT("volume-down")); break;
+            case 6: case 10: Check(Page==P::Garage,TEXT("back")); break;
+            case 7: Check(Page==P::Map,TEXT("map")); break;
+            case 8: Check(Atlas.filter==1 && !bInvite,TEXT("next-filter")); break;
+            case 9: Check(Atlas.filter==0 && !bLeave,TEXT("all-filter")); break;
+            case 11: case 15: Check(Page==P::Friends,TEXT("online-tab")); break;
+            case 12: case 14: Check(Page==P::Map,TEXT("map-tab")); break;
+            case 13: case 16: Check(Page==P::Garage,TEXT("garage-tab")); break;
+            case 18: Check(Home==6,TEXT("seven-rows-wrap")); break;
+            case 20: Check(Home==4,TEXT("skip-parked-rows")); break;
+            case 21: Check(Page==P::Performance,TEXT("garage-upgrades")); break;
+            case 22: Check(Page==P::Garage,TEXT("garage-back")); break;
+            case 23: Check(OnRoad(),TEXT("free-drive")); break;
         }
         return;
     }
