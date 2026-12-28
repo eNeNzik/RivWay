@@ -14,7 +14,7 @@ int main()
         assert(spec.range>0 && spec.group && spec.group[0]);
     }
     std::array<int,int(Prefab::Count)> counts{};
-    int total=0,wood=0,flower=0,herb=0,bush=0;
+    int total=0,wood=0,flower=0,herb=0,bush=0,outer=0;
     double smallest=1e8;
     AssembleIsland({},[&](const Placement& p)
     {
@@ -118,7 +118,16 @@ int main()
             const auto road=Nearest(p.position);
             assert(road.distance>road.halfWidth+MarginAt(road,p.position)+.37);
             assert(!WithinSite(p.position,1));
-            if(p.model<=Prefab::Fallow) ++herb;
+            if(p.model==Prefab::Poppy) assert(.443*p.sz<.45);
+            if(p.model==Prefab::Clover) assert(.183*p.sz<.18);
+            if(p.model==Prefab::Spirea) assert(2.90*p.sx<2.2 && 1.709*p.sz<1.83);
+            if(p.model==Prefab::GoldOats) assert(1.335*p.sz<1.27);
+            if(p.model==Prefab::Yucca) assert(1.81*p.sx<1.56);
+            if(p.model<=Prefab::Fallow)
+            {
+                ++herb;
+                outer+=road.distance>road.halfWidth+MarginAt(road,p.position)+3.5;
+            }
             else if(p.model<=Prefab::Yucca) ++bush;
             else ++flower;
         }
@@ -168,7 +177,7 @@ int main()
         assert(counts[i]>0);
     }
     std::printf("Cover: %d trees, %d grass patches, %d bushes, %d flowers\n",wood,herb,bush,flower);
-    assert(wood>30000 && herb>80000 && bush>10000 && flower>5000);
+    assert(wood>95000 && herb>235000 && bush>28000 && flower>13000 && outer>39000);
     int wild=0;
     AssembleIsland({392,0},[&](const Placement& p) {
         wild+=p.model>=Prefab::Fir && p.model<=Prefab::Fireweed;

@@ -1,5 +1,5 @@
 """Bake far silhouettes directly from our high meshes in Cycles.
-Run after leaf_atlas.py and before packing the crown mip atlas.
+Run after leaf_atlas.py. Use -- Meadow to pack the grass and flower beds.
 """
 from pathlib import Path
 import sys
@@ -7,23 +7,32 @@ import bpy
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from kit import Kit, OUT, V, X, Y, Z, init
 from trees import grow, extent, TREES
+from undergrowth import SPECIES
+
+only=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
+meadow=bool(only and only[0]=='Meadow')
+if meadow: only=only[1:]
+models=SPECIES if meadow else TREES
+views=(-Y,X,Z) if meadow else (-Y,X)
+texel,cols,rows=(256,16,8) if meadow else (512,4,8)
+atlas_name='Meadow' if meadow else 'Crowns'
 
 init()
 scene=bpy.context.scene
 scene.render.engine='CYCLES'
 scene.cycles.device='CPU'
-scene.cycles.samples=3
+scene.cycles.samples=6 if meadow else 3
 scene.cycles.use_denoising=False
 scene.cycles.max_bounces=1
 scene.cycles.transparent_max_bounces=56
-scene.render.resolution_x=scene.render.resolution_y=512
+scene.render.resolution_x=scene.render.resolution_y=texel
 scene.render.resolution_percentage=100
 scene.view_settings.view_transform='Standard'
 scene.render.image_settings.file_format='PNG'
 scene.render.image_settings.color_mode='RGBA'
 scene.render.film_transparent=True
 boughs=bpy.data.images.load(str(OUT/'Textures/T_Botany.png'))
-directory=OUT/'CrownBake'
+directory=OUT/('MeadowBake' if meadow else 'CrownBake')
 directory.mkdir(exist_ok=True)
 
 def shader(mat):
@@ -88,12 +97,12 @@ camera.clip_end=18000
 scene.camera=bpy.data.objects.new('ImpostorCamera',camera)
 scene.collection.objects.link(scene.camera)
 ready=set()
-only=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ()
-for index,name in enumerate(TREES):
+for index,name in enumerate(models):
     if only and name not in only:
         continue
     m=Kit()
-    grow(m,name)
+    if meadow: SPECIES[name](m)
+    else: grow(m,name)
     z,w=extent(m)
     ob=m.build(name)
     for mat in ob.data.materials:
@@ -101,34 +110,46 @@ for index,name in enumerate(TREES):
             shader(mat)
             ready.add(mat.name)
     camera.ortho_scale=w*100
-    for k,d in enumerate((-Y,X)):
+    for k,d in enumerate(views):
         scene.camera.location=Z*z*100+d*6300
-        scene.camera.rotation_euler=(-d).to_track_quat('-Z','Y').to_euler()
-        scene.render.filepath=str(directory/f'{index+16*k:02d}.png')
+        scene.camera.rotation_euler=(0.,0.,0.) if d==Z else (-d).to_track_quat('-Z','Y').to_euler()
+        scene.render.filepath=str(directory/f'{index+len(models)*k:02d}.png')
         bpy.ops.render.render(write_still=True)
     data=ob.data
     bpy.data.objects.remove(ob,do_unlink=True)
     bpy.data.meshes.remove(data)
-    print('CROWN',name,'PASS')
+    print(atlas_name,name,'PASS')
 if not only or only==['Pack']:
-    # Bake into one sampler with two views per species. Images use
+    # Bake all views for each family into one sampler. Images use
     # bottom-left origin inside Blender, rows are numbered from the top.
     import numpy as np
-    pixels=np.zeros((4096,2048,4),dtype=np.float32)
-    for layer in range(32):
+    pixels=np.zeros((texel*rows,texel*cols,4),dtype=np.float32)
+    for layer in range(len(models)*len(views)):
         src=bpy.data.images.load(str(directory/f'{layer:02d}.png'))
-        cell=np.zeros((512,512,4),dtype=np.float32)
+        cell=np.zeros((texel,texel,4),dtype=np.float32)
         src.pixels.foreach_get(cell.ravel())
-        assert (cell[:,:,3]>.5).sum()>2048
-        y=512*(7-layer//4)
-        x=512*(layer%4)
-        pixels[y:y+512,x:x+512,:]=cell
+        coverage=(cell[:,:,3]>.43).sum()
+        assert coverage>(184 if meadow else 2048),(layer,coverage)
+        if meadow:
+            # Thin stems stay coloured when the first mip is averaged.
+            alpha=cell[:,:,3].copy()
+            filled=alpha>.34
+            for _ in range(4):
+                start=filled.copy()
+                for a,b in ((0,1),(1,0),(0,-1),(-1,0)):
+                    valid=np.roll(start,(a,b),(0,1)) & ~filled
+                    cell[valid,:3]=np.roll(cell,(a,b),(0,1))[valid,:3]
+                    filled|=valid
+            cell[:,:,3]=np.power(alpha,.811)
+        y=texel*(rows-1-layer//cols)
+        x=texel*(layer%cols)
+        pixels[y:y+texel,x:x+texel,:]=cell
         bpy.data.images.remove(src)
     # Keep the packed RGBA8 values in texture space, with no second
     # view transform on top of the Cycles render.
-    atlas=bpy.data.images.new('Crowns',width=2048,height=4096,alpha=True,float_buffer=False)
+    atlas=bpy.data.images.new(atlas_name,width=texel*cols,height=texel*rows,alpha=True,float_buffer=False)
     atlas.pixels.foreach_set(pixels.ravel())
-    atlas.filepath_raw=str(OUT/'Textures/T_Crowns.png')
+    atlas.filepath_raw=str(OUT/'Textures'/('T_'+atlas_name+'.png'))
     atlas.file_format='PNG'
     atlas.save()
-print('RIVWAY CROWN BAKE PASS')
+print('RIVWAY MEADOW BAKE PASS' if meadow else 'RIVWAY CROWN BAKE PASS')

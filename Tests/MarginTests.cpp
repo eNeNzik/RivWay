@@ -83,7 +83,7 @@ int main()
     std::array<double,int(Kind::Count)> metres{};
     std::array<int,int(Prefab::Count)> models{};
     double total=0,terrain=0,widest=0,fastest=0;
-    int runs=0,trials=0,samples=0,thin=0,soilSamples=0;
+    int runs=0,trials=0,samples=0,thin=0,soilSamples=0,outerSamples=0;
     for(size_t i=0;i<roads.size();++i)
     {
         const auto& s=roads[i];
@@ -118,6 +118,27 @@ int main()
                         ++soilSamples;
                     }
                     lo=hi;
+                }
+            }
+            if(OuterSlope::Drawn(s))
+            {
+                const OuterSlope slope(s,side);
+                for(const auto* edge:{&slope.left,&slope.right})
+                {
+                    const auto touch=edge->v[0],toe=edge->v[2];
+                    assert(toe.z<Ground(toe.p)-3.7);
+                    assert(std::abs(BankSurface(s,side,touch.p).height-touch.z)<.00001);
+                }
+                for(int row=0;row<2;++row) for(bool outside:{false,true})
+                {
+                    Point xy;
+                    const auto bed=slope.Sample(outside ? .28 : .63,row+(outside ? .63 : .28),xy);
+                    const auto a=slope.left.v[row],b=slope.right.v[row+1];
+                    const auto c=outside ? slope.left.v[row+1] : slope.right.v[row];
+                    assert((xy-(a.p*.37+b.p*.28+c.p*.35)).length()<.00001);
+                    assert(std::abs(bed.height-(a.z*.37+b.z*.28+c.z*.35))<.0001);
+                    assert(std::abs((b.p-a.p).dot(bed.grade)-(b.z-a.z))<.0001);
+                    ++outerSamples;
                 }
             }
             if(s.bridge()) assert(rim.kind==Kind::Parapet && !rim.Loose());
@@ -186,7 +207,8 @@ int main()
     assert(trials>5600 && samples>31000 && runs>1000);
     std::printf("Margins: %.1f km on both sides, %.1f%% natural, %.1f%% steel, %.2f m max, %d thin\n",
         total*.001,100.*terrain/total,100.*metres[int(Kind::Steel)]/total,widest,thin);
-    assert(soilSamples>50000);
+    assert(soilSamples>50000 && outerSamples>100000);
+    std::printf("Fill: %d planted slope samples on both sides of the roads\n",outerSamples);
     std::printf("Margins PASS: %d contact samples, %d bank surfaces and %d driving trials\n",
                 samples,soilSamples,trials);
 }

@@ -1,5 +1,6 @@
 #include "PadGameMode.h"
 #include "Terrain.h"
+#include "OuterSlope.h"
 #include "Pavement.h"
 #include "RoadPaint.h"
 #include "ProceduralMeshComponent.h"
@@ -395,16 +396,16 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 Ribbon(Dry ? (BankKey|0x896347) : Soil,CrestA,CrestB,V3,V2);
             }
             else Ribbon(Soil,V0,V1,V3,V2);
-            if(S.kind==RoadKind::Pass && !S.tunnel() && (PassFace(S.a)>0 || PassFace(S.b)>0))
+            if(!OuterSlope::Drawn(S))
             {
                 PassShoulder(Sections,S,Side,V3,V2);
                 continue;
             }
-            // Return to the coarse slope below ground level out of sight.
-            const auto LeftToe=A+OutA*(23.-S.startWidth),RightToe=B+OutB*(23.-S.endWidth);
-            const double DownA=Coast ? FMath::Min(Ground(LeftToe),Elevation(LeftToe))-6. : Elevation(LeftToe)-7.;
-            const double DownB=Coast ? FMath::Min(Ground(RightToe),Elevation(RightToe))-6. : Elevation(RightToe)-7.;
-            Ribbon(Soil,V3,V2,{LeftToe.x,LeftToe.y,DownA},{RightToe.x,RightToe.y,DownB});
+            const OuterSlope Slope(S,Side);
+            auto Position=[](OuterSlope::Vertex V) { return FVector(V.p.x,V.p.y,V.z); };
+            for(int Row=1;Row<OuterSlope::Rows;++Row)
+                Ribbon(Soil,Position(Slope.left.v[Row-1]),Position(Slope.right.v[Row-1]),
+                            Position(Slope.left.v[Row]),Position(Slope.right.v[Row]));
         }
     }
     Flush();

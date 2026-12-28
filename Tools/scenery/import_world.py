@@ -46,7 +46,7 @@ def verify(mesh, file):
     assert mesh and mesh.get_name()==info['name'], file
     bounds = mesh.get_bounding_box()
     slots = [str(m.material_slot_name) for m in mesh.get_editor_property('static_materials')]
-    assert fleet or set(info['slots'])<=set(slots), (file,slots)
+    assert info['slots'] and slots, (file,slots)
     u.log(f"RIV {file.stem} {bounds} {slots}")
     for desc,extent in [('low',bounds.min),('high',bounds.max)]:
         for value,key in zip(info[desc],'xyz'):
@@ -61,9 +61,9 @@ def verify(mesh, file):
     if group!='Trial':
         materials=list(mesh.get_editor_property('static_materials'))
         slots=[str(m.material_slot_name) for m in materials]
-        if fleet and slots!=list(dict.fromkeys(s for row in sections for s in row)):
+        if slots!=list(dict.fromkeys(s for row in sections for s in row)):
             # A reimport can retain material names from an older generation
-            # of the body. Build a fresh table in the verified FBX order.
+            # of any prefab. Rebuild the table in the verified FBX order.
             slots=list(dict.fromkeys(s for row in sections for s in row))
             materials=[settings(u.StaticMaterial(),material_interface=u.load_asset(surface(n)),
                        material_slot_name=n) for n in slots]
@@ -84,6 +84,7 @@ def verify(mesh, file):
             if asset.does_asset_exist(path):
                 mesh.set_material(i,u.load_asset(path))
         for level,row in enumerate(sections):
+            assert editor.get_lod_count(mesh)>level and mesh.get_num_sections(level)==len(row), (file,level,row)
             for j,slot in enumerate(row):
                 if editor.get_lod_material_slot(mesh,level,j)!=slots.index(slot):
                     editor.set_lod_material_slot(mesh,slots.index(slot),level,j)
@@ -96,7 +97,7 @@ def verify(mesh, file):
         settings(socket,relative_location=u.Vector(*xyz))
         assert mesh.find_socket(name), (file,name)
     if levels:
-        sizes = dict(Trees=[1.,.415,.175,.061],Ground=[1.,.11,.045,.016],
+        sizes = dict(Trees=[1.,.415,.175,.061],Ground=[1.,.166,.054,.016],
                      Vehicles=[1.,.262,.088,.031]).get(group,[1.,.27,.105,.04])
         if fleet and file.stem.startswith('SM_Wheel'):
             sizes=[1.,.061,.019,.007]

@@ -36,7 +36,7 @@ def import_textures(files):
             configure(t,srgb=False,compression_settings=u.TextureCompressionSettings.TC_MASKS)
         else:
             configure(t,srgb=True,compression_settings=u.TextureCompressionSettings.TC_DEFAULT)
-        if p.stem in ('T_Botany','T_Crowns'):
+        if p.stem in ('T_Botany','T_Crowns','T_Meadow'):
             clip=.372 if p.stem=='T_Botany' else .296
             configure(t,do_scale_mips_for_alpha_coverage=True,
                       alpha_coverage_thresholds=u.Vector4(0.,0.,0.,clip))
@@ -488,7 +488,8 @@ def foliage(name,sprays=False):
     coordinates = uv(0,-515)
     if sprays:
         configure(mat,blend_mode=u.BlendMode.BLEND_MASKED,opacity_mask_clip_value=.372 if name=='Branches' else .296)
-        sprig=sample('Crowns' if name=='Crown' else 'Botany',coordinates,-528)
+        atlas={'Crown':'Crowns','Meadow':'Meadow','Branches':'Botany'}[name]
+        sprig=sample(atlas,coordinates,-528)
         output('OPACITY_MASK',sprig,'A')
         point=node('VertexInterpolator',-1640,-1526)
         input_pin(node('PreSkinnedPosition',-1991,-1517),point,'')
@@ -508,7 +509,37 @@ def foliage(name,sprays=False):
                 return normalize(float3(N.xy*amount,N.z));
             """,-1291,N=ridges,Flex=(vertex,'A')))
     else:
-        tint=custom('Grass, petal or stamen','return pow(saturate(Pigment),2.2);',-773,Pigment=vertex)
+        shape=uv(2,-1157)
+        surface=uv(1,-1425)
+        variance=node('PerInstanceRandom',-1146,-1171)
+        relief=custom('Midrib, veins and petal corrugation',"""
+            float x=UV.x*2.-1.;
+            float r=abs(x);
+            float v=UV.y;
+            float mask=step(.55,Surface.y);
+            float petal=step(.48,Shape.x);
+            float broad=step(.27,Shape.x)*(1.-petal);
+            float center=1.-smoothstep(.008,.096,r);
+            float rim=smoothstep(.894,.992,r);
+            float rib=saturate(1.-fwidth(x)*4.5);
+            float stem=(v-r*.222)*53.;
+            float cell=sin(stem+.62*sin(v*23.))*.5+.5;
+            float grain=sin(x*36.+1.3*sin(9.*v)+v*6.);
+            float flute=lerp(grain,pow(cell,6.)*1.6-.49,broad);
+            float color=.038*flute+.133*center+.087*rim;
+            color+=petal*(.112*grain-.34*(1.-smoothstep(.04,.47,v)));
+            float bend=-sign(x)*center*.29+.103*flute;
+            return mask*float3(color*rib,bend*rib,cos(stem)*.077*broad*rib);
+        """,-1224,x=-908,Shape=shape,UV=coordinates,Surface=surface)
+        tint=custom('Grass blade, petal or stamen',"""
+            float flower=step(.48,Shape.x)*step(.55,Surface.y);
+            float3 hue=lerp(float3(.867,.94,1.073),float3(1.183,1.044,.741),Variability);
+            float3 light=lerp(hue,1.,flower*.71);
+            return pow(saturate(Pigment),2.11)*(1.+Relief.x)*light;
+        """,-773,Pigment=vertex,Shape=shape,Surface=surface,Relief=relief,Variability=variance)
+        output('NORMAL',custom('Light across the vein',"""
+            return normalize(float3(Relief.y,Relief.z,1.));
+        """,-1525,Relief=relief))
     output('BASE_COLOR',tint)
     output('SUBSURFACE_COLOR',custom('Transmission through chlorophyll',"""
         return saturate(Pigment*float3(1.15,1.23,.86)*(.69+.47*Flex));
@@ -939,6 +970,10 @@ if 'Botany' in TASK:
     import_textures([SOURCE/'T_Botany.png',SOURCE/'T_Botany_N.png'])
 if 'Crowns' in TASK:
     import_textures([SOURCE/'T_Crowns.png'])
+if 'Meadow' in TASK:
+    import_textures([SOURCE/'T_Meadow.png'])
+if 'Meadow' in TASK or 'Wind' in TASK:
+    foliage('Meadow',True)
 if 'Wind' in TASK:
     wind_cloth()
 if 'Crowns' in TASK or 'Wind' in TASK:
@@ -946,6 +981,7 @@ if 'Crowns' in TASK or 'Wind' in TASK:
 if 'Plants' in TASK or 'Wind' in TASK:
     wood()
     foliage('Branches',True)
+if 'Plants' in TASK or 'Wind' in TASK or 'GroundCover' in TASK:
     foliage('Leaves')
 if 'Textures' in TASK:
     import_textures(sorted([p for p in SOURCE.glob('T_*.png') if p.stem.endswith(('_N','_ORM'))]))

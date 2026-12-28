@@ -709,8 +709,12 @@ void FRivGame::InspectScenery(APadCar& Car)
                         const Point Sunward{.64,-.77};
                         const double H=Height*Pose.GetScale3D().Z;
                         const double Grade=SampleGround(P).grade.length();
-                        const double Cost=FMath::Abs(Road.distance-Road.halfWidth-(Grass || Stone ? 4.2 : 9.))
-                            +12.*Grade+7.1*(1.-Out.dot(Sunward))+FMath::Abs(H-Height)*.37;
+                        const double Offset=Road.distance-Road.halfWidth-MarginAt(Road,P);
+                        const bool Clear=!(Grass || Stone) ||
+                            (Offset>3.6 && Street::CanPlant(*Road.segment,P-Out*2.2,1.51));
+                        const double Cost=FMath::Abs(Offset-(Grass ? 6.2 : Stone ? 4.2 : 9.))
+                            +12.*Grade+7.1*(1.-Out.dot(Sunward))+FMath::Abs(H-Height)*.37
+                            +(Clear ? 0. : 4.8)+(Grass && Road.segment->route==0 ? 11. : 0.);
                         if(Cost>=Best) continue;
                         const bool Twig=Detail && (Step%2==0 || Index==int(Spruce) || Index==int(Willow));
                         const double Canopy=Botany::Radius(Prefab(Index)).leaves*Pose.GetScale3D().X;
@@ -727,7 +731,7 @@ void FRivGame::InspectScenery(APadCar& Car)
                             Anchor=Box.GetCenter()*.01;
                             Focus=FMath::Max(0.,Pivot.Z+H*.309-Anchor.Z);
                             Range=FMath::Max(.829*Width,H*1.3);
-                            Rise=(Stone ? .496 : .269)*Range;
+                            Rise=(Stone ? .496 : .411)*Range;
                             Normal=Stone && Width>8. ?
                                 Point{Pose.GetUnitAxis(EAxis::Y).X,Pose.GetUnitAxis(EAxis::Y).Y} : Out;
                         }

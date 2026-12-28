@@ -1,5 +1,6 @@
 #pragma once
 #include "IslandShore.h"
+#include "OuterSlope.h"
 #include "RoadFurniture.h"
 
 namespace RivWay
@@ -245,6 +246,73 @@ template<class Emit> void Woodland(Point p,const Habitat& zone,Scatter& r,Emit& 
     }
 }
 
+// Grow contiguous patches beside the first row, across the rolled
+// shoulder and out onto the terrain. The same cluster seed determines
+// flower and grass species as well as the breaks in the sward.
+template<class Emit> void GrassBanks(const Segment& s,int side,const Habitat& zone,Scatter r,
+                                     double growth,Species grass,Species bloom,Emit& emit)
+{
+    if(growth<=.01 || s.length<1. || ServiceAt(s) || DrivewayAt(s)) return;
+    const auto& form=EdgeOf(s,side);
+    const auto a=MarginEdge(s,side,false),b=MarginEdge(s,side,true);
+    const Point n=s.dir.normal()*side;
+    const auto mid=(a+b)*.5;
+    const bool stony=form.kind==Margin::Kind::Cliff;
+    const double shade=Smooth(.57+.319*std::cos(mid.y/34+mid.x/73)+.341*std::sin(mid.x/63));
+    const double vigour=growth*(.43+.887*shade)*(stony ? .444 : 1.);
+    const int count=int(.349*s.length*vigour+r.noise());
+    // Mown verge and dry grass in the ditches. Vary the oscillation
+    // with the direction of the sun instead of repeating a row.
+    for(int j=0;j<count;++j)
+    {
+        const double t=(j+r.between(.083,.917))/count;
+        const double offset=r.between(.91,2.91);
+        const auto p=a+(b-a)*t+n*offset;
+        if(!Street::CanPlant(s,p,.36) || WithinSite(p,1.22)) continue;
+        auto bed=BankSurface(s,side,p);
+        if(bed.grade.length()>.922) continue;
+        const double size=r.between(.746,1.142);
+        const auto type=r.noise()<.393 ? r.choose(zone.grasses) : grass;
+        emit(Placement{type,p,bed.height-.022,r.noise()*2*Pi,bed.grade,
+                       size*1.28,size*1.28,size*.849});
+    }
+    if(!OuterSlope::Drawn(s) || (s.route==0 && side>0) || s.tunnel()) return;
+    const OuterSlope slope(s,side);
+    const int clumps=int(.126*s.length*vigour+r.noise());
+    const double orientation=s.dir.heading();
+    const Species along=r.choose(zone.grasses);
+    for(int j=0;j<clumps;++j)
+    {
+        const double row=r.between(.142,.874);
+        const bool field=r.noise()<.57;
+        const double reach=field ? r.between(1.14,1.87) : r.between(.13,.91);
+        const Species head=r.noise()<.112 ? bloom : r.noise()<.567 ? along : grass;
+        const int blades=3+int(5*r.noise());
+        const double scale=r.between(.78,1.29);
+        for(int k=0;k<blades;++k)
+        {
+            const double f=Limit(row+r.between(-3.317,3.317)/s.length,.069,.931);
+            const double d=Limit(reach+r.between(-.336,.317),.043,1.988);
+            Point p;
+            auto soil=slope.Sample(f,d,p);
+            auto terrain=SampleGround(p);
+            if(terrain.height>soil.height) soil=terrain;
+            if(soil.grade.length()>.826 || soil.height<SeaLevel+.118) continue;
+            if(RiverDistance(p)<132 && soil.height<Surface(p,false)-13.87) continue;
+            if(LakeDistance(p)<LakeRadius+147 && soil.height<LakeLevel+.143) continue;
+            if(!Street::CanPlant(s,p,.472) || WithinSite(p,1.72) ||
+               TownPlan::Settlements().Occupied(p,1.07)) continue;
+            const auto road=Nearest(p);
+            if(road.distance<road.halfWidth+MarginAt(road,p)+3.53) continue;
+            const Species type=r.noise()<.71 ? head : r.choose(zone.grasses);
+            const double size=scale*r.between(.843,1.196);
+            const double width=size*(type>=Species::Poppy ? 1.05 : 1.297);
+            emit(Placement{type,p,soil.height-.025,orientation+r.between(-2.98,3.067),
+                           soil.grade,width,width*.913,size});
+        }
+    }
+}
+
 template<class Emit> void Bank(const Segment& s,int side,Scatter& r,double density,Emit& emit)
 {
     const bool sea=s.route==0 && side==1;
@@ -293,6 +361,7 @@ template<class Emit> void Bank(const Segment& s,int side,Scatter& r,double densi
         if(Street::CanPlant(s,p,bush ? 1.49*wide : .27))
             emit(Placement{type,p,z,yaw,vergeGrade,wide,wide,size});
     }
+    GrassBanks(s,side,zone,Scatter(r.state,1781),growth,tuft,bloom,emit);
     if(sea || cut) return;
     const double face=s.kind==RoadKind::Pass ? PassFace(centre) : 0.;
     const double flank=face*Smooth((HillsideGradient(centre).dot(n)+.045)/.16);
@@ -340,9 +409,40 @@ template<class Emit> void Bank(const Segment& s,int side,Scatter& r,double densi
 }
 }
 
-template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& emit)
+// The width of a herb colony includes the gaps between plants. Vary
+// the scatter independently of stalk height, while woody shrubs keep
+// their characteristically rounded or spreading shape.
+inline void PlantScale(Placement& p)
+{
+    using enum Prefab;
+    if(p.model<BentGrass || p.model>Fireweed) return;
+    if(p.model>=Boxwood && p.model<=Yucca)
+    {
+        double wide=1.196;
+        if(p.model==Spirea) wide=.756;
+        if(p.model==Yucca) wide=.858;
+        if(p.model==RockRose || p.model==Boxwood) wide=.972;
+        const double factor=std::min(1.,wide/std::max(p.sx,p.sy));
+        p.sx*=factor;
+        p.sy*=factor;
+        p.sz=std::min(p.sz,p.model==Spirea ? 1.068 : 1.204);
+    }
+    else
+    {
+        const double cap=p.model==Clover ? .962 : p.model==Poppy ? .994 :
+                         p.model==GoldOats ? .943 : p.model==Sunflower ? 1.448 : 1.279;
+        p.sz=std::min(p.sz,cap);
+    }
+}
+
+template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& output)
 {
     using namespace Botany;
+    auto emit=[&](Placement p)
+    {
+        PlantScale(p);
+        output(p);
+    };
     Outcrops(layout.seed,emit);
     Shore::ScatterBanks(layout,emit);
     if(layout.density<=0) return;
