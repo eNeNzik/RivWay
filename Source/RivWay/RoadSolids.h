@@ -48,18 +48,12 @@ constexpr double Lip=.132;
 template<class Emit>
 void BankContour(const Segment& s,int side,Point a,Point b,Emit emit)
 {
-    const auto& bank=EdgeOf(s,side);
-    const Point left=MarginEdge(s,side,false),right=MarginEdge(s,side,true);
-    const Point road=right-left;
-    auto climb=[&](double t) {
-        const double z=bank.Bed(t,0.);
-        return Limit((Lip-z)/(bank.Bed(t,.81)-z),0.,1.);
-    };
-    const double lo=climb(0.),hi=climb(1.);
-    const Point u=left+s.leftJoin*(side*.81*lo),v=right+s.rightJoin*(side*.81*hi);
-    const Point seam=left+(right+s.rightJoin*(side*.81)-left)*hi;
-    auto t=[&](Point p) { return (p-left).dot(road)/road.dot(road); };
-    const double start=std::max(0.,t(a)),end=std::min(1.,t(b));
+    const BankStrip strip(s,side);
+    const Point road=strip.b-strip.a;
+    const double length2=road.dot(road);
+    if(length2<1.e-8) return;
+    auto at=[&](Point p) { return (p-strip.a).dot(road)/length2; };
+    const double start=std::max(0.,at(a)),end=std::min(1.,at(b));
     auto piece=[&](Point p,Point q,double low,double high)
     {
         if(end<=low || start>=high || high-low<1.e-6) return;
@@ -70,10 +64,23 @@ void BankContour(const Segment& s,int side,Point a,Point b,Emit emit)
         if(length<.001) return;
         const auto axis=diff*(1./length);
         // All of the thickness lies within the soil.
-        emit(Solid{(first+last)*.5+axis.normal()*(.139*side),axis,length*.5,.139,.32,s.main(),PartKind::Bank});
+        emit(Solid{(first+last)*.5+axis.normal()*(.139*side),axis*side,length*.5,.139,.32,s.main(),PartKind::Bank});
     };
-    piece(u,seam,0,hi);
-    piece(seam,v,hi,1.);
+    strip.Each([&](int index,const BankStrip::Section& left,const BankStrip::Section& right) {
+        auto climb=[](const BankStrip::Section& section) {
+            const auto& row=section.row;
+            return Limit((Lip-row[0].rise)/(row[1].rise-row[0].rise),0.,1.);
+        };
+        auto edge=[](const BankStrip::Section& section,double t) {
+            return section.row[0].p+(section.row[1].p-section.row[0].p)*t;
+        };
+        const double lo=climb(left),hi=climb(right);
+        const auto origin=left.row[0].p;
+        const Point seam=origin+(right.row[1].p-origin)*hi;
+        const double cut=(index+hi)/strip.count;
+        piece(edge(left,lo),seam,double(index)/strip.count,cut);
+        piece(seam,edge(right,hi),cut,double(index+1)/strip.count);
+    });
 }
 
 template<class Emit>

@@ -1,4 +1,5 @@
 #include "../Source/RivWay/RoadSession.h"
+#include "../Source/RivWay/Pavement.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -36,7 +37,7 @@ void TrafficAudit(const RoadSession& s)
         const Point axis{std::cos(car.heading),std::sin(car.heading)};
         Point normal;
         const auto clearance=Clearance(pavement,p,normal);
-        const bool supported=clearance>.38 || Intersection::Paved(pavement,p);
+        const bool supported=bool(Pavement::Mesh().Find(p,car.mainRoad));
         const auto overlap=RoadsideContact::Find(p,p,axis,{b.model,b.Cop()},car.mainRoad);
         if(error>RecoveryDistance || !supported || overlap.depth>.025)
             std::printf("OFF ROAD role %d edge %d at %.3f %.3f route %.2f clearance %.2f overlap %.3f\n",

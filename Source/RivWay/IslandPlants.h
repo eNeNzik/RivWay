@@ -351,7 +351,12 @@ template<class Emit> void Bank(const Segment& s,int side,Scatter& r,double densi
             type==Prefab::Driftwood ? 2.21 : type==Prefab::Cairn ? 1.54 : 1.94;
         const Point p=start+(end-start)*t+n*(i<0 ? std::max(setback,offset) : offset);
         const auto soil=BankSurface(s,side,p);
-        const double z=soil.height-(i<0 ? .087 : bush ? .063 : .032);
+        // The depth of a leaf is measured in millimetres. A branch
+        // needs a broader seat but its bark must remain above the soil.
+        const double depth=type==Prefab::Needles || type==Prefab::DryLeaves ? .004 :
+            type==Prefab::Gravel || type==Prefab::Pinecones ? .009 :
+            type==Prefab::Driftwood ? .051 : type==Prefab::Talus ? .034 : .016;
+        const double z=soil.height-(i<0 ? depth : bush ? .063 : .032);
         const double cross=soil.grade.dot(n);
         const auto vergeGrade=i<0 ? soil.grade :
             soil.grade+n*(Limit(cross,-.6,bush ? .161 : .79)-cross);

@@ -1,5 +1,6 @@
 #pragma once
 #include "RoadSession.h"
+#include "Pavement.h"
 
 namespace RivWay
 {
@@ -184,9 +185,9 @@ struct ScenarioBot
                     // A legal service pass or gravel recovery can be several
                     // metres outside the lane used for steering. Verify the
                     // actual usable surface and that no body remains embedded.
-                    const auto ground=DrivingRoad(b.Pos(),b.body.mainRoad);
-                    Point normal;
-                    if(Clearance(ground,b.Pos(),normal)<.38 && !Intersection::Paved(ground,b.Pos()))
+                    // Three or more arms can meet. Neither of the two
+                    // nearest centrelines is guaranteed to carry the car.
+                    if(!Pavement::Mesh().Find(b.Pos(),b.body.mainRoad))
                         return Fail("bot_road");
                     const auto f=Point{std::cos(b.body.heading),std::sin(b.body.heading)};
                     if(RoadsideContact::Find(b.Pos(),b.Pos(),f,{b.model,b.Cop()},b.body.mainRoad).depth>.025)

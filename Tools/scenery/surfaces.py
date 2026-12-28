@@ -158,40 +158,71 @@ def enamel_sign():
 
 def soil_cut():
     material('BankSoil',instanced=False,two_sided=True)
-    coords=node('WorldPosition',-2020,60)
-    tone=colour('Color',(.184,.143,.081,1),-416)
-    speck=custom('Fine soil and chippings',"""
-        float2 q=P.xy+P.zz*float2(.468,-.304);
-        q+=sin(q.yx*.023)*2.04+sin(q*.038)*1.94;
-        return q/151.;
-    """,-1066,2,x=-1519,P=coords)
-    needles=custom('Litter and roots',"""
-        float2 q=(P.xy+P.zz*float2(.17,.66))*.00264;
-        return q+.12*sin(q.yx*1.767)+.061*sin(q*3.46);
-    """,-1326,2,x=-1470,P=coords)
-    bed=custom('Water flow across the bank',"""
-        float2 q=P.xy+P.zz*float2(-.486,.318);
-        return q*.000659+.084*sin(q.yx*.00166);
-    """,-1514,2,x=-1446,P=coords)
-    mix=sample('Loam_ORM',needles,-1390)
-    particle=sample('Grain_ORM',speck,-1075)
-    strata=sample('Strata_ORM',bed,-1764)
-    earth=sample('Loam_N',needles,314)
-    mineral=sample('Grain_N',speck,646)
-    output('BASE_COLOR',custom('Weathered soil',"""
-        float cover=smoothstep(.315,.649,M.b*.643+A.b*.278+D.b*.249);
-        float t=1.116+1.86*(M.b-.534)+1.243*(D.b-.486);
-        float pebble=smoothstep(.683,.757,A.b+.36*(D.b-.5));
-        float3 chalk=lerp(C,C.rrr*1.163,.471);
-        float3 earth=lerp(C*float3(1.179,.823,.744),C*float3(.843,1.079,1.027),cover);
-        return lerp(earth,chalk,pebble)*clamp(t+(A.b-.511)*1.694,.161,1.673);
-    """,-745,M=mix,A=particle,D=strata,C=tone))
-    output('ROUGHNESS',custom('Bank roughness','return clamp(.724*A.g+.42*P.g,.43,.926);',
-                              -347,1,A=mix,P=particle))
-    output('AMBIENT_OCCLUSION',custom('Grit and seams','return A.r*P.r*D.r;',
-                                      -143,1,A=mix,P=particle,D=strata))
-    output('NORMAL',custom('Soil relief','return normalize(float3(B.xy*1.732+N.xy*1.16,B.z*N.z));',
-                           287,B=earth,N=mineral))
+    configure(mat,tangent_space_normal=False)
+    point=node('WorldPosition',-3030,-68)
+    tone=colour('Color',(.184,.143,.081,1),-1968)
+    normal=node('VertexInterpolator',-2642,1827)
+    input_pin(node('VertexNormalWS',-3090,1827),normal,'')
+    weights=custom('Soil projection weights',"""
+        float3 q=abs(normalize(Up));
+        float3 w=q*q*q;
+        return w/max(.0001,w.x+w.y+w.z);
+    """,1863,x=-1907,Up=normal)
+    world=custom('Worn gravel heel',"""
+        float3 p=P*.01;
+        p+=.029*sin(p.zxy*6.412+p*.424)+.011*sin(p.yzx*13.7);
+        return p;
+    """,-2376,x=-2462,P=point)
+    def layer(short,metres,y):
+        maps=[]
+        bump=[]
+        for k,pair in enumerate(('yz','xz','xy')):
+            at=y+584*k
+            coord=custom(short+' '+pair,f'return P.{pair}*{1./metres:.7f};',at,2,x=-2148,P=world)
+            maps.append(sample(short+'_ORM',coord,at,-1639))
+            bump.append(sample(short+'_N',coord,at+259,-1639))
+        colour=custom(short+' silt and occlusion',"""
+            return A*W.x+B*W.y+C*W.z;
+        """,y+327,x=-1172,A=maps[0],B=maps[1],C=maps[2],W=weights)
+        slopes=custom(short+' normals in world space',"""
+            return float3(0,A.x,A.y)*W.x+float3(B.x,0,B.y)*W.y+float3(C.x,C.y,0)*W.z;
+        """,y+713,x=-1172,A=bump[0],B=bump[1],C=bump[2],W=weights)
+        return colour,slopes
+    dirt,Earth=layer('Loam',2.68,-1843)
+    chip,Stone=layer('Flint',1.374,108)
+    channels=custom('Subsoil following the hillside',"""
+        return float2(P.x+.43*P.y,P.z+.137*P.x-.161*P.y)*.192;
+    """,2215,2,x=-2250,P=world)
+    cut=sample('RockBed_ORM',channels,2172,-1415)
+    cover=custom('Mats of moss on gentle slopes',"""
+        float3 p=P*.01;
+        float bands=.514+.156*sin(p.x*.627+p.y*.297+p.z*.814)+
+                    .173*cos(p.z*.534+p.x*.194-p.y*.461);
+        float warm=1.-smoothstep(.017,.161,C.r-C.g);
+        float cliff=smoothstep(.63,.87,1.-abs(normalize(N).z));
+        float layer=(M.b-.497)*.76+(A.b-.491)*.343+(D.b-.5)*.511;
+        float coarse=smoothstep(.221,.834,bands+layer);
+        return float3(coarse*warm*(1.-cliff),layer,bands);
+    """,-268,x=-779,P=point,C=tone,N=normal,M=dirt,A=chip,D=cut)
+    output('BASE_COLOR',custom('Exposed clay, chippings and fine roots',"""
+        float3 brown=lerp(C*float3(1.057,.811,.731),C*float3(.961,.996,.978),Mix.z);
+        float3 green=float3(.128,.163,.063)*(.771+.413*D.b);
+        float3 bed=lerp(brown,green,.883*Mix.x);
+        float gravel=smoothstep(.638,.821,A.b+.319*(D.b-.5));
+        float3 fines=lerp(C*float3(1.168,.882,.72),C.rrr*float3(.923,.936,.954),D.b);
+        float t=.946+1.172*Mix.y+.812*(A.b-.46)+.623*(D.b-.51);
+        return lerp(bed,fines,gravel)*clamp(t,.291,2.047);
+    """,-979,A=chip,D=cut,C=tone,Mix=cover))
+    output('ROUGHNESS',custom('Rough clay and gravel','return clamp(.679*A.g+.417*P.g,.481,.966);',
+                             -614,1,A=dirt,P=chip))
+    output('AMBIENT_OCCLUSION',custom('Soil pores','return A.r*P.r*D.r;',
+                                     -111,1,A=dirt,P=chip,D=cut))
+    output('NORMAL',custom('Silt slopes and crystalline chips',"""
+        float3 up=normalize(N);
+        float3 steep=B*1.067+A*1.283;
+        steep-=up*dot(up,steep);
+        return normalize(up+steep);
+    """,487,N=normal,B=Earth,A=Stone))
     finish()
 
 def hardscape():
@@ -620,32 +651,114 @@ def wood():
 
 def crag():
     material('Crag')
-    st=uv(0,-813)
-    world=node('WorldPosition',-1630,-1225)
-    horizontal=custom('Rock bedding',"""
-        return Tex*float2(.357,.478)+.017*sin(Tex*.661);
-    """,-1370,2,x=-1205,Tex=st)
-    fault=sample('Strata_ORM',horizontal,-1304)
-    fissure=sample('Loam_ORM',st,-610)
-    close=custom('Fine mineral scale','return TC*5.23;',-987,2,x=-1225,TC=st)
-    mineral=sample('Grain_ORM',close,-983)
-    n1=sample('Loam_N',st,244)
-    n2=sample('Grain_N',close,512)
-    n3=sample('Strata_N',horizontal,728)
-    output('BASE_COLOR',custom('Sedimentary beds and veins',"""
-        float3 p=Pos*.01;
-        float z=p.z+.093*p.x+.059*p.y+.21*sin(dot(p.xy,float2(.83,.62)))+.075*Fleck.b;
-        float seams=pow(saturate(.5+.5*sin(z*8.16+2.13*sin(z*.43))),8.);
-        float value=.958+(Relief.b-.47)*.731+(Fleck.b-.478)*.604-.16*seams+.047*sin(z*1.72);
-        value+=(Fissure.b-.47)*1.628;
-        return pow(saturate(ColorIn),2.2)*clamp(value,.181,1.88);
-    """,-794,ColorIn=node('VertexColor',-1074,-1548),Pos=world,Fleck=mineral,Relief=fissure,Fissure=fault))
-    output('ROUGHNESS',custom('Chipped rock','return clamp(M.g+P.g*.19-.13,.51,.94);',
-                              -461,1,M=fissure,P=mineral))
-    output('NORMAL',custom('Layered relief',
-                           'return normalize(float3(Coarse.xy+Fine.xy+Bed.xy*2.16,Coarse.z*Fine.z*Bed.z));',
-                           215,Coarse=n1,Fine=n2,Bed=n3))
-    output('AMBIENT_OCCLUSION',custom('Creases','return A.r*B.r*C.r;',-176,1,A=mineral,B=fissure,C=fault))
+    configure(mat,tangent_space_normal=False)
+    world=node('WorldPosition',-3710,570)
+    normal=node('VertexInterpolator',-3043,48)
+    input_pin(node('VertexNormalWS',-3551,48),normal,'')
+    props=uv(2,1891)
+    tint=node('VertexColor',-1424,-2314)
+    variation=node('PerInstanceRandom',-3043,-1686)
+    weights=custom('Weight three world projections',"""
+        float3 q=abs(normalize(N));
+        float3 w=q*q;
+        w*=w;
+        return w/max(.001,w.x+w.y+w.z);
+    """,-91,x=-2456,N=normal)
+    # UV coordinates remain in metres even when the same rock is used as
+    # an outcrop or a small piece of talus. They meet across mesh seams.
+    geography=custom('Fold and cross bedding in metres',"""
+        float3 p=World*.01;
+        float2 slope=float2(.099,-.141);
+        float dip=dot(p.xy,slope)+.137*sin(dot(p.xy,float2(.61,-.36)));
+        float seam=.061*sin(dot(p,float3(.47,.24,.58)))+.027*sin(p.x*.773+p.z*1.992);
+        p.z+=dip+seam;
+        p.xy+=.146*sin(p.z*.562+p.yx*.39);
+        return p;
+    """,-2018,x=-3233,World=world)
+    def layer(short,p,metres,y):
+        colour=[]
+        gradient=[]
+        for i,plane in enumerate(('yz','xz','xy')):
+            t=y+i*681
+            tc=custom(short+' '+plane.upper(),f"""
+                float2 q=P.{plane}*{1./metres:.9f};
+                return q+float2(.31,.69)*Phase;
+            """,t,2,x=-2561,P=p,Phase=variation)
+            colour.append(sample(short+'_ORM',tc,t,-1721))
+            gradient.append(sample(short+'_N',tc,t+276,-1721))
+        channels=custom(short+' joint mask',"""
+            return XMap*Weights.x+YMap*Weights.y+ZMap*Weights.z;
+        """,y+413,x=-1214,XMap=colour[0],YMap=colour[1],ZMap=colour[2],Weights=weights)
+        relief=custom(short+' slope in world coordinates',"""
+            return float3(0,XMap.x,XMap.y)*Weights.x+float3(YMap.x,0,YMap.y)*Weights.y+
+                   float3(ZMap.x,ZMap.y,0)*Weights.z;
+        """,y+848,x=-1214,XMap=gradient[0],YMap=gradient[1],ZMap=gradient[2],Weights=weights)
+        return channels,relief
+    bed,macro=layer('RockBed',geography,8.37,-2197)
+    real=custom('Grain at natural scale','return W*.01;',513,x=-3157,W=world)
+    grain,fine=layer('Flint',real,1.14,-62)
+    tc=custom('Fissures collecting runoff',"""
+        float2 q=P.xy*.0316+P.zz*float2(.0101,.0761);
+        return q+.094*sin(q.yx*2.73);
+    """,2163,2,x=-2381,P=geography)
+    weather=sample('Erosion_ORM',tc,2072,-1610)
+    organic=custom('Moss and splash zones',"""
+        float3 unitN=normalize(N);
+        float flat=saturate(unitN.z*1.23+.083);
+        float growth=lerp(.16,.92,saturate(1.-abs(Kind.x-.869)*19.));
+        float rusty=smoothstep(.57,.644,Kind.x)*(1.-smoothstep(.771,.832,Kind.x));
+        float salt=step(.929,Kind.x);
+        float streak=Weather.b+.43*Beds.b+.251*Grain.b;
+        float moss=smoothstep(.74,1.006,streak+.086*flat)*smoothstep(.114,.573,flat);
+        moss*=growth*(1.-rusty)*(1.-salt*.79);
+        float water=min(abs(P.z+41.),abs(P.z-660.));
+        float wet=(1.-smoothstep(.053,1.342,water+.341*streak-.173))*salt;
+        float snow=smoothstep(860.,1103.,P.z+56.*(streak-.98))*
+                   smoothstep(.564,.829,unitN.z-.372*(Beds.b-.44));
+        return saturate(float3(moss,wet,snow));
+    """,2011,x=-911,P=real,N=normal,Kind=props,Weather=weather,Beds=bed,Grain=grain)
+    output('BASE_COLOR',custom('Minerals, oxide, lichen and alpine dust',"""
+        float3 p=BedPoint;
+        float3 stone=pow(saturate(Tint),2.171);
+        float strata=smoothstep(.214,.253,Kind.x)*(1.-smoothstep(.76,.844,Kind.x));
+        float sandy=smoothstep(.593,.626,Kind.x)*(1.-smoothstep(.775,.799,Kind.x));
+        float quartz=1.-smoothstep(.019,.093,abs(Kind.x-.168));
+        float z=p.z*6.52+.73*sin(p.z*2.13)+3.13*Beds.b+.581*Grain.b;
+        float thin=pow(saturate(.5+.5*sin(z*4.26+sin(z*.49))),5.);
+        float broad=.5+.5*sin(z*.921+1.941*sin(p.x*.241-p.y*.196));
+        float exposure=Kind.y;
+        float l=1.055+(Beds.b-.486)*1.176+(Grain.b-.463)*1.632+
+                (Weather.b-.488)*.51+(.5-Phase)*.142;
+        l+=(broad-.51)*strata*.143-thin*strata*.109;
+        l*=.784+.216*exposure;
+        float fungal=smoothstep(.62,.701,Beds.b+.379*(Grain.b-.41)+.157*(Weather.b-.55));
+        float crystals=smoothstep(.667,.761,Grain.b+.116*(Beds.b-.51));
+        float iron=saturate((.541-Weather.b)*2.371+sandy*.313);
+        float3 oxide=lerp(float3(.986,1.018,1.068),float3(1.23,.911,.771),iron);
+        float3 bare=stone*oxide;
+        bare=lerp(bare,bare*float3(1.21,1.23,1.18)+.009,broad*sandy*.481);
+        bare+=float3(.27,.258,.233)*crystals*(.162+.777*quartz);
+        float3 growth=lerp(float3(.066,.106,.032),float3(.277,.311,.114),fungal);
+        bare=lerp(bare,growth,Life.x);
+        bare=lerp(bare,float3(.683,.73,.754),Life.z);
+        bare*=lerp(1.,.578,Life.y);
+        return saturate(bare*clamp(l,.29,1.894));
+    """,-1425,Tint=tint,BedPoint=geography,Kind=props,Weather=weather,Beds=bed,
+        Grain=grain,Life=organic,Phase=variation))
+    output('ROUGHNESS',custom('Polished crystals and damp rock',"""
+        float quartz=1.-smoothstep(.022,.083,abs(Kind.x-.168));
+        float rough=Grain.g*.683+Beds.g*.317-.223*quartz+.067*Life.x;
+        return clamp(lerp(rough,.223,Life.y),.181,.946);
+    """,-615,1,Grain=grain,Beds=bed,Kind=props,Life=organic))
+    output('NORMAL',custom('Project chipped lips along surface',"""
+        float3 n=normalize(N);
+        float3 g=Macro*1.647+Fine*.804;
+        g-=n*dot(n,g);
+        return normalize(n+g*(1.-Life.z*.482));
+    """,409,N=normal,Macro=macro,Fine=fine,Life=organic))
+    output('AMBIENT_OCCLUSION',custom('Fracture shadows',"""
+        return saturate(Kind.y*Grain.r*Beds.r*Weather.r);
+    """,1251,1,Kind=props,Grain=grain,Beds=bed,Weather=weather))
     finish()
 
 def studio():
@@ -928,8 +1041,6 @@ def waterways():
     """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection,P=world,O=point,N=plane))
     finish()
 
-if 'Bank' in TASK or 'Hardscape' in TASK:
-    soil_cut()
 if 'Hardscape' in TASK:
     hardscape()
 if 'Signs' in TASK:
@@ -962,8 +1073,13 @@ if 'Cars' in TASK:
 
 if 'Strata' in TASK:
     import_textures([SOURCE/'T_Strata_N.png',SOURCE/'T_Strata_ORM.png'])
+if 'Outcrop' in TASK:
+    import_textures([SOURCE/('T_'+surface+'_'+suffix+'.png') for surface in ('Flint','RockBed')
+                     for suffix in ('ORM','N')])
 if 'Crag' in TASK:
     crag()
+if 'Bank' in TASK or 'Hardscape' in TASK:
+    soil_cut()
 if 'Rind' in TASK:
     import_textures([SOURCE/'T_Rind_N.png',SOURCE/'T_Rind_ORM.png'])
 if 'Botany' in TASK:

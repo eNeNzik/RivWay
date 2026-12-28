@@ -669,7 +669,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
     }
     else if(Gallery==TEXT("Trees") || Gallery==TEXT("Twigs") ||
-            Gallery==TEXT("GroundCover") || Gallery==TEXT("Boulders"))
+            Gallery==TEXT("GroundCover") || Gallery==TEXT("Boulders") || Gallery==TEXT("Cuttings"))
     {
         // Photograph actual instances on a road edge. The camera takes the
         // uphill or sun-facing side where practical. This also catches
@@ -677,9 +677,10 @@ void FRivGame::InspectScenery(APadCar& Car)
         using enum Prefab;
         const bool Detail=Gallery==TEXT("Twigs");
         const bool Grass=Gallery==TEXT("GroundCover");
-        const bool Stone=Gallery==TEXT("Boulders");
-        const int Index=int(Grass ? BentGrass : Stone ? Granite : Fir)+Step;
-        if(Index>int(Grass ? Fireweed : Stone ? MossPatch : Palm)) { End(); return; }
+        const bool Edge=Gallery==TEXT("Cuttings");
+        const bool Stone=Edge || Gallery==TEXT("Boulders");
+        const int Index=int(Grass ? BentGrass : Edge ? WBeam : Stone ? Granite : Fir)+Step;
+        if(Index>int(Grass ? Fireweed : Edge ? LavaRock : Stone ? MossPatch : Palm)) { End(); return; }
         const FName Tag(ANSI_TO_TCHAR(Prefabs[Index].name));
         Label=Gallery+TEXT("_")+Tag.ToString();
         if(!Frame)
@@ -712,9 +713,12 @@ void FRivGame::InspectScenery(APadCar& Car)
                         const double Offset=Road.distance-Road.halfWidth-MarginAt(Road,P);
                         const bool Clear=!(Grass || Stone) ||
                             (Offset>3.6 && Street::CanPlant(*Road.segment,P-Out*2.2,1.51));
+                        const bool Wall=Edge && Index>=int(Schist);
                         const double Cost=FMath::Abs(Offset-(Grass ? 6.2 : Stone ? 4.2 : 9.))
                             +12.*Grade+7.1*(1.-Out.dot(Sunward))+FMath::Abs(H-Height)*.37
-                            +(Clear ? 0. : 4.8)+(Grass && Road.segment->route==0 ? 11. : 0.);
+                            +(Clear ? 0. : 4.8)+(Grass && Road.segment->route==0 ? 11. : 0.)
+                            +(Edge ? FMath::Abs(1.-Pose.GetScale3D().X)*4. : 0.)
+                            +(Stone && H<2. ? FMath::Max(0.,Ground(P)-Pivot.Z)*18. : 0.);
                         if(Cost>=Best) continue;
                         const bool Twig=Detail && (Step%2==0 || Index==int(Spruce) || Index==int(Willow));
                         const double Canopy=Botany::Radius(Prefab(Index)).leaves*Pose.GetScale3D().X;
@@ -732,9 +736,18 @@ void FRivGame::InspectScenery(APadCar& Car)
                             Focus=FMath::Max(0.,Pivot.Z+H*.309-Anchor.Z);
                             Range=FMath::Max(.829*Width,H*1.3);
                             Rise=(Stone ? .496 : .411)*Range;
-                            Normal=Stone && Width>8. ?
+                            if(Edge)
+                            {
+                                const bool Small=Index<=int(SlateWall);
+                                Range=Wall ? FMath::Min(22.,.911*Width) : Small ? FMath::Clamp(.463*Width,1.92,6.) : 8.7;
+                                Focus=Wall ? .176*H : .128;
+                                Rise=Wall ? -.174*H : Small ? .864 : 1.411;
+                                Anchor=Wall ? Pivot : Box.GetCenter()*.01;
+                            }
+                            Normal=Stone && (Width>8. || Edge) ?
                                 Point{Pose.GetUnitAxis(EAxis::Y).X,Pose.GetUnitAxis(EAxis::Y).Y} : Out;
                         }
+                        if(Edge) Normal=Normal*.938+Normal.normal()*.346;
                         const FVector Aim=Anchor+FVector(0,0,Focus);
                         const FVector Eye=Aim+FVector(-Range*Normal.x,-Range*Normal.y,Rise);
                         // A tree on the river bank can have the same planar

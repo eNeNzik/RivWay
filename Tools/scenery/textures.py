@@ -143,6 +143,53 @@ def grit():
     height=stone+.06*fine-pock*.36+hair
     f.write('Grain',height,.63+stone*.55+.15*pock+hair,.51+height*.59,.87)
 
+def outcrop():
+    # Sub-metre fractures between phenocrysts in weathered rock. A 1.1 m
+    # patch retains a coarse host matrix behind mica, quartz and small pits.
+    f=Field(2048,704921)
+    grains,grain_rim=f.grains(102,.417)
+    flecks,fleck_rim=f.grains(253,.812)
+    warp=f.noise(7)*.035+f.noise(29)*.0093+f.noise(103)*.0031
+    cross=f.noise(83,27)*.17+f.noise(216,53)*.081+f.noise(421,195)*.054
+    quartz=np.clip(.477+f.noise(48)*.38+cross+.15*f.noise(163),0.,1.)
+    edge=np.minimum(1.,np.maximum(.0,grain_rim-.034)*5.617)
+    chips=np.clip(1.-grains*1.619,.0,1.)**.67*edge
+    local=f.noise(72)*.38+f.noise(193)*.227+f.noise(475)*.194
+    crystal=np.clip((.438-flecks)*2.94,.0,1.)*np.clip(fleck_rim*7.23,.0,1.)
+    frost=np.clip(.47+f.noise(23)*.29+f.noise(55)*.171,.0,1.)
+    feldspar=crystal*quartz+chips*(1.-quartz*.91)
+    flake=f.noise(418,815)*.28+f.noise(f.n)*.307
+    faults=np.exp(-33.*np.abs(f.noise(7,4)+f.noise(23,14)*.197+warp))*np.clip(.36+local,.0,1.)
+    vein=np.clip(.93-np.abs(f.noise(7,6)+f.noise(29,17)*.16+f.noise(67)*.071)*13.,0.,1.)
+    pinholes=np.clip(f.noise(165)*.814+local*.78-1.138,.0,1.)
+    pockets=np.clip(f.noise(73)+.37*f.noise(184)-.72,0.,1.)
+    h=.342*feldspar+.093*local+.326*flake-.361*pinholes-.74*faults+.18*vein-.162*pockets
+    v=.451+.281*feldspar+.086*local+.167*flake-.21*pinholes-.312*faults+.26*vein-.128*pockets
+    f.write('Flint',h,.783-.208*feldspar-.091*frost+.066*local-.125*vein,
+            v,.976,.163*pinholes+.161*faults+.063*pockets)
+
+    # Flow through joint openings and the beds they cut. Distort the
+    # longitudinal phase with a much finer perpendicular family of seams.
+    f=Field(2048,728811)
+    x=f.x+.023*f.noise(4,3)+.014*f.noise(9,7)+.0038*f.noise(24,13)+.00048*f.noise(145,103)
+    y=f.y+.017*f.noise(5,4)+.0039*f.noise(8,23)+.0023*f.noise(24,29)+.00031*f.noise(217,361)
+    variation=f.noise(4)+.479*f.noise(11)+.173*f.noise(42)
+    flow=f.noise(61,9)*.344+f.noise(137,14)*.198+f.noise(64,19)*.121
+    pitch=np.sin(2*np.pi*(y*13+x*2)+variation+.083*flow)
+    strata=f.noise(5,57)*.364+f.noise(19,143)*.247+f.noise(108,297)*.164
+    sand=np.sin(2*np.pi*(y*33+x*4)+f.noise(6,12)*.84+variation)
+    fault=np.maximum(.0,1.-np.abs(np.sin(np.pi*(x*8+y+variation*.16)))*5.45)
+    short=np.clip(f.noise(19,13)*.766+flow+.21,.0,1.)
+    seam=fault*short
+    cross=np.maximum(.0,1.-np.abs(np.sin(np.pi*(y*11-x*2+flow*.051)))*11.71)
+    overhang=np.maximum(.0,f.noise(11,39)*.77+.277*variation-.466)
+    groups=f.noise(19,29)*.27+f.noise(31,83)*.139+.098*f.noise(101)+.081*f.noise(256)
+    etch=f.noise(364,714)*.081+f.noise(691,763)*.043
+    breaks=.479*overhang+.848*seam+.31*cross
+    depth=.67*groups+.219*flow+.154*pitch+.343*strata+.061*sand+etch-breaks
+    v=.477+.204*groups+.078*flow+.048*pitch+.12*strata+.031*sand+.42*etch+.049*variation-.212*breaks
+    f.write('RockBed',depth,.763+.091*groups-.056*variation+.106*flow,v,1.54,.227*breaks)
+
 def soil():
     f=Field(2048,735)
     dust,edges=f.grains(122,.84)
@@ -229,6 +276,6 @@ def clouds():
     print('Cloud cover',round(float(cover.mean()),3))
 
 if __name__=='__main__':
-    for recipe in (grit,road,cinder,bark,soil,strata,water,erosion,clouds):
+    for recipe in (grit,road,cinder,bark,outcrop,soil,strata,water,erosion,clouds):
         if len(sys.argv)==1 or recipe.__name__ in sys.argv:
             recipe()

@@ -15,8 +15,8 @@ struct Grid
     std::vector<int> heads;
     static int Cell(double x) { return int(std::floor(x*.125)); }
     static uint32_t Key(int x,int y) { return (uint32_t(y)<<16)|(uint32_t(x)&65535u); }
-    static uint32_t Bucket(uint32_t key) { return (key*2654435761u)>>15; }
-    Grid():heads(1<<17,-1) {}
+    static uint32_t Bucket(uint32_t key) { return (key*2654435761u)>>13; }
+    Grid():heads(1<<19,-1) {}
     void Add(const Solid& s)
     {
         const int index=int(blocks.size());
@@ -55,8 +55,8 @@ inline const Grid& World()
 {
     static const auto map=[] {
         Grid g;
-        g.blocks.reserve(70000);
-        g.refs.reserve(480000);
+        g.blocks.reserve(174000);
+        g.refs.reserve(972000);
         Survey([&](const Solid& s) { g.Add(s); });
         return g;
     }();

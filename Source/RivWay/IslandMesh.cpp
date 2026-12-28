@@ -3,7 +3,7 @@
 #include "OuterSlope.h"
 #include "Pavement.h"
 #include "RoadPaint.h"
-#include "ProceduralMeshComponent.h"
+#include "RivSurfaceTile.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 namespace
@@ -173,7 +173,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     auto Flush=[&](bool Asphalt=false,bool Elevated=false)
     {
         if(!Sections.Num()) return;
-        auto* Tile=NewObject<UProceduralMeshComponent>(this);
+        auto* Tile=NewObject<URivSurfaceTile>(this);
         Tile->CreationMethod=EComponentCreationMethod::UserConstructionScript;
         Tile->SetupAttachment(GetRootComponent());
         Tile->SetMobility(EComponentMobility::Static);
@@ -390,10 +390,16 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 const bool Dry=Zone.x>513 && Zone.y<468;
                 const uint32 Bank=MarginData.kind==Margin::Kind::Cliff ?
                     (Dry ? 0x925743 : 0x6d6a60) : (Dry ? 0x9d754b : 0x696a45);
-                const FVector AnkleA=Left(.81),AnkleB=Right(.81),CrestA=Left(1.81),CrestB=Right(1.81);
-                Ribbon(Bank|BankKey,V0,V1,AnkleA,AnkleB);
-                Ribbon(Bank|BankKey,AnkleA,AnkleB,CrestA,CrestB);
-                Ribbon(Dry ? (BankKey|0x896347) : Soil,CrestA,CrestB,V3,V2);
+                const BankStrip Strip(S,Side);
+                Strip.Each([&](int,const BankStrip::Section& L,const BankStrip::Section& R)
+                {
+                    auto Bed=[](BankStrip::Node Node) { return FVector(Node.p.x,Node.p.y,Node.z); };
+                    for(int I=0;I<3;++I)
+                    {
+                        const uint32 Finish=I==2 ? (Dry ? (BankKey|0x896347) : Soil) : (Bank|BankKey);
+                        Ribbon(Finish,Bed(L.row[I]),Bed(R.row[I]),Bed(L.row[I+1]),Bed(R.row[I+1]));
+                    }
+                });
             }
             else Ribbon(Soil,V0,V1,V3,V2);
             if(!OuterSlope::Drawn(S))

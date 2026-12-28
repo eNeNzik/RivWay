@@ -5,7 +5,7 @@
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
-#include "ProceduralMeshComponent.h"
+#include "RivSurfaceTile.h"
 #include "Engine/SkeletalMesh.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -482,7 +482,7 @@ bool CheckPavement(UWorld* World,AActor* Driver)
             Pavement::Apron(S,Bay->side,[&](auto A,auto B,auto C) { Probe((A.p+B.p+C.p)*(1./3),S.main()); });
         Pavement::Entrance(S,[&](auto A,auto B,auto C) { Probe((A.p+B.p+C.p)*(1./3),S.main()); });
     }
-    const bool OK=Samples>60000 && !Misses && !Errors;
+    const bool OK=URivSurfaceTile::CheckRoadSurfaces(World) && Samples>60000 && !Misses && !Errors;
     UE_LOG(LogTemp,Display,TEXT("RivWay tyre traces %s | samples=%d missing=%d outside=%d max error=%.3f cm"),
            OK ? TEXT("PASS") : TEXT("FAIL"),Samples,Misses,Errors,Worst);
     return OK;
@@ -1011,9 +1011,21 @@ void ASprintPhysics::Tick(float Dt)
             const auto Paved=RoadLocation({At.X*.01,At.Y*.01}).Z;
             ++Touching;
             Deviation=FMath::Max(Deviation,FMath::Abs(At.Z-Paved));
+            if(FMath::Abs(At.Z-Paved)>.75 || FParse::Param(FCommandLine::Get(),TEXT("RivWayTraceWheels")))
+            {
+                FCollisionQueryParams Params(SCENE_QUERY_STAT(RivWayTyre),true,this);
+                Params.bReturnFaceIndex=true;
+                FHitResult Trace;
+                const FVector Up(0,0,220);
+                GetWorld()->LineTraceSingleByChannel(Trace,At+Up,At-Up,ECC_Visibility,Params);
+                const auto* LayerMesh=Cast<UProceduralMeshComponent>(Trace.GetComponent());
+                UE_LOG(LogTemp,Display,TEXT("RivWay contact %d tyre %s floor %.2f hit %s normal %s in %s index %d material %s"),
+                    Index,*At.ToString(),Paved,*Trace.ImpactPoint.ToString(),*Trace.ImpactNormal.ToString(),
+                    *GetNameSafe(Trace.GetComponent()),Trace.FaceIndex,*GetNameSafe(LayerMesh ? LayerMesh->GetMaterial(0) : nullptr));
+            }
         }
         UE_LOG(LogTemp,Display,TEXT("RivWay pavement | grounded=%d max error=%.2f cm"),Touching,Deviation);
-        const bool Pass=Drive->Wheels.Num()==4 && Touching==4 && Deviation<3. && Pos.X>-3250 &&
+        const bool Pass=URivSurfaceTile::CheckRoadSurfaces(GetWorld()) && Drive->Wheels.Num()==4 && Touching==4 && Deviation<3. && Pos.X>-3250 &&
             FMath::Abs(Pos.Z-GroundHeight)<25 && Drive->GetForwardSpeed()>100;
         UE_LOG(LogTemp,Display,TEXT("RivWay Chaos %s | wheels=%d x=%.1f z=%.1f speed=%.1f"),Pass?TEXT("PASS"):TEXT("FAIL"),Drive->Wheels.Num(),Pos.X,Pos.Z,Drive->GetForwardSpeed());
         FPlatformMisc::RequestExit(false);

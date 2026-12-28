@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 from random import Random
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+from quarry import mineral,counts,ellipsoid,LIME,IRON,SLATE,cliff,FORMATIONS
 from kit import X,Y,Z,pi,sin,cos,export_variants,coat,shade
 
 zinc=coat(0x959da0,.362,.491)
@@ -251,147 +252,50 @@ def dry(m,name):
             length+=w
 
 def stones(m,seed,tone):
-    # Embed every small stone in a deep irregular basal course. Both levels
-    # of detail use identical centres and heights on the same local datum.
-    shape=Random(seed)
-    rand=Random(seed+134)
-    n=5 if m.lod else 9
-    rock=coat(tone,.829,slot='Crag',tile=1.14)
-    for i in range(11):
-        x=-4.537+i*.9+shape.uniform(-.183,.189)
-        w=shape.uniform(.392,.972)
-        h=shape.uniform(.22,1.253)*(.72+.323*cos(i*.851+seed))
-        y=shape.uniform(.39,.845)
-        skew=shape.uniform(-.085,.083)
-        rows=[]
-        for j,(level,r) in enumerate(((-.399,.811),(.0,1.),(.682,.73),(.931,.265))):
-            row=[]
-            for k in range(n):
-                angle=2.*pi*k/n
-                rad=r*rand.uniform(.851,1.116)
-                z=h*(level+.119*rand.random()) if j else -.531
-                row.append((x+w*cos(angle)*rad+skew*j,y+.376*sin(angle)*rad+.041*j,z))
-            rows.append(row)
-        f=shade(rock,rand.uniform(.661,1.281))
-        m.sheet(rows,lambda j,k:shade(f,.815+rand.random()*.251),smooth=False,ring=True,cap=True)
-    if not m.lod:
-        for i in range(38):
-            scale=rand.uniform(.063,.203)
-            m.ellipse((rand.uniform(-4.87,4.76),rand.uniform(.171,.719),rand.uniform(-.04,.051)),
-                      (scale*1.543,scale,scale),shade(rock,rand.uniform(.633,1.453)),6,3)
-
-# All variants are cut from the same nominal 14 m wide lot. The contact
-# edge is outside the asset. Each ledge is built from tilted rock beds.
-FACES={
-    'Schist':(0x5e625e,211,0),
-    'Fold':(0x6e706b,748,1),
-    'Chalk':(0xa2957e,251,0),
-    'Gneiss':(0x8d8374,611,1),
-    'Mesa':(0xb96244,414,2),
-    'DuneRock':(0x9d5536,51,1),
-    'Banded':(0xa87356,219,0),
-    'LavaRock':(0x514e49,222,1),
-}
-
-def block(m,rand,rgb,loc,dim,rotation,tilt,corners,rough,mound=False):
-    width,depth,height=dim
-    cx,cy,cz=loc
-    count=corners if m.lod==0 else max(6,corners-6)
-    if mound:
-        levels=[(-.71,.72),(-.37,.98),(-.03,1.08),(.15,1.02),(.39,.91),(.51,.663),(.566,.33)]
-    else:
-        levels=[(-.57,.758),(-.414,.971),(-.091,1.024),(.257,.991),(.436,.891),(.528,.749)]
-    if m.lod: levels=levels[::2]+([levels[-1]] if len(levels)%2==0 else [])
-    def base(j):
-        a=(j+rand.uniform(-.163,.163))*2*pi/count
-        def corner(v):
-            return (-1 if v<0 else 1.)*abs(v)**(.425 if mound else .573)
-        return corner(cos(a))*rand.uniform(.853,1.143),corner(sin(a))*rand.uniform(.828,1.155)
-    shape=[base(j) for j in range(count)]
-    tint=coat(rgb,.866,slot='Crag')
-    tone=rand.uniform(.914,1.123)
-    rows=[]
-    for z,rad in levels:
-        row=[]
-        for i,(u,v) in enumerate(shape):
-            k=rad+.167*rough*sin(u*3.31+z*1.87+v*2.657)
-            px=width*(u*.5*k+.084*z*rough+.031*sin(z*6+v))
-            py=depth*(v*.5*k+.061*z-.059*rough*cos(z*5+u))
-            h=cz+z*height+tilt*px-.081*py+.057*rough*height*sin(i*.87+u+z*.341)
-            x=cx+px*cos(rotation)-py*sin(rotation)
-            y=cy+py*cos(rotation)+px*sin(rotation)
-            row.append((x,max(.038,y),h))
-        rows.append(row)
-    def surface(i,j):
-        colour=(.78 if i==0 else .93 if i==1 else 1.021)*tone
-        return shade(tint,colour*(.924+.125*rand.random()))
-    for i in range(len(rows)-1):
-        for j in range(count):
-            k=(j+1)%count
-            a,b=rows[i][j],rows[i][k]
-            c,d=rows[i+1][k],rows[i+1][j]
-            shade0=surface(i,j)
-            # Vary the cleavage direction on inclined plates.
-            if (i+j)%3:
-                m.poly((a,b,c),shade0)
-                m.poly((c,d,a),shade(shade0,rand.uniform(.943,1.047)))
-            else:
-                m.poly((a,b,d),shade0)
-                m.poly((b,c,d),shade(shade0,rand.uniform(.957,1.077)))
-    for ring,s in ((rows[0],-1),(rows[-1],1)):
-        pivot=(cx,cy,cz+height*(.547 if s>0 else -.581))
-        for j in range(count):
-            m.poly([pivot,ring[j],ring[(j+1)%count]],shade(tint,tone*.938),Z*s)
-
-def ledge(m,name):
-    tint,seed,layout=FACES[name]
-    shape=Random(seed)
-    # Detail RNG is independent of block dimensions, so the silhouette
-    # agrees between near and distant LODs.
-    detail=Random(seed*17)
-    slope=shape.uniform(-.305,.226)
-    def b(x,y,z,w,d,h,s=None,rounded=False):
-        args=(shape.uniform(-.237,.237),slope if s is None else s,shape.randint(11,17),shape.uniform(.58,1.146))
-        block(m,detail,tint,(x,y,z+x*slope*.65),(w,d,h),*args,mound=rounded)
-    b(0,6.962,1.592,16.57,9.863,12.337,rounded=True)
-    if layout==0: # bent strata interlocked with a steeply dipping foot
-        for k in range(5):
-            x=shape.uniform(-1.81,1.81)
-            b(x,3.363+.67*k,-.58+2.445*k,shape.uniform(11.239,15.146),
-              shape.uniform(6.378,8.743),shape.uniform(3.31,4.8),s=slope+.081*sin(k*1.37))
-        for side in (-1,1):
-            b(4.312*side,3.724,1.461,5.571,6.512,8.123,s=-.419*side)
-    elif layout==1: # parting planes and a broken talus fan
-        for j in range(4):
-            x=4.239*(j-1.5)
-            b(x,4.949,shape.uniform(1.734,3.746),shape.uniform(5.763,8.74),
-              8.735,shape.uniform(11.931,16.891),s=shape.uniform(-.637,.626),rounded=True)
-        b(1.437,5.04,6.738,9.237,5.374,5.181,s=-.359)
-    else: # oxidised slabs over a recessed seam
-        for k in range(8):
-            b(shape.uniform(-1.385,1.2),4.879+.21*k,-2.96+k*1.893,shape.uniform(12.4,16.38),
-              8.267+(k%3)*.65,shape.uniform(2.145,2.83),s=slope*.53)
-    for j in range(5):
-        x=shape.uniform(-6.33,6.33)
-        r=shape.uniform(.856,2.846)
-        b(x,1.124+r*.338,.84+r*.16,2.451*r,1.693*r,r*2.112,rounded=True)
-    if m.lod: return
-    for i in range(18):
-        x=shape.uniform(-7.,7.)
-        r=shape.uniform(.241,.943)
-        h=shape.uniform(.15,1.771)
-        b(x,1.231+r*.12,h,2.144*r,1.878*r,1.614*r,rounded=True)
+    # Talus aprons have a buried root. Vary slab thickness, angle of
+    # repose, oxidation and the sizes of fragments beneath the main blocks.
+    r=Random(seed)
+    kind=SLATE if seed==63310 else IRON if seed==41427 else LIME
+    stone=mineral(tone,kind)
+    for j in range(12):
+        x=-4.494+j*.817+r.uniform(-.191,.177)
+        w=r.uniform(.422,.91)
+        h=r.uniform(.43,1.051)*(.901+.234*cos(j*.851+seed))
+        y=r.uniform(.566,.832)
+        z=h*.46-.31
+        color=shade(stone,r.uniform(.782,1.173))
+        ellipsoid(m,(x,y,z),(w,.405,.437+h*.52),color,seed+j,counts(m,9,5,3,2),3.754,
+                  r.uniform(-.151,.161),tilt=r.uniform(-.38,.332),pitch=.691,
+                  rough=1.319,minimum=.154)
+    for j in range(39):
+        rad=r.uniform(.093,.373)
+        x=r.uniform(-4.678,4.734)
+        h=r.uniform(.751,1.572)*rad
+        y=r.uniform(.322,.651)
+        if m.lod<3:
+            ellipsoid(m,(x,y,.017+.493*(y-.352)),(1.381*rad,rad*.821,h),
+                      shade(stone,r.uniform(.66,1.27)),seed*21+j,counts(m,5,3,1),4.631,
+                      r.uniform(-.399,.407),r.uniform(-.716,.572),pitch=.33,minimum=.102)
+    if m.lod>1: return
+    for j in range(98 if not m.lod else 32):
+        scale=r.uniform(.042,.139)
+        x=r.uniform(-4.73,4.641)
+        y=r.uniform(.23,.761)
+        ellipsoid(m,(x,y,-.007+.41*(y-.362)),(scale*1.418,scale,scale*.713),
+                  shade(stone,r.uniform(.631,1.224)),seed*37+j,counts(m,3,2),2.978,
+                  r.uniform(-1.324,1.292),pitch=.319,minimum=.137)
 
 ASSETS={
     'WBeam':(lambda m:guard(m,False),3),'BoreRail':(lambda m:guard(m,True),3),
     'RailCap':(cap,2),'Parapet':(parapet,3),'SeaWall':(coast,3),
     'FieldFence':(boards,3),'Bollards':(path,3),
     'LimeWall':(lambda m:dry(m,'Lime'),3),'SlateWall':(lambda m:dry(m,'Slate'),3),
-    'Scree':(lambda m:stones(m,76981,0x948f7b),2),
-    'RedScree':(lambda m:stones(m,41427,0xac664c),2),
-    'ShaleScree':(lambda m:stones(m,63310,0x736c64),2),
+    'Scree':(lambda m:stones(m,76981,0x948f7b),4),
+    'RedScree':(lambda m:stones(m,41427,0xac664c),4),
+    'ShaleScree':(lambda m:stones(m,63310,0x736c64),4),
 }
-for rock in FACES:
-    ASSETS[rock]=(lambda m,rock=rock:ledge(m,rock),2)
+for rock in FORMATIONS:
+    if not rock.endswith('Cut'):
+        ASSETS[rock]=(lambda m,rock=rock:cliff(m,rock),4)
 if __name__=='__main__':
     export_variants('Edges',ASSETS,sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ())

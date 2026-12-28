@@ -358,7 +358,7 @@ int main()
     Parity();
     // Pile-ups recorded on the full island. Replay the actual test driver,
     // including continuous contacts at a barrier and two retreating cars.
-    for(int id:{1,2,16,103,130,187,195,233,443,1305,1717,2923,3421,4269,4617,4907,5503,5775,5851,5976})
+    for(int id:{1,2,16,103,130,187,195,233,443,1305,1717,2923,3421,4269,4466,4617,4907,5503,5775,5851,5976})
     {
         ScenarioBot bot(id);
         while(!bot.done) bot.Drive();

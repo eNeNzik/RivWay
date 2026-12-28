@@ -208,28 +208,4 @@ inline const Survey& Layout()
     static const Survey table;
     return table;
 }
-
-// Verify support on the actual polygon at junctions where the wider
-// lane may be farther away than the centre of the narrower branch.
-inline bool Paved(const RoadHit& hit,Point p)
-{
-    auto onArm=[&](const RoadHit& road) {
-        const auto& s=*road.segment;
-        const Point a=BayEdge(s,-1,false),b=BayEdge(s,-1,true);
-        const Point c=BayEdge(s,1,true),d=BayEdge(s,1,false);
-        return Turn(a,b,p)>=-.0001 && Turn(b,c,p)>=-.0001 && Turn(c,d,p)>=-.0001 && Turn(d,a,p)>=-.0001;
-    };
-    if(onArm(hit)) return true;
-    const bool split=DeckRise(p)>4;
-    const auto other=Nearest(p,hit.segment->route,false,split ? int(hit.main()) : -1);
-    if(other.segment && onArm(other)) return true;
-    for(const auto& seam:Layout().links)
-    {
-        if(split && seam.main!=hit.main()) continue;
-        const auto v=seam.hub-p;
-        if(v.dot(v)>29.*29.) continue;
-        if(Turn(seam.a,seam.b,p)<=0. && Turn(seam.b,seam.hub,p)<=0. && Turn(seam.hub,seam.a,p)<=0.) return true;
-    }
-    return false;
-}
 }

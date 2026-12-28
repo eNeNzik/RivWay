@@ -98,27 +98,22 @@ int main()
             {
                 terrain+=s.length;
                 thin+=rim.Rise(.5)<.25;
-                // Compare a point inside both rendered triangles with the
-                // bed used for placing vegetation, rocks and upright signs.
-                const auto a=MarginEdge(s,side,false),b=MarginEdge(s,side,true);
-                double lo=0.;
-                for(double hi:{.81,1.81,3.5})
-                {
-                    const auto p0=a+s.leftJoin*(lo*side),p1=b+s.rightJoin*(hi*side);
-                    const double h0=Surface(p0,s.main())+rim.Bed(0,lo);
-                    const double h1=Surface(p1,s.main())+rim.Bed(1,hi);
-                    for(bool outer:{false,true})
+                // Compare interior points of each rendered triangle and
+                // each bumper contact to the independent sampling path.
+                const BankStrip strip(s,side);
+                strip.Each([&](int,const BankStrip::Section& ll,const BankStrip::Section& rr) {
+                    for(int row=0;row<3;++row) for(bool outside:{false,true})
                     {
-                        const auto p2=outer ? a+s.leftJoin*(hi*side) : b+s.rightJoin*(lo*side);
-                        const double h2=Surface(p2,s.main())+rim.Bed(outer ? 0 : 1,outer ? hi : lo);
-                        const auto mid=p0*.35+p1*.44+p2*.21;
+                        const auto a=ll.row[row],b=rr.row[row+1],c=outside ? ll.row[row+1] : rr.row[row];
+                        const auto mid=a.p*.35+b.p*.44+c.p*.21;
                         const auto bed=BankSurface(s,side,mid);
-                        assert(std::abs(bed.height-(.35*h0+.44*h1+.21*h2))<1.e-7);
-                        assert(std::abs((p2-p0).dot(bed.grade)-(h2-h0))<1.e-7);
+                        const auto z=.35*a.z+.44*b.z+.21*c.z;
+                        assert(std::abs(bed.height-z)<1.e-7);
+                        assert(std::abs((c.p-a.p).dot(bed.grade)-(c.z-a.z))<1.e-7);
                         ++soilSamples;
                     }
-                    lo=hi;
-                }
+                    assert(ll.row[1].rise>=.54 && rr.row[1].rise>=.54);
+                });
             }
             if(OuterSlope::Drawn(s))
             {

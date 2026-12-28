@@ -115,37 +115,132 @@ inline Point MarginEdge(const Segment& s,int side,bool end)
 {
     return BayEdge(s,side,end)+(end ? s.rightJoin : s.leftJoin)*(side*EdgeOf(s,side).Run(end ? 1. : 0.));
 }
-// Intersect the same A0-B1 diagonal as the triangles in IslandMesh. A
-// linear height along the centreline can leave grass in the air when a
-// high bank tapers down to a flat approach in one road segment.
+// The driving edge is shared with the gravel. Subsequent rows rise
+// through the toe, the eroded crest and the outside edge of the fill.
+// Coarse terrain, plant placement and collision all use metres.
+struct BankStrip
+{
+    static constexpr int Maximum=9;
+    struct Node
+    {
+        Point p;
+        double z;
+        // Crossfall above the road gradient, measured on this vertical.
+        double rise;
+    };
+    struct Section
+    {
+        Node row[4];
+    };
+    int count;
+    Point a,b,na,nb;
+    int side;
+    const Segment& road;
+    const Margin::Profile& form;
+    BankStrip(const Segment& s,int sign)
+        :count(1),a(MarginEdge(s,sign,false)),b(MarginEdge(s,sign,true)),
+         na(s.leftJoin*sign),nb(s.rightJoin*sign),side(sign),road(s),form(EdgeOf(s,sign))
+    {
+        if(form.Natural())
+            count=std::clamp(int(std::ceil((b-a).length()/2.784)),2,Maximum);
+    }
+    Section Make(int j) const
+    {
+        const double t=double(j)/count;
+        const auto spot=a+(b-a)*t;
+        const auto normal=na+(nb-na)*t;
+        const double rise=form.Rise(t);
+        // Keep every road join at the designed profile. Each segment
+        // has its own shoulder sample count, including short tapers.
+        const bool sculpt=j>0 && j<count;
+        const double x=sculpt ? Relief::Noise(spot*(1./3.937)) : 0.;
+        const double y=sculpt ? Relief::Noise(spot*(1./1.697)+Point{52.3,-11.7}) : 0.;
+        const double z=sculpt ? Relief::Noise(spot*(1./5.133)+Point{-15.9,27.3}) : 0.;
+        const double shift=sculpt ? Limit(.578*rise-.26,.283,.838) : 0.;
+        const double high=std::max(0.,rise-1.026);
+        // The toe is worn smoother than the crest. Limit cross-bank
+        // variation over a bumper width so a corner does not snag.
+        const double lip=Limit(.097*x+.061*y,-high*.294,.116);
+        const double crest=Limit(shift*(.536*x+.278*z-.069*y),-.283*rise,.377*rise);
+        auto vertex=[&](double distance,double erosion)
+        {
+            const Point p=spot+normal*distance;
+            // Linear interpolation keeps contacts on the actual tarmac
+            // plane instead of the analytic hill between two end vertices.
+            const Point p0=a+na*distance,p1=b+nb*distance;
+            const double h0=Surface(p0,road.main()),h1=Surface(p1,road.main());
+            const double height=form.Bed(t,distance)+erosion;
+            return Node{p,h0+(h1-h0)*t+height,height};
+        };
+        return {{vertex(0.,0.),vertex(.81,lip),vertex(1.81,crest),vertex(3.5,0.)}};
+    }
+    const Section& Shape(int j) const
+    {
+        // Sample geometry once. The bot index, landscape and foliage
+        // can consume hundreds of thousands of the same sections.
+        struct Strips { std::vector<size_t> first; std::vector<Section> rows; };
+        static const auto cache=[] {
+            Strips baked;
+            baked.first.reserve(Roads().size()*2);
+            baked.rows.reserve(Roads().size()*9);
+            for(const auto& s:Roads()) for(int sign:{-1,1})
+            {
+                const BankStrip strip(s,sign);
+                baked.first.push_back(baked.rows.size());
+                for(int k=0;k<=strip.count;++k) baked.rows.push_back(strip.Make(k));
+            }
+            return baked;
+        }();
+        return cache.rows[cache.first[2*size_t(&road-Roads().data())+size_t(side>0)]+size_t(j)];
+    }
+    template<class Emit> void Each(Emit emit) const
+    {
+        Section start=Shape(0);
+        for(int j=1;j<=count;++j)
+        {
+            const Section end=Shape(j);
+            emit(j-1,start,end);
+            start=end;
+        }
+    }
+    GroundPatch SurfaceAt(Point p) const
+    {
+        // The fraction along the verge is measured between the two
+        // skewed join vectors. Find the containing interval on a bend.
+        int i=0;
+        for(;i<count-1;++i)
+        {
+            const auto& end=Shape(i+1);
+            if((end.row[3].p-end.row[0].p).normal().dot(p-end.row[0].p)*side>0.) break;
+        }
+        const auto& start=Shape(i);
+        const auto& finish=Shape(i+1);
+        int row=0;
+        if(form.Raised())
+        {
+            while(row<2)
+            {
+                const auto edge=start.row[row+1].p;
+                if((finish.row[row+1].p-edge).normal().dot(p-edge)*side<=0.) break;
+                ++row;
+            }
+        }
+        const int next=form.Raised() ? row+1 : 3;
+        const auto lo=start.row[row],hi=finish.row[next];
+        const auto diagonal=hi.p-lo.p;
+        const bool outside=diagonal.normal().dot(p-lo.p)*side>0;
+        const auto corner=outside ? start.row[next] : finish.row[row];
+        const auto leg=corner.p-lo.p;
+        const double det=diagonal.normal().dot(leg);
+        if(std::abs(det)<.000001) return {lo.z,{}};
+        const auto grade=(diagonal.normal()*(corner.z-lo.z)-leg.normal()*(hi.z-lo.z))*(1./det);
+        return {lo.z+(p-lo.p).dot(grade),grade};
+    }
+};
+
 inline GroundPatch BankSurface(const Segment& s,int side,Point p)
 {
-    const auto& profile=EdgeOf(s,side);
-    const auto a=MarginEdge(s,side,false),b=MarginEdge(s,side,true);
-    const auto na=s.leftJoin*side,nb=s.rightJoin*side;
-    auto beyond=[&](double d) {
-        const auto start=a+na*d;
-        return (b+nb*d-start).normal().dot(p-start)*side>0;
-    };
-    double inner=0,outer=3.5;
-    if(profile.Raised())
-    {
-        if(beyond(1.81)) inner=1.81;
-        else if(beyond(.81)) { inner=.81; outer=1.81; }
-        else outer=.81;
-    }
-    const auto start=a+na*inner,finish=b+nb*outer;
-    const auto diagonal=finish-start;
-    const bool outside=diagonal.normal().dot(p-start)*side>0;
-    const auto corner=outside ? a+na*outer : b+nb*inner;
-    const auto leg=corner-start;
-    const double z0=Surface(start,s.main())+profile.Bed(0,inner);
-    const double z1=Surface(finish,s.main())+profile.Bed(1,outer);
-    const double z2=Surface(corner,s.main())+profile.Bed(outside ? 0 : 1,outside ? outer : inner);
-    const double det=diagonal.normal().dot(leg);
-    if(std::abs(det)<.000001) return {z0,{}};
-    const auto grade=(diagonal.normal()*(z2-z0)-leg.normal()*(z1-z0))*(1./det);
-    return {z0+(p-start).dot(grade),grade};
+    return BankStrip(s,side).SurfaceAt(p);
 }
 
 inline double MarginAt(const RoadHit& hit,Point p)
