@@ -45,3 +45,7 @@
 ## Породи та вивітрювання
 
 Для форми окремих уступів і характеру тріщин слугували орієнтирами фотографії та пояснення Служби національних парків США. Базальтові стовпи побудовано за прикладами [стовпчастої окремості](https://www.nps.gov/subjects/volcanoes/columnar-jointing.htm). Заокруглення брил і розміщення тріщин звірено з [гранітними утвореннями Джошуа-Трі](https://www.nps.gov/jotr/learn/nature/geologicformations.htm). У сухій долині напрямок шарів і відтінки породи спираються на описи [пісковику навахо](https://www.nps.gov/zion/learn/nature/navajo.htm) та [його забарвлення](https://www.nps.gov/zion/learn/nature/navajo-colors.htm). Геометрію і карти матеріалів створюють скрипти RivWay.
+
+## Дорожні огорожі
+
+Розташування стійок, загнуті краї профілю, накладки, шайби та форма буфера спираються на схеми та знімки з [посібника FHWA з огляду W-подібних огорож](https://highways.dot.gov/safety/rwd/provide-safe-recovery/safetyedge/w-beam-guardrail-repair-guide-highway-and-street-0) і [креслення з’єднання секцій](https://highways.dot.gov/federal-lands/std-drawings/Std617-32.pdf). Розміри ігрових модулів узгоджено з поперечним профілем дороги RivWay. Власна геометрія метизів і покриттів міститься в `steelwork.py`, `roadframes.py` і `craft_maps.py`.

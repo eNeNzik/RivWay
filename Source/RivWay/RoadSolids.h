@@ -119,7 +119,7 @@ void Spans(const Segment& s,int side,Point a,Point b,Emit emit)
     }
     emit(Solid{mid+n*((size.front+size.back)*.5),f,length*reach+range*tilt,
                (size.back-size.front)*.5,size.height,s.main(),metal ? PartKind::Rail : PartKind::Wall});
-    if(verge.kind==Margin::Kind::Coast)
+    if(verge.kind==Margin::Kind::Coast && length>=FullPanelSpan)
         for(int j=-1;j<=1;++j)
             emit(Solid{mid+f*(length*.325*j),f,length*.02545,.316,.905,s.main(),PartKind::Wall});
     RailEnds(s,side,a,b,[&](Point p,Point inward) {
@@ -148,13 +148,8 @@ void Forecourt(const ServiceBay& bay,Emit emit)
     // Same orthonormal X/Z frame as the actual facility. Sloping an
     // entire island moves its plinth, dispenser and canopy post by
     // different amounts. Resolve each at its own height in that frame.
-    const Point origin=bay.Pump(),grade=Gradient(origin,upper);
-    const double pitch=grade.dot(f),along=1./std::hypot(1.,pitch);
-    const auto up=grade*(-1./std::sqrt(1.+grade.dot(grade)));
-    const auto across=(n+grade.normal()*pitch)*(along/std::sqrt(1.+grade.dot(grade)));
-    auto frame=[&](double x,double y,double z) {
-        return origin+f*(x*along)+across*y+up*z;
-    };
+    const auto frame=bay.PumpFrame(upper);
+    const auto up=frame.up,across=frame.across;
     auto box=[&](double x,double y,double z,double length,double width,double reach,double height,PartKind kind) {
         // A long box projected on two slopes has empty corners. Subdivide
         // until the shorter diagonal displacement is at most 2.1 cm.
@@ -162,8 +157,8 @@ void Forecourt(const ServiceBay& bay,Emit emit)
         const int split=std::max(1,int(std::ceil(reach*skew/.021)));
         const double band=reach/split;
         for(int j=0;j<split;++j)
-            emit(Solid{frame(x,y,z-reach+(2*j+1)*band),f,
-                length*along+std::abs(across.dot(f))*width+std::abs(up.dot(f))*band,
+            emit(Solid{frame.Map(x,y,z-reach+(2*j+1)*band),f,
+                length*frame.scale+std::abs(across.dot(f))*width+std::abs(up.dot(f))*band,
                 width*across.dot(n)+std::abs(up.dot(n))*band,height,upper,kind});
     };
     const double run=ServiceBay::Divider-ServiceBay::Drums;
@@ -180,7 +175,7 @@ void Forecourt(const ServiceBay& bay,Emit emit)
         // Local sockets of SM_Fuel. The canopy is five metres above
         // the through lane. Its footprint must never block that lane.
         const double y=ServiceBay::IslandOffset*side;
-        box(0,ServiceBay::PlinthAxis*side,.126,8.30,ServiceBay::PlinthRadius,.184,.31,PartKind::Island);
+        box(0,ServiceBay::PlinthAxis*side,.126,ServiceBay::PlinthLength,ServiceBay::PlinthRadius,.184,.31,PartKind::Island);
         for(int end:{-1,1})
         {
             box(6.771*end,y,1.062,.3695,.275,.793,4.11,PartKind::Column);
@@ -193,7 +188,7 @@ void Forecourt(const ServiceBay& bay,Emit emit)
             for(double edge:{-.693,.693})
                 box(x+edge,y-.312*side,1.74,.083,.0995,.269,1.99,PartKind::Pump);
             for(int k:{-1,1})
-                emit(Solid{frame(x+1.51*k,y,.55),f,.11,.11,1.06,upper,PartKind::Post});
+                emit(Solid{frame.Map(x+1.51*k,y,.55),f,.11,.11,1.06,upper,PartKind::Post});
         }
     }
 }

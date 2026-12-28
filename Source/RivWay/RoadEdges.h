@@ -3,6 +3,10 @@
 
 namespace RivWay
 {
+// Narrow remainders of a clipped parapet are plain cast infill. They
+// have no pilasters, drainage grilles or fixings squeezed into the join.
+inline constexpr double FullPanelSpan=5.46;
+
 // Clip both shoulders at side roads, including the angled mouths of T turns.
 template<class Emit> void JunctionEdges(const Segment& s,int side,Emit emit)
 {

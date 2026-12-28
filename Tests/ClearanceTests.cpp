@@ -116,8 +116,44 @@ struct Plane
     double F(V p) const { return p.dot(v)+w; }
     bool Outside(const Bounds& b) const { return F(b.centre)+b.extent.dot(v.abs())<0; }
 };
+constexpr double FastenerAllowance=.06;
 struct Volume
 {
+    // If an entire mesh subtree projects into one of the matching
+    // contact boxes, every point cut by the road prism will already be
+    // covered. Use half-spaces in mesh coordinates to prove inclusion.
+    Plane cover[4];
+    bool masked=false;
+    void Mask(const Basis& frame,V centre,bool upper)
+    {
+        Point p{centre.x,centre.y};
+        double best=1.e9;
+        RoadsideContact::World().Visit(p,p,[&](const RoadsideContact::Solid& s) {
+            if(s.Round() || s.upper!=upper) return;
+            const auto d=p-s.middle;
+            const Point a=s.axis,b=s.axis.normal();
+            const double gap=std::max(std::abs(d.dot(a))-s.length,std::abs(d.dot(b))-s.width);
+            if(gap>=best || gap>.73) return;
+            best=gap;
+            auto side=[&](int k,Point n,double extent) {
+                const V v={n.x,n.y,0};
+                const V d0={frame.pos.x-s.middle.x,frame.pos.y-s.middle.y,0};
+                const double margin=extent+FastenerAllowance-1.e-6;
+                const V direction={v.dot(frame.x),v.dot(frame.y),v.dot(frame.z)};
+                cover[k]={direction,margin+v.dot(d0)};
+                cover[k+1]={direction*(-1.),margin-v.dot(d0)};
+            };
+            side(0,a,s.length);
+            side(2,b,s.width);
+            masked=true;
+        });
+    }
+    bool Enclosed(const Bounds& box) const
+    {
+        for(const auto& side:cover)
+            if(side.F(box.centre)<box.extent.dot(side.v.abs())) return false;
+        return true;
+    }
     Plane sides[6]{{},{},{},{},{},{{},1.}};
     Volume(const Basis& frame,Point p,double low,double high,double trim)
     {
@@ -171,6 +207,7 @@ struct Volume
     {
         const auto& node=model.nodes[index];
         for(const auto& side:sides) if(side.Outside(node.bounds)) return false;
+        if(masked && Enclosed(node.bounds)) return false;
         if(node.child>=0) return Any(model,hit,node.child) || Any(model,hit,node.child+1);
         for(int k=node.start;k<node.end;++k) if(Clip(model.faces[k],hit)) return true;
         return false;
@@ -182,7 +219,7 @@ struct Volume
 // The tolerance covers fasteners and rounded edging on the contacting face.
 bool Covered(Point p,bool upper)
 {
-    constexpr double trim=.06;
+    constexpr double trim=FastenerAllowance;
     bool blocked=false;
     RoadsideContact::World().Visit(p,p,[&](const RoadsideContact::Solid& s) {
         if(blocked || (s.upper!=upper && DeckRise(p)>3.1)) return;
@@ -290,7 +327,7 @@ int ConfirmContacts(const std::array<Tree,int(Prefab::Count)>& models,int level=
     constexpr const char* names[]={"Rail","End","Wall","Bank","Curb","Divider","Barrel","Island","Column","Pump","Post"};
     std::printf("Testing visible contacts at LOD %d\n",level);
     const Sight shown(models,level);
-    auto unchanged=[level](auto type) { return level && (type==Bank || type==Curb || type==Divider); };
+    auto unchanged=[level](auto type) { return level && (type==Bank || type==Curb); };
     int count[std::size(names)]{},issues[std::size(names)]{},problems=0;
     for(const auto& s:RoadsideContact::World().blocks)
     {
@@ -330,13 +367,13 @@ int ConfirmContacts(const std::array<Tree,int(Prefab::Count)>& models,int level=
     return problems;
 }
 
-int Inspect(unsigned seed,const std::array<Tree,int(Prefab::Count)>& models)
+int Inspect(unsigned seed,const std::array<Tree,int(Prefab::Count)>& models,bool fixed)
 {
     const auto& road=Pavement::Mesh();
     std::array<int,int(Prefab::Count)> issues{};
     int placed=0,reviewed=0,problems=0;
     std::vector<int> visited(road.faces.size());
-    AssembleIsland({seed,1.},[&](const Placement& p) {
+    auto check=[&](const Placement& p) {
         const int model=int(p.model);
         const auto& tree=models[model];
         if(tree.nodes.empty()) return;
@@ -358,13 +395,15 @@ int Inspect(unsigned seed,const std::array<Tree,int(Prefab::Count)>& models)
                 const auto& face=road.faces[link.id];
                 if(std::abs(face.origin.z-centre.z)>extent.z+21.) continue;
                 ++reviewed;
-                const Volume prism(frame,face);
+                Volume prism(frame,face);
+                if(tree.faces.size()>64) prism.Mask(frame,centre,face.upper);
                 auto hit=[&](V local)
                 {
                     const auto world=frame.World(local);
                     const Point at{world.x,world.y};
+                    if(Covered(at,face.upper)) return false;
                     const auto floor=road.Find(at,face.upper);
-                    if(!floor || world.z-floor.height<.094 || Covered(at,face.upper)) return false;
+                    if(!floor || world.z-floor.height<.094) return false;
                     const auto near=DrivingRoad(at,face.upper);
                     if(issues[model]++<4)
                         std::printf("clip %-16s origin %.2f %.2f point %.3f %.3f height %.3f offset %.3f route %d surface %d\n",
@@ -376,10 +415,14 @@ int Inspect(unsigned seed,const std::array<Tree,int(Prefab::Count)>& models)
                 if(prism.Any(tree,hit)) return;
             }
         }
-    });
+    };
+    if(fixed) BuildFixedIsland(check);
+    else PlantIsland({seed,1.},check);
     for(int i=0;i<int(Prefab::Count);++i)
         if(issues[i]) std::printf("found %-14s %d\n",Prefabs[i].name,issues[i]);
-    std::printf("seed %u, %d solid placements, %d candidate faces, %d unprotected overlaps\n",seed,placed,reviewed,problems);
+    if(fixed) std::printf("fixed scenery");
+    else std::printf("seed %u",seed);
+    std::printf(", %d solid placements, %d candidate faces, %d unprotected overlaps\n",placed,reviewed,problems);
     return problems;
 }
 }
@@ -414,8 +457,9 @@ int main(int argc,char** argv)
         }
         issues+=ConfirmContacts(simplified,level);
     }
-    if(argc==1) issues+=Inspect(392,models);
-    for(int i=1;i<argc;++i) issues+=Inspect(unsigned(std::atoi(argv[i])),models);
+    issues+=Inspect(0,models,true);
+    if(argc==1) issues+=Inspect(392,models,false);
+    for(int i=1;i<argc;++i) issues+=Inspect(unsigned(std::atoi(argv[i])),models,false);
     std::puts(issues ? "Clearance FAIL" : "Clearance PASS");
     return int(issues>0);
 }

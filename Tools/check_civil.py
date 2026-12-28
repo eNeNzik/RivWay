@@ -1,0 +1,93 @@
+"""Check real Blender dimensions, flange shells and projected tangents.
+
+Run in background mode after roadframes.py. Optional names after --
+select a subset of the construction modules, for example WBeam RailPost.
+"""
+from pathlib import Path
+from math import isfinite
+import sys
+import json
+sys.path.insert(0,str(Path(__file__).resolve().parent/'scenery'))
+from kit import Kit,OUT,init,bpy
+from roadframes import ASSETS
+
+def closed_press(key,source):
+    # Both faces of the zinc sheet must meet their narrow returns.
+    # Capping all 60 vertices with a single polygon filled two open
+    # grooves with dark wedges at each joint after FBX triangulation.
+    edges=set()
+    for face in source.faces:
+        if source.lod<2:
+            assert len(face)==4,(key,len(face))
+        for a,b in zip(face,face[1:]+face[:1]):
+            assert (a,b) not in edges,(key,a,b)
+            if (b,a) in edges: edges.remove((b,a))
+            else: edges.add((a,b))
+    assert not edges,(key,len(edges))
+
+def shape(group,name,recipe,level):
+    source=Kit(level)
+    recipe(source)
+    key='SM_'+name+('_LOD%d'%level if level else '')
+    info=json.loads((OUT/group/(key+'.json')).read_text())
+    obj=source.build(key)
+    me=obj.data
+    assert len(me.uv_layers)==3 and len(me.materials)==len(info['slots'])
+    assert all(mat.name in info['slots'] for mat in me.materials)
+    p,q=info['low'],info['high']
+    assert all(isfinite(v) for v in p+q)
+    for a in range(3):
+        assert abs(min(source.vertices[i][a] for f in source.faces for i in f)-p[a])<1.e-5,key
+        assert abs(max(source.vertices[i][a] for f in source.faces for i in f)-q[a])<1.e-5,key
+    me.calc_loop_triangles()
+    assert len(me.loop_triangles)==info['tris'],key
+    tex=me.uv_layers['Surface'].data
+    layers=me.color_attributes['Tint'].data
+    for i,(mat,smooth,uv,weights) in enumerate(source.data):
+        if mat.slot=='Civil':
+            assert abs(layers[me.polygons[i].loop_start].color[3]-abs(mat.treatment)/3)<1.e-5,key
+    zeros=[]
+    for tri in me.loop_triangles:
+        if tri.area<1.e-8:
+            zeros.append(tri.polygon_index)
+            continue
+        a,b,c=(tex[i].uv for i in tri.loops)
+        projected=abs((b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y))
+        if projected<1.e-12: zeros.append(tri.polygon_index)
+    assert not zeros,(key,'zero area or singular UV',len(zeros),zeros[:12])
+    if name=='WBeam':
+        closed_press(key,source)
+        assert abs(p[1]+.132)<.014 and .831<q[2]<.839
+        assert 10.08<q[0]-p[0]<10.1
+    if name=='RailTie': assert q[0]-p[0]<.419 and -.17<p[1]<-.025
+    if name=='RailPost': assert q[0]-p[0]<.241 and p[2]<-.33
+    if name in ('SeaWall','Parapet','Bollards','FieldFence','SlateWall','LimeWall'):
+        assert q[0]-p[0]>10. and q[0]-p[0]<10.22,key
+    if name=='Median':
+        assert abs(q[0]-p[0]-4.742)<.002 and abs(p[1]+.237)<.034
+    if name=='MedianCap': assert abs(q[2]-1.10)<.079
+    if name=='RailCap': assert -.51<p[0]<-.45 and .49<q[0]<.559
+    print('CIVIL',key,info['tris'],flush=True)
+    bpy.data.objects.remove(obj,do_unlink=True)
+    bpy.data.meshes.remove(me)
+    return info['tris']
+
+def run():
+    init()
+    selected=set(sys.argv[sys.argv.index('--')+1:]) if '--' in sys.argv else set()
+    verified=set()
+    count=total=0
+    for group,models in (('Edges',ASSETS),):
+        for name,(generate,levels) in models.items():
+            if group=='Edges' and levels>3: continue
+            if selected and name not in selected: continue
+            meshes=[shape(group,name,generate,i) for i in range(levels)]
+            assert meshes==sorted(meshes,reverse=True),(name,meshes)
+            count+=len(meshes)
+            total+=sum(meshes)
+            verified.add(name)
+    assert count and selected<=verified
+    print('RIVWAY STEEL AUDIT PASS',len(verified),'modules',count,'meshes',total,'triangles')
+
+if __name__=='__main__':
+    run()

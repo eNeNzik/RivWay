@@ -17,7 +17,7 @@ struct Part
 };
 template<class Emit> void BuildPad(Emit emit,bool wheelPhysics=true)
 {
-    constexpr unsigned white=0xf7f3dd, steel=0xaabac1, dark=0x394952;
+    constexpr unsigned steel=0xaabac1;
 
     // A sloping beam follows the same two end elevations as the road mesh.
     bool upper=false;
@@ -33,7 +33,7 @@ template<class Emit> void BuildPad(Emit emit,bool wheelPhysics=true)
     auto fixture=[&](const RoadsideContact::Solid& s) {
         using enum RoadsideContact::PartKind;
         // The berm and gravel are physical triangles in wheel mode.
-        // Visible curbs and the divider already carry box collision.
+        // Curbs and divider panels have their own sloped collision below.
         if(s.kind==Bank || s.kind==Curb || s.kind==Divider) return;
         const double za=Surface(s.First(),s.upper),zb=Surface(s.Last(),s.upper);
         const double run=2*s.length;
@@ -65,39 +65,17 @@ template<class Emit> void BuildPad(Emit emit,bool wheelPhysics=true)
     }
 
     if(wheelPhysics) for(const auto& joint:Intersection::Layout().links) fixture(RoadsideContact::Corner(joint));
-    for(const auto& bay:ServiceBays())
+    if(wheelPhysics) for(const auto& bay:ServiceBays())
     {
         upper=Nearest(bay.origin).main();
-        if(wheelPhysics) RoadsideContact::Forecourt(bay,fixture);
-        const auto right=bay.forward.normal();
-        const double yaw=bay.forward.heading()*180/Pi;
-        // A low steel divider with reflective caps. Only the middle of the
-        // bay is fenced, so drivers can enter and leave from either end.
-        for(int i=0;i<=10;++i)
-        {
-            const double step=2*ServiceBay::Divider/10;
-            const double x=-ServiceBay::Divider+i*step;
-            const auto a=bay.Fence(x);
-            if(i<10)
-            {
-                const auto b=bay.Fence(x+step);
-                // Leave the last 1.65 m for the impact barrels. They share
-                // the rounded contact edge of the service road divider.
-                const auto c=i==0 ? bay.Fence(x+ServiceBay::Drums) : a;
-                const auto end=i==9 ? bay.Fence(x+step-ServiceBay::Drums) : b;
-                beam(c,end,.48,.42,.78,dark,true);
-                beam(c,end,.86,.45,.09,steel);
-                for(int sign:{-1,1})
-                {
-                    const auto d=right*(sign*.224);
-                    beam(c+d,end+d,.63,.025,.105,i%2 ? white : 0xffaa36);
-                }
-            }
-            if(i==0 || i==10) continue;
-            const double z=Surface(a,upper);
-            emit(Part{a.x,a.y,z+.52,.28,.5,1.05,steel,0,yaw});
-            emit(Part{a.x,a.y,z+1.04,.3,.51,.12,0xffad28,0,yaw});
-        }
+        RoadsideContact::Forecourt(bay,fixture);
+        bay.Panels([&](Point a,Point b) {
+            beam(a,b,.45,.473,.91,steel,true,true);
+        },[&](Point p) {
+            Part part{p.x,p.y,Pavement::Height(p,upper)+.55,.30,.51,1.10,steel,0,bay.forward.heading()*180/Pi};
+            part.barrier=part.physicsOnly=true;
+            emit(part);
+        });
     }
 }
 template<class Emit> void BuildCar(Emit emit)

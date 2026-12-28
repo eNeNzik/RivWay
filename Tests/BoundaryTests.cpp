@@ -147,6 +147,12 @@ static void Stations()
             const double z=g.dot(into)>0 ? .31 : -.058;
             const double face=ServiceBay::IslandFace*right-z*g.dot(into)*vertical;
             assert(std::abs((6.-hit.depth)+length-face)<.001);
+            Point outward;
+            const auto edge=q+into*face;
+            assert(std::abs(Clearance(DrivingRoad(edge,deck),edge,outward))<.001);
+            assert(outward.dot(into)>.999);
+            const auto bed=site.PumpFrame(deck).Map(0,side*ServiceBay::PlinthAxis,.126);
+            assert(Clearance(DrivingRoad(bed,deck),bed,outward)<-.49);
             const auto at=site.Fence((ServiceBay::Divider+4.2)*side);
             const auto drums=Find(at,at-f*(side*6.),f*(-side),spec,deck);
             assert(drums && drums.surface->kind==PartKind::Barrel);

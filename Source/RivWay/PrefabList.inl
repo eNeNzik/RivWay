@@ -152,10 +152,16 @@ RIV_PREFAB(GuideForest, Roadside, 650, true)
 RIV_PREFAB(GuideCanyon, Roadside, 650, true)
 RIV_PREFAB(GuideTown, Roadside, 650, true)
 
-// Ten metre spans. Local X is rescaled between adjacent shoulder joins.
+// The X scale fits the pressed face to adjacent shoulder joins. Supports and end fixtures keep their dimensions.
 RIV_PREFAB(WBeam, Edges, 551, true)
 RIV_PREFAB(BoreRail, Edges, 366, true)
+RIV_PREFAB(RailPost, Edges, 442, true)
+RIV_PREFAB(RailTie, Edges, 463, true)
 RIV_PREFAB(RailCap, Edges, 287, true)
+RIV_PREFAB(Median, Edges, 493, true)
+RIV_PREFAB(MedianCap, Edges, 409, true)
+RIV_PREFAB(BridgeFill, Edges, 1190, true)
+RIV_PREFAB(CoastFill, Edges, 691, true)
 RIV_PREFAB(Parapet, Edges, 1190, true)
 RIV_PREFAB(SeaWall, Edges, 691, true)
 RIV_PREFAB(FieldFence, Edges, 517, true)

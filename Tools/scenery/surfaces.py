@@ -128,6 +128,64 @@ def masonry():
                            440,Micro=micro,P=finishmap))
     finish()
 
+def civil():
+    # Keep fasteners, wood, powder coat and concrete in a single instanced
+    # section. Wrapped borders protect bilinear and trilinear filtering.
+    material('Civil')
+    tone=node('VertexColor',-1820,-818)
+    coords=uv(0,-321)
+    props=uv(1,-165)
+    light=uv(2,68)
+    style=custom('Roll, cast, sawn, painted','return round(saturate(Id)*3.);',-704,1,x=-1290,Id=(tone,'A'))
+    def sheet(suffix,normal,y):
+        tex=u.load_asset(DEST+'/T_Craft_'+suffix)
+        assert tex
+        sampler=u.MaterialSamplerType.SAMPLERTYPE_NORMAL if normal else u.MaterialSamplerType.SAMPLERTYPE_MASKS
+        obj=node('TextureObject',-1840,y,texture=tex,sampler_type=sampler)
+        code="""
+            float2 where=float2(fmod(Kind,2.),floor(Kind*.5))*.5;
+            float2 p=where+.015625+frac(ST)*.46875;
+            float2 dx=ddx(ST)*.46875;
+            float2 dy=ddy(ST)*.46875;
+            // Average the signal at grazing angles before the hardware
+            // starts to sample across the page border.
+            float width=max(dot(dx,dx),dot(dy,dy));
+            float fade=1.-smoothstep(.00019,.0024,width);
+            float cap=rsqrt(max(1.,width*4900.));
+            float4 tap=Texture2DSampleGrad(Atlas,AtlasSampler,p,dx*cap,dy*cap);
+        """
+        code+=('return lerp(float3(0,0,1),UnpackNormalMap(tap),fade);' if normal else
+               'return lerp(float3(.94,.52,.5),tap.rgb,fade);')
+        return custom('Finish sheet '+suffix,code,y,3,x=-1010,Atlas=obj,Kind=style,ST=coords)
+    wear=sheet('ORM',False,-494)
+    micro=sheet('N',True,335)
+    pos=node('WorldPosition',-1480,687)
+    pigment=custom('Weathered faces',"""
+        float3 base=pow(saturate(Tint),2.2);
+        float sun=.5+.5*sin(dot(WorldPos.xy,float2(.00133,.00146))+.73*sin(.00174*WorldPos.z));
+        float grain=(MapIn.b-.508)*(Kind==2. ? 1.269 : Kind==1. ? 1.14 : .753);
+        float grime=saturate((1.-MapIn.r)*2.3-.06);
+        float oxide=Kind==3. ? smoothstep(.669,.872,MapIn.g)*saturate(grime*2.91) : 0.;
+        float3 colour=base*max(.27,1.+grain+.092*(sun-.5)-.214*grime);
+        return lerp(colour,float3(.178,.051,.022)*(.618+sun*.638),oxide*.832);
+    """,-777,Tint=tone,Kind=style,MapIn=wear,WorldPos=pos)
+    output('BASE_COLOR',pigment)
+    output('METALLIC',custom('Coating','return P.y*(.87+.13*Maps.r);',-535,1,P=props,Maps=wear))
+    output('ROUGHNESS',custom('Steel, aggregate and grain',
+        'return clamp(P.x+.683*(MapIn.g-.512),.122,.99);',-386,1,P=props,MapIn=wear))
+    output('AMBIENT_OCCLUSION',custom('Surface cavities','return saturate(MapIn.r*Light.y);',
+        -191,1,Light=light,MapIn=wear))
+    output('EMISSIVE_COLOR',custom('Polished rim and luminaires',"""
+        float edge=pow(1.-saturate(dot(EyeVec,Nrm)),3.6);
+        float blue=pow(saturate(1.-P.x),2.9);
+        float3 sky=float3(.36,.52,.68)*(.076+.264*edge)*blue;
+        return Tint*Light.x+sky;
+    """,7,Tint=pigment,Light=light,P=props,
+        EyeVec=node('CameraVectorWS',-1080,551),Nrm=node('PixelNormalWS',-1080,721)))
+    output('NORMAL',custom('Spangles, pinholes, rings and oxide',
+        'return normalize(float3(V.xy*(Kind==2. ? 1.18 : .91),max(.09,V.z)));',366,V=micro,Kind=style))
+    finish()
+
 def enamel_sign():
     material('EnamelSign')
     vertex = node('VertexColor',-1570,-910)
@@ -1041,6 +1099,10 @@ def waterways():
     """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection,P=world,O=point,N=plane))
     finish()
 
+if 'CraftMaps' in TASK:
+    import_textures([SOURCE/'T_Craft_N.png', SOURCE/'T_Craft_ORM.png'])
+if 'Civil' in TASK:
+    civil()
 if 'Hardscape' in TASK:
     hardscape()
 if 'Signs' in TASK:

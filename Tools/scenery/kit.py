@@ -17,11 +17,17 @@ OUT = ROOT / 'Saved' / 'Scenery'
 OUT.mkdir(parents=True, exist_ok=True)
 X, Y, Z = V((1, 0, 0)), V((0, 1, 0)), V((0, 0, 1))
 TAU = 2*pi
-Finish = namedtuple('Finish', 'rgb rough metal glow ao slot tile',
-                    defaults=(.63, 0., 0., 1., 'Masonry', 1.5))
+Finish = namedtuple('Finish', 'rgb rough metal glow ao slot tile treatment',
+                    defaults=(.63, 0., 0., 1., 'Masonry', 1.5, 0))
 
 def coat(rgb, rough=.63, metal=0., glow=0., ao=1., slot='Masonry', tile=1.5):
     return Finish(rgb, rough, metal, glow, ao, slot, tile)
+
+def civil(kind,rgb,rough=.63,metal=0.,glow=0.,ao=1.,tile=2.):
+    # Positive codes select pages on the same material. A negative code
+    # reverses the grain of a trim piece that runs in the vertical plane.
+    assert abs(kind) in (0,1,2,3)
+    return Finish(rgb,rough,metal,glow,ao,'Civil',tile,kind)
 
 @lru_cache(None)
 def channel(rgb):
@@ -239,7 +245,8 @@ class Kit:
                 me.materials.append(to_mat(mat.slot,mat))
         # UV0 repeats in local metres, or references the botanical atlas.
         # UV1 and UV2 preserve per-face finish data across a single draw call.
-        # RGB is authored sRGB. Alpha controls flexibility of each leaf or tip.
+        # RGB is authored sRGB. Alpha carries the flex of a leaf or the
+        # page number on the separate rigid construction material.
         col,uv0,uv1,uv2 = (array('f') for _ in range(4))
         for f,(mat,smooth,uv,weights) in zip(me.polygons,self.data):
             f.material_index = slots[mat.slot]
@@ -251,6 +258,8 @@ class Kit:
                 j = len(f.vertices)-1-k
                 pt = self.vertices[i]
                 a,b = (pt[axes[0]]/mat.tile,pt[axes[1]]/mat.tile) if uv is None else uv[j]
+                if mat.slot=='Civil' and mat.treatment<0 and major!=2:
+                    a,b=b,-a
                 uv0.extend((a,1-b))
                 if mat.slot=='Paint':
                     # Livery coordinates in metres are independent of seams.
@@ -258,7 +267,8 @@ class Kit:
                 else:
                     uv1.extend((mat.rough,1-mat.metal))
                 uv2.extend((mat.glow,1-mat.ao))
-                col.extend((*rgb,weights[j] if weights is not None else 0.))
+                alpha=abs(mat.treatment)/3 if mat.slot=='Civil' else weights[j] if weights is not None else 0.
+                col.extend((*rgb,alpha))
         me.color_attributes.new(name='Tint', type='FLOAT_COLOR', domain='CORNER')
         me.color_attributes['Tint'].data.foreach_set('color',col)
         for layer,values in (('Surface',uv0),('Finish',uv1),('EmissionAO',uv2)):

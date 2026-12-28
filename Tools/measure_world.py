@@ -43,7 +43,8 @@ def audit():
     recipes={n:(partial(recipe,name=n),4) for n in TREES}
     for group in (debris,edge,street,spans,SITES,town,docks):
         recipes.update(group)
-    safety=set('WBeam BoreRail RailCap Parapet SeaWall FieldFence Bollards LimeWall SlateWall Fuel CrashDrum'.split())
+    safety=set('WBeam BoreRail RailPost RailTie RailCap Median MedianCap Parapet BridgeFill '
+               'SeaWall CoastFill FieldFence Bollards LimeWall SlateWall Fuel CrashDrum'.split())
     count=total=0
     for name,(generate,levels) in recipes.items():
         if only and name not in only: continue

@@ -90,15 +90,62 @@ void Landform(const Segment& s,int side,Point a,Point b,const Margin::Profile& f
     }
 }
 
+// The uninterrupted pressed face follows the exact road segment. Posts,
+// retroreflectors and splices are rigid modules on the sloping centreline.
+// Terminal boxes have their own breakaway supports over the last metre.
+template<class Emit> void Steelwork(Emit& emit,const Placement& rail,bool capA=false,bool capB=false)
+{
+    emit(rail);
+    if(rail.model!=Prefab::WBeam && rail.model!=Prefab::BoreRail) return;
+    const Point f{std::cos(rail.heading),std::sin(rail.heading)};
+    const double slope=f.dot(rail.grade),run=10.*rail.sx;
+    const double start=-run*.5+(capA ? 1.04 : 0.);
+    const double stop=run*.5-(capB ? 1.04 : 0.);
+    const double reach=stop-start;
+    if(reach<.61) return;
+    const int posts=std::max(1,int(std::ceil(reach/2.49)));
+    const double pitch=reach/posts;
+    for(int i=0;i<posts;++i)
+    {
+        const auto along=(start+pitch*(i+.5))/std::hypot(1.,slope);
+        const bool joint=reach>2.487 && (i==0 || i%4==0);
+        emit(Placement{joint ? Prefab::RailTie : Prefab::RailPost,
+             rail.position+f*along,rail.height+slope*along,rail.heading,rail.grade,
+             1.,1.,1.,rail.anchor,rail.base});
+    }
+}
+
+template<class Emit> void Dividers(Emit& emit)
+{
+    for(const auto& bay:ServiceBays())
+    {
+        const bool upper=Nearest(bay.origin).main();
+        const auto f=bay.forward;
+        bay.Panels([&](Point a,Point b) {
+            const double za=Pavement::Height(a,upper),zb=Pavement::Height(b,upper);
+            const double span=(b-a).dot(f);
+            const auto grade=f*((zb-za)/span);
+            const auto shift=grade*(.45/std::hypot(1.,grade.dot(f)));
+            const double scale=std::hypot(span+.14,(span+.14)*grade.dot(f))/4.742;
+            emit(Placement{Prefab::Median,(a+b)*.5+shift,(za+zb)*.5+shift.dot(grade),
+                 f.heading(),grade,scale});
+        },[&](Point p) {
+            emit(Placement{Prefab::MedianCap,p,Pavement::Height(p,upper),f.heading()});
+        });
+    }
+}
+
 template<class Emit> void Build(Emit& emit)
 {
+    Dividers(emit);
     const auto& roads=Roads();
     for(const auto& joint:Intersection::Layout().links)
     {
         const double length=(joint.b-joint.a).length();
         const auto f=(joint.b-joint.a)*(1./length);
         const auto za=Surface(joint.a,joint.main),zb=Surface(joint.b,joint.main);
-        emit(Placement{joint.bridge ? Prefab::Parapet : Prefab::WBeam,(joint.a+joint.b)*.5,(za+zb)*.5,
+        const auto deck=length<FullPanelSpan ? Prefab::BridgeFill : Prefab::Parapet;
+        Steelwork(emit,Placement{joint.bridge ? deck : Prefab::WBeam,(joint.a+joint.b)*.5,(za+zb)*.5,
                        f.heading(),f*((zb-za)/length),std::hypot(length,zb-za)*.1});
     }
     for(const auto& s:roads) for(int side:{-1,1})
@@ -114,7 +161,9 @@ template<class Emit> void Build(Emit& emit)
                 return;
             }
             const auto centre=(a+b)*.5;
-            const auto model=Material(form.kind,centre);
+            auto model=Material(form.kind,centre);
+            if(span<FullPanelSpan && model==Prefab::Parapet) model=Prefab::BridgeFill;
+            if(span<FullPanelSpan && model==Prefab::SeaWall) model=Prefab::CoastFill;
             const auto forward=(b-a)*(side/span);
             const double za=Surface(a,s.main()),zb=Surface(b,s.main());
             const Point tilt=forward*((zb-za)*side/span);
@@ -122,12 +171,14 @@ template<class Emit> void Build(Emit& emit)
             // Rotate around bumper height. Rotating around the root of
             // the post shifts the terminal along a steep grade.
             const auto shift=tilt*(.625/std::sqrt(1.+tilt.dot(tilt)));
-            emit(Placement{model,centre+shift,(za+zb)*.5+shift.dot(tilt),forward.heading(),tilt,longScale,
-                           1.,1.,centre,(za+zb)*.5});
+            bool capA=false,capB=false;
             RailEnds(s,side,a,b,[&](Point tip,Point away) {
+                (away.dot(forward)>0 ? capA : capB)=true;
                 emit(Placement{Prefab::RailCap,tip+shift,Surface(tip,s.main())+shift.dot(tilt),away.heading(),
                                tilt,1.,1.,1.,centre,(za+zb)*.5});
             });
+            Steelwork(emit,Placement{model,centre+shift,(za+zb)*.5+shift.dot(tilt),forward.heading(),tilt,
+                      longScale,1.,1.,centre,(za+zb)*.5},capA,capB);
         });
     }
 }

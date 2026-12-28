@@ -191,10 +191,20 @@ int main()
     auto count=[&](const Placement& p)
     {
         assert(p.sx>0 && p.sy>0 && p.sz>0);
+        if(p.model==Prefab::RailPost || p.model==Prefab::RailTie || p.model==Prefab::RailCap ||
+           p.model==Prefab::MedianCap)
+            assert(p.sx==1. && p.sy==1. && p.sz==1.);
+        if(p.model==Prefab::SeaWall || p.model==Prefab::Parapet)
+            assert(p.sx*10.>=FullPanelSpan-.001);
         ++models[int(p.model)];
     };
     VergeKit::Build(count);
     for(int m=int(Prefab::WBeam);m<=int(Prefab::LavaRock);++m) assert(models[m]>0);
+    assert(models[int(Prefab::Median)]==10*StationCount);
+    assert(models[int(Prefab::MedianCap)]==9*StationCount);
+    assert(models[int(Prefab::RailPost)]>30000 && models[int(Prefab::RailTie)]>8000);
+    std::printf("Guardrail: %d standard posts, %d splice and reflector units, %d full-size bay caps\n",
+                models[int(Prefab::RailPost)],models[int(Prefab::RailTie)],models[int(Prefab::MedianCap)]);
     for(const auto v:metres) assert(v>2000.);
     assert(thin==0);
     assert(fastest<.120001 && widest<=3.4 && widest>=2.58);

@@ -15,7 +15,7 @@ struct ServiceBay
     static constexpr double Reach=110,Full=43,Width=11,Divider=23;
     static constexpr double PumpHalf=8.38,Drums=1.65,DrumOffset=.839;
     // Dimensions shared with the two dispenser islands of SM_Fuel.
-    static constexpr double IslandOffset=4.52,PlinthRadius=.51;
+    static constexpr double IslandOffset=4.52,PlinthRadius=.51,PlinthLength=8.30;
     static constexpr double IslandFace=IslandOffset-.4295,PlinthAxis=IslandFace+PlinthRadius;
     static constexpr double FenceOffset=.491;
     Point At(double along,double across) const { return origin+forward*along+forward.normal()*across; }
@@ -23,6 +23,34 @@ struct ServiceBay
     double Along(Point p) const { return (p-origin).dot(forward); }
     double Extra(Point p) const { return Width*Smooth((Reach-std::abs(Along(p)))/(Reach-Full)); }
     Point Fence(double x) const { return At(x,edge+FenceOffset); }
+    template<class Panel,class Join> void Panels(Panel panel,Join join) const
+    {
+        const double step=Divider/5.;
+        for(int i=-5;i<5;++i)
+        {
+            // Only the middle is closed. Each open end terminates at a
+            // bank of three impact drums, clear of the through lanes.
+            panel(Fence(i*step+(i==-5 ? Drums : 0.)),Fence((i+1)*step-(i==4 ? Drums : 0.)));
+            if(i!=-5) join(Fence(i*step));
+        }
+    }
+    struct DeckFrame
+    {
+        Point origin,forward,across,up;
+        double scale;
+        Point Map(double x,double y,double z) const
+        {
+            return origin+forward*(x*scale)+across*y+up*z;
+        }
+    };
+    DeckFrame PumpFrame(bool upper) const
+    {
+        const Point originOnDeck=Pump(),grade=Gradient(originOnDeck,upper);
+        const double pitch=grade.dot(forward),along=1./std::hypot(1.,pitch);
+        const double vertical=1./std::sqrt(1.+grade.dot(grade));
+        return {originOnDeck,forward,(forward.normal()+grade.normal()*pitch)*(along*vertical),
+                grade*(-vertical),along};
+    }
     double Clearance(Point p,const RoadHit& road,Point& normal) const
     {
         // Follow the flared shoulder, then resolve against the nearest
@@ -38,9 +66,36 @@ struct ServiceBay
         normal=(road.dir.normal()*side-forward*slope)*scale;
         const Point to=Fence(Limit(Along(p),-Divider,Divider))-p;
         const double distance=to.length();
-        if(distance-.24>=outer) return outer;
-        normal=distance>.0001 ? to*(1/distance) : right;
-        return distance-.24;
+        double gap=outer;
+        if(distance-.24<gap)
+        {
+            normal=distance>.0001 ? to*(1/distance) : right;
+            gap=distance-.24;
+        }
+        // Inside the slip road, the back of a pump island is a separate
+        // boundary. Use the same sloped bed as the contact solver even
+        // on the sheltered side between the divider and the plinth.
+        if(std::abs(Along(p))<PumpHalf+3.)
+        {
+            const auto frame=PumpFrame(road.main());
+            const double half=PlinthLength*frame.scale+std::abs(frame.across.dot(forward))*PlinthRadius+
+                              std::abs(frame.up.dot(forward))*.184;
+            const double width=PlinthRadius*frame.across.dot(right)+std::abs(frame.up.dot(right))*.184;
+            for(int sign:{-1,1})
+            {
+                const auto v=frame.Map(0,PlinthAxis*sign,.126)-p;
+                const auto a=v.dot(forward),b=v.dot(right);
+                const auto u=std::abs(a)-half,w=std::abs(b)-width;
+                const auto reach=forward*(a-Limit(a,-half,half))+right*(b-Limit(b,-width,width));
+                const double outside=reach.length();
+                const double contact=outside+std::min(0.,std::max(u,w));
+                if(contact>=gap) continue;
+                normal=outside>1.e-7 ? reach*(1./outside) :
+                    u>w ? forward*(a<0 ? -1. : 1.) : right*(b<0 ? -1. : 1.);
+                gap=contact;
+            }
+        }
+        return gap;
     }
 };
 
