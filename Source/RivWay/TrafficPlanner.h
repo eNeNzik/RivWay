@@ -1,9 +1,43 @@
 #pragma once
 #include "RoadSession.h"
 #include "VehicleContact.h"
+#include "RoadPaint.h"
 
 namespace RivWay::Traffic
 {
+// The windscreen covers ~100 degrees. Mirrors give a much shorter and
+// narrower view. Drivers can also notice a vehicle alongside the door.
+inline bool Visible(const Car& observer,const Car& target)
+{
+    const Point p{observer.x,observer.y},q{target.x,target.y};
+    const Point d=q-p;
+    const double r2=d.dot(d);
+    if(r2>225*225 || (observer.mainRoad!=target.mainRoad && std::max(DeckRise(p),DeckRise(q))>4.)) return false;
+    const double forward=d.dot({std::cos(observer.heading),std::sin(observer.heading)});
+    return r2<10*10 || forward>.64*std::sqrt(r2) || (r2<48*48 && forward<-.82*std::sqrt(r2));
+}
+
+inline bool Violation(const Car& car)
+{
+    if(std::abs(car.speed)>RoadSession::SpeedLimit(car)+.15) return true;
+    if(std::abs(car.speed)<2.8) return false;
+    const Lane lane=Lane::Under(car);
+    const auto& mark=RoadPaint::Survey()[lane.edge/2];
+    if(mark.flags&RoadPaint::NoCentre || mark.pattern==RoadPaint::Lines::OneWay ||
+       mark.pattern==RoadPaint::Lines::Circle) return false;
+    // Use the shared bridge's painted median rather than a navigation path.
+    const auto offset=Point{car.x,car.y}-DrivingRoad({car.x,car.y},car.mainRoad).centre;
+    return offset.dot(lane.Dir().normal())<-.8;
+}
+
+inline bool SolidMedian(const Lane& lane)
+{
+    const auto& mark=RoadPaint::Survey()[lane.edge/2];
+    using enum RoadPaint::Lines;
+    return mark.pattern==Express || mark.pattern==Shared ||
+        (mark.pattern==Local && (mark.flags&RoadPaint::NoPassing));
+}
+
 // A short strip along the actual branch the driver will take. A bend can
 // hide a stationary car from a straight ray and a bridge can look blocked
 // from above. Work in metres along and across the chosen road.
@@ -15,22 +49,41 @@ struct Preview
     Sample track[Count];
     int count=1;
     double pace,margin;
+    double leftLimit=-10.;
     Preview(const Motorist& b,const Performance& spec,double requested,const Point* target,int variant)
         :pace(requested),margin(8.6)
     {
         Lane l=b.lane;
         const bool civil=b.role==Role::Civilian;
         const double v=b.body.speed;
-        const double lateral=civil ? 3.6 : 9.81*spec.handling*(b.Responding() ? .96 : .88);
+        const double lateral=spec.tune.turnFactor*(civil ? 3.6 : 9.81*spec.handling*(b.Responding() ? .96 : .88));
         const double braking=spec.tune.brake*(civil ? .50 : .79);
         const double range=civil ? 128 : Limit(160+v*3.8,208.,512.);
         track[0]={l.Centre(),l.Dir(),l.Road().main()};
+        // Examine every segment for the whole pull-out and return. The
+        // wider spacing used by braking samples could miss a short bend.
+        if(civil)
+        {
+            Lane test=l;
+            for(double d=0;d<45+std::max(0.,v)*2.5;)
+            {
+                if(SolidMedian(test))
+                {
+                    leftLimit=.01*HalfWidthCm[b.model]+.9;
+                    break;
+                }
+                const double step=test.Road().length-test.offset+.001;
+                d+=step;
+                test.Advance(step,target,variant);
+            }
+        }
         for(int j=1;j<Count;++j)
         {
             const auto& segment=l.Road();
             const double d=(j-1)*Step;
             if(d<40+v*.92)
-                margin=std::min(margin,std::min(segment.startWidth,segment.endWidth)-1.96);
+                margin=std::min(margin,std::min(segment.startWidth,segment.endWidth)-
+                    (civil && leftLimit>0 ? .01*HalfWidthCm[b.model]+.43 : 1.96));
             l.Advance(Step,target,variant);
             track[j]={l.Centre(),l.Dir(),l.Road().main()};
             ++count;
@@ -84,9 +137,6 @@ struct Survey
     bool civil;
     double v,desired,pace,brake;
     Obstacle seen[BotCount+2]{};
-    struct Hazard { double side,radius; };
-    Hazard hazards[std::tuple_size_v<decltype(RoadSession::traps)>];
-    int danger=0;
     int n=0;
     bool yielding=false,stopped=false,holdRight=false,stopNow=false,makeRoom=false;
     double frontRoom=1.e5,backRoom=1.e5;
@@ -97,6 +147,7 @@ struct Survey
 
     void Observe(const Car& body,int model,const Motorist* other=nullptr)
     {
+        if(!civil && !Visible(self.body,body)) return;
         const Point pos{body.x,body.y},delta=pos-self.Pos();
         const double horizon=civil ? 315. : Limit(155+v*3.1,215.,415.);
         if(delta.dot(delta)>horizon*horizon) return;
@@ -177,18 +228,6 @@ struct Survey
         if(n<BotCount+2) seen[n++]={x,y,vx,vy,length,width,intent,crossing};
     }
 
-    void Observe(const Trap& t)
-    {
-        if(t.remaining<=0 || danger>=int(std::size(hazards))) return;
-        const auto p=road.Project(t.pos);
-        // A trap just dropped at speed is still dangerous. Detect it at
-        // visual range and prefer a clear lane without rear-ending traffic.
-        if(p.along< -t.Radius() || p.along>std::min(105.,std::max(45.,1.95*v)) ||
-           p.along>t.remaining*std::max(6.,v) || std::abs(p.across)>road.margin+t.Radius() ||
-           (p.deck!=t.main && DeckRise(t.pos)>3.1)) return;
-        hazards[danger++]={p.across,t.Radius()+.68};
-    }
-
     struct Choice { double offset,speed,score; };
     Choice Choose() const
     {
@@ -208,14 +247,31 @@ struct Survey
         const double paceLimit=yielding ? std::min(pace,std::max(6.,v*.82)) : pace;
         auto tryLine=[&](double offset)
         {
-            offset=Limit(offset,-road.margin,road.margin);
+            offset=Limit(offset,std::max(road.leftLimit,-road.margin),road.margin);
             const double shift=offset-self.lateral,travel=std::abs(shift);
             const bool changing=travel>.90;
             const double time=Limit(std::sqrt(travel*(civil ? .92 : .44)),.45,3.);
             double speed=paceLimit;
             double risk=0;
-            for(int j=0;j<danger;++j)
-                if(std::abs(offset-hazards[j].side)<hazards[j].radius) risk+=38;
+            // Probe the same culverts, barriers and service islands used
+            // by contact resolution along the proposed line of travel.
+            if(civil)
+            {
+                Point prev=self.Pos();
+                for(int k=1;k<road.count && (k-1)*Preview::Step<22+v*1.6;++k)
+                {
+                    const auto& sample=road.track[k];
+                    const Point next=sample.pos+sample.axis.normal()*offset;
+                    if(RoadsideContact::Find(prev,next,sample.axis,{self.model,false},sample.deck))
+                    {
+                        const double room=std::max(0.,(k-1)*Preview::Step-4.);
+                        speed=std::min(speed,std::sqrt(2*brake*room));
+                        risk+=38;
+                        break;
+                    }
+                    prev=next;
+                }
+            }
             for(int j=0;j<n;++j)
             {
                 const auto& car=seen[j];
@@ -290,7 +346,7 @@ struct Survey
         tryLine(home);
         tryLine(self.goal);
         tryLine(self.lateral);
-        if(!civil || passing || (self.commit>0 && self.goal<1.))
+        if(!civil || passing || (self.commit>0 && self.goal<1.) || best.score< -20.)
         {
             // The two centre lines and the outer passing lanes. On a narrow
             // road the candidate positions collapse to the usable shoulder.

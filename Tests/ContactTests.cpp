@@ -136,33 +136,85 @@ static void Scene(int id)
     {
         car={pad.x,pad.y,0,86};
         Place(s,0,{pad.x+5.5,pad.y,Pi,16});
+        s.bots[0].health=300;
     }
     else car.x=26000;
     s.Drive(car,1./60,1,0,false,false,s.profile.Specs().tune);
-    assert(s.crash.Active() && car.speed==0);
-    if(!id) assert(car.x<s.bots[0].body.x);
-    const auto ammo=s.ammo;
-    const auto fuel=s.nitro;
+    assert(s.crash.Active());
+    if(!id)
+    {
+        assert(car.x<s.bots[0].body.x && car.speed>10);
+        assert(s.crash.incoming.x>85 && !s.crash.tumble && !s.crash.vertical);
+        // Isolate free motion after the first collision. A second contact
+        // with the now stalled traffic car could bring both cars to rest.
+        Empty(s);
+    }
+    else assert(s.crash.tracking && car.speed==0);
     const auto point=Point{car.x,car.y};
+    const auto before=s.clock;
     for(int i=0;i<150;++i)
     {
         s.Activate(0,car); s.Recover(car);
-        s.Drive(car,1./60,1,1,false,true,s.profile.Specs().tune);
-        assert(!s.boosting && s.crash.Active() && s.ammo==ammo && s.nitro==fuel &&
-            car.speed==0 && (Point{car.x,car.y}-point).length()<.001);
+        s.Drive(car,1./60,0,0,false,false,s.profile.Specs().tune);
+        assert(!s.boosting && s.crash.Active());
     }
+    assert(s.clock>=before+2.49);
+    if(!id) assert((Point{car.x,car.y}-point).length()>3.);
     SaveBlob save;
     save.token=1234; save.number=4; save.run=s; save.car=car; save.driving=true;
     const auto bytes=save.Encode();
     SaveBlob again;
     assert(again.Decode(bytes.data(),bytes.size(),0) && again.run.crash.remaining==s.crash.remaining);
-    s.Tick(s.crash.remaining,car);
-    assert(!s.crash.Active() && s.cleared==gates && s.profile.bank==bank && s.crash.immunity>1);
-    assert(id ? car.speed>=16 && car.speed<=26 : car.speed==0);
-    assert(DrivingRoad({car.x,car.y},car.mainRoad).distance<4);
-    std::printf("Crash PASS: %s, %.2f s control lock, %.1f km/h recovery\n",id ? "race" : "cruise",
+    const auto after=Point{car.x,car.y};
+    while(s.crash.Active()) s.Drive(car,1./60,0,0,false,false,s.profile.Specs().tune);
+    assert(s.cleared==gates && s.profile.bank==bank && s.crash.immunity>0);
+    assert((Point{car.x,car.y}-after).length()<24.);
+    std::printf("Crash PASS: %s, %.2f s real-time camera, %.1f km/h exit\n",id ? "race" : "cruise",
         CrashShot::Duration,car.speed*3.6);
 }
+
+static void CrashDynamics()
+{
+    const auto tune=Profile{}.Specs().tune;
+    for(double offset:{0.,-1.,1.})
+    {
+        RoadSession s;
+        Car c; s.Begin(0,c); Empty(s);
+        c={pad.x,pad.y,0,61};
+        // An angled wall should preserve the tangential component, and a
+        // square wall should bring forward travel to rest without a flip.
+        const Point normal{std::cos(.78*offset),std::sin(.78*offset)};
+        c.Scrape(normal,1./120);
+        s.Tick(.005,c);
+        assert(s.crash.Sliding() && s.health<s.profile.Specs().armour*.75);
+        if(offset==0) assert(!s.crash.vertical && !s.crash.spin && !c.speed);
+        else
+        {
+            assert(c.speed>30 && s.crash.spin*offset<0 && s.crash.vertical>0);
+            assert(std::abs(s.crash.velocity.dot(normal))<.001);
+            s.Drive(c,.1,1,1,false,false,tune);
+            assert(c.x>pad.x+1 && offset*(c.y-pad.y)<-1 && s.crash.lift>0 && offset*s.crash.roll>0);
+        }
+    }
+    RoadSession s;
+    Car c; s.Begin(0,c); Empty(s);
+    c={pad.x,pad.y,0,70};
+    c.Scrape({.04,std::sqrt(1-.04*.04)},.01);
+    s.Tick(.01,c);
+    assert(!s.crash.Active() && s.profile.Specs().armour-s.health<1. && c.speed>68);
+    const auto before=c;
+    s.Offscreen(c);
+    assert(s.crash.tracking && s.crash.Active() && c.speed==before.speed && c.heading==before.heading);
+    s.Drive(c,.1,1,0,false,false,tune);
+    assert(c.x>before.x+6);
+    // After a rearward kick the car should roll backwards, not spin to
+    // face its velocity as soon as the driver gets control.
+    Car struck{pad.x,pad.y,0,6};
+    Contact::PushDriver(struck,{},Point{-27,0});
+    struck.Update(.1,0,0,false,tune);
+    assert(struck.speed<0 && struck.x<pad.x && std::abs(struck.heading)<.01);
+}
+
 static void Boundary()
 {
     // Test the fallback from less than the old map-wide recovery radius,
@@ -196,7 +248,7 @@ static void Boundary()
             run.Tick(run.crash.remaining,driver);
             const auto back=DrivingRoad({driver.x,driver.y},driver.mainRoad);
             assert(!run.crash.Active() && back.distance<3. && run.cleared==progress);
-            assert(id ? driver.speed>=16. : driver.speed==0.);
+            assert(driver.speed==0. && (Point{driver.x,driver.y}-hit.centre).length()<.1);
         }
         std::puts("Natural boundary PASS: local crash and rejoin inside existing map radius");
         return;
@@ -271,10 +323,10 @@ static void Wrecks()
         assert(!loaded.pursuit && !loaded.result.medal && !loaded.suspects && loaded.multiplier==1);
         loaded.Tick(1,restored.car);
         loaded.Cruise(restored.car);
-        assert(loaded.health==loaded.profile.Specs().armour && !loaded.unbanked && loaded.profile.bank==bank);
-        assert(!restored.car.speed && loaded.phase==Phase::Drive);
+        assert(!loaded.health && !loaded.unbanked && loaded.profile.bank==bank);
+        assert(!restored.car.speed && loaded.phase==Phase::Results);
     }
-    std::puts("Wreck loss PASS: cruise, races and police, saved shot, no bounty or automatic garage");
+    std::puts("Wreck loss PASS: cruise, races and police, saved shot, no bounty or immediate retry");
 }
 static void Strikes()
 {
@@ -294,14 +346,15 @@ static void Strikes()
         RoadSession s;
         Car car;
         s.Begin(0,car); Empty(s);
-        car=a; car.slip=side ? .165 : 0;
+        car=a;
+        if(side) { car.heading=Pi*.5; car.y-=2.93; }
         const int id=civilian ? 0 : CivilCount;
-        Place(s,id,{pad.x+(side ? .62 : 3.95),pad.y+(side ? 1.78 : 0),0,18});
+        Place(s,id,{pad.x+(side ? .62 : 3.95),pad.y,0,18});
         auto& rival=s.bots[id];
         if(!civilian) { rival.role=Role::Racer; rival.model=1; }
         s.boosting=boost;
         s.Tick(.005,car);
-        assert(rival.impact>0 && s.health<s.profile.Specs().armour);
+        assert(rival.impact>0 && (s.health<s.profile.Specs().armour)==civilian);
         if(civilian) assert(!s.unbanked && !s.lastAward && rival.health>0 && rival.health<100);
         else
         {
@@ -319,4 +372,8 @@ static void Strikes()
     }
     std::puts("Strikes PASS: centred hit, torque, rear ram, side slam, boost bonus, civilian damage without SP, cooldown");
 }
-int main() { Boxes(); MeasuredContact(); Boundary(); Scene(0); Scene(2); Traffic(); Wrecks(); Strikes(); }
+int main()
+{
+    std::setvbuf(stdout,nullptr,_IONBF,0);
+    Boxes(); MeasuredContact(); Boundary(); Scene(0); Scene(2); CrashDynamics(); Traffic(); Wrecks(); Strikes();
+}

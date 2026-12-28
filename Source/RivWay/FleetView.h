@@ -16,7 +16,7 @@ class FFleetView
 {
 public:
     void Create(APadCar& Player);
-    void Update(APadCar& Player,const FRivGame& Game,double Dt);
+    void Update(APadCar& Player,FRivGame& Game,double Dt);
     void FrameScene(APadCar& Player,const FVector& Eye,const FVector& Target,double FOV);
     void Destroy();
     UTexture2D* Thumbnail(int I) const { return Thumbs[I].Get(); }
@@ -27,11 +27,13 @@ private:
     friend class FRivMesh;
     void Studio(APadCar& Player,const FRivGame& Game,double Dt);
     void Introduction(APadCar& Player,const FRivGame& Game);
+    void CheckFraming(APadCar& Player,FRivGame& Game);
+    void Checkpoint(APadCar& Player,const FRivGame& Game);
     FTransform Accident(APadCar& Player,const FRivGame& Game);
     TArray<TStrongObjectPtr<UStaticMesh>> Cars;
     TArray<TStrongObjectPtr<UTexture2D>> Thumbs;
     TStrongObjectPtr<UTexture2D> TerrainMap;
-    TStrongObjectPtr<UMaterialInterface> Finish;
+    TStrongObjectPtr<UMaterialInterface> Finish, CabinGlass;
     TStrongObjectPtr<UStaticMesh> Box;
     TStrongObjectPtr<UStaticMesh> Jet;
     TStrongObjectPtr<UStaticMesh> Showroom;
@@ -39,12 +41,17 @@ private:
     ACameraActor* Camera=nullptr;
     AActor* Hangar=nullptr;
     AActor* Fragments=nullptr;
+    AActor* Gate=nullptr;
+    class UStaticMeshComponent* Beam=nullptr;
+    class UTextRenderComponent* Legend=nullptr;
+    int LastDistance=-1,LastLanguage=-1;
+    bool bFramed=false;
     AActor* Rubber=nullptr;
     TSharedPtr<class FTyreEffects> Tyres;
     TArray<class UStaticMeshComponent*> Debris;
     UMaterialInstanceDynamic* Walls=nullptr;
     UMaterialInstanceDynamic* Floor=nullptr;
     bool bStudio=false, bPolice=false;
-    int Detail=RivWay::Graphics::Low;
+    int Detail=RivWay::Graphics::Low,Tint=60;
     double Angle=-.82, Radius=720, Elevation=147, Focus=67, Pan=54, Fov=44;
 };

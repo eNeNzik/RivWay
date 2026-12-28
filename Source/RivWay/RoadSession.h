@@ -14,6 +14,9 @@ struct Destination
     bool ring=false;
     constexpr bool Police() const { return kind==Event::Intercept || kind==Event::Response || kind==Event::Sweep; }
     bool Available(bool cop) const { return kind==Event::Cruise || Police()==cop; }
+    double ImpactPenalty() const { return kind==Event::Response ? .5*tier : 0.; }
+    double GoldTime() const { return kind==Event::Response ? gold*(1.2-.1*tier) : gold; }
+    double TimeLimit() const { return GoldTime()*1.65; }
     Lane Line() const
     {
         auto l=Lane::From(Nearest(start,-1,ring),heading);
@@ -288,6 +291,12 @@ struct Motorist
     int model=0,paint=0;
     // Ambient patrols may pursue an AI racer independently of player heat.
     int quarry=-1;
+    // Transient visual memory. Once sight is lost a patrol drives towards
+    // this observation, never the target's hidden position.
+    Point seen{},seenVelocity{};
+    double memory=0,caution=0;
+    bool arrested=false;
+    bool Wreck() const { return !active && !arrested && retired>0 && health<=0; }
     bool active=false, competitor=false, chasing=false, finished=false, passed=false;
     double progress=0,lateral=0,preferred=0,goal=0,cruise=0,health=100;
     double impact=0,stun=0,tech=0,lock=0,decision=0,held=0,retired=0;
@@ -332,8 +341,13 @@ struct CrashShot
 {
     static constexpr double Duration=3.05;
     double remaining=0,force=0,side=1,immunity=0;
+    Point origin{},incoming{},velocity{};
+    double lift=0,roll=0,spin=0,vertical=0,tumble=0;
+    bool tracking=false;
     bool Active() const { return remaining>0; }
+    bool Sliding() const { return Active() && !tracking; }
     double Time() const { return Duration-remaining; }
+    void Advance(Car& player,Chassis chassis,double dt);
 };
 
 class RoadSession
@@ -356,10 +370,10 @@ class RoadSession
     void Shift(Motorist& bot,Point separation,Point impulse,double rotation=0);
     void SeparateTraffic(double dt);
     void Collision(double dt,Car& player);
-    void BeginCrash(Car& player,double energy,double side,bool outside=false);
+    void BeginCrash(Car& player,double energy,Point incoming={},bool outside=false);
     void EndCrash(Car& player);
     void Mark(int id);
-    void TrackTargets(double dt,Point p,bool main);
+    void TrackTargets(double dt,const Car& player);
     void CopAI(double dt,Car& player);
     void HeatUp();
     void Damage(double amount);
@@ -385,6 +399,15 @@ public:
     double health=0,nitro=0,hitFlash=0,pulse=0,turbo=0,shield=0,jammer=0,disabled=0;
     int heat=0,multiplier=1,unbanked=0;
     bool boosting=false,pursuit=false,dirty=false;
+    double chaseBanner=0;
+    bool reacquired=false;
+    bool Pursuing() const { return profile.police ? suspects || RacePolice() : pursuit; }
+    double EscapeProgress() const
+    {
+        if(!Pursuing() || Kind()==Event::Sweep) return 0;
+        return Limit(profile.police ? lostContact/5. : escape/balance.escapeTime,0.,1.);
+    }
+    static double SpeedLimit(const Car& car) { return (car.mainRoad ? 110. : 72.)*balance.speedLimit/3.6; }
     double lockOn=0,escape=0,arrest=0,grace=0;
     std::array<int,2> ammo{};
     std::array<double,2> cooldown{};
@@ -406,6 +429,7 @@ public:
     bool Racing() const { return Kind()==Event::Race || Kind()==Event::Duel || Kind()==Event::Pursuit; }
     bool RacePolice() const { return Kind()==Event::Intercept || Kind()==Event::Sweep; }
     int Position() const;
+    void Offscreen(Car& player);
     bool Siren(const Car& player);
     bool Suspect(int id) const
     {
@@ -415,7 +439,10 @@ public:
     int ActivePolice() const;
     int NearbyRival(const Car& player,double range) const;
     int NearbyEvent(const Car& player,double range) const;
-    void Begin(int id,Car& player,bool rolling=false);
+    bool AtStart(int id,const Car& player,bool checkHeading=true) const;
+    bool StartEvent(int id,Car& player);
+    void Depart(int district,const Lane& lane,Car& player);
+    void Begin(int id,Car& player,bool rolling=false,bool inPlace=false);
     void Cruise(Car& player);
     void Recover(Car& player);
     void Bank();

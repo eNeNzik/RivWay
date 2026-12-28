@@ -56,7 +56,7 @@ inline constexpr auto Events=RivText::Labels(
     TEXT("ЗАХІДНИЙ РУБІЖ"));
 static_assert(Events.Num()==RivWay::EventCount);
 inline constexpr auto Kinds=RivText::Labels(TEXT("Вільна їзда"),TEXT("Гонка"),TEXT("Гаряча погоня"),
-    TEXT("На час"),TEXT("Втеча"),TEXT("Дуель"),TEXT("Перехоплення"),TEXT("Виклик"),TEXT("Облава"));
+    TEXT("Гонка на час"),TEXT("Відрив"),TEXT("Гонка 1 на 1"),TEXT("Перехоплення"),TEXT("Реагування"),TEXT("Гаряча погоня"));
 inline constexpr auto Levels=RivText::Labels(TEXT(""),TEXT("ЛЕГКО"),TEXT("СЕРЕДНЬО"),TEXT("СКЛАДНО"));
 inline constexpr auto Stats=RivText::Labels(TEXT("Максимальна швидкість"),TEXT("Розгін  0–100 км/год"),TEXT("Керованість"),
     TEXT("Гальмування  100–0"),TEXT("Міцність"),TEXT("Запас нітро"));
@@ -167,6 +167,7 @@ struct Dash
     void Controls();
     void Friends();
     void Settings();
+    void Developer();
     void Conflict();
     void Finish();
     void Meters();

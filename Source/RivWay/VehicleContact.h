@@ -146,19 +146,33 @@ struct Contact
         // touch in the displayed frame. A passing brush leaves no impulse.
         return Glass(a,b,d);
     }
-    // The normal points from the initiator to the other car. Only grant
-    // points for the driver's own closing motion, never for being hit.
+    // A glancing impact dissipates only the normal component of energy.
+    // A fixed object absorbs no motion. Two mobile bodies share the speed
+    // change in inverse proportion to their masses.
+    static double Damage(double closing,double share=1.)
+    {
+        const double delta=std::max(0.,closing*share);
+        return .048*delta*delta;
+    }
+    // +1 is A's front hitting B's side or rear, -1 the reverse. Use the
+    // swept contact normal, not the centres after a high-speed crossing.
+    int Rammer(const ContactBody& a,const ContactBody& b) const
+    {
+        if(!*this || mirror || closing<=0) return 0;
+        auto nose=[&](const ContactBody& from,const ContactBody& to,Point n)
+        {
+            return from.axis.dot(n)>.60 && to.axis.dot(n)>-.55 &&
+                from.velocity.dot(from.axis)>0 && from.velocity.dot(n)>0;
+        };
+        if(nose(a,b,normal)) return 1;
+        if(nose(b,a,normal*(-1))) return -1;
+        return 0;
+    }
     enum class Strike { None, Ram, Side };
     Strike Classify(const ContactBody& driver,const ContactBody& target) const
     {
-        const double approach=driver.velocity.dot(normal);
-        if(!*this || driver.velocity.dot(driver.axis)<11 || closing<3.2 ||
-           approach<std::max(2.25,closing*.48) || driver.axis.dot(target.axis)<-.42)
-            return Strike::None;
-        if(std::abs(target.side.dot(normal))>.68) return Strike::Side;
-        if(normal.dot(target.axis)>.64 && normal.dot(driver.axis)>.53 && closing>=5.)
-            return Strike::Ram;
-        return Strike::None;
+        if(Rammer(driver,target)!=1 || closing<3.2) return Strike::None;
+        return normal.dot(target.axis)>.64 ? Strike::Ram : Strike::Side;
     }
 
     // Approximate the centre of pressure by the midpoint of the common
@@ -176,18 +190,19 @@ struct Contact
         const double inertia=(car.halfLength*car.halfLength+car.halfWidth*car.halfWidth)/3.;
         return Limit(-lever*deltaV.dot(normal)*.36/inertia,-1.65,1.65);
     }
-    // Retain tangential velocity on a scrape. Bound kickback and yaw so a
-    // side impact remains steerable instead of reversing the car instantly.
+    // Keep the resolved velocity as a world vector. The body can rotate
+    // independently of it, especially in a secondary side impact.
     static void PushDriver(Car& c,Point delta,Point impulse,double rotation=0,Chassis chassis={})
     {
         c.x+=delta.x; c.y+=delta.y;
         const Point f=c.Direction();
-        const double change=f.dot(impulse),lever=f.normal().dot(impulse);
-        const double v=c.speed;
-        c.speed=Limit(v+change,v<0 ? -15. : 0.,std::max(8.,v+8.));
-        const double kick=Limit(lever/std::max(14.,std::abs(v)),-.24,.24);
-        c.slip=Limit(c.slip+kick,-1.,1.);
-        c.yawRate=Limit(c.yawRate+rotation-kick*.7,-2,2);
+        const double change=f.dot(impulse);
+        const Point v=f*c.speed+impulse;
+        const double magnitude=v.length();
+        const bool reverse=magnitude<=16 && v.dot({std::cos(c.heading),std::sin(c.heading)})<0;
+        c.speed=reverse ? -magnitude : std::min(magnitude,144.);
+        c.slip=std::abs(c.speed)<.01 ? 0 : std::remainder((v*(reverse ? -1. : 1.)).heading()-c.heading,2*Pi);
+        c.yawRate=Limit(c.yawRate+rotation,-3.,3.);
         if(change< -1) c.longitudinalG=std::max(-1.8,change*.14);
         c.Confine(.001,chassis,delta,false);
     }

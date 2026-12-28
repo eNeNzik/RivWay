@@ -1,5 +1,6 @@
 #include "Dashboard.h"
 #include "RoadKeys.h"
+#include "Development.h"
 #include "DriveLobby.h"
 #include "CanvasItem.h"
 #include "Styling/CoreStyle.h"
@@ -490,7 +491,7 @@ void Dash::Home()
         Text(RivText::Upper(Rows[Id]),X+(Active ? 56 : 49),Y+21,Active ? 27 : 21,Tint,0,293,false,.8);
     }
     Objectives(899,238,268);
-    Button(TEXT("M"),RIV_TEXT("Карта"),122,641);
+    Button(G.KeyLabel(EKeys::Tab),RIV_TEXT("Карта"),122,641);
     Button(RIV_TEXT("Пробіл"),G.bResume ? RIV_TEXT("Продовжити поїздку") : RIV_TEXT("Вільна їзда"),221,641);
     Button(TEXT("F1"),RIV_TEXT("Керування"),794,641);
     Button(TEXT("I"),RIV_TEXT("Запросити"),927,641);
@@ -757,9 +758,9 @@ void Dash::Records()
 void Dash::Pause()
 {
     Fill(Fade(Ink,.58f));
-    ChromeFrame(RIV_TEXT("ПАУЗА"));
-    const TCHAR* Items[]={RIV_TEXT("Продовжити"),RIV_TEXT("Карта"),S.phase==RivWay::Phase::Drive ? RIV_TEXT("На дорогу") : RIV_TEXT("Рестарт"),
-        S.phase==RivWay::Phase::Drive ? (P.police ? RIV_TEXT("GPS до штабу") : RIV_TEXT("GPS до сховища")) : RIV_TEXT("Завершити заїзд"),RIV_TEXT("Онлайн"),RIV_TEXT("Керування"),RIV_TEXT("Налаштування"),RIV_TEXT("Вийти з гри")};
+    ChromeFrame(Player.Lobby && Player.Lobby->Active() ? RIV_TEXT("ОНЛАЙН   /   ГРА ТРИВАЄ") : RIV_TEXT("ПАУЗА"));
+    const TCHAR* Items[]={RIV_TEXT("Продовжити"),RIV_TEXT("Карта"),G.Solo ? RIV_TEXT("Покинути лобі") : RIV_TEXT("Повернутися в гараж"),
+        (G.Solo || S.phase==RivWay::Phase::Drive) ? (P.police ? RIV_TEXT("GPS до штабу") : RIV_TEXT("GPS до сховища")) : RIV_TEXT("Завершити заїзд"),RIV_TEXT("Онлайн"),RIV_TEXT("Керування"),RIV_TEXT("Налаштування"),RIV_TEXT("Вийти з гри")};
     for(int I=0;I<8;++I)
     {
         const double Y=145+54*I;
@@ -778,59 +779,98 @@ void Dash::Pause()
 void Dash::Controls()
 {
     Fill(Fade(Ink,.63f));
-    ChromeFrame(RIV_TEXT("КЕРУВАННЯ"));
-    const TCHAR* Keys[]={TEXT("W  S"),TEXT("A  D"),RIV_TEXT("Пробіл"),TEXT("Shift"),TEXT("Q  X"),
-        TEXT("C  /  B"),TEXT("R"),TEXT("M"),TEXT("E"),TEXT("H"),TEXT("G"),
-        TEXT("I  /  L"),TEXT("Esc"),TEXT("F1  /  F3"),TEXT("PgUp  PgDn"),TEXT("U")};
-    const TCHAR* Pad[]={TEXT("RT   LT"),TEXT("LS"),TEXT("X"),TEXT("A"),TEXT("LB   RB"),
-        TEXT("D ↓   /   RS"),TEXT("Y"),TEXT("VIEW"),TEXT("D ↑"),TEXT("D ←"),TEXT("D →"),
-        TEXT("Y  /  X"),TEXT("B"),TEXT("LS"),TEXT("LB   RB"),TEXT("Y")};
-    const TCHAR* Info[]={RIV_TEXT("Газ, гальма та задній хід"),RIV_TEXT("Кермо"),RIV_TEXT("Ручник у повороті для дрифту  /  виїзд"),
-        RIV_TEXT("Нітро"),RIV_TEXT("Лівий та правий пристрої"),RIV_TEXT("Змінити камеру  /  дивитися назад"),RIV_TEXT("Повернути авто на дорогу"),
-        RIV_TEXT("Карта подій"),RIV_TEXT("Почати подію поряд"),RIV_TEXT("Дуель або перехоплення на ходу"),
-        P.police ? RIV_TEXT("GPS до штабу  /  в’їхати й зберегти SP") : RIV_TEXT("GPS до сховища  /  в’їхати й зберегти SP"),RIV_TEXT("Запросити у Steam  /  покинути лобі"),
-        RIV_TEXT("Пауза або назад"),RIV_TEXT("Керування  /  лічильник FPS"),RIV_TEXT("Вкладки гаража"),RIV_TEXT("Поліпшити пристрій")};
-    for(int I=0;I<16;++I)
+    const bool Edit=G.Page==Page::Bindings;
+    ChromeFrame(Edit ? RIV_TEXT("ПРИЗНАЧЕННЯ КЛАВІШ") : RIV_TEXT("КЕРУВАННЯ"));
+    const TCHAR* Pad[]={TEXT("RT"),TEXT("LT"),TEXT("LS ←"),TEXT("LS →"),TEXT("X"),TEXT("A"),
+        TEXT("D ↓"),TEXT("RS"),TEXT("VIEW"),TEXT("D ↑"),TEXT("D ←"),TEXT("D →")};
+    static_assert(UE_ARRAY_COUNT(Pad)==UE_ARRAY_COUNT(RivKeys::Actions));
+    for(int I=0;I<G.Bindings.Num();++I)
     {
-        const double X=117+532*(I/8),Y=155+52*(I%8);
-        Rect(X,Y,509,48,Glass);
-        Text(G.bPad ? Pad[I] : Keys[I],X+55,Y+24,19,Accent,.5,98);
-        const auto Description=G.bPad && I==13 ? RIV_TEXT("Керування") :
-            G.bPad && I==11 ? RIV_TEXT("Онлайн   /   Запросити або вийти") : Info[I];
-        Text(Description,X+117,Y+24,18,White,0,380);
+        const double X=117+532*(I/6),Y=162+57*(I%6);
+        const bool Focus=Edit && G.Row==I;
+        if(Edit && !G.bListening) Hot(I,X,Y,509,50);
+        Rect(X,Y,509,50,Glass);
+        if(Edit) Selection(X,Y,509,50,Focus,G.Cursor==I);
+        const auto& Key=G.Bindings[I];
+        const FString Name=G.bPad && !Edit ? FString(Pad[I]) : Key.IsValid() ? Key.GetDisplayName().ToString() : FString(TEXT("—"));
+        Text(Focus && G.bListening ? TEXT("…") : Name,X+75,Y+25,20,Focus ? Gold : Accent,.5,134);
+        Text(RivText::Tr(RivKeys::Actions[I].Name),X+159,Y+25,19,White,0,338);
+    }
+    if(Edit)
+    {
+        Text(G.bListening ? RIV_TEXT("Натисніть нову клавішу") : RIV_TEXT("Виберіть дію та натисніть Enter"),640,545,22,White,.5);
+        Button(TEXT("Enter"),RIV_TEXT("Змінити"),1161,640,true);
+    }
+    else
+    {
+        Text(RIV_TEXT("Вільна камера   /   миша та колесо"),640,539,19,White,.5);
+        Text(RIV_TEXT("I   Запросити     L   Вийти з лобі     Esc   Меню     F3   FPS"),640,578,18,Muted,.5);
     }
     Button(TEXT("Esc"),RIV_TEXT("Назад"),120,640);
 }
+
+void Dash::Developer()
+{
+    Fill(Fade(Ink,.68f));
+    ChromeFrame(TEXT("F5   /   RIVWAY"));
+    const auto Specs=P.Specs();
+    Text(FString::Printf(TEXT("%.0f km/h     •     %.0f HP     •     %.2f s  /  0–100"),Specs.top,Specs.armour,Specs.sprint),
+        640,143,21,Accent,.5);
+    for(int I=0;I<RivWay::RecoveryRow;++I)
+    {
+        const auto& Item=RivWay::Adjustments[I];
+        const double X=115+532*(I/9),Y=168+42*(I%9);
+        const bool Active=I==G.Row;
+        Hot(I,X,Y,514,39);
+        Rect(X,Y,514,39,Glass);
+        Selection(X,Y,514,39,Active,G.Cursor==I);
+        Text(RivText::Tr(Item.label),X+20,Y+20,18,White,0,210);
+        const double V=RivWay::balance.*Item.member;
+        Bar(X+240,Y+18,135,(V-Item.min)/(Item.max-Item.min),Active ? Gold : Mint,4);
+        Text(FString::Printf(TEXT("‹   %.2f   ›"),V),X+445,Y+20,19,Active ? Gold : White,.5);
+    }
+    if(G.bDiagnostics)
+    {
+        Hot(RivWay::RecoveryRow,400,552,480,43);
+        Selection(400,552,480,43,G.Row==RivWay::RecoveryRow,G.Cursor==RivWay::RecoveryRow);
+        Text(RIV_TEXT("Enter   /   Повернути авто на дорогу"),640,574,20,Gold,.5);
+    }
+    Text(RIV_TEXT("↑ ↓   Вибір      ← →   Змінити      Backspace   Скинути      F5   Закрити"),640,638,18,White,.5);
+}
+
 void Dash::Settings()
 {
     if(!G.InGarage()) Fill(Fade(Ink,.29f));
     ChromeFrame(RIV_TEXT("НАЛАШТУВАННЯ"));
     const auto& Prefs=P.settings;
     const TCHAR* Labels[]={RIV_TEXT("Мова інтерфейсу"),RIV_TEXT("Спідометр"),RIV_TEXT("Глітч у меню й на карті"),
-        RIV_TEXT("Лічильник FPS"),RIV_TEXT("Камера"),RIV_TEXT("Гучність ефектів"),RIV_TEXT("Графіка")};
+        RIV_TEXT("Лічильник FPS"),RIV_TEXT("Камера"),RIV_TEXT("Гучність ефектів"),RIV_TEXT("Графіка"),
+        RIV_TEXT("Тонування скла"),RIV_TEXT("Призначення клавіш")};
     const TCHAR* Languages[]={RIV_TEXT("Українська"),TEXT("English"),RIV_TEXT("Русский")};
     const auto Toggle=[](bool Value) { return Value ? RIV_TEXT("Увімкнено") : RIV_TEXT("Вимкнено"); };
     const FString Volume=FString::Printf(TEXT("%d%%"),Prefs.effects*10);
+    const FString Tint=FString::Printf(TEXT("%d%%"),Prefs.tint);
+    const TCHAR* Views[]={RIV_TEXT("За авто"),RIV_TEXT("Зверху"),RIV_TEXT("Вільна камера"),RIV_TEXT("Із салону")};
     const TCHAR* Quality[]={RIV_TEXT("Низька"),RIV_TEXT("Середня"),RIV_TEXT("Висока"),RIV_TEXT("Ультра")};
     const TCHAR* Details[]={RIV_TEXT("Стандартна дальність деталізації"),RIV_TEXT("Дальність деталізації  ×2"),
         RIV_TEXT("Дальність деталізації  ×4"),RIV_TEXT("Повна деталізація без обмеження відстані")};
     static_assert(UE_ARRAY_COUNT(Quality)==RivWay::Graphics::Count && UE_ARRAY_COUNT(Details)==RivWay::Graphics::Count);
     const TCHAR* Values[]={Languages[Prefs.language],Prefs.miles ? TEXT("mph") : RIV_TEXT("км/год"),
-        Toggle(Prefs.glitch),Toggle(Player.bShowFPS),Player.UsesHighView() ? RIV_TEXT("Висока") : RIV_TEXT("За авто"),*Volume,Quality[Prefs.graphics]};
-    constexpr int Icons[]={Person,Speed,Signal,Grid,Auto,Speaker,DisplayIcon};
-    Shade(132,139,1008,446,.36,58);
-    Badge(Cog,234,186,15,White,G.PageAge*12);
-    Text(RIV_TEXT("ГРАФІКА, ІНТЕРФЕЙС І ЗВУК"),262,186,20,White);
-    Line(209,208,1055,208,Fade(White,.4f));
+        Toggle(Prefs.glitch),Toggle(Player.bShowFPS),Views[G.CameraMode],*Volume,Quality[Prefs.graphics],*Tint,RIV_TEXT("Відкрити")};
+    constexpr int Icons[]={Person,Speed,Signal,Grid,Auto,Speaker,DisplayIcon,Auto,ControlsIcon};
+    Shade(132,125,1008,478,.36,58);
+    Badge(Cog,234,153,15,White,G.PageAge*12);
+    Text(RIV_TEXT("ГРАФІКА, ІНТЕРФЕЙС І ЗВУК"),262,153,20,White);
+    Line(209,173,1055,173,Fade(White,.4f));
     static_assert(UE_ARRAY_COUNT(Labels)==FRivGame::OptionCount && UE_ARRAY_COUNT(Values)==FRivGame::OptionCount &&
                   UE_ARRAY_COUNT(Icons)==FRivGame::OptionCount);
     for(int I=0;I<FRivGame::OptionCount;++I)
     {
         const bool Active=I==G.Row;
         const double Ease=RivWay::Smooth((G.PageAge-.038*I)/.203);
-        const double Y=216+46*I,X=205-32*(1-Ease);
-        Hot(I,X,Y,864,44);
-        Selection(X,Y,855,44,Active,G.Cursor==I);
+        const double Y=177+43*I,X=205-32*(1-Ease);
+        Hot(I,X,Y,864,42);
+        Selection(X,Y,855,42,Active,G.Cursor==I);
         const Color Light=Fade(White,float(Ease*(Active ? 1 : .72)));
         Badge(Icons[I],X+29,Y+22,12.5,Light);
         Text(Labels[I],X+61,Y+22,Active ? 24 : 21,Light,0,416);
@@ -840,10 +880,10 @@ void Dash::Settings()
             const double Centre=X+611+Side*(143+3*Active*std::sin(G.Clock*5.7));
             Badge(Chevron,Centre,Y+22,10,Light,Side<0 ? -90 : 90);
         }
-        if(I+1<FRivGame::OptionCount) Gradient(X+17,Y+45,807,1,Fade(White,.25f),Fade(White,0));
+        if(I+1<FRivGame::OptionCount) Gradient(X+17,Y+42,807,1,Fade(White,.25f),Fade(White,0));
     }
-    Text(RIV_TEXT("Зміни зберігаються автоматично"),228,557,17,Muted,0,360);
-    Text(Details[Prefs.graphics],1041,557,17,G.Row==6 ? White : Muted,1,435);
+    Text(RIV_TEXT("Зміни зберігаються автоматично"),228,581,17,Muted,0,360);
+    Text(Details[Prefs.graphics],1041,581,17,G.Row==6 ? White : Muted,1,435);
     Button(TEXT("Esc"),RIV_TEXT("Назад"),121,640);
     Button(TEXT("W  S"),RIV_TEXT("Вибір"),282,640);
     Button(TEXT("A  D"),RIV_TEXT("Змінити"),456,640);
@@ -951,6 +991,24 @@ void Dash::Finish()
     const auto& Result=S.result;
     const auto Tone=Result.busted ? Red : Result.medal ? Medal(Result.medal) : White;
     const double Age=G.PageAge;
+    if(Result.busted)
+    {
+        // The live image stays at full scale as two shutters close around it.
+        const bool Arrest=S.health>0;
+        const double Duration=Arrest ? 5. : 2.4;
+        const double Close=RivWay::Smooth(Age/.44),Out=RivWay::Smooth((Age-Duration+.38)/.38);
+        const double Half=(C.SizeY/K*.5*(1-Close)+49*Close)*(1-Out);
+        const float Reveal=float(RivWay::Smooth((Age-.07)/.33)*(1-Out));
+        Fill(Fade(Ink,.30f*Reveal));
+        Rect(-L/K,-T/K,C.SizeX/K,360+T/K-Half,Color::Black);
+        Rect(-L/K,360+Half,C.SizeX/K,360+T/K-Half,Color::Black);
+        const double Shift=(1-Close)*194;
+        Shade(383,319,516,82,.65*Reveal,36);
+        Text(Arrest ? RIV_TEXT("ЗАТРИМАНО") : RIV_TEXT("АВТО РОЗБИТО"),695-Shift,360,48,Fade(White,Reveal),1,320,true,.77);
+        Badge(Arrest ? Law : Auto,761+Shift,360,49,Fade(White,Reveal));
+        Text(FString(TEXT("– "))+Money(Result.lost),640,597,21,Fade(White,Reveal),.5);
+        return;
+    }
     const double Enter=RivWay::Smooth(Age/.37);
     const float A=float(Enter);
     const float Reveal=float(RivWay::Smooth((Age-.18)/.38));
@@ -975,8 +1033,7 @@ void Dash::Finish()
     if(Age<.31) return;
     const double Y=590+21*(1-Reveal);
     Shade(293,Y-22,693,44,.25*Reveal,17);
-    if(S.event>0 && S.Mission().kind!=RivWay::Event::Cruise) Button(TEXT("R"),RIV_TEXT("Ще раз"),319,Y);
-    Button(TEXT("Enter"),Result.busted ? RIV_TEXT("На дорогу") : RIV_TEXT("Продовжити"),944,Y,true);
+    Button(TEXT("Enter"),RIV_TEXT("Продовжити"),944,Y,true);
 }
 void Dash::Interference()
 {
@@ -1014,6 +1071,7 @@ void Dash::Dialog()
     const bool Spend=G.Ask==ERivAsk::Buy || G.Ask==ERivAsk::Improve || G.Ask==ERivAsk::Research;
     const double Y=180+12*(1-A);
     Shade(320,Y,640,360,.34*A,19);
+    if(G.Ask==ERivAsk::Rebind) Rect(320,Y,640,360,Fade(Ink,.93f*A));
     Soft(320,Y,640,360,2,Fade(White,A*.105f),Fade(White,A*.035f),true);
     Round(320,Y,640,360,2,Fade(White,.87f*A),1.6);
     Text(G.Prompt(),640,Y+44,28,Fade(White,A),.5,572);
@@ -1029,6 +1087,12 @@ void Dash::Dialog()
             Text(Money(Points[I]),650,At,20,Fade(Gold,A),0,218);
         }
         Line(478,Y+209,802,Y+209,Fade(White,A*.21f));
+    }
+    else if(G.Ask==ERivAsk::Rebind)
+    {
+        Text(RivText::Tr(RivKeys::Actions[G.PreviousAction].Name),640,Y+123,26,Fade(Gold,A),.5,570);
+        Text(RIV_TEXT("Скасувати попереднє призначення й використати клавішу для дії"),640,Y+177,18,Fade(White,A),.5,588);
+        Text(RivText::Format(TEXT("«%s»?"),RivText::Tr(RivKeys::Actions[G.Row].Name)),640,Y+211,23,Fade(White,A),.5,576);
     }
     else if(G.Ask==ERivAsk::Forfeit)
         Text(FString(RIV_TEXT("Під ризиком   "))+Money(S.unbanked),640,Y+172,25,Fade(Red,A),.5,583);
@@ -1102,12 +1166,13 @@ void Dash::Overlay()
 void Dash::Paint()
 {
     if(G.ProofSheet) { Proof(); return; }
+    if(G.Page==Page::Results && S.result.busted) { Finish(); return; }
     if(G.Page==Page::Road && S.crash.Active())
     {
         const double Seconds=S.crash.Time();
         const double BarHeight=RivWay::Smooth(Seconds/.13)*72;
         const double Dust=RivWay::Smooth(Seconds/.42)*(1-RivWay::Smooth((Seconds-1.9)/1.1));
-        for(int I=0;I<18;++I)
+        for(int I=0;!S.crash.tracking && I<18;++I)
         {
             const double A=I*2.39996;
             const double Age=Seconds*(.75+.04*(I%7));
@@ -1116,7 +1181,7 @@ void Dash::Paint()
             const double Radius=65+Age*68;
             Glow(X,Y,Radius,Radius*.66,Color(.38f,.33f,.29f,float(Dust*.21)));
         }
-        Fill(Fade(White,float(.62*(1-RivWay::Smooth(Seconds/.13)))));
+        if(!S.crash.tracking) Fill(Fade(White,float(.62*(1-RivWay::Smooth(Seconds/.13)))));
         Rect(-L/K,-T/K,C.SizeX/K,T/K+BarHeight,Color::Black);
         Rect(-L/K,720-BarHeight,C.SizeX/K,T/K+BarHeight,Color::Black);
         Fill(Fade(Color::Black,float(1-RivWay::Smooth((S.crash.remaining-.075)/.22))));
@@ -1133,7 +1198,8 @@ void Dash::Paint()
         case Page::Road: Road(); break;
         case Page::Pause: Pause(); break;
         case Page::Results: Finish(); break;
-        case Page::Help: Controls(); break;
+        case Page::Bindings: case Page::Help: Controls(); break;
+        case Page::Developer: Developer(); break;
         case Page::Friends: Friends(); break;
         case Page::Settings: Settings(); break;
         case Page::Conflict: Conflict(); break;

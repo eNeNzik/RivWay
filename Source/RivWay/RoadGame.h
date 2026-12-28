@@ -22,9 +22,9 @@ struct FSoloDrive;
 enum class ERivPage
 {
     Garage, Records, Goals, Cars, Equipment, Personalise, Performance, Map,
-    Road, Pause, Results, Friends, Settings, Help, Conflict
+    Road, Pause, Results, Friends, Settings, Help, Conflict, Bindings, Developer
 };
-enum class ERivAsk { Nothing, Buy, Improve, Research, Abandon, Forfeit, Exit };
+enum class ERivAsk { Nothing, Buy, Improve, Research, Abandon, Forfeit, Exit, Rebind };
 
 // Keep the stored loadout, paint and career data intact while their screens
 // are parked. Drawing, mouse hits and keyboard/pad navigation share this list.
@@ -49,7 +49,21 @@ namespace RivGarage
 
 struct FRivGame
 {
-    static constexpr int OptionCount=7;
+    static constexpr int OptionCount=9;
+    int CameraMode=0;
+    double OrbitYaw=0,OrbitPitch=0,OrbitZoom=8;
+    bool bWorldPaused=false,bLights=false;
+    TArray<FKey> Bindings;
+    bool bListening=false;
+    int PreviousAction=INDEX_NONE;
+    FKey PendingKey;
+    FKey Bound(FKey Default) const;
+    FString KeyLabel(FKey Default) const;
+    void InitBindings(bool Load);
+    void AssignKey(FKey Key);
+    void ReadCamera(APadCar& Car,APlayerController* PC);
+    void ReturnGarage(APadCar& Car);
+    void ChangeBalance(APadCar& Car,int Direction,bool Reset=false);
     RivWay::RoadSession Run;
     TSharedPtr<FFleetView> Visuals;
     TSharedPtr<FRivAudio> Audio;
@@ -89,7 +103,9 @@ struct FRivGame
     RivWay::Guidance GPS;
     RivWay::Instruments Dials;
     RivWay::Car LastPose;
-    bool bPanning=false;
+    bool bPanning=false,bPickSpawn=false;
+    FVector2D DragStart=FVector2D::ZeroVector;
+    RivWay::Lane SpawnLane;
     FVector2D PanMouse=FVector2D::ZeroVector;
     RivWay::RaceRoute PreviewRoute;
     RivWay::Setup Preview;
@@ -115,7 +131,7 @@ struct FRivGame
     void Launch(APadCar& Car,int Id,bool Rolling=false);
     void Workshop(APadCar& Car);
     void GuideHome(APadCar& Car);
-    void Drive(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt);
+    void Drive(APadCar& Car,APlayerController* PC,float Dt,bool InputEnabled);
     void Showcase(APadCar& Car);
     void CheckGame(APadCar& Car);
     void CheckInput(APadCar& Car,APlayerController* PC);

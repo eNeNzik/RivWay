@@ -209,7 +209,7 @@ void Dash::Goals()
     Button(TEXT("Esc"),RIV_TEXT("Назад"),123,640);
     Button(TEXT("W  S"),RIV_TEXT("Розділ"),253,640);
     Button(TEXT("A  D"),RIV_TEXT("Список"),426,640);
-    Button(TEXT("M"),RIV_TEXT("Переглянути подію"),684,640);
+    Button(G.KeyLabel(EKeys::Tab),RIV_TEXT("Переглянути подію"),684,640);
     Button(TEXT("Enter"),RIV_TEXT("Вибрати"),1160,640,true);
 }
 }

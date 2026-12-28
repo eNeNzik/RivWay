@@ -54,15 +54,13 @@ static void Stream(int n)
     invalid=peer.SendKeys(mirror,car,{});
     invalid.link.lobby=751; assert(!owner.ReadKeys(invalid));
     const double dt=1./host.frequency;
-    bool actionAvailable=true;
     for(int i=0;i<host.frequency*14 && !host.done;++i)
     {
         host.Drive();
         Input keys{1,(i/75)%3-1,false,i==100};
         keys.nitro=i<80; keys.second=i==51;
         peer.GuestStep(mirror,car,keys,dt);
-        // Lose one input packet and every 11th pose. One-shot actions use
-        // counters, so dropping a datagram must not lose the button press.
+        // Lose one input packet and every 11th pose.
         auto command=peer.SendKeys(mirror,car,keys);
         if(i!=51 && i%9!=6) assert(owner.ReadKeys(command));
         const auto pose=Pose::Pack(host.player);
@@ -83,8 +81,7 @@ static void Stream(int n)
         assert(mirror.grid==s.grid && mirror.ActivePolice()==s.ActivePolice());
         for(int j=0;j<BotCount;++j)
             assert(mirror.bots[j].active==s.bots[j].active && mirror.bots[j].model==s.bots[j].model);
-        if(i>=50 && i<=56 && (s.crash.Active() || owner.support.crash.Active())) actionAvailable=false;
-        if(i==56 && s.phase!=Phase::Results && actionAvailable) assert(mirror.turbo>0);
+        if(i==56) assert(!mirror.turbo);
     }
     assert(!host.error);
 }
@@ -138,13 +135,22 @@ static void PeerCollision()
         owner.pair.other=b;
         const double hp=s.health,hp2=owner.support.health;
         owner.HostStep(s,a,.005,false);
-        assert(s.health<hp && owner.support.health<hp2 && !s.unbanked);
+        assert((s.health<hp)==heavy && owner.support.health<hp2 && !s.unbanked);
         assert(s.crash.Active()==heavy && owner.support.crash.Active()==heavy);
         auto packet=owner.SendWorld(s,a,false);
         assert(peer.ReadWorld(packet));
         peer.GuestStep(t,b,{},.005);
         assert(t.crash.Active()==heavy && t.health<hp2);
         assert(!Contact::Sweep(ContactBody(a,0),ContactBody(owner.pair.other,0),0));
+        if(!heavy)
+        {
+            t.Offscreen(b);
+            const auto time=t.clock;
+            peer.GuestStep(t,b,{},.1);
+            assert(t.crash.tracking && t.crash.Active() && t.crash.remaining<CrashShot::Duration && t.clock>time);
+            peer.GuestStep(t,b,{},3.);
+            assert(!t.crash.Active() && t.crash.immunity>0);
+        }
     }
     std::puts("Peer contact PASS: health, crash camera state and no friendly SP");
 }
@@ -177,7 +183,7 @@ static void GuestWreck()
     assert(host.unbanked==4321 && host.phase==Phase::Drive);
     step(true);
     step(false);
-    assert(local.health>0 && owner.support.health>0 && host.unbanked==4321);
+    assert(local.health==0 && owner.support.health==0 && host.unbanked==4321);
 
     // The guest sees the wheels turn through a heading wrap, without
     // interpreting the wrap as a 360-degree steering input.
@@ -201,7 +207,7 @@ static void GuestWreck()
     assert(bot.body.steer<0 && bot.body.speed==-2);
     frame.speed=-3;
     assert(!frame.Valid(CivilCount));
-    std::puts("Guest PASS: wreck lock, explicit rejoin, host SP preserved and interpolated steering");
+    std::puts("Guest PASS: wreck lock, reset ignored, host SP preserved and interpolated steering");
 }
 
 static void AnalogDrive()

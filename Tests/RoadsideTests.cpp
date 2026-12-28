@@ -34,7 +34,7 @@ static void DriveThrough(const RoadStop& stop,int side,int hz)
         const double error=std::remainder((goal-p).heading()-car.Course(),2*Pi);
         session.Drive(car,1./hz,car.speed<15.,Limit(3.7*error,-1.,1.),false,false,tune);
         assert(!car.contact && !session.crash.Active());
-        serviced|=session.health>100 && session.ammo[0]>0 && session.nitro>0 && std::abs(s)<9;
+        serviced|=session.health>100 && session.ammo[0]==0 && session.nitro>0 && std::abs(s)<9;
     }
     assert(false && "did not merge back onto the main road");
 }
@@ -100,7 +100,7 @@ int main()
                 c.x=b.x; c.y=b.y;
                 s.Tick(1./60,c);
                 assert(s.health==s.profile.Specs().armour && s.nitro==s.profile.Specs().nitro);
-                assert(s.ammo[0]>0 && !s.disabled && s.notice==Notice::Repaired);
+                assert(s.ammo[0]==0 && !s.disabled && s.notice==Notice::Repaired);
                 s.health=100; s.ammo[0]=0;
                 c.x=a.x; c.y=a.y;
                 s.Tick(1./60,c);

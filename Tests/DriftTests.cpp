@@ -18,23 +18,24 @@ Reading Turn(int fps,int dir,bool catchIt,int model)
         // for an unbounded arc without the bridge barriers clipping the run.
         c.x=start.x; c.y=start.y;
         const double t=double(i)/fps;
-        const bool braking=t<.2;
-        const int steer=t<1.3 ? dir : catchIt && t<1.5 ? -dir : 0;
+        const bool braking=t<.26;
+        const int steer=t<1.2 ? dir : catchIt && t<1.4 ? -dir : 0;
         const double course=c.Course();
         c.Update(1./fps,1,steer,braking,tune,braking);
         assert(!c.contact && std::abs(std::remainder(c.Course()-course,2*Pi))<1./fps);
         r.angle=std::max(r.angle,std::abs(c.slip)*180/Pi);
         if(i==fps/2) assert(c.Drifting() && dir*c.slip<-.25 && c.speed>46);
-        if(i==fps*13/10-1) { r.speed=c.speed; r.bearing=c.Course(); r.atRelease=c.slip; }
-        if(i==fps*16/10) r.settled=std::abs(c.slip);
+        if(i==fps*12/10-1) { r.speed=c.speed; r.bearing=c.Course(); r.atRelease=c.slip; }
+        if(i==fps*15/10) r.settled=std::abs(c.slip);
         if(i==fps*2) assert(!c.Drifting() && std::abs(c.slip)<.025);
     }
-    assert(dir*r.bearing>.39 && r.angle>=23 && r.angle<=34);
+    assert(dir*r.bearing>.69 && r.angle>=46 && r.angle<=62);
     assert(r.speed>42 && r.speed<52);
     return r;
 }
 int main()
 {
+    std::setvbuf(stdout,nullptr,_IONBF,0);
     const auto start=MapPosition(421,191);
     for(int model=0;model<CarCount;++model)
     {
@@ -51,7 +52,44 @@ int main()
     Car fast{start.x,start.y,0,42};
     fast.Update(.06,1,0,true,tune,true);
     fast.Update(.18,1,1,false,tune);
-    assert(fast.Drifting());
+    assert(!fast.Drifting() && fast.driftSide==0);
+    Car ordinary{start.x,start.y,0,42},hand=ordinary;
+    ordinary.Update(.12,0,1,true,tune);
+    hand.Update(.12,0,1,true,tune,true);
+    assert(hand.driftSide==0 && ordinary.driftSide==0);
+    assert(std::abs(ordinary.speed-(42-.12*tune.brake))<.01);
+    assert(42-hand.speed>(42-ordinary.speed)*1.7);
+    for(int i=0;i<24;++i)
+    {
+        ordinary.x=hand.x=start.x; ordinary.y=hand.y=start.y;
+        ordinary.Update(1./120,0,1,true,tune);
+        hand.Update(1./120,0,1,true,tune,true);
+    }
+    assert(hand.Drifting() && std::abs(hand.slip)>std::abs(ordinary.slip)*2);
+    Car spin{start.x,start.y,0,60};
+    bool unstable=false;
+    for(int i=0;i<260;++i)
+    {
+        spin.x=start.x; spin.y=start.y;
+        const double before=spin.speed;
+        spin.Update(1./120,1,1,i<32,tune,i<32);
+        if(before-spin.speed>8)
+        {
+            assert(std::abs(spin.slip)>1 && !spin.Drifting());
+            unstable=true;
+            break;
+        }
+    }
+    assert(unstable);
+    auto original=tune;
+    original.turnFactor=1;
+    for(double speed:{3.,20.,80.})
+    {
+        Car current{start.x,start.y,0,speed},old=current;
+        current.Update(.1,1,1,false,tune);
+        old.Update(.1,1,1,false,original);
+        assert(std::abs(current.yawRate-2*old.yawRate)<.001);
+    }
     Car grip{start.x,start.y,0,42};
     grip.Update(.18,1,1,false,tune);
     assert(!grip.Drifting() && std::abs(grip.slip)<.05);
@@ -78,5 +116,5 @@ int main()
     }
     std::printf("  RMSE %.2f mph",std::sqrt(error/25));
     assert(std::sqrt(error/25)<2.6);
-    std::puts("\nDrift PASS: tap, hold, counter-steer, recovery, grip, 10 cars and 30/60/120 Hz");
+    std::puts("\nDrift PASS: delayed entry, counter-steer, loss of grip, handbrake, double yaw, 10 cars and 30/60/120 Hz");
 }

@@ -6,18 +6,38 @@
 // shortcuts and mouse hit targets remain active when a pad is connected.
 namespace RivKeys
 {
+struct FAction { FKey Key; const TCHAR* Name; };
+inline const FAction Actions[]={
+    {EKeys::W,TEXT("Газ")},{EKeys::S,TEXT("Гальмо та задній хід")},
+    {EKeys::A,TEXT("Поворот ліворуч")},{EKeys::D,TEXT("Поворот праворуч")},
+    {EKeys::SpaceBar,TEXT("Ручне гальмо")},{EKeys::LeftShift,TEXT("Нітро")},
+    {EKeys::C,TEXT("Змінити камеру")},{EKeys::B,TEXT("Огляд назад")},
+    {EKeys::Tab,TEXT("Карта")},{EKeys::E,TEXT("Почати подію поряд")},
+    {EKeys::H,TEXT("Маячки поліції")},{EKeys::G,TEXT("GPS до гаража та в’їзд")}
+};
+inline bool Bindable(FKey Key)
+{
+    // Keep system, menu and Steam shortcuts out of the gameplay table.
+    return Key.IsValid() && !Key.IsGamepadKey() && !Key.IsMouseButton() &&
+        Key!=EKeys::Escape && Key!=EKeys::Enter && Key!=EKeys::BackSpace &&
+        Key!=EKeys::I && Key!=EKeys::L && Key!=EKeys::Tilde &&
+        Key!=EKeys::PageUp && Key!=EKeys::PageDown && Key!=EKeys::Home && Key!=EKeys::End &&
+        Key!=EKeys::Hyphen && Key!=EKeys::Equals && Key!=EKeys::AnyKey &&
+        Key!=EKeys::LeftAlt && Key!=EKeys::RightAlt &&
+        !(Key.ToString().StartsWith(TEXT("F")) && Key.ToString().Mid(1).IsNumeric());
+}
 inline FKey Button(ERivPage Page,FKey Key)
 {
     using P=ERivPage;
     if(Key==EKeys::Enter) return EKeys::Gamepad_FaceButton_Bottom;
     if(Key==EKeys::Escape) return EKeys::Gamepad_FaceButton_Right;
-    if(Key==EKeys::M) return EKeys::Gamepad_Special_Left;
+    if(Key==EKeys::Tab) return EKeys::Gamepad_Special_Left;
     if(Key==EKeys::PageUp) return EKeys::Gamepad_LeftShoulder;
     if(Key==EKeys::PageDown) return EKeys::Gamepad_RightShoulder;
     if(Key==EKeys::F1 && Page!=P::Map) return EKeys::Gamepad_LeftThumbstick;
     if(Page==P::Map)
     {
-        if(Key==EKeys::Tab) return EKeys::Gamepad_LeftThumbstick;
+        if(Key==EKeys::F) return EKeys::Gamepad_LeftThumbstick;
         if(Key==EKeys::Home) return EKeys::Gamepad_FaceButton_Left;
         if(Key==EKeys::End) return EKeys::Gamepad_FaceButton_Top;
         if(Key==EKeys::SpaceBar) return EKeys::Gamepad_RightThumbstick;
@@ -25,7 +45,7 @@ inline FKey Button(ERivPage Page,FKey Key)
     if(Page==P::Garage && Key==EKeys::SpaceBar) return EKeys::Gamepad_FaceButton_Left;
     if((Page==P::Garage || Page==P::Friends) && Key==EKeys::I) return EKeys::Gamepad_FaceButton_Top;
     if(Page==P::Friends && Key==EKeys::L) return EKeys::Gamepad_FaceButton_Left;
-    if((Page==P::Results && Key==EKeys::R) || (Page==P::Equipment && Key==EKeys::U))
+    if(Page==P::Equipment && Key==EKeys::U)
         return EKeys::Gamepad_FaceButton_Top;
     if(Page==P::Road)
     {

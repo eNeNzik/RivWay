@@ -69,7 +69,8 @@ static void CompleteAll()
         lists.active=60; assert(!lists.Valid(cop)); lists=saved;
         lists.counts[4][1]=-2; assert(!lists.Valid(cop)); lists=saved;
     }
-    assert(goals.size()==size_t(Objective::HighSpeed)+1);
+    assert(!goals.count(Objective::Use) && !goals.count(Objective::Hit));
+    assert(goals.size()==size_t(Objective::HighSpeed)-1);
     assert(seen.size()==EventCount-GarageCount);
     std::printf("Speedlist PASS: 120 cards, 360 goals, %zu events, switches, locks and saves\n",seen.size());
 }
@@ -86,7 +87,7 @@ static void PreviousEdition()
     for(const auto goal:initial.goals) b.Report(true,goal.kind,goal.amount,initial.event);
     assert(b.Done(true,0));
     assert(c.Choose(true,2));
-    b.Report(true,Objective::Hit,1);
+    b.Report(true,Objective::HighSpeed,1);
     assert(b.counts[2][1]==1 && !b.Done(true,2));
     for(bool compact:{true,false})
     {
@@ -108,7 +109,7 @@ static void PreviousEdition()
         assert(prior.Decode(bytes.data(),bytes.size(),0));
         const auto& list=prior.run.profile.careers[1].lists;
         assert(list.Done(true,0) && list.Unlocked(true)==1 && list.active==2);
-        assert(list.Card(true,2).goals[1].kind==Objective::Hit && list.counts[2][1]==1);
+        assert(list.Card(true,2).goals[1].kind==Objective::HighSpeed && list.counts[2][1]==1);
         assert(list.Card(true,1).goals[1].kind==Objective::Clean);
         Roundtrip(prior);
     }

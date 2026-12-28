@@ -104,7 +104,8 @@ private:
     bool bLobbyTest=false;
     double TestStart=0;
     bool bHighView = false;
-    double FollowYaw=0,FollowPitch=0,FollowTime=-1,FollowFov=78;
+    double FollowYaw=0,FollowPitch=0,FollowTime=-1,FollowFov=78,FollowZoom=8;
+    int FollowMode=-1;
     bool bRearView=false;
     bool bTestDrive = false;
     bool bBotDrive = false;

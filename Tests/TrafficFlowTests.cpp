@@ -99,7 +99,11 @@ void Queue(int hz)
             const auto& a=s.sim.bots[i]; const auto& b=s.sim.bots[j];
             clearance=std::min(clearance,(a.Pos()-b.Pos()).length());
         }
-        if(s.Along(s.sim.bots[3])>160) break;
+        // A clear lane can let a following car pass its yielding neighbour.
+        // End the check when every car has cleared, regardless of order.
+        bool clear=true;
+        for(int i=0;i<4;++i) clear&=s.Along(s.sim.bots[i])>160;
+        if(clear) break;
     }
     std::printf("Queue %d Hz closest %.2f front %.1f last %.1f HP %.1f\n",hz,clearance,s.Along(s.sim.bots[0]),s.Along(s.sim.bots[3]),s.sim.health);
     for(int i=0;i<4;++i)
@@ -194,23 +198,39 @@ void GuestLane(int hz)
     Check(minimum>2.35 && minimum<10 && s.Along(a)>95,"visitor must occupy space in the planner");
 }
 
-void AvoidTrap(int hz,bool spikes)
+void AvoidDebris(int hz,bool highway)
 {
     Scene s(hz);
-    auto& b=s.Bot(spikes ? CivilCount+RivalCount : CivilCount,0,3.2,42,45);
-    const Lane spot=s.road.Ahead(112);
-    auto& trap=s.sim.traps[0];
-    trap={spot.At(3.2),12,1,spot.Road().main(),spikes};
-    double nearest=1.e6;
-    for(int t=0;t<hz*6;++t)
+    // One expressway and a local bridge both have a double solid median.
+    s.road=Lane::From(Nearest(highway ? MapPosition(765,725) : MapPosition(360,191)),0);
+    s.Park(-80,3.25);
+    const double line=highway ? 7.45 : 3.25;
+    auto& b=s.Bot(0,0,line,15,16);
+    auto& wreck=s.Bot(1,57,line,0,0);
+    wreck.active=false; wreck.health=0; wreck.retired=30;
+    double nearest=1.e6,left=10;
+    for(int t=0;t<hz*22;++t)
     {
         s.Tick();
-        nearest=std::min(nearest,(b.Pos()-trap.pos).length());
-        if(s.Along(b)>208) break;
+        nearest=std::min(nearest,(b.Pos()-wreck.Pos()).length());
+        left=std::min(left,b.lateral-.01*HalfWidthCm[b.model]);
+        if(s.Along(b)>116) break;
     }
-    std::printf("Obstacle %d Hz spikes=%d nearest %.2f pos %.1f\n",hz,spikes,nearest,s.Along(b));
-    Check(nearest>trap.Radius() && trap.remaining>0 && b.lateral>1.9 &&
-          s.Along(b)>180 && b.health==b.Specs(s.sim.profile).armour,"avoid visible pursuit equipment in an open lane");
+    std::printf("Debris %d Hz highway=%d nearest %.2f left %.2f pos %.1f\n",hz,highway,nearest,left,s.Along(b));
+    Check(nearest>2.35 && left>.25 && s.Along(b)>95 && b.health==b.Specs(s.sim.profile).armour,
+          "civilian must pass wreck without crossing double solid lines");
+}
+
+void Ram(int hz,bool civil)
+{
+    Scene s(hz);
+    auto& striker=s.Bot(BotCount-1,0,3.25,27,27);
+    auto& struck=s.Bot(civil ? 0 : CivilCount,7,3.25,0,0);
+    striker.decision=struck.decision=5;
+    const auto front=striker.health,rear=struck.health;
+    for(int k=0;k<hz/2;++k) s.Tick();
+    Check(struck.health<rear && (civil ? striker.health<front : striker.health==front),
+          "AI ram only protects the striker when both are non-civilian");
 }
 
 void StandOff(int hz,double start,bool rear)
@@ -352,8 +372,10 @@ int main()
         RearClear(hz);
         Overtake(hz,false);
         Overtake(hz,true);
-        AvoidTrap(hz,false);
-        AvoidTrap(hz,true);
+        AvoidDebris(hz,false);
+        AvoidDebris(hz,true);
+        Ram(hz,false);
+        Ram(hz,true);
     }
     Parity();
     // Pile-ups recorded on the full island. Replay the actual test driver,

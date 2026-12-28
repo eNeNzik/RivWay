@@ -522,30 +522,46 @@ void APadCar::SyncPose()
     const float Pace=FMath::Clamp(float(FMath::Abs(State.speed)/65),0.f,1.f);
     if(Game)
     {
-        const double Dt=Game->Clock-FollowTime;
+        // The menu clock keeps ticking during a solo pause. Freeze the
+        // complete boom pose including residual shake and its smoothing.
+        const double Dt=FMath::Clamp(Game->Clock-FollowTime,0.,.1);
+        FollowTime=Game->Clock;
+        if(Game->bWorldPaused && FollowMode>=0) return;
         const bool Reverse=Game->bLookBack;
-        const double Aim=Rotation.Yaw+Deg*RivWay::Limit(State.slip,-.66,.66)*.79+(Reverse ? 180. : 0.);
-        const double Pitch=Reverse ? -8.-Rotation.Pitch : bHighView ? -53. : Rotation.Pitch-6.6+.9*Pace;
-        const double Fov=74.+Pace*7.+(Game->Run.boosting ? 7. : 0.)+std::abs(State.driftSide)*2;
-        if(FollowTime<0 || Dt>.25 || bRearView!=Reverse || Game->PageAge<.015 ||
-           std::abs(std::remainder(Aim-FollowYaw,360.))>70.)
+        const bool Above=Game->CameraMode==1;
+        const bool Orbit=Game->CameraMode==2;
+        const double Slip=State.contact ? 0. : Deg*RivWay::Limit(State.slip,-.66,.66)*.79;
+        const double Aim=Rotation.Yaw+(Reverse ? 180. : Orbit ? Game->OrbitYaw : Above ? 0. : Slip);
+        const double Pitch=Above ? -76. : Reverse ? -8.-Rotation.Pitch :
+            Orbit ? FMath::Clamp(Game->OrbitPitch-12.,-85.,2.) : Rotation.Pitch-6.6+.9*Pace;
+        const double Fov=Orbit ? 65. : Above ? 73. : 74.+Pace*7.+(Game->Run.boosting ? 7. : 0.)+std::abs(State.driftSide)*2;
+        if(FollowMode!=Game->CameraMode || bRearView!=Reverse)
         {
             FollowYaw=Aim; FollowPitch=Pitch; FollowFov=Fov;
+            FollowZoom=Game->OrbitZoom;
         }
         else
         {
-            FollowYaw+=std::remainder(Aim-FollowYaw,360.)*(1-std::exp(-15*Dt));
-            FollowPitch+=(Pitch-FollowPitch)*(1-std::exp(-11*Dt));
+            // No impact or sudden velocity change can snap the view backwards.
+            const double Rate=Orbit ? 30. : 15.;
+            const double Limit=(Orbit ? 720. : 230.)*Dt;
+            FollowYaw+=FMath::Clamp(std::remainder(Aim-FollowYaw,360.)*(1-std::exp(-Rate*Dt)),-Limit,Limit);
+            FollowPitch+=(Pitch-FollowPitch)*(1-std::exp(-(Orbit ? Rate : 11.)*Dt));
             FollowFov+=(Fov-FollowFov)*(1-std::exp(-(Game->Run.boosting ? 10. : 5.4)*Dt));
+            FollowZoom+=(Game->OrbitZoom-FollowZoom)*(1-std::exp(-9.*Dt));
         }
-        FollowTime=Game->Clock;
+        FollowMode=Game->CameraMode;
         bRearView=Reverse;
-        const double Roll=Rotation.Roll*.25-State.lateralG*.58;
+        const double Roll=Above || Orbit ? 0. : Rotation.Roll*.25-State.lateralG*.58;
         const double Hit=RivWay::Smooth(Game->Run.hitFlash/.46);
-        const double Rattle=Hit*std::sin(68*Game->Clock);
-        Arm->SetRelativeLocation(FVector(0,0,bHighView ? 115. : 98.+6.*Rattle));
-        Arm->TargetArmLength=bHighView && !Reverse ? 1830.f : float(616+48*Pace+(FollowFov-74)*3.);
-        Arm->SetWorldRotation(FRotator(FollowPitch+.48*Rattle,FollowYaw+Hit*std::sin(41*Game->Clock)*.55,Roll));
+        const double Rattle=Hit*std::sin(68*Game->Run.clock);
+        Arm->bDoCollisionTest=true;
+        Arm->SetRelativeLocation(FVector(0,0,Above ? 115. : 98.+6.*Rattle));
+        double Distance=Above ? 1830. : Orbit ? 100.*FollowZoom : 616+48*Pace+(FollowFov-74)*3.;
+        if((Above || Orbit) && RivWay::DrivingRoad(P,State.mainRoad).segment->tunnel())
+            Distance=FMath::Min(Distance,594.);
+        Arm->TargetArmLength=float(Distance);
+        Arm->SetWorldRotation(FRotator(FollowPitch+.48*Rattle,FollowYaw+Hit*std::sin(41*Game->Run.clock)*.55,Roll));
         View->SetFieldOfView(float(FollowFov));
         return;
     }
@@ -700,13 +716,12 @@ void APadCar::Tick(float DeltaSeconds)
     };
     const auto Tune=Hud ? Hud->Tune : RivWay::Tuning{};
     const bool Flying=Hud && Hud->Flying();
-    const bool ManualReset=!Flying && PC->WasInputKeyJustPressed(EKeys::R);
     const FVector Location=GetActorLocation();
     const auto Hit=RivWay::DrivingRoad({Location.X*.01,Location.Y*.01},State.mainRoad);
-    if((ManualReset || RivWay::FarFromRoad(Hit,Location.Z*.01)) && (!Lobby || !Lobby->Other() || Lobby->Hosting()))
+    if(RivWay::FarFromRoad(Hit,Location.Z*.01) && (!Lobby || !Lobby->Other() || Lobby->Hosting()))
     {
         UE_LOG(LogRivWayDrive,Display,TEXT("RECOVER reason=%s x=%.1f y=%.1f road_distance_m=%.1f"),
-            ManualReset ? TEXT("input") : TEXT("off_road"), State.x, State.y, Hit.distance);
+            TEXT("off_road"), State.x, State.y, Hit.distance);
         State.Recover(Hit);
     }
     if (bTestDrive && TestFrame>=150)
@@ -724,9 +739,9 @@ void APadCar::Tick(float DeltaSeconds)
         SyncPose();
         if(TestFrame==152)
         {
-            const bool ResetOK=GetActorLocation().Equals(RoadLocation(RivWay::Nearest(P).centre),1.) && State.speed==0;
+            const bool ResetOK=GetActorLocation().Equals(RoadLocation(P),1.) && State.speed==0;
             bDriveChecked=bDriveChecked && ResetOK;
-            UE_LOG(LogTemp,Display,TEXT("RivWay ridge R=%d"),int(ResetOK));
+            UE_LOG(LogTemp,Display,TEXT("RivWay R ignored=%d"),int(ResetOK));
             SetActorLocation(RoadLocation(Farm.centre,-18));
         }
         if(TestFrame==153)
@@ -799,7 +814,7 @@ void APadCar::Tick(float DeltaSeconds)
     if (!Flying && PC->WasInputKeyJustPressed(EKeys::C)) bHighView = !bHighView;
     RivWay::Input Keys{Down(EKeys::W,EKeys::Up)-Down(EKeys::S,EKeys::Down),
         Down(EKeys::D,EKeys::Right)-Down(EKeys::A,EKeys::Left),PC->IsInputKeyDown(EKeys::SpaceBar),
-        ManualReset,Tune};
+        false,Tune};
     if(Flying) Keys={0,0,true,false,Tune};
     if (Lobby) Lobby->Tick(State,Keys,DeltaSeconds,PC->WasInputKeyJustPressed(EKeys::I),
         PC->WasInputKeyJustPressed(EKeys::L),false);
@@ -823,7 +838,7 @@ void APadHud::DrawHUD()
         DrawRect(FLinearColor(1,.25f,.04f),24,24,5,68);
         DrawText(FString::Printf(TEXT("CHAOS    /    SOLO    /    %02d km/h"),
             FMath::RoundToInt32(Solo->GetVelocity().Size()*.036)),FLinearColor::White,42,34,GEngine->GetMediumFont(),1.1f);
-        DrawText(TEXT("WASD   Space brake   C view   R reset   M map   F4 fly   F5 setup"),FLinearColor::White,42,63,GEngine->GetSmallFont(),1.f);
+        DrawText(TEXT("WASD   Space brake   C view   M map   F4 fly   F5 setup"),FLinearColor::White,42,63,GEngine->GetSmallFont(),1.f);
         if(Solo->bShowFPS && Canvas)
         {
             DrawRect(FLinearColor(.012f,.021f,.034f,.89f),Canvas->SizeX-156.f,24,132,44);
@@ -861,7 +876,7 @@ void APadHud::DrawHUD()
     const FString Line = FString::Printf(TEXT("%02d km/h    %s    /    M  MAP"),
         FMath::RoundToInt32(std::abs(S.speed)*3.6),S.contact ? TEXT("EDGE") : (S.speed < 0 ? TEXT("R") : TEXT("D")));
     DrawText(Line,FLinearColor::White,42,Y+8,GEngine->GetMediumFont(),1.35f);
-    DrawText(TEXT("WASD    SPACE brake    C view    R reset    F4 fly    F5 setup"),FLinearColor::White,
+    DrawText(TEXT("WASD    SPACE brake    C view     F4 fly    F5 setup"),FLinearColor::White,
         42,Y+48,GEngine->GetSmallFont(),1.f);
     DrawPanel();
 }
@@ -1036,8 +1051,7 @@ void ASprintPhysics::Tick(float Dt)
     const RivWay::Point GroundPos{Pos.X*.01,Pos.Y*.01};
     const bool OnDeck=Pos.Z*.01>RivWay::Surface(GroundPos,false)+RivWay::DeckRise(GroundPos)*.5;
     const auto Hit=RivWay::DrivingRoad(GroundPos,OnDeck);
-    const bool Reset=PC->WasInputKeyJustPressed(EKeys::R);
-    if(Reset || RivWay::FarFromRoad(Hit,Pos.Z*.01))
+    if(RivWay::FarFromRoad(Hit,Pos.Z*.01))
     {
         const auto Yaw=Hit.facing(FMath::DegreesToRadians(GetActorRotation().Yaw));
         SetActorLocationAndRotation(RoadLocation(Hit.centre,.35,Hit.main()),RoadRotation(Hit.centre,Yaw,Hit.main()),false,nullptr,ETeleportType::ResetPhysics);

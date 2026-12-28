@@ -201,6 +201,14 @@ FProgressStore::Blob FProgressStore::Snapshot(const FRivGame& Game,const APadCar
     Data.resume=Game.bResume && !Data.driving;
     Data.garage=Game.LastGarage;
     Data.highView=Car.bHighView;
+    Data.camera=Game.CameraMode;
+    // Temporary F5 multipliers must not leave invalid durability in a save.
+    Data.run.health/=RivWay::balance.armour;
+    for(auto& Bot:Data.run.bots) if(Bot.active)
+    {
+        Bot.health/=RivWay::balance.armour;
+        if(Bot.role!=RivWay::Role::Civilian) Bot.cruise/=RivWay::balance.speed;
+    }
     Data.showFPS=Car.bShowFPS;
     const int Target=Game.GPS.goal;
     Data.gps=Target<RivWay::EventCount ? Target : -2-(Target-RivWay::EventCount);
@@ -215,7 +223,8 @@ void FProgressStore::Load(FRivGame& Game,APadCar& Car,const Blob& Data)
     Game.Run=Data.run;
     RivText::Use(Game.Run.profile.settings.language);
     Car.State=Data.car;
-    Car.bHighView=Data.highView;
+    Game.CameraMode=Data.camera;
+    Car.bHighView=Data.camera==1;
     Game.LastGarage=Data.garage;
     Car.bShowFPS=Data.showFPS;
     Game.GPS={};

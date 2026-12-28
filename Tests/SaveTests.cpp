@@ -100,12 +100,14 @@ int main()
         std::memcpy(legacy.data()+legacy.size()-4,&check,4);
         assert(Read(recovered,legacy) && recovered.Encode()==bytes);
     }
-    // v10 local files contain the exact same bot manoeuvres. The new
-    // preference occupies the last four bytes before the checksum.
+    // Local v12 appends two integers, two flags, twelve doubles and AI memory.
+    constexpr int extras=12+6*BotCount;
+    static_assert(extras==162); // 1034 -> 1196 floating-point presence bits in the empty cloud fixture.
+    for(int version:{10,11})
     {
         auto legacy=bytes;
-        legacy.resize(legacy.size()-4);
-        legacy[4]=10;
+        legacy.resize(legacy.size()-8*extras-10-BotCount-(version==10 ? 4 : 0));
+        legacy[4]=static_cast<unsigned char>(version);
         const auto check=Archive::Check(legacy.data(),legacy.size()-4);
         std::memcpy(legacy.data()+legacy.size()-4,&check,4);
         assert(Read(recovered,legacy) && recovered.Encode()==bytes);
@@ -121,7 +123,14 @@ int main()
         uint16_t mask=0,reals=0;
         std::memcpy(&mask,legacy.data()+legacy.size()-8,2);
         std::memcpy(&reals,legacy.data()+legacy.size()-6,2);
-        const size_t at=legacy.size()-8-mask-reals-17-2;
+        // This fixture's added reals are all zero. Strip their mask bits
+        // and the compact v12 flags/integers to reconstruct older payloads.
+        const size_t tail=legacy.size()-8-mask-reals;
+        const size_t at=tail-17-2-(4+BotCount);
+        legacy.erase(legacy.begin()+tail+mask-extras/8,legacy.begin()+tail+mask);
+        legacy.erase(legacy.begin()+at+2,legacy.begin()+tail-17);
+        mask-=extras/8;
+        std::memcpy(legacy.data()+legacy.size()-8,&mask,2);
         assert(legacy[at]==6 && legacy[at+1]==Graphics::Initial && legacy[at+2]==0);
         auto tenth=legacy;
         tenth.erase(tenth.begin()+at+1);
@@ -173,6 +182,8 @@ int main()
         auto preferences=saved;
         preferences.run.profile.settings={language,true,false,language*5};
         preferences.gps=gps;
+        preferences.camera=language+1;
+        preferences.run.profile.settings.tint=50*language;
         preferences.showFPS=true;
         assert(Read(recovered,preferences.ForCloud()) && recovered.Encode()==preferences.Encode());
         assert(recovered.run.profile.settings.language==language && recovered.run.profile.settings.miles);

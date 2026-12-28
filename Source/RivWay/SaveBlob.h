@@ -148,14 +148,14 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=11;
+    static constexpr uint32_t Version=12;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
     RoadSession run;
     Car car;
     bool driving=false, resume=false, highView=false;
-    int garage=0;
+    int garage=0,camera=0;
     // Keep service numbers independent of how many event pins the atlas has.
     int gps=-1; // -1 off, 0.. events, -2.. service stations
     bool showFPS=false;
@@ -250,6 +250,15 @@ private:
             for(int i=40;i<RecordCount;++i) f(d.bestMs[i]);
         }
     }
+    template<class A> void DrivingData(A& f)
+    {
+        auto& shot=run.crash;
+        f(camera,run.profile.settings.tint,run.chaseBanner,run.reacquired,shot.tracking,
+          shot.origin.x,shot.origin.y,shot.incoming.x,shot.incoming.y,shot.velocity.x,shot.velocity.y,
+          shot.lift,shot.roll,shot.spin,shot.vertical,shot.tumble);
+        for(auto& b:run.bots)
+            f(b.seen.x,b.seen.y,b.seenVelocity.x,b.seenVelocity.y,b.memory,b.caution,b.arrested);
+    }
     static bool ValidCar(const Car& c)
     {
         return std::abs(c.x)<25000 && std::abs(c.y)<25000 && std::abs(c.speed)<155 &&
@@ -264,6 +273,7 @@ private:
     }
     static bool ValidProfile(const Profile& p)
     {
+        if(p.settings.tint<0 || p.settings.tint>100) return false;
         if(p.settings.language<0 || p.settings.language>2) return false;
         if(!Graphics::Valid(p.settings.graphics)) return false;
         if(p.settings.effects<0 || p.settings.effects>10) return false;
@@ -298,6 +308,12 @@ private:
         if(account!=user || !token || token==parent || number==0 || number>=1000000000000ull ||
            stamp>3155378975999999999ull || (driving && resume)) return false;
         const auto& s=run;
+        const auto& shot=s.crash;
+        if(camera<0 || camera>3 || s.chaseBanner<0 || s.chaseBanner>1 ||
+           std::abs(shot.origin.x)>25000 || std::abs(shot.origin.y)>25000 ||
+           shot.incoming.length()>155 || shot.velocity.length()>155 || shot.lift<0 || shot.lift>15 ||
+           std::abs(shot.roll)>25 || std::abs(shot.spin)>20 || std::abs(shot.vertical)>20 || std::abs(shot.tumble)>20)
+            return false;
         if(s.cleanMetres<0 || s.cleanMetres>1.e7) return false;
         if(gps>=EventCount || gps< -StationCount-1) return false;
         if(s.suspects<0 || s.suspects>=(1<<RivalCount) || s.lostContact<0 || s.lostContact>5 ||
@@ -324,6 +340,7 @@ private:
         for(int i=0;i<BotCount;++i)
         {
             const auto& b=s.bots[i];
+            if(b.memory>60 || b.caution>60 || b.seen.length()>35000 || b.seenVelocity.length()>155) return false;
             if(!ValidLane(b.lane) || !ValidCar(b.body) || int(b.role)<0 || b.role>Role::Enforcer ||
                 b.paint<0 || b.paint>=PaintCount || b.model<0 ||
                 b.model>=CarCount+(b.role==Role::Civilian ? 3 : 0) || std::abs(b.lateral)>24 ||
@@ -359,6 +376,7 @@ private:
         f(prefs.effects);
         TrafficData(f);
         f(prefs.graphics);
+        DrivingData(f);
         if(masks)
         {
             f(masks->vehicles,masks->completed[0],masks->completed[1]);
@@ -437,6 +455,14 @@ public:
         if(version>=9) f(temp.run.profile.settings.effects);
         if(version>=10) temp.TrafficData(f);
         if(version>=11) f(temp.run.profile.settings.graphics);
+        if(version>=12) temp.DrivingData(f);
+        else
+        {
+            temp.camera=int(temp.highView);
+            auto& s=temp.run;
+            s.shield=s.jammer=s.pulse=s.turbo=s.disabled=s.lockOn=0;
+            s.traps={}; s.ammo={}; s.cooldown={};
+        }
         if(version<5 && temp.run.event==5 && temp.run.cleared>=0 && temp.run.cleared<=6)
             temp.run.cleared=temp.run.cleared==6 ? 1 : 0;
         if(compact)

@@ -65,7 +65,7 @@ struct Packet
 static_assert(sizeof(Packet)==120);
 struct Pair
 {
-    static constexpr uint32_t version=0x52570007;
+    static constexpr uint32_t version=0x52570008;
     uint64_t lobby;
     bool host;
     Car other, localTarget, otherTarget;
@@ -88,9 +88,8 @@ struct Pair
         if (host)
         {
             if (p.gas < -1 || p.gas>1 || p.turn < -1 || p.turn>1 || p.brake>1 || !(std::abs(p.axis)<=1)) return false;
-            // Convoy validates the request against the crash state on its
-            // next tick. Retain a button edge across a burst of input packets.
-            const bool reset=(!resetImmediately && remote.reset) || resets!=p.resets;
+            // The production convoy never accepts a remote teleport.
+            const bool reset=resetImmediately && resets!=p.resets;
             remote={p.gas,p.turn,bool(p.brake),reset};
             remote.axis=p.axis;
             if (reset && resetImmediately) other.ResetToRoad();

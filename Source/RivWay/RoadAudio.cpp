@@ -98,8 +98,8 @@ void FRivAudio::Update(const FRivGame& Game,const APadCar& Car)
         LastFocus[I]=Focus[I];
     }
     if(Game.Page==ERivPage::Settings && Game.SelectionAge==0) F.click=true;
-    const bool Driving=Game.OnRoad();
-    const bool Crashed=Session.crash.Active();
+    const bool Driving=Game.OnRoad() || (!Game.bWorldPaused && !Game.InGarage() && Game.Page!=ERivPage::Results);
+    const bool Crashed=Session.crash.Sliding();
     const bool SameEvent=bDriving && LastEvent==Session.event;
     if(Driving)
     {
@@ -117,7 +117,7 @@ void FRivAudio::Update(const FRivGame& Game,const APadCar& Car)
         F.load=Limit(.15+.96*State.longitudinalG+.29*F.boost+.27*State.Drifting()+.003*F.speed,0.,1.);
         const double Spin=std::max(std::abs(State.slip)*2.05-.12,std::abs(State.lateralG)-.9);
         if(!Crashed) F.slip=Limit(Spin,0.,1.)*Smooth((F.speed-5.)/10.);
-        if(Session.profile.police && (Session.suspects || (Session.RacePolice() && Session.phase==Phase::Running)))
+        if(Session.profile.police && (Game.bLights || Session.suspects || (Session.RacePolice() && Session.phase==Phase::Running)))
             F.siren=.57;
         for(const auto& Bot:Session.bots)
             if(Bot.active) MixTraffic(F,State,Bot.body,Bot.Cop() && Bot.Responding());

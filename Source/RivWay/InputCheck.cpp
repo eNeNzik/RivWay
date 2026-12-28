@@ -42,7 +42,7 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
         {
             case 0: Check(Home==1 && bPad,TEXT("pad-selection")); break;
             case 1: Check(Page==P::Settings,TEXT("settings")); break;
-            case 2: Check(Row==5,TEXT("volume-row")); break;
+            case 2: Check(Row==8,TEXT("bindings-row")); Row=5; break;
             case 3: Check(Run.profile.settings.effects==5,TEXT("volume-down")); break;
             case 4: case 8: Check(Page==P::Garage,TEXT("back")); break;
             case 5: Check(Page==P::Map,TEXT("map")); break;
@@ -77,7 +77,24 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
     if(T==144) Check(Page==P::Pause,TEXT("pause"));
     if(T==145 || T==147) Button(EKeys::Escape,T==145);
     if(T==148) Check(OnRoad() && !bPad,TEXT("keyboard-return"));
-    if(T==150)
+    if(T>=150 && T<198)
+    {
+        static const FKey RoadKeys[]={EKeys::RightMouseButton,EKeys::R,EKeys::Tab,EKeys::RightMouseButton,
+            EKeys::Tab,EKeys::F1,EKeys::Escape,EKeys::C,EKeys::C,EKeys::C,EKeys::C,EKeys::F5};
+        const int I=(T-150)/4;
+        const int Part=(T-150)%4;
+        if(Part==0 || Part==2) Button(RoadKeys[I],Part==0);
+        if(Part==2)
+        {
+            if(I<2) Check(OnRoad() && Car.State.speed>0,TEXT("no-right-click-pause-or-reset"));
+            if(I==2 || I==3) Check(Page==P::Map && bWorldPaused,TEXT("solo-map"));
+            if(I==4) Check(OnRoad(),TEXT("tab-close"));
+            if(I==5) Check(Page==P::Help,TEXT("help"));
+            if(I>=7 && I<=10) Check(CameraMode==(I-6)%4,TEXT("camera-cycle"));
+            if(I==11) Check(Page==P::Developer,TEXT("development-tools"));
+        }
+    }
+    if(T==199)
     {
         Check(!Storage && !Solo && !bInvite && !bLeave,TEXT("isolated"));
         UE_LOG(LogTemp,Display,TEXT("RivWay input test %s"),bCheckOK ? TEXT("PASS") : TEXT("FAIL"));

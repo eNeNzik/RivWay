@@ -90,6 +90,10 @@ inline Performance BuildPerformance(int id,const Setup& car)
     Performance p{spec.top+6*level[0],spec.sprint*(1-.04*level[1]),
         spec.handling+.03*level[2],spec.stop*(1-.045*level[3]),spec.armour+25*level[4],
         spec.nitro+.8*level[5],{}};
+    p.top*=balance.speed;
+    p.armour*=balance.armour;
+    p.sprint/=balance.accel;
+    p.stop/=balance.brakes;
     auto& t=p.tune;
     t.production=true;
     t.axle=spec.wheelbase;
@@ -101,6 +105,14 @@ inline Performance BuildPerformance(int id,const Setup& car)
     t.drift=36-26*(p.handling-.9);
     t.grip=6+6*(p.handling-.9);
     t.lateral=9.81*p.handling/(12.8-.032*t.drift);
+    t.turnFactor*=balance.steering;
+    t.reverse*=balance.reverse;
+    t.coast*=balance.coast;
+    t.lock*=balance.lock;
+    t.response*=balance.response;
+    t.fade*=balance.fade;
+    t.drift*=balance.drift;
+    t.grip*=balance.grip;
     return p;
 }
 
@@ -125,6 +137,7 @@ struct Preferences
     bool miles=false,glitch=true;
     int effects=6; // Ten steps, zero mutes all in-game sounds.
     int graphics=Graphics::Initial;
+    int tint=60;
 };
 struct Profile
 {

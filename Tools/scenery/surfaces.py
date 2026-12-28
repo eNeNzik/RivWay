@@ -1258,6 +1258,33 @@ if 'Wash' in TASK:
 if 'Water' in TASK:
     waterways()
 
+# Separate from the environment glazing used by parked scenery. The
+# dynamic vehicle material keeps lens covers clear while tinting the cabin.
+if 'CabinGlass' in TASK or 'Cars' in TASK:
+    material('CabinGlass',instanced=False,two_sided=True)
+    configure(mat,blend_mode=u.BlendMode.BLEND_TRANSLUCENT,
+              shading_model=u.MaterialShadingModel.MSM_UNLIT)
+    normal=node('PixelNormalWS',-1408,-281)
+    eye=node('CameraVectorWS',-1431,-123)
+    layer=uv(2,275)
+    film=scalar('WindowTint',.6,576)
+    flecks=sample('Grain_ORM',uv(0,412),455)
+    angle=custom('Optical path through the tinted pane',"""
+        float c=saturate(abs(dot(Nrm,V)));
+        return .081+.919*pow(1.-c,2.32);
+    """,-345,1,x=-912,Nrm=normal,V=eye)
+    output('OPACITY',custom('Tint and anti-glare coating',"""
+        float glass=smoothstep(.2,.7,Kind.y);
+        float coating=lerp(.363*Kind.y,saturate(Tint)*.94,glass);
+        return min(.98,.044+coating+(1.-coating)*Fres*(.23+.32*Kind.y));
+    """,84,1,Fres=angle,Kind=layer,Tint=film))
+    output('EMISSIVE_COLOR',custom('Blue smoke dye and dust',"""
+        float dirt=saturate(.42+1.71*(Speck.b-.462));
+        float3 tint=lerp(float3(.037,.066,.094),float3(.009,.021,.033),Depth);
+        return tint*(.594+.279*Kind.y+.167*dirt);
+    """,-183,Depth=angle,Kind=layer,Speck=flecks))
+    finish()
+
 if 'Studio' in TASK:
     studio()
 if 'Glass' in TASK:

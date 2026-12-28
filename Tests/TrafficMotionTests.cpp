@@ -70,13 +70,15 @@ void TurnAround(int hz,int sign)
     RoadSession s;
     Car player;
     auto& b=Single(s,player,Role::Enforcer,sign*3.2,5);
+    // Only an approaching vehicle in the mirrors can trigger a U-turn.
+    b.lane.Ahead(-43).Place(player,1);
     const auto initial=b.lane.Dir();
     b.decision=0;
     b.chasing=true;
     s.pursuit=true;
     for(int j=0;j<4*hz;++j) Advance(s,player,b,1./hz);
     assert(std::cos(b.body.heading-initial.heading())<-.93);
-    assert((Point{player.x,player.y}-b.Pos()).length()<105);
+    assert((Point{player.x,player.y}-b.Pos()).length()<37);
 }
 }
 
