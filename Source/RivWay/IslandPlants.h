@@ -316,7 +316,7 @@ template<class Emit> void GrassBanks(const Segment& s,int side,const Habitat& zo
             auto terrain=SampleGround(p);
             if(terrain.height>soil.height) soil=terrain;
             if(soil.grade.length()>.826 || soil.height<SeaLevel+.118) continue;
-            if(RiverDistance(p)<132 && soil.height<Surface(p,false)-13.87) continue;
+            if(RiverDistance(p)<132 && soil.height<RiverLevel(p)+.13) continue;
             if(LakeDistance(p)<LakeRadius+147 && soil.height<LakeLevel+.143) continue;
             if(!Street::CanPlant(s,p,.472) || WithinSite(p,1.72) ||
                TownPlan::Settlements().Occupied(p,1.07)) continue;

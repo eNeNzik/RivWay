@@ -656,15 +656,21 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 const int C=Vertex(I,J,Cell,Face.c);
                 const FVector P=Soil.Positions[A]*.01,Q=Soil.Positions[B]*.01,R=Soil.Positions[C]*.01;
                 Wet(0,P,Q,R,SeaLevel,SeaLevel,SeaLevel);
-                if(FMath::Max3(P.Z,Q.Z,R.Z)<SeaLevel) return;
-                Soil.Indices.Append({A,B,C});
+                const bool Seabed=FMath::Max3(P.Z,Q.Z,R.Z)<SeaLevel;
+                if(!Seabed) Soil.Indices.Append({A,B,C});
+                else if(!Stream) return;
                 const Point Mid{(P.X+Q.X+R.X)/3.,(P.Y+Q.Y+R.Y)/3.};
                 if(LakeBed && LakeDistance(Mid)<LakeRadius+120.)
                     Wet(1,P,Q,R,LakeLevel,LakeLevel,LakeLevel);
                 if(Stream && RiverDistance(Mid)<162.)
                 {
-                    auto Flow=[](FVector V) { return Surface({V.X,V.Y},false)-14.; };
-                    Wet(2,P,Q,R,Flow(P),Flow(Q),Flow(R));
+                    auto Flow=[](FVector V) { return RiverLevel({V.X,V.Y}); };
+                    // The last reach is cut below mean tide. The descending
+                    // surface continues across submerged triangles until
+                    // it meets the sea, even when all three corners are wet.
+                    const double FA=Flow(P),FB=Flow(Q),FC=Flow(R);
+                    if(FMath::Max3(FA,FB,FC)>SeaLevel)
+                        Wet(2,P,Q,R,FA,FB,FC);
                 }
             });
         }

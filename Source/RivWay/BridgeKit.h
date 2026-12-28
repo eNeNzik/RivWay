@@ -140,7 +140,7 @@ template<class Emit> void Pier(const Placement& span,Emit& emit)
         fixed(PierFoot,p,toe);
         double water=-1.e6;
         if(LakeDistance(p)<LakeRadius+87.) water=LakeLevel;
-        else if(RiverDistance(p)<158.) water=Surface(p,false)-14.;
+        else if(RiverDistance(p)<158.) water=RiverLevel(p);
         const bool wet=water>bed+.36 && water<socket.z-3.62;
         if(wet) fixed(TideMark,p,water);
         for(int j=0;j<lifts;++j)

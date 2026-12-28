@@ -73,7 +73,8 @@ constexpr Point River[]={{596,396},{563,416},{559,461},{541,482},{524,507},{466,
 inline double RiverDistance(Point p,Point* closest=nullptr)
 {
     const Point q=Plan(p);
-    if(q.x<250 || q.x>616 || q.y<370 || q.y>880) return 10000;
+    // Include the outermost 527 m of carved bank in the quick rejection.
+    if(q.x<232 || q.x>643 || q.y<349 || q.y>915) return 10000;
     double best=1e20;
     Point start=River[0];
     for(unsigned i=1;i<sizeof(River)/sizeof(Point);i++)
@@ -90,6 +91,44 @@ inline double RiverDistance(Point p,Point* closest=nullptr)
         start=River[i];
     }
     return std::sqrt(best)*Scale;
+}
+
+// Heights in metres, surveyed along the stream rather than the road.
+// Within each reach the water plane is perpendicular to the channel.
+// Blend neighbouring projections on the inside of a bend, where simply
+// switching to the nearest segment leaves a visible step across the water.
+constexpr double RiverMarks[]={403.,395.,375.,371.,364.,359.,356.,351.,345.,342.,
+    338.,334.,327.,308.,278.,253.,207.,183.,176.,166.,145.,124.,99.,76.,
+    32.,18.,14.,10.,-3.,-16.,SeaLevel};
+static_assert(std::size(RiverMarks)==std::size(River));
+inline double RiverLevel(Point p)
+{
+    const Point q=Plan(p);
+    double sum=0.,amount=0.;
+    constexpr double span=63./Scale;
+    for(unsigned i=1;i<std::size(River);++i)
+    {
+        const auto a=River[i-1],b=River[i];
+        const Point line=b-a,delta=q-a;
+        const double t=Limit(delta.dot(line)/line.dot(line),0.,1.);
+        const Point across=delta-line*t;
+        const double d2=across.dot(across);
+        // A smooth inverse sixth-power weight extends to both banks.
+        const double r=span*span+d2;
+        const double weight=1./(r*r*r);
+        const double e=t*t*(3.-2.*t);
+        const double height=RiverMarks[i-1]+(RiverMarks[i]-RiverMarks[i-1])*(.64*t+.36*e);
+        sum+=weight*height;
+        amount+=weight;
+    }
+    const double lip=Smooth((q.y-849.)/14.);
+    return (sum/amount)*(1.-lip)+SeaLevel*lip;
+}
+
+inline Point RiverGradient(Point p)
+{
+    return {(RiverLevel({p.x+1.,p.y})-RiverLevel({p.x-1.,p.y}))*.5,
+            (RiverLevel({p.x,p.y+1.})-RiverLevel({p.x,p.y-1.}))*.5};
 }
 
 inline double PassFace(Point p)
@@ -219,18 +258,28 @@ inline double TerrainVertex(Point p,double* displacement=nullptr,double* margin=
         z=high+(z-high)*bank;
         amplitude*=bank;
     }
-    const double river=RiverDistance(p);
-    if(river<178)
-    {
-        const double width=Relief::Noise(p*(1./236.))*15.+Relief::Noise(p*(1./83.))*8.;
-        const double depth=Smooth((149+width-river)/117);
-        z-=(z-base+32)*depth;
-        amplitude*=1.-depth;
-    }
     // The portal mesh fills the centre. Keep the coarse grid below the
     // open lanes, even when a second road passes near the hillside.
     const double hill=TunnelRelief(p);
     if(hill>0) z=std::max(z,base-2.3+hill*Smooth((hit.distance-59)/53));
+    const double river=RiverDistance(p);
+    if(river<527.)
+    {
+        // Incise a rounded bed *after* building the portal hills. Widen
+        // the valley below high bluffs so softening their toes cannot
+        // dam the channel. Never raise the ground on a road platform.
+        const double flood=RiverLevel(p);
+        const double gravel=Relief::Noise(p*(1./246.))+.53*Relief::Noise(p*(1./87.));
+        const double gorge=Smooth((z-flood-67.)/270.);
+        const double reach=12.+12.*Smooth((y-400.)/336.);
+        const double shore=std::max(0.,river-reach-gravel*16.);
+        const double climb=std::sqrt(shore*shore+26.*26.)-26.;
+        const double bank=flood-17.+climb*(.639+.477*gorge-.087*gravel);
+        const double width=Smooth((527.-river)/177.);
+        const double cut=width*std::min(0.,bank-z);
+        z+=cut;
+        amplitude*=Smooth((river-68.)/121.);
+    }
     if(outside>16)
     {
         // Broad sandstone points and tidal flats alternate with steep

@@ -1,0 +1,89 @@
+#include "../Source/RivWay/Waterline.h"
+#include <cassert>
+#include <cstdio>
+using namespace RivWay;
+
+namespace
+{
+// Reconstruct the actual planar surface drawn by IslandMesh::Wet. A
+// continuous analytic water profile alone does not rule out exposed
+// triangles on a bend or at a level-of-detail boundary.
+double WaterTriangle(Point p)
+{
+    const Relief::Cell cell(int(std::floor(p.x/Grid)),int(std::floor(p.y/Grid)));
+    const auto face=cell.Shape().Locate((p-cell.Origin())*(1./Relief::DetailSurvey::Step));
+    const auto a=cell.Position(face.a),b=cell.Position(face.b),c=cell.Position(face.c);
+    assert(RiverDistance((a+b+c)*(1./3))<162.);
+    const Point relative=p-a,u=b-a,v=c-a;
+    const auto normal=v.normal();
+    const double k=1./u.dot(normal);
+    const double x=relative.dot(normal)*k,y=u.dot(relative.normal())*k;
+    return RiverLevel(a)*(1.-x-y)+RiverLevel(b)*x+RiverLevel(c)*y;
+}
+}
+
+int main()
+{
+    double last=1.e6,minDepth=10000.,worst=0.,spill=0.;
+    int count=0,outer=0,open=0,wet=0;
+    double length=0.;
+    for(unsigned j=1;j<std::size(River);++j)
+    {
+        const auto a=MapPosition(River[j-1].x,River[j-1].y);
+        const auto b=MapPosition(River[j].x,River[j].y);
+        const double span=(b-a).length();
+        length+=span;
+        const Point forward=(b-a)*(1./span);
+        for(double s=0.;s<span;s+=2.)
+        {
+            const auto p=a+forward*s;
+            const double level=Shore::Level(Shore::Water::Stream,p);
+            assert(level<=last+.00001 && level>=SeaLevel-.00001);
+            last=level;
+            worst=std::max(worst,RiverGradient(p).length());
+            for(int offset:{-8,0,8})
+            {
+                const auto q=p+forward.normal()*offset;
+                const double depth=WaterTriangle(q)-Ground(q);
+                minDepth=std::min(minDepth,depth);
+                wet+=depth>0.;
+            }
+            for(int side:{-1,1})
+            {
+                const auto q=p+forward.normal()*(side*151.);
+                if(RiverDistance(q)<150. || RiverLevel(q)<SeaLevel+.002) continue;
+                ++outer;
+                double gap=RiverLevel(q)-Ground(q);
+                if(gap>0.) ++open;
+                spill=std::max(spill,gap);
+            }
+            ++count;
+        }
+    }
+    const auto mouth=River[std::size(River)-1];
+    assert(std::abs(RiverLevel(MapPosition(mouth.x,mouth.y))-SeaLevel)<.001);
+    int roads=0,flooded=0;
+    double clearance=1.e5;
+    for(const auto& road:Roads())
+    {
+        if(RiverDistance(road.a)>200.) continue;
+        for(int side:{-1,0,1})
+        {
+            auto point=side ? road.edge(side,false) : road.a;
+            if(RiverDistance(point)>162. || Ground(point)>=RiverLevel(point)) continue;
+            const double gap=Surface(point,road.main())-RiverLevel(point);
+            ++roads;
+            if(gap<.5) ++flooded;
+            clearance=std::min(clearance,gap);
+        }
+    }
+    std::printf("Flow %.1fm %d samples, %d wet, min depth %.3f, max grade %.3f\n",
+                length,count,wet,minDepth,worst);
+    std::printf("Checks %d banks %d open max %.2f, %d road contacts %d flooded min %.3fm\n",
+                outer,open,spill,roads,flooded,clearance);
+    std::fflush(stdout);
+    assert(count>5500 && wet==count*3 && minDepth>.45);
+    assert(worst<.35 && roads>5 && flooded==0);
+    assert(outer>9000 && open==0 && spill==0.);
+    std::puts("River PASS");
+}

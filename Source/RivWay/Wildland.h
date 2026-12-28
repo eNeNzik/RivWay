@@ -24,7 +24,7 @@ struct Patch
     {
         if(z<SeaLevel+water) return false;
         if(z<LakeLevel+water && LakeDistance(p)<LakeRadius+120.) return false;
-        if(RiverDistance(p)<162. && z<Surface(p,false)-14.+water) return false;
+        if(RiverDistance(p)<162. && z<RiverLevel(p)+water) return false;
         return true;
     }
 

@@ -70,7 +70,7 @@ struct FRivPlanarViews
         if(Eye.Z>LakeLevel*100 && LakeRange<LakeRadius+775 &&
             (LakeRange<LakeRadius+170 || (Lake-P).dot(Look)>-310)) return LakePlane;
         const double ToRiver=RiverDistance(P,&Bend);
-        if(ToRiver<255 && Eye.Z>100.*(RivWay::Surface(Bend,false)-14.) &&
+        if(ToRiver<255 && Eye.Z>100.*(RivWay::RiverLevel(Bend)) &&
             (ToRiver<92 || (Bend-P).dot(Look)>-43.)) return RiverPlane;
         const auto Coast=Nearest(P,-1,true);
         const Point Offshore=Coast.dir.normal();
@@ -138,8 +138,8 @@ struct FRivPlanarViews
             // the local bend with its tangent plane. Distant slopes fade
             // to the water shader, so a second bend cannot mirror the sky
             // from the first one's angle.
-            const auto G=RivWay::Gradient(Bend,false);
-            Point=100.*FVector(Bend.x,Bend.y,RivWay::Surface(Bend,false)-14.);
+            const auto G=RivWay::RiverGradient(Bend);
+            Point=100.*FVector(Bend.x,Bend.y,RivWay::RiverLevel(Bend));
             Normal=FVector(-G.x,-G.y,1.).GetSafeNormal();
         }
         auto* C=Camera(Owner);

@@ -659,7 +659,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         case 1: Label=TEXT("Lagoon"); SurfaceView(Lake,LakeLevel,{0,-LakeRadius/LakeAspect+14,3.8},{130,200,38},66); break;
         case 2: Label=TEXT("Sound"); SurfaceView(Water,SeaLevel,{74,168,17},{-133,-143,46},62); break;
         case 3: Label=TEXT("Tide"); SurfaceView(Water,SeaLevel,{0,0,3.25},{-358,540,36},70); break;
-        case 4: Label=TEXT("Upstream"); SurfaceView(RiverBank,Elevation(RiverBank)-14,{29,74,6},{-18,-39,12},76); break;
+        case 4: Label=TEXT("Upstream"); SurfaceView(RiverBank,RiverLevel(RiverBank),{29,74,6},{-18,-39,12},76); break;
         case 5: Label=TEXT("Shoals"); SurfaceView(Lake,LakeLevel,{-LakeRadius+26,0,3.75},{-LakeRadius-3,7,0},72); break;
         case 6: Label=TEXT("Overlook"); SurfaceView(Span,LakeLevel,{190,57,70},{-285,-565,74},73); break;
         case 7: Label=TEXT("AlpineAir"); {
@@ -914,14 +914,15 @@ void FRivGame::InspectScenery(APadCar& Car)
             View(CityHub,{1,0},true,{-240,-7,28},{50,13,33.3},74);
         }
     }
-    else if(Gallery==TEXT("Trees") || Gallery==TEXT("Twigs") ||
+    else if(Gallery==TEXT("Trees") || Gallery==TEXT("Twigs") || Gallery==TEXT("Leaves") ||
             Gallery==TEXT("GroundCover") || Gallery==TEXT("Boulders") || Gallery==TEXT("Cuttings"))
     {
         // Photograph actual instances on a road edge. The camera takes the
         // uphill or sun-facing side where practical. This also catches
         // wrongly scaled assets, missing LODs and exposed roots in situ.
         using enum Prefab;
-        const bool Detail=Gallery==TEXT("Twigs");
+        const bool Foliage=Gallery==TEXT("Leaves");
+        const bool Detail=Foliage || Gallery==TEXT("Twigs");
         const bool Grass=Gallery==TEXT("GroundCover");
         const bool Edge=Gallery==TEXT("Cuttings");
         const bool Stone=Edge || Gallery==TEXT("Boulders");
@@ -966,13 +967,19 @@ void FRivGame::InspectScenery(APadCar& Car)
                             +(Edge ? FMath::Abs(1.-Pose.GetScale3D().X)*4. : 0.)
                             +(Stone && H<2. ? FMath::Max(0.,Ground(P)-Pivot.Z)*18. : 0.);
                         if(Cost>=Best) continue;
-                        const bool Twig=Detail && (Step%2==0 || Index==int(Spruce) || Index==int(Willow));
+                        const bool Twig=Detail && (Foliage || Step%2==0 || Index==int(Spruce) || Index==int(Willow));
                         const double Canopy=Botany::Radius(Prefab(Index)).leaves*Pose.GetScale3D().X;
                         double Focus=Twig ? .65*H : Detail ? 1.69 : .472*H;
                         double Range=Twig ? FMath::Max(6.6,Canopy+1.79) : Detail ? 2.85 : 1.592*H;
                         double Rise=Twig ? -.91 : Detail ? -.21 : -.201*H;
                         auto Normal=Out;
                         FVector Anchor=Pivot;
+                        if(Foliage)
+                        {
+                            Focus=Index==int(Palm) ? .88*H : Index>=int(Oak) ? .687*H : .571*H;
+                            Range=Canopy*1.13+.786;
+                            Rise=.382;
+                        }
                         if(Grass || Stone)
                         {
                             const auto Box=Bounds.TransformBy(Pose);
@@ -1014,7 +1021,7 @@ void FRivGame::InspectScenery(APadCar& Car)
                         Best=Cost+(Hidden ? 1.e18 : 0.);
                         ShotTarget=Aim*100.;
                         ShotEye=Eye*100.;
-                        ShotFov=Grass || Stone ? 73. : Detail ? 51. : 68.;
+                        ShotFov=Grass || Stone ? 73. : Foliage ? 34. : Detail ? 51. : 68.;
                     }
                 }
             }
@@ -1191,6 +1198,24 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotEye=FVector(Viewpoint.x,Viewpoint.y,EyeZ)*100.;
             ShotTarget=FVector(Site.x,Site.y,H)*100.;
             ShotFov=K>=0 ? 76. : 79.;
+        }
+    }
+    else if(Gallery==TEXT("Stream"))
+    {
+        // Inspect each bend, including the headwater, viaduct and mouth.
+        if(Step>=int(std::size(River))) { End(); return; }
+        Label=FString::Printf(TEXT("Stream%02d"),Step);
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const Point A=River[FMath::Max(0,Step-1)],B=River[FMath::Min(Step+1,int(std::size(River))-1)];
+            const auto P=MapPosition(River[Step].x,River[Step].y);
+            const auto F=(B-A)*(1./(B-A).length());
+            const auto Eye=P-F*(Step ? 186. : 98.)+F.normal()*48.;
+            ShotEye=FVector(Eye.x,Eye.y,FMath::Max(Ground(Eye),RiverLevel(P))+128.)*100.;
+            ShotTarget=FVector(P.x,P.y,RiverLevel(P))*100.;
+            ShotFov=75.;
         }
     }
     else if(Gallery==TEXT("Survey"))

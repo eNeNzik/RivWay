@@ -181,7 +181,8 @@ UTexture2D* APadHud::IslandTexture()
                     const double Foam=RivWay::Smooth((132-Distance)/129);
                     Pixel=FColor(4+Foam*26,29+Foam*132,38+Foam*139);
                 }
-                else if((LakeDistance(P)<LakeRadius && Z<LakeLevel) || RiverDistance(P)<63)
+                else if((LakeDistance(P)<LakeRadius+120. && Z<LakeLevel) ||
+                        (RiverDistance(P)<162. && Z<RiverLevel(P)))
                 {
                     const double Depth=RivWay::Smooth((LakeDistance(P)-420)/672);
                     Pixel=FColor(5+Depth*7,48+Depth*67,67+Depth*70);

@@ -95,7 +95,7 @@ inline double Room(Point p,double z,bool wet,bool lake,bool built)
     if(built && Garden(p,1.42)) return .035;
     double height=SeaLevel;
     if(lake && LakeDistance(p)<LakeRadius+120.) height=LakeLevel;
-    if(wet && RiverDistance(p)<162.) height=Surface(p,false)-14.;
+    if(wet && RiverDistance(p)<162.) height=RiverLevel(p);
     return .035+.965*Smooth((z-height+.14)/.45);
 }
 

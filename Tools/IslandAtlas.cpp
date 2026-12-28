@@ -207,7 +207,7 @@ void Survey(int y)
         const double river=RiverDistance(p);
         double water=SeaLevel;
         if(LakeDistance(p)<LakeRadius+120.) water=std::max(water,LakeLevel);
-        if(river<162.) water=std::max(water,Surface(p,false)-14.);
+        if(river<162.) water=std::max(water,RiverLevel(p));
         if(bed<water)
         {
             ground[y*NX+x]={float(z),float(water-bed)};

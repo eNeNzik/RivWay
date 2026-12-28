@@ -9,7 +9,7 @@ inline double Level(Water body,Point p)
 {
     if(body==Water::Sea) return SeaLevel;
     if(body==Water::Reservoir) return LakeLevel;
-    return Surface(p,false)-14.;
+    return RiverLevel(p);
 }
 
 // Locate the waterline on the actual, triangulated bed instead of assuming

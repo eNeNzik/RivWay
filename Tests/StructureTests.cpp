@@ -235,7 +235,7 @@ void Measure(const Parts& parts)
     for(const auto& band:parts[int(TideMark)])
     {
         if(std::abs(band.height-LakeLevel)<.01) ++lake;
-        else { assert(std::abs(band.height-Surface(band.position,false)+14)<.0001); ++river; }
+        else { assert(std::abs(band.height-RiverLevel(band.position))<.0001); ++river; }
         assert(band.height>Ground(band.position));
         Match(heads,band.position);
     }
