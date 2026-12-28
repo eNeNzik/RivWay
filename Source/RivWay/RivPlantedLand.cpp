@@ -194,7 +194,7 @@ void FRivPlantedLand::Build(ARivPad& Pad,float WindStrength,bool Source)
 void FRivPlantedLand::Set(ARivPad& Pad,int Level,float WindStrength)
 {
     const bool Draw=RivWay::Graphics::GroundCover(Level);
-    const bool Source=RivWay::Graphics::Select(Level).source && UseNanite(GMaxRHIShaderPlatform);
+    const bool Source=Draw && UseNanite(GMaxRHIShaderPlatform);
     if(Draw && !Groups.Num()) Build(Pad,WindStrength,Source);
     for(const auto& Item:Groups)
     {

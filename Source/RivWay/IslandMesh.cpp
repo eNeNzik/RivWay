@@ -10,6 +10,30 @@
 
 namespace
 {
+// Use the same sampling radius for survey pegs, refined vertices and
+// the outer edge of a road cut. A change of tessellation must never
+// show up as little diamonds in a grazing light.
+struct FSoilLight
+{
+    FVector Up;
+    double Basin;
+    static FSoilLight Sample(RivWay::Point P,double Z)
+    {
+        using namespace RivWay;
+        constexpr double R=Grid*.5;
+        const double N=Ground({P.x,P.y+R}),S=Ground({P.x,P.y-R});
+        const double E=Ground({P.x+R,P.y}),W=Ground({P.x-R,P.y});
+        return {FVector(W-E,S-N,2.*R).GetSafeNormal(),
+                FMath::Clamp((N+S+E+W-4.*Z)/(4.*R),-1.,1.)};
+    }
+    FColor Tint(RivWay::Point P,double Z) const
+    {
+        const uint32 RGB=RivWay::TerrainColor(P,Z,Up.Size2D());
+        const uint8 Sky=uint8(255.-116.*RivWay::Smooth((Basin+.04)*1.52));
+        return FColor(RGB>>16,(RGB>>8)&255,RGB&255,Sky);
+    }
+};
+
 struct FIslandSection
 {
     TArray<FVector> Positions,Normals;
@@ -22,14 +46,14 @@ struct FIslandSection
     // and the outside fill. Neighbouring cross sections meet even where
     // their subdivisions or materials differ.
     TMap<FIntVector,int32> Knots;
-    int32 Knot(FVector P,FColor Color)
+    int32 Knot(FVector P,double Gravel=0.,double Cut=0.)
     {
         const auto Key=FIntVector(FMath::RoundToInt(P.X*10000.),FMath::RoundToInt(P.Y*10000.),
                                   FMath::RoundToInt(P.Z*10000.));
         if(const auto* Id=Knots.Find(Key)) return *Id;
         const int32 I=Positions.Add(P*100.);
         Knots.Add(Key,I);
-        Tints.Add(Color);
+        Widths.Emplace(Gravel,Cut);
         Normals.Add(FVector::ZeroVector);
         return I;
     }
@@ -47,7 +71,33 @@ struct FIslandSection
     void Finish()
     {
         if(!Knots.Num()) return;
-        for(FVector& N:Normals) N=N.GetSafeNormal(1.e-8,FVector::UpVector);
+        using namespace RivWay;
+        Tints.Reserve(Normals.Num());
+        Coordinates.Reserve(Normals.Num());
+        for(int32 I=0;I<Normals.Num();++I)
+        {
+            const FVector V=Positions[I]*.01;
+            const Point P{V.X,V.Y};
+            FSoilLight Soil{Normals[I].GetSafeNormal(1.e-8,FVector::UpVector),0.};
+            double Rain=0.;
+            if(Widths[I].Y<1.)
+            {
+                const double SurfaceZ=Ground(P);
+                const double Link=(1.-Widths[I].Y)*Smooth(1.-FMath::Abs(V.Z-SurfaceZ)/3.14);
+                if(Link>0.)
+                {
+                    const auto Around=FSoilLight::Sample(P,SurfaceZ);
+                    Soil.Up=FMath::Lerp(Soil.Up,Around.Up,Link).GetSafeNormal(1.e-8,Around.Up);
+                    Soil.Basin=Around.Basin*Link;
+                    const double X=P.x/Grid,Y=P.y/Grid;
+                    const int A=int(std::floor(X)),B=int(std::floor(Y));
+                    Rain=Link*FMath::BiLerp(Runoff(A,B),Runoff(A+1,B),Runoff(A,B+1),Runoff(A+1,B+1),X-A,Y-B);
+                }
+            }
+            Normals[I]=Soil.Up;
+            Tints.Add(Soil.Tint(P,V.Z));
+            Coordinates.Emplace(Rain,Soil.Basin);
+        }
         Knots.Empty();
     }
     void Triangle(FVector A,FVector B,FVector C)
@@ -115,10 +165,13 @@ void TunnelSegment(TMap<uint32,FIslandSection>& Sections,const RivWay::Segment& 
         Panel(Spot(A[I].inner),Spot(B[I].inner),Spot(B[I+1].inner),Spot(A[I+1].inner),Lining);
         const auto Start=Spot(A[I].outer),End=Spot(B[I].outer);
         const auto Left=Spot(A[I+1].outer),Right=Spot(B[I+1].outer);
-        const auto Centre=(Start+End+Left+Right)*.25;
-        const auto Normal=((End-Start)^(Left-Start)).GetSafeNormal();
-        const uint32 Soil=TerrainColor({Centre.X,Centre.Y},Centre.Z,Normal.Size2D());
-        Panel(Start,Left,Right,End,CutKey|Soil);
+        // Keep this mantle in one shared, smoothly shaded section.
+        // A distinct paint instance for every slope would create a
+        // patchwork of flat-coloured panels across each tunnel.
+        auto& Cap=Sections.FindOrAdd(0x1000000);
+        const int32 CA=Cap.Knot(Start),CB=Cap.Knot(End),CC=Cap.Knot(Right),CD=Cap.Knot(Left);
+        Cap.Face(CA,CB,CC,1);
+        Cap.Face(CA,CC,CD,1);
         auto Mouth=[&](const RingSample* Ring,bool Reverse)
         {
             const int U=I+int(Reverse),V=I+int(!Reverse);
@@ -141,6 +194,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
 {
     using namespace RivWay;
     constexpr uint32 GroundKey=0x1000000,PaverKey=0x1000001,GravelKey=0x1000002,BankKey=0x2000000;
+    auto* Batter=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_LandMargin.M_LandMargin"));
     auto* SoilMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_BankSoil.M_BankSoil"));
     auto* Paving=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Pavers.M_Pavers"));
     auto* Gravel=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Gravel.M_Gravel"));
@@ -182,7 +236,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             if(!Mat)
             {
                 auto* Parent=Asphalt ? AsphaltMaterial : Color==GroundKey ? Landscape :
-                    Color==PaverKey ? Paving : Color==GravelKey ? Gravel : (Color&(BankKey|0x4000000)) ? SoilMat : Rock;
+                    Color==PaverKey ? Paving : Color==GravelKey ? Gravel :
+                    (Color&BankKey) ? Batter : (Color&0x4000000) ? SoilMat : Rock;
                 Mat=UMaterialInstanceDynamic::Create(Parent ? Parent : Base,this);
                 const FColor Tint=Color==GroundKey ? FColor::White : FColor((Color>>16)&255,(Color>>8)&255,Color&255);
                 Mat->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(Tint));
@@ -332,8 +387,6 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 }
             };
             const FVector V0=Left(0),V1=Right(0),V3=Left(3.5),V2=Right(3.5);
-            const bool Coast=S.route==0 && Side>0;
-            const uint32 Soil=BankKey|(Coast ? 0x776e60 : 0x7b7955);
             if(MarginData.Loose())
             {
                 Pavement::Shoulder(S,Side,[&](auto L,auto M,auto R)
@@ -370,16 +423,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 End.Strip(V2,OuterB,KerbB,V1);
             }
             auto& Fill=Sections.FindOrAdd(BankKey|0xffffff);
-            auto Tint=[](uint32 RGB) { return FColor(uint8(RGB>>16),uint8((RGB>>8)&255),uint8(RGB&255)); };
-            auto Mix=[](FColor X,FColor Y,double F) {
-                return FMath::Lerp(FLinearColor::FromSRGBColor(X),FLinearColor::FromSRGBColor(Y),
-                                    float(F)).ToFColorSRGB();
-            };
-            const auto Zone=Plan(S.a);
-            const bool Dry=Zone.x>513 && Zone.y<468;
-            const auto FootColor=Tint(MarginData.kind==Margin::Kind::Cliff ?
-                    (Dry ? 0x925743 : 0x6d6a60) : (Dry ? 0x9d754b : 0x696a45));
-            const auto TopColor=Tint(Dry ? 0x896347 : Soil);
+            const double Dust=MarginData.Loose() ? 1. : .262;
             int32 Crest[BankStrip::Maximum+1]{};
             int32 Spans=1;
             if(MarginData.Raised() && MarginData.kind!=Margin::Kind::Walk)
@@ -395,8 +439,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                     for(int I=0;I<=BankStrip::Steps;++I)
                     {
                         const auto& Node=Line.row[I];
-                        const double Crown=Smooth((BankStrip::Widths[I]-1.12+Drift)/1.944);
-                        const int32 Index=Fill.Knot({Node.p.x,Node.p.y,Node.z},Mix(FootColor,TopColor,Crown));
+                        const double GravelMix=Dust*(1.-Smooth(BankStrip::Widths[I]/(1.17+Drift)));
+                        const int32 Index=Fill.Knot({Node.p.x,Node.p.y,Node.z},GravelMix,1.);
                         if(I>0 && J>0)
                         {
                             Fill.Face(Previous,Prior[I],Index,Side);
@@ -410,12 +454,12 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             }
             else
             {
-                Crest[0]=Fill.Knot(V3,TopColor);
-                Crest[1]=Fill.Knot(V2,TopColor);
+                Crest[0]=Fill.Knot(V3,0.,1.);
+                Crest[1]=Fill.Knot(V2,0.,1.);
                 if(MarginData.kind!=Margin::Kind::Walk)
                 {
-                    const auto L=Fill.Knot(V0,Tint(Soil));
-                    const auto R=Fill.Knot(V1,Tint(Soil));
+                    const auto L=Fill.Knot(V0,Dust,1.);
+                    const auto R=Fill.Knot(V1,Dust,1.);
                     Fill.Face(L,Crest[0],Crest[1],Side);
                     Fill.Face(L,Crest[1],R,Side);
                 }
@@ -434,8 +478,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             auto Join=[&](OuterSlope::Vertex V,int Row)
             {
                 const double F=OuterSlope::Ring[Row];
-                const auto Local=Tint(TerrainColor(V.p,V.z,.32));
-                return Fill.Knot({V.p.x,V.p.y,V.z},Mix(TopColor,Local,Smooth(F/.76)));
+                return Fill.Knot({V.p.x,V.p.y,V.z},0.,1.-Smooth(F/.61));
             };
             int32 L=Crest[0],R=Crest[Spans];
             for(int Row=1;Row<OuterSlope::Rows;++Row)
@@ -554,23 +597,13 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     Shelf(-52000.,-5*Extent,-5*Extent,2*Extent);
     Shelf(5*Extent,-5*Extent,52000.,2*Extent);
     PublishWater();
-    TArray<FVector> Points;
-    constexpr int Pitch=N+3;
-    Points.SetNumUninitialized(Pitch*Pitch);
     for(int TY=-10;TY<=3;TY++)
     for(int TX=-10;TX<=9;TX++)
     {
-        // Overlap by one sample. Normals and soil weights match on both
-        // sides of a tile seam, including the steep cut below the summit.
         bool OpenSea=true;
-        for(int J=-1;J<=N+1;++J)
+        for(int J=-1;OpenSea && J<=N+1;++J)
         for(int I=-1;I<=N+1;++I)
-        {
-            const Point P{(TX*N+I)*Grid,(TY*N+J)*Grid};
-            const double Bed=TerrainSample(TX*N+I,TY*N+J);
-            Points[(J+1)*Pitch+I+1]=FVector(P.x,P.y,Bed);
-            OpenSea&=Bed<=SeaLevel-19.99;
-        }
+            if(TerrainSample(TX*N+I,TY*N+J)>SeaLevel-19.99) { OpenSea=false; break; }
         const Point Low{TX*N*Grid,TY*N*Grid};
         Contact=Surf.Query(Low,N*Grid);
         if(OpenSea)
@@ -602,29 +635,11 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             if(Index!=INDEX_NONE) return Index;
             const Point P=Cell.Position(Site);
             const double H=Cell.Height(Site);
-            const bool Peg=!(U%4 || V%4);
-            const int K=(J+1+V/4)*Pitch+(I+1+U/4);
-            double Spacing=Grid;
-            double North,South,East,West;
-            if(Peg)
-            {
-                North=Points[K+Pitch].Z; South=Points[K-Pitch].Z;
-                East=Points[K+1].Z; West=Points[K-1].Z;
-            }
-            else
-            {
-                Spacing=Relief::DetailSurvey::Step;
-                North=Ground({P.x,P.y+Spacing}); South=Ground({P.x,P.y-Spacing});
-                East=Ground({P.x+Spacing,P.y}); West=Ground({P.x-Spacing,P.y});
-            }
-            const FVector Up=FVector(West-East,South-North,2.*Spacing).GetSafeNormal();
-            const double Ridge=(North+South+East+West-4.*H)/(4.*Spacing);
-            const uint8 Visibility=uint8(255.-116.*Smooth((Ridge+.04)*1.52));
-            const uint32 Tint=TerrainColor(P,H,Up.Size2D());
+            const auto Lighting=FSoilLight::Sample(P,H);
             Index=Soil.Positions.Emplace(P.x*100.,P.y*100.,H*100.);
-            Soil.Normals.Add(Up);
-            Soil.Tints.Emplace(Tint>>16,(Tint>>8)&255,Tint&255,Visibility);
-            Soil.Coordinates.Emplace(Cell.Drainage(Site),FMath::Clamp(Ridge,-1.,1.));
+            Soil.Normals.Add(Lighting.Up);
+            Soil.Tints.Add(Lighting.Tint(P,H));
+            Soil.Coordinates.Emplace(Cell.Drainage(Site),Lighting.Basin);
             return Index;
         };
         for(int J=0;J<N;++J)

@@ -286,6 +286,10 @@ def hardscape():
     finish()
 
     material('Gravel',instanced=False)
+    loose_gravel(output)
+    finish()
+
+def loose_gravel(output):
     world=node('WorldPosition',-2010,181)
     uv0=custom('Crushed gravel','return P.xy*.00163;',-943,2,x=-1311,P=world)
     uv1=custom('Runoff','return P.xy*.000116;',-1206,2,x=-1235,P=world)
@@ -300,7 +304,6 @@ def hardscape():
     output('AMBIENT_OCCLUSION',custom('Pebble pockets','return A.r*G.r;',-389,1,A=orm,G=noise))
     output('ROUGHNESS',custom('Dry soil','return clamp(A.g+.054,.493,.926);',-206,1,A=orm))
     output('NORMAL',custom('Irregular grains','return normalize(float3(N.xy*1.746,N.z));',219,N=normal))
-    finish()
 
 def pavement(name,map_name,tile):
     if name=='Land':
@@ -1303,6 +1306,11 @@ if 'Signals' in TASK:
     signals()
 if 'Masonry' in TASK:
     masonry()
+if 'LandMargin' in TASK or 'Terrain' in TASK:
+    import sys
+    sys.path.insert(0,str(ROOT/'Tools'/'scenery'))
+    import uplands
+    uplands.install(globals(),True)
 if 'Landscape' in TASK:
     pavement('Land','Loam',559)
 if 'Uplands' in TASK:

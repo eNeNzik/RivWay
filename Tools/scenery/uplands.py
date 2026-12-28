@@ -48,12 +48,13 @@ def projections(api,normal):
     return layer,project
 
 
-def install(api):
+def install(api,verge_mesh=False):
     material=api['material']
     node=api['node']
     custom=api['custom']
-    output=api['output']
-    mat=material('Land',instanced=False,two_sided=True)
+    ports={}
+    output=ports.__setitem__ if verge_mesh else api['output']
+    mat=material('LandMargin' if verge_mesh else 'Land',instanced=False,two_sided=True)
     api['configure'](mat,tangent_space_normal=False)
     world=node('WorldPosition',-5100,-1035)
     position=custom('Terrain in metres','return Surface*.01;',-1039,x=-4670,Surface=world)
@@ -111,20 +112,23 @@ def install(api):
         float lowland=smoothstep(.456,.937,v);
         float g=dot(Big,float3(.332,.493,.175));
         float crack=saturate((.135-g)*5.68);
-        float dry=smoothstep(.04,.149,C.r-C.g);
+        // Protect pale stone and wheat. The local colour remains continuous
+        // as ochre dunes give way to vegetated pasture and pale granite.
+        float salt=smoothstep(.082,.269,C.r-C.g);
+        float dry=smoothstep(.029,.244,C.r-C.g+.018*crack)*.84+.16*salt;
         float pools=smoothstep(.179,.788,Flow.x+.86*Flow.y+.268*crack);
         float crown=smoothstep(.069,.431,-Flow.y);
         float wave=.118*sin(P.y*.082+1.776*sin(P.x*.038))+
                     .107*sin(P.x*.054+P.z*.026+1.61*sin(P.y*.044));
         float tilted=clamp(1.-v+wave*.318,0.,1.);
-        float edge=smoothstep(.073,.536,tilted+.161*crown+.137*crack-.052);
+        float edge=smoothstep(.036,.587,tilted+.145*crown+.126*crack-.051);
         float ribs=pow(saturate(.66*Slab.r+.29*Slab.g),.72);
-        float exposed=smoothstep(.154,.465,tilted+.239*ribs+wave+.132*crack+.16*Flow.x);
+        float exposed=smoothstep(.124,.541,tilted+.239*ribs+wave+.132*crack+.16*Flow.x);
         float height=P.z+75.*wave+39.*sin(P.x*.023+P.y*.011)+55.*pools;
         float snow=smoothstep(873.,1087.,height);
         float lip=.31+.206*snow+.561*max(Flow.y,0.)+.173*pools-.21*crown
                  -.117*dot(up,normalize(float3(-.573,.607,.55)))+.077*crack;
-        float powder=snow*smoothstep(-.098,.079,lip-tilted-(g-.119)*.586);
+        float powder=snow*smoothstep(-.147,.131,lip-tilted-(g-.119)*.533);
         return float4(saturate(edge+.275*exposed),lowland*exposed,powder,dry);
     """,-913,4,x=-1452,N=normal,C=tints,Big=rock.colour,Slab=slabs.colour,Flow=erosion,P=position)
     common=dict(Mix=basin,N=normal)
@@ -190,7 +194,54 @@ def install(api):
                   Turf=pasture.orm,Quartz=quartz.orm,Shade=(vertex,'A'),Flow=erosion)
     output('ROUGHNESS',custom('Rock and soil roughness','return S.y;',1441,1,S=packed))
     output('AMBIENT_OCCLUSION',custom('Sheltered cracks','return S.x;',1908,1,S=packed))
+    if verge_mesh:
+        finish_verge(api,ports,normal,position)
     api['finish']()
+
+def finish_verge(api,ports,n,world):
+    """Carry road gravel across the seam and close the bank on the land shader.
+
+    UV1.x is gravel fraction, UV1.y is the exposed cut. They fade with
+    actual distance from the edge of the loose surface. World UVs and
+    slopes are common to both sides of each join.
+    """
+    custom=api['custom']
+    output=api['output']
+    road={}
+    api['loose_gravel'](road.__setitem__)
+    _,project=projections(api,n)
+    shelf=custom('Dip in the exposed cut',"""
+        float3 r=P+.064*sin(P.yzx*1.361+P*.147)+.35*sin(P.zxy*.36);
+        r.z+=.039*P.x-.141*P.y+.087*sin(.913*r.x-.22*r.y);
+        return r;
+    """,-5837,x=-4241,P=world)
+    stone=project('DarkRock',shelf,2.88,-7092)
+    masks=custom('Weathered road edge and exposed lip',"""
+        float raw=saturate(Section.x);
+        float grit=dot(Mottle,float3(.32,.49,.19));
+        float drift=.201*sin(dot(P,float3(2.36,1.76,.92)))+
+                   .237*sin(P.x*.96+P.y*1.377)+.733*clamp((grit-.068)*3.,-.36,.37);
+        float earth=smoothstep(0.,1.,raw+drift*(1.-raw)*raw*1.96);
+        float rock=saturate(Section.y)*(.41+.54*smoothstep(.017,.352,1.-abs(normalize(N).z)));
+        return float2(earth,rock);
+    """,-4810,2,x=-1888,Section=api['uv'](1,3038),Mottle=stone.colour,N=n,P=world)
+    output('BASE_COLOR',custom('Tumbled stones into grass',"""
+        float f=clamp(dot(Ledge,float3(.32,.49,.19))/.067,.237,2.383);
+        float3 chip=Turf*(.275+.749*f);
+        chip=lerp(chip,Ledge*float3(1.178,1.089,.869),.245);
+        return lerp(lerp(Turf,chip,Weights.y),Dust,Weights.x);
+    """,-2839,x=-572,Ledge=stone.colour,Turf=ports['BASE_COLOR'],Dust=road['BASE_COLOR'],Weights=masks))
+    output('NORMAL',custom('Gravel, broken ledge and turf slopes',"""
+        float3 up=normalize(N);
+        float3 clash=Chip-dot(up,Chip)*up;
+        float3 edge=normalize(Turf+.771*clash*Weights.y);
+        float3 sandy=normalize(up+float3(Gravel.xy,0.));
+        return normalize(lerp(edge,sandy,Weights.x));
+    """,-2351,x=-685,N=n,Chip=stone.normal,Gravel=road['NORMAL'],Turf=ports['NORMAL'],Weights=masks))
+    for i,channel in enumerate(('AMBIENT_OCCLUSION','ROUGHNESS')):
+        output(channel,custom('Road blend '+channel,
+            'return lerp(lerp(Turf,Stone.'+('r','g')[i] +',.633*Weights.y),Gravel,Weights.x);',
+            2721+399*i,1,x=-612,Turf=ports[channel],Gravel=road[channel],Stone=stone.orm,Weights=masks))
 
 def cut(api):
     """The battered and freshly cut faces of shoulders, embankments and passes."""

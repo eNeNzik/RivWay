@@ -290,7 +290,7 @@ struct Catchment
     void Soften(const std::vector<float>& freedom)
     {
         auto tmp=bed;
-        for(int pass=0;pass<5;++pass)
+        for(int pass=0;pass<12;++pass)
         {
             for(int j=1;j<height-1;++j)
             for(int i=1+j*width;i<(j+1)*width-1;++i)
@@ -304,7 +304,19 @@ struct Catchment
                 // Outside the free terrain only downward erosion is
                 // allowed, so the road is never buried by a neighbour.
                 const double cut=Limit((h-z)*.43,-2.97,0.);
-                tmp[i]=z+(h-z)*amount*f+cut*(1.-f);
+                double edit=(h-z)*amount*f+cut*(1.-f);
+                if(pass>=5)
+                {
+                    // After the broad pass, spend the remaining erosion
+                    // mostly on abrupt changes in grade. A straight,
+                    // steep face keeps its incline. A flat terrace gets
+                    // a rounded transition at its lip and foot.
+                    double bend=0.;
+                    for(int k:{1,width,width+1,width-1})
+                        bend=std::max(bend,std::abs(2.*z-bed[i-k]-bed[i+k])*(k==width || k==1 ? 1. : .7071));
+                    edit*=.087+.913*Smooth((bend-1.)/7.);
+                }
+                tmp[i]=z+edit;
             }
             tmp.swap(bed);
         }
@@ -477,7 +489,7 @@ public:
                     bend=std::max(bend,std::abs(2.*z[k]-z[k-dir]-z[k+dir]));
             const bool shore=std::min({a,b,c,d})<SeaLevel+11.;
             if(steep<sq(Grid*.651) && bend<Grid*.138 && !(shore && bend>.76)) continue;
-            levels[i]=(steep>sq(Grid*1.98) && bend>2.07) || bend>Grid*.413 || (shore && bend>1.97) ? 2 : 1;
+            levels[i]=(steep>sq(Grid*1.98) && bend>2.07) || bend>Grid*.28 || (shore && bend>1.97) ? 2 : 1;
             ++active;
         }
         constexpr int neighbours[]={-1,width,1,-width};
@@ -520,7 +532,7 @@ public:
                 const double shale=std::sin(raw*.876+p.y*.097+p.x*.122+1.93*fissure);
                 const double crag=.52*cut+.87*(.361-std::abs(fissure))+
                       .231*shale+.253*Seed(gx*4+a,gy*4+b);
-                return fit+mask*crag*(.226+mask*.243);
+                return fit+.85*mask*crag*(.226+mask*.243);
             };
             unsigned used=0;
             patch.shape.Each([&](Face face){
@@ -594,34 +606,109 @@ inline GroundPatch SampleGround(Point p)
 
 inline double Ground(Point p) { return SampleGround(p).height; }
 
+// Terrain, tall plants and roots share these continuous, metre-scale
+// transition bands. A whole card of earth must never change material
+// simply because one coordinate falls on the far side of a district.
+namespace Ecology
+{
+inline double Band(double signedDistance,double halfWidth)
+{
+    return Smooth(.5+signedDistance*(.5/halfWidth));
+}
+
+struct Climate
+{
+    double grain,peaks,arid,dunes,timber,crops,garden;
+    explicit Climate(Point p)
+    {
+        const auto [x,y]=Plan(p);
+        grain=Relief::Noise(p*(1./143.))+.507*Relief::Noise(p*(1./52.)+Point{13.,84.});
+        peaks=Band(502.+24.*std::cos(y/60.)+6.*grain-x,12.)*
+              Band(482.+18.*std::sin(x/65.)-y+3.5*grain,15.);
+        arid=Band(416.-31.*std::cos(x/94.)-y+4.2*grain,16.5)*Band(x-488.-5.*grain,13.);
+        dunes=Band(x-970.-30.*std::sin(y/35.)+5.7*grain,23.);
+        timber=Band(668.+22.*grain-x,25.);
+        crops=Band(x-981.-32.*std::cos(y/38.)+2.7*grain,16.)*Band(789.+9.*grain-y,12.);
+        garden=Band(456.-(p-CityHub).length()+31.*grain,79.);
+    }
+};
+
+struct Pigment
+{
+    double r,g,b;
+    Pigment(double red,double green,double blue) : r(red),g(green),b(blue) {}
+    Pigment(unsigned rgb) : r(rgb>>16),g((rgb>>8)&255),b(rgb&255) {}
+    Pigment Mix(Pigment tone,double amount) const
+    {
+        return {r+(tone.r-r)*amount,g+(tone.g-g)*amount,b+(tone.b-b)*amount};
+    }
+    unsigned RGB() const
+    {
+        return unsigned(r+.5)*65536u+unsigned(g+.5)*256u+unsigned(b+.5);
+    }
+};
+
+inline Point Furrows(Point map) { return {map.x+map.y*.06,map.y-map.x*.03}; }
+inline int Field(int x,int y) { return ((x*7+y*3)%5+5)%5; }
+inline Pigment Pasture(Point map)
+{
+    // Blend around the four corners too. A shelter belt at the field
+    // line still reads as such, without a straight painted stripe.
+    constexpr unsigned colors[]={0x859344,0xb4994d,0x758344,0xc0a556,0x929944};
+    const auto f=Furrows(map);
+    const int cx=int(std::floor(f.x/43.+.5)),cy=int(std::floor(f.y/26.+.5));
+    const double u=Band(f.x-cx*43.,1.45),v=Band(f.y-cy*26.,1.62);
+    auto row=[&](int j) {
+        return Pigment(colors[Field(cx-1,j)]).Mix(colors[Field(cx,j)],u);
+    };
+    return row(cy-1).Mix(row(cy),v);
+}
+
+inline Pigment Land(Point p,double z,double slope)
+{
+    if(z<SeaLevel-3.) return 0xbfa57b;
+    const auto [x,y]=Plan(p);
+    const auto c=Climate(p);
+    const double swirl=std::sin(x/12.+y/5.+.9*std::cos(x/18.))+
+        std::sin(y/16.-x/8.+std::sin(y/6.))+.52*std::sin(x/4.7+y/3.6);
+    const double n=swirl*.518+c.grain*.71;
+    const double fleck=Band(n-.18,1.13);
+    auto green=Pigment(0x445937).Mix(0x2e4939,c.timber).Mix(0x576c40,.793*fleck);
+    if(c.crops>0.) green=green.Mix(Pasture({x,y}),c.crops*(1.-Band(slope-.54,.216)));
+    if(c.arid>0.)
+    {
+        const auto ochre=Pigment(0x974931).Mix(0xb96643,Band(n,1.08));
+        const auto sand=Pigment(0xd6a364).Mix(0xdfb67b,fleck);
+        const auto park=Pigment(0x637943).Mix(0x7a884e,fleck);
+        const auto ash=ochre.Mix(sand,c.dunes).Mix(0x9b915e,4.*c.garden*(1.-c.garden));
+        green=green.Mix(ash.Mix(park,c.garden),c.arid);
+    }
+    if(c.peaks>0.)
+    {
+        const auto fir=Pigment(0x3d5747).Mix(0x51674e,fleck);
+        const auto slate=Pigment(0x596467).Mix(0x676c6c,fleck);
+        const double treeLine=Band(z-899.-n*65.,94.);
+        const double bare=Band(slope-.572-.038*n,.154);
+        const double snow=Band(z-1157.-n*53.,126.)*(1.-Band(slope-.593,.209));
+        green=green.Mix(fir.Mix(slate,treeLine+bare*(1.-treeLine)).Mix(0xb6c3ce,snow),c.peaks);
+    }
+    const auto stone=Pigment(0x596268).Mix(0x8e4835,c.arid*(1.-c.dunes)*(1.-c.peaks));
+    auto soil=green.Mix(stone,Band(slope-.782+.038*n,.151));
+    if(z<LakeLevel+43.)
+    {
+        const double d=LakeDistance(p)-LakeRadius;
+        const double willow=Band(205.+38.*n-d,67.)*Band(LakeLevel+21.-z,19.);
+        const double shingle=Band(110.-d,28.)*Band(LakeLevel+6.5+1.21*n-z,7.);
+        soil=soil.Mix(0x536748,willow).Mix(0x988f7d,shingle);
+    }
+    // Wet gravel gives way to dry beach grass several metres above surf.
+    const double tide=Band(SeaLevel+4.7+n-z,5.);
+    return soil.Mix(0xbfa57b,tide);
+}
+}
+
 inline unsigned TerrainColor(Point p,double z,double slope)
 {
-    const auto [x,y]=Plan(p);
-    const double variation=std::sin(x/12+y/5+.9*std::cos(x/18))+std::sin(y/16-x/8+std::sin(y/6))
-        +.52*std::sin(x/4.7+y/3.6);
-    if(z<SeaLevel+3.7+variation) return 0xbfa57b;
-    if(z<LakeLevel+6.5+1.21*variation && LakeDistance(p)<LakeRadius+110) return 0x988f7d;
-    if(z<LakeLevel+21. && LakeDistance(p)<LakeRadius+205+39*variation) return 0x536748;
-    if(slope>.81) return x>510 && x<983 && y<435 ? 0x8e4631 : 0x596268;
-    if(x<502+24*std::cos(y/60)+5*variation && y<482+18*std::sin(x/65))
-    {
-        if(z>1157+variation*45 && slope<.593) return 0xb6c3ce;
-        if(z>899+variation*56 || slope>.577) return variation>.184 ? 0x676c6c : 0x596467;
-        return variation>.586 ? 0x486149 : 0x3d5747;
-    }
-    if(y<416-31*std::cos(x/94) && x>488)
-    {
-        const double landscaped=(p-CityHub).length()-variation*24;
-        if(landscaped<412) return variation>.48 ? 0x78874a : 0x637943;
-        if(landscaped<474) return 0x9b945d;
-        if(x>970+30*std::sin(y/35)) return variation>.6 ? 0xe4b578 : 0xd69f5e;
-        return variation>0 ? 0xb96540 : 0x974931;
-    }
-    if(x>981+32*std::cos(y/38) && y<789+11*variation)
-    {
-        constexpr unsigned fields[]={0x87963b,0xb39b4a,0x748743,0xc8a45b,0x939c42};
-        return fields[(int((x+y*.06)/43)*7+int((y-x*.03)/26)*3)%5];
-    }
-    return variation>.65 ? 0x4f663e : (x<668 ? 0x2e4939 : 0x445937);
+    return Ecology::Land(p,z,slope).RGB();
 }
 }

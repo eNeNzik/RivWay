@@ -667,7 +667,14 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
     const FTransform Body=Room ? FTransform(StudioOrigin) : Impact ? Accident(Player,Game) : Player.GetActorTransform();
     Models[0]->Pose(Room ? RivWay::Car{} : Player.State,Body,
                     Game.Clock,Room || Emergency,!Room && S.boosting,true,Impact);
-    if(!Game.Gallery.IsEmpty()) FrameScene(Player,Game.ShotEye,Game.ShotTarget,Game.ShotFov);
+    if(!Game.Gallery.IsEmpty())
+    {
+        FrameScene(Player,Game.ShotEye,Game.ShotTarget,Game.ShotFov);
+        // The garage camera also acts as the survey camera. Switch off
+        // its studio exposure and vignette while examining the open road.
+        if(Camera && Game.Gallery!=TEXT("Cars") && Game.Gallery!=TEXT("Details"))
+            Camera->GetCameraComponent()->PostProcessBlendWeight=0;
+    }
     else if(Room) Studio(Player,Game,Dt);
     else if(S.phase==RivWay::Phase::Intro) Introduction(Player,Game);
     else if(auto* PC=World->GetFirstPlayerController(); !Impact && PC && PC->GetViewTarget()==Camera)

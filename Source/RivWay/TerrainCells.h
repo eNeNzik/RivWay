@@ -72,15 +72,17 @@ struct Pattern
     }
 };
 
-// Hermite slopes go to zero at crests and valley floors and follow the
-// smaller adjacent step near a cliff. They cannot turn a depression into
-// a spike above a graded road.
+// A common tangent crosses each survey peg. Limit overshoot against
+// the monotone Hermite fit, especially under graded road surfaces.
 inline double Section(double a,double b,double c,double d,double t)
 {
     auto tangent=[](double x,double y) {
         return x*y<=0. ? 0. : (2.*x*y)/(x+y);
     };
     const double rise=tangent(b-a,c-b),fall=tangent(c-b,d-c);
-    return b+(c-b)*t*t*(3.-2.*t)+t*(1.-t)*((1.-t)*rise-t*fall);
+    const double base=b+(c-b)*t*t*(3.-2.*t);
+    const double limited=base+t*(1.-t)*((1.-t)*rise-t*fall);
+    const double rolling=base+t*(1.-t)*((1.-t)*(c-a)-t*(d-b))*.5;
+    return limited+std::clamp(.962*(rolling-limited),-1.362,.941);
 }
 }

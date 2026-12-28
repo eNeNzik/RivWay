@@ -45,7 +45,8 @@ void CheckProfiles()
         const Cell a(i,j),east(i+1,j),north(i,j+1);
         const auto fine=a.Shape();
         ++counts[fine.level];
-        if(!a.square) continue;
+        // Include the rolling land and the last coarse cell outside
+        // every fan. Those joins are visible across open fields.
         auto divisions=[](Pattern shape,int side) {
             return (1<<shape.level)>>(shape.level && !(shape.split&(1<<side)) ? 1 : 0);
         };
@@ -98,7 +99,7 @@ void CheckProfiles()
     std::printf("Transition angles: %d >30 degrees of %d, max %.2f, tidal %d max %.2f\n",
                 folds,contacts,std::acos(roughest)*180/Pi,wet,std::acos(beach)*180/Pi);
     std::fflush(stdout);
-    assert(contacts>8000000 && folds<1000 && roughest>.6427 && wet>150000 && beach>.9);
+    assert(contacts>12000000 && folds==0 && roughest>.866 && wet>300000 && beach>.9);
     assert(counts[0]>counts[1] && counts[1]>110000 && counts[2]>14000);
 }
 }
@@ -108,7 +109,8 @@ int main()
     CheckProfiles();
     // Each of the four sample positions shares the height and gradient of
     // its containing triangle. Cover both diagonals and all tile boundaries.
-    int samples=0,rock=0,alpine=0,forest=0;
+    int samples=0,rock=0,alpine=0,forest=0,transitions=0;
+    int maxTint=0;
     for(int y=-640;y<256;y+=4) for(int x=-640;x<640;x+=4)
     {
         const double h=TerrainSample(x,y);
@@ -129,6 +131,16 @@ int main()
                 const double tilt=face.grade.length();
                 const unsigned color=TerrainColor(test,face.height,tilt/std::hypot(1.,tilt));
                 assert(color>0 && color<0x1000000u);
+                // No discontinuous palette steps at a metre boundary,
+                // the turn of a field, or throughout the snow line.
+                const auto nearby=TerrainColor(test+Point{.13,.092},face.height+.09,
+                                               tilt/std::hypot(1.,tilt)+.0018);
+                for(const int shift:{0,8,16})
+                {
+                    const auto delta=std::abs(int((color>>shift)&255)-int((nearby>>shift)&255));
+                    maxTint=std::max(maxTint,delta);
+                }
+                ++transitions;
                 rock+=tilt>1.13;
                 alpine+=face.height>985.;
                 forest+=tilt<.47;
@@ -136,6 +148,9 @@ int main()
             ++samples;
         }
     }
+    std::printf("Soil blends: %d probes, largest channel step %d/255\n",transitions,maxTint);
+    std::fflush(stdout);
+    assert(transitions>115000 && maxTint<6);
     assert(rock>1000 && alpine>1000 && forest>10000);
     int channels=0;
     for(int j=-600;j<220;++j) for(int i=-540;i<546;++i)
