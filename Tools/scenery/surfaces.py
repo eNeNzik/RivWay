@@ -600,20 +600,30 @@ def foliage(name,sprays=False):
             float center=1.-smoothstep(.008,.096,r);
             float rim=smoothstep(.894,.992,r);
             float rib=saturate(1.-fwidth(x)*4.5);
-            float stem=(v-r*.222)*53.;
+            float fan=step(.368,Shape.x)*(1.-petal);
+            float stem=(v-r*(.24+.119*sin(v*4.4)))*57.;
+            float spread=atan2(v-.086,max(.0001,r));
+            stem=lerp(stem,spread*18.+.35*sin(8.*r),fan);
             float cell=sin(stem+.62*sin(v*23.))*.5+.5;
             float grain=sin(x*36.+1.3*sin(9.*v)+v*6.);
             float flute=lerp(grain,pow(cell,6.)*1.6-.49,broad);
-            float color=.038*flute+.133*center+.087*rim;
+            float fine=sin(2.57*stem+x*6.74+.91*sin(21.2*v));
+            float curl=.5+.5*cos(r*3.14);
+            float freckle=sin(71.*r+cos(18.*v))*sin(65.*v+cos(16.*x));
+            float color=.064*flute+.221*center+.104*rim+.031*freckle;
+            color+=broad*(.037*fine+.132*curl-.106+.102*v);
             color+=petal*(.112*grain-.34*(1.-smoothstep(.04,.47,v)));
-            float bend=-sign(x)*center*.29+.103*flute;
+            float bend=-sign(x)*(center*.29+.121*broad*r)+.103*flute+.031*fine*broad;
             return mask*float3(color*rib,bend*rib,cos(stem)*.077*broad*rib);
         """,-1224,x=-908,Shape=shape,UV=coordinates,Surface=surface)
         tint=custom('Grass blade, petal or stamen',"""
             float flower=step(.48,Shape.x)*step(.55,Surface.y);
             float3 hue=lerp(float3(.867,.94,1.073),float3(1.183,1.044,.741),Variability);
             float3 light=lerp(hue,1.,flower*.71);
-            return pow(saturate(Pigment),2.11)*(1.+Relief.x)*light;
+            float green=step(.104,Shape.x)*(1.-step(.47,Shape.x));
+            float3 chlorophyll=lerp(float3(.832,.913,.946),float3(1.044,1.047,.915),
+                                    smoothstep(.113,.924,Shape.y));
+            return pow(saturate(Pigment),2.11)*(1.+Relief.x)*light*lerp(1.,chlorophyll,green);
         """,-773,Pigment=vertex,Shape=shape,Surface=surface,Relief=relief,Variability=variance)
         output('NORMAL',custom('Light across the vein',"""
             return normalize(float3(Relief.y,Relief.z,1.));
