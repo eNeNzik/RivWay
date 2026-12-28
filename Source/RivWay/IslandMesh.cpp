@@ -166,6 +166,10 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         Tile->SetMobility(EComponentMobility::Static);
         Tile->SetCanEverAffectNavigation(false);
         Tile->SetCastShadow(Elevated || Sections.Contains(GroundKey));
+        // Near-tangent screen-space traces across a sloped 16 m cell
+        // can shadow the triangle itself. Terrain keeps its cascaded
+        // shadows. Cars and props still cast fine contact shadows on it.
+        Tile->SetCastContactShadow(!Sections.Contains(GroundKey));
         auto Physical=[&](uint32 Color) {
             return Asphalt || (WheelPhysics && (Color==GravelKey || Color==PaverKey || (Color&BankKey)));
         };
@@ -479,6 +483,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Tile->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             Tile->SetCanEverAffectNavigation(false);
             Tile->SetCastShadow(false);
+            Tile->SetCastContactShadow(false);
             Tile->SetHiddenInSceneCapture(true);
             Tile->ComponentTags.Add(Body==0 ? FName(TEXT("Ocean")) : Body==1 ? FName(TEXT("Lake")) : FName(TEXT("River")));
             Tile->CreateMeshSection(0,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,
