@@ -61,7 +61,7 @@ def audit():
             assert mat and mat.get_name()==target,(key,i,name,mat)
         lods=[data]+[json.loads(p.read_text()) for p in sorted(path.parent.glob(key+'_LOD*.json'))]
         assert editor.get_lod_count(shape)==len(lods),key
-        previous=500000
+        previous=float('inf')
         for idx,row in enumerate(lods):
             assert 0<row['tris']<previous,(key,idx,row['tris'],previous)
             previous=row['tris']

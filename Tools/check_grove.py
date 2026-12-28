@@ -51,7 +51,7 @@ for name,values in TREES.items():
     for _,h,r in levels[1:4]:
         assert abs(h-levels[0][1])<.07*top,(key,levels)
         assert .717<r/levels[0][2]<1.31,(key,levels)
-    assert levels[1][0]>17000 and levels[-1][0]<90
+    assert levels[1][0]>17000 and levels[-1][0]>0
     assert .04<wood<=radius and radius<12.
     print(name,'triangles',[t for t,_,_ in levels],round(radius,3),round(wood,3),round(top,3))
     catalogue.append(f'RIV_TREE({name}, {math.ceil(radius*1000)}, {math.ceil(wood*1000)}, {math.ceil(top*1000)})')

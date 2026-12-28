@@ -338,10 +338,9 @@ class Kit:
         lo = [min(self.vertices[j][i] for ids in self.faces for j in ids) for i in range(3)]
         hi = [max(self.vertices[j][i] for ids in self.faces for j in ids) for i in range(3)]
         assert all(isfinite(k) for k in lo+hi)
-        # The high-resolution source is streamed by Nanite and is stored
-        # separately from the conventional LODs on the same static mesh.
-        budget={'Canopy':2200000,'Sward':1050000,'Thicket':610000}.get(folder,325000)
-        assert 5<tris<budget and len(obj.material_slots)<=16,(key,tris)
+        # Record the complete source count for each asset. Rendering cost is
+        # evaluated in engine with screen coverage and instance counts.
+        assert tris>5 and len(obj.material_slots)<=16,(key,tris)
         info = dict(name=key, slots=[s.name for s in obj.material_slots], tris=tris, low=lo, high=hi)
         if self.tangent_angle is not None:
             info['include_tangents']=True

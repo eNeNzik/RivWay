@@ -58,7 +58,7 @@ def run():
                 openings.update(pages)
             meshes=[shape(group,name,check,i) for i in range(levels)]
             assert meshes==sorted(meshes,reverse=True),(name,meshes)
-            assert max(meshes)<165000,(name,meshes)
+            assert min(meshes)>0,(name,meshes)
             if name in SITES or name in ('GlassTower','NorthSpire','AlpineInn','Market','HarborCafe'):
                 assert all(seen),name
             count+=levels

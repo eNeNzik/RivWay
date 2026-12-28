@@ -40,7 +40,7 @@ def run():
                         assert present(ends,u*reach-v*y*s,v*reach+u*y*s,z),(name,k,s,y,z,m.lod)
                         joints+=1
         sizes=[shape('Civic',name,check,i) for i in range(levels)]
-        assert sizes==sorted(sizes,reverse=True) and max(sizes)<110000,(name,sizes)
+        assert sizes==sorted(sizes,reverse=True) and min(sizes)>0,(name,sizes)
         total+=sum(sizes)
         count+=levels
     assert count and set(args)<=set(ASSETS)

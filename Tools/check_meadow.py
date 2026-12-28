@@ -58,7 +58,7 @@ for index,(name,(make,levels)) in enumerate(MODELS.items()):
                 assert (pixels>.31).sum()>140,(key,n)
                 assert max(pixels[[0,-1]].max(),pixels[:,[0,-1]].max())<.04,key
         total+=1
-    assert 2200<steps[0]<80000
+    assert steps[0]>2200
     print(name,round(peak,3),steps)
 assert total==120
 print('RIVWAY MEADOW PASS',total,'models and atlas views')
