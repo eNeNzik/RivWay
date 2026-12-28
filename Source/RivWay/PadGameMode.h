@@ -29,6 +29,7 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     void BuildSurface(class UMaterialInterface* Base);
     void BuildScenery();
+    void SetGraphics(int Level);
     void BuildSky(UStaticMesh* Dome);
     void BindWater();
     void RegisterStudio(class UMaterialInstanceDynamic* Floor);
@@ -36,6 +37,7 @@ public:
 
 private:
     TSharedPtr<struct FRivPlanarViews> Planar;
+    TSharedPtr<struct FRivDisplayGroups> DisplayGroups;
     TSharedPtr<struct FSeaSwell> Moorings;
     double ClimateTime=0;
     TSharedPtr<struct FRivShaftSet> WindRotors,JetFans,Beacons,Rotunda;

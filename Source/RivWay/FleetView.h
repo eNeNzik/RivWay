@@ -45,5 +45,6 @@ private:
     UMaterialInstanceDynamic* Walls=nullptr;
     UMaterialInstanceDynamic* Floor=nullptr;
     bool bStudio=false, bPolice=false;
+    int Detail=RivWay::Graphics::Low;
     double Angle=-.82, Radius=720, Elevation=147, Focus=67, Pan=54, Fov=44;
 };

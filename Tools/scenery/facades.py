@@ -133,7 +133,9 @@ def panes(api):
         // Printed edges of the screen slowly vanish at distance.
         float2 delta=abs(UV-.5);
         float shade=1.-.387*smoothstep(.336,.511,max(delta.x,delta.y));
-        float dim=saturate(max(fwidth(UV).x,fwidth(UV).y)*4.21);
+        // Lumen replaces the derivative with a scalar in the card compute pass.
+        float2 span=fwidth(UV);
+        float dim=saturate(max(span.x,span.y)*4.21);
         colour=lerp(colour,float3(.141,.156,.177),dim);
         return colour*grade*light*sunlight*balance*shade;
     """,-950,x=-391,Far=tail,Front=furniture,Alpha=(furniture,'A'),Cell=kind,

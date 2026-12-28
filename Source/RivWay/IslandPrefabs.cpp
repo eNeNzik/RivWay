@@ -169,6 +169,7 @@ struct FRivShaftSet
 void ARivPad::BuildScenery()
 {
     using namespace RivWay;
+    DisplayGroups.Reset();
     TArray<TArray<FTransform>> Instances;
     Instances.SetNum(int(Prefab::Count));
     int32 Count=0,Missing=0,Groups=0;
@@ -224,6 +225,7 @@ void ARivPad::BuildScenery()
         Group->SetGenerateOverlapEvents(false);
         Group->SetCanEverAffectNavigation(false);
         Group->InstancingRandomSeed=int32((uint32(ScenerySeed)+uint32(I)*131071u)|1u);
+        Group->SetForceDisableNanite(true);
         Group->SetStaticMesh(Mesh);
         if((Model>=Prefab::Fir && Model<=Prefab::Fireweed) || Model==Prefab::WindCone)
         {

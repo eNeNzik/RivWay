@@ -807,16 +807,20 @@ void Dash::Settings()
     ChromeFrame(RIV_TEXT("НАЛАШТУВАННЯ"));
     const auto& Prefs=P.settings;
     const TCHAR* Labels[]={RIV_TEXT("Мова інтерфейсу"),RIV_TEXT("Спідометр"),RIV_TEXT("Глітч у меню й на карті"),
-        RIV_TEXT("Лічильник FPS"),RIV_TEXT("Камера"),RIV_TEXT("Гучність ефектів")};
+        RIV_TEXT("Лічильник FPS"),RIV_TEXT("Камера"),RIV_TEXT("Гучність ефектів"),RIV_TEXT("Графіка")};
     const TCHAR* Languages[]={RIV_TEXT("Українська"),TEXT("English"),RIV_TEXT("Русский")};
     const auto Toggle=[](bool Value) { return Value ? RIV_TEXT("Увімкнено") : RIV_TEXT("Вимкнено"); };
     const FString Volume=FString::Printf(TEXT("%d%%"),Prefs.effects*10);
+    const TCHAR* Quality[]={RIV_TEXT("Низька"),RIV_TEXT("Середня"),RIV_TEXT("Висока"),RIV_TEXT("Ультра")};
+    const TCHAR* Details[]={RIV_TEXT("Стандартна дальність деталізації"),RIV_TEXT("Дальність деталізації  ×2"),
+        RIV_TEXT("Дальність деталізації  ×4"),RIV_TEXT("Повна деталізація без обмеження відстані")};
+    static_assert(UE_ARRAY_COUNT(Quality)==RivWay::Graphics::Count && UE_ARRAY_COUNT(Details)==RivWay::Graphics::Count);
     const TCHAR* Values[]={Languages[Prefs.language],Prefs.miles ? TEXT("mph") : RIV_TEXT("км/год"),
-        Toggle(Prefs.glitch),Toggle(Player.bShowFPS),Player.UsesHighView() ? RIV_TEXT("Висока") : RIV_TEXT("За авто"),*Volume};
-    constexpr int Icons[]={Person,Speed,Signal,Grid,Auto,Speaker};
+        Toggle(Prefs.glitch),Toggle(Player.bShowFPS),Player.UsesHighView() ? RIV_TEXT("Висока") : RIV_TEXT("За авто"),*Volume,Quality[Prefs.graphics]};
+    constexpr int Icons[]={Person,Speed,Signal,Grid,Auto,Speaker,DisplayIcon};
     Shade(132,139,1008,446,.36,58);
     Badge(Cog,234,186,15,White,G.PageAge*12);
-    Text(RIV_TEXT("ІНТЕРФЕЙС І ЗВУК"),262,186,20,White);
+    Text(RIV_TEXT("ГРАФІКА, ІНТЕРФЕЙС І ЗВУК"),262,186,20,White);
     Line(209,208,1055,208,Fade(White,.4f));
     static_assert(UE_ARRAY_COUNT(Labels)==FRivGame::OptionCount && UE_ARRAY_COUNT(Values)==FRivGame::OptionCount &&
                   UE_ARRAY_COUNT(Icons)==FRivGame::OptionCount);
@@ -824,21 +828,22 @@ void Dash::Settings()
     {
         const bool Active=I==G.Row;
         const double Ease=RivWay::Smooth((G.PageAge-.038*I)/.203);
-        const double Y=216+52*I,X=205-32*(1-Ease);
-        Hot(I,X,Y,864,49);
-        Selection(X,Y,855,49,Active,G.Cursor==I);
+        const double Y=216+46*I,X=205-32*(1-Ease);
+        Hot(I,X,Y,864,44);
+        Selection(X,Y,855,44,Active,G.Cursor==I);
         const Color Light=Fade(White,float(Ease*(Active ? 1 : .72)));
-        Badge(Icons[I],X+29,Y+24,12.5,Light);
-        Text(Labels[I],X+61,Y+24,Active ? 24 : 21,Light,0,416);
-        Text(Values[I],X+611,Y+24,22,Light,.5,226);
+        Badge(Icons[I],X+29,Y+22,12.5,Light);
+        Text(Labels[I],X+61,Y+22,Active ? 24 : 21,Light,0,416);
+        Text(Values[I],X+611,Y+22,22,Light,.5,226);
         for(int Side:{-1,1})
         {
             const double Centre=X+611+Side*(143+3*Active*std::sin(G.Clock*5.7));
-            Badge(Chevron,Centre,Y+24,10,Light,Side<0 ? -90 : 90);
+            Badge(Chevron,Centre,Y+22,10,Light,Side<0 ? -90 : 90);
         }
-        if(I+1<FRivGame::OptionCount) Gradient(X+17,Y+50,807,1,Fade(White,.25f),Fade(White,0));
+        if(I+1<FRivGame::OptionCount) Gradient(X+17,Y+45,807,1,Fade(White,.25f),Fade(White,0));
     }
-    Text(RIV_TEXT("Зміни зберігаються автоматично"),228,553,17,Muted);
+    Text(RIV_TEXT("Зміни зберігаються автоматично"),228,557,17,Muted,0,360);
+    Text(Details[Prefs.graphics],1041,557,17,G.Row==6 ? White : Muted,1,435);
     Button(TEXT("Esc"),RIV_TEXT("Назад"),121,640);
     Button(TEXT("W  S"),RIV_TEXT("Вибір"),282,640);
     Button(TEXT("A  D"),RIV_TEXT("Змінити"),456,640);

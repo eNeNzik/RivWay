@@ -100,9 +100,20 @@ int main()
         std::memcpy(legacy.data()+legacy.size()-4,&check,4);
         assert(Read(recovered,legacy) && recovered.Encode()==bytes);
     }
+    // v10 local files contain the exact same bot manoeuvres. The new
+    // preference occupies the last four bytes before the checksum.
+    {
+        auto legacy=bytes;
+        legacy.resize(legacy.size()-4);
+        legacy[4]=10;
+        const auto check=Archive::Check(legacy.data(),legacy.size()-4);
+        std::memcpy(legacy.data()+legacy.size()-4,&check,4);
+        assert(Read(recovered,legacy) && recovered.Encode()==bytes);
+    }
     // v8 cloud files end the integer stream with an empty vehicle bitset
     // and two fixed-width lists for this fixture. v9 adds a volume just
-    // before them. Keep the floating-point bitset and payload unchanged.
+    // before them. v11 appends one graphics selection after the traffic
+    // data. Keep the floating-point bitset and payload unchanged.
     {
         auto empty=saved;
         for(auto& botState:empty.run.bots) botState.active=false;
@@ -110,14 +121,41 @@ int main()
         uint16_t mask=0,reals=0;
         std::memcpy(&mask,legacy.data()+legacy.size()-8,2);
         std::memcpy(&reals,legacy.data()+legacy.size()-6,2);
-        const size_t at=legacy.size()-8-mask-reals-17-1;
-        assert(legacy[at]==6 && legacy[at+1]==0);
-        legacy.erase(legacy.begin()+at);
+        const size_t at=legacy.size()-8-mask-reals-17-2;
+        assert(legacy[at]==6 && legacy[at+1]==Graphics::Initial && legacy[at+2]==0);
+        auto tenth=legacy;
+        tenth.erase(tenth.begin()+at+1);
+        tenth[4]=10;
+        const auto tenthCheck=Archive::Check(tenth.data(),tenth.size()-4);
+        std::memcpy(tenth.data()+tenth.size()-4,&tenthCheck,4);
+        assert(Read(recovered,tenth) && recovered.Encode()==empty.Encode());
+        legacy.erase(legacy.begin()+at,legacy.begin()+at+2);
         legacy[4]=8;
         const auto check=Archive::Check(legacy.data(),legacy.size()-4);
         std::memcpy(legacy.data()+legacy.size()-4,&check,4);
         assert(Read(recovered,legacy) && recovered.Encode()==empty.Encode());
     }
+    for(int level=-1;level<=Graphics::Count;++level)
+    {
+        auto choice=saved;
+        choice.run.profile.settings.graphics=level;
+        assert(Read(recovered,choice.ForCloud())==Graphics::Valid(level));
+        assert(Read(recovered,choice.Encode())==Graphics::Valid(level));
+        if(!Graphics::Valid(level)) continue;
+        assert(recovered.run.profile.settings.graphics==level);
+        assert(recovered.Encode()==choice.Encode());
+        const auto plan=Graphics::Select(level);
+        if(level==Graphics::Ultra)
+            assert(plan.source && !plan.Visible(77000) && plan.InRange(18000,100));
+        else
+        {
+            assert(plan.Visible(77000)==77000*(1<<level));
+            assert(plan.ScreenScale()*(1<<level)==1.f);
+            assert(!plan.InRange(101*(1<<level),100));
+        }
+        assert(Graphics::GroundCover(level)==(level>=2));
+    }
+    std::puts("Graphics PASS: 4 levels, v10 local and packed migration, corrupt selection rejected");
     static_assert(EventCount==116);
     for(int n=0;n<2;++n)
     {

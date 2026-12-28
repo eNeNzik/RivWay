@@ -200,6 +200,8 @@ void ARivPad::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     const auto* Controller=GetWorld()->GetFirstPlayerController();
     if(!Controller || !Controller->GetViewTarget()) return;
+    if(const auto* Driver=Cast<APadCar>(Controller->GetPawn()); Driver && Driver->Game)
+        SetGraphics(Driver->Game->Run.profile.settings.graphics);
     UpdateWind(DeltaSeconds);
     ReflectScene(DeltaSeconds,*Controller);
     ClimateTime-=DeltaSeconds;

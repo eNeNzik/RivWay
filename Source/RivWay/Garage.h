@@ -1,5 +1,6 @@
 #pragma once
 #include "DriveModel.h"
+#include "Graphics.h"
 #include "Speedlist.h"
 #include <array>
 #include <cstdint>
@@ -123,6 +124,7 @@ struct Preferences
     int language=0; // Ukrainian, English, Russian
     bool miles=false,glitch=true;
     int effects=6; // Ten steps, zero mutes all in-game sounds.
+    int graphics=Graphics::Initial;
 };
 struct Profile
 {

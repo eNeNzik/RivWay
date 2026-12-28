@@ -1,4 +1,5 @@
 #include "FleetView.h"
+#include "RivDetailMesh.h"
 #include "RoadGame.h"
 #include "PadGameMode.h"
 #include "DriveLobby.h"
@@ -51,7 +52,7 @@ AActor* Rig(UWorld* World)
 UStaticMeshComponent* Part(AActor* Actor,UStaticMesh* Shape,USceneComponent* Parent=nullptr,
                            FVector Centre=FVector::ZeroVector,FVector Scale=FVector::OneVector)
 {
-    auto* Mesh=NewObject<UStaticMeshComponent>(Actor);
+    auto* Mesh=NewObject<URivDetailMesh>(Actor);
     Actor->AddInstanceComponent(Mesh);
     Mesh->SetupAttachment(Parent ? Parent : Actor->GetRootComponent());
     Mesh->SetMobility(EComponentMobility::Movable);
@@ -81,7 +82,7 @@ class FRivMesh
     FVector Ports[2]{};
     UMaterialInstanceDynamic* Rear=nullptr;
     UMaterialInstanceDynamic* Flashes[2]{};
-    int Last=-1,Paint=-1,Rims=-1,Stripe=-1,Studio=0,Flash=-1;
+    int Detail=-1,Last=-1,Paint=-1,Rims=-1,Stripe=-1,Studio=0,Flash=-1;
     bool Police=false,Braking=false;
     FString Text;
     using Mat=UMaterialInstanceDynamic;
@@ -226,7 +227,7 @@ public:
         const int Mode=Room ? (Law ? 2 : 1) : 0;
         const FString Tag=Number ? FString::Printf(TEXT("%s %03d"),Law ? TEXT("PD") : TEXT("RW"),
             (119+Number*183+Id*37)%1000) : FString(ANSI_TO_TCHAR(Options.plate.data()));
-        if(Last==Id && Paint==Options.paint && Rims==Options.rims && Stripe==Options.stripe &&
+        if(Last==Id && Detail==Library.Detail && Paint==Options.paint && Rims==Options.rims && Stripe==Options.stripe &&
            Studio==Mode && Police==Law && Text==Tag)
         {
             if(Actor->IsHidden()) Actor->SetActorHiddenInGame(false);
@@ -234,6 +235,7 @@ public:
         }
         Destroy();
         Actor=Rig(W);
+        Detail=Library.Detail;
         Studio=Mode;
         Last=Id;
         Paint=Options.paint;
@@ -289,6 +291,14 @@ public:
             Plate->SetCastShadow(false);
             Plate->SetCullDistance(3650.f);
             Plate->RegisterComponent();
+        }
+        const auto Range=RivWay::Graphics::Select(Detail);
+        TInlineComponentArray<UPrimitiveComponent*> Parts(Actor);
+        for(auto* Item:Parts)
+        {
+            if(auto* Panel=Cast<URivDetailMesh>(Item)) Panel->SetDetail(Detail);
+            if(Item->LDMaxDrawDistance>0.f)
+                Item->SetCullDistance(float(Range.Visible(FMath::RoundToInt(Item->LDMaxDrawDistance))));
         }
     }
     void Pose(const RivWay::Car& State,const FTransform& Position,double Clock,bool Sirens,bool Boost=false,bool Inside=true,bool Airborne=false)
@@ -636,6 +646,8 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
 {
     if(!Camera) return;
     const auto& S=Game.Run;
+    Detail=S.profile.settings.graphics;
+    const auto Distances=RivWay::Graphics::Select(Detail);
     const bool Room=Game.InGarage();
     const bool Police=S.profile.police;
     if(Room!=bStudio || Police!=bPolice || Game.Clock<=Dt)
@@ -665,13 +677,14 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
     {
         const auto& B=S.bots[I];
         auto& Graphic=*Models[I+1];
-        if(Room || !B.active || (Me-B.Pos()).length()>510) { Graphic.Hide(); continue; }
+        const double Distance=(Me-B.Pos()).length();
+        if(Room || !B.active || !Distances.InRange(Distance,510.)) { Graphic.Hide(); continue; }
         RivWay::Setup Look;
         Look.paint=B.paint;
         if(B.role==RivWay::Role::Racer) Look.rims=B.model%4;
         Graphic.Apply(World,B.model,Look,B.Cop(),false,I+1);
         Graphic.Pose(B.body,RoadTransform(B.body),Game.Clock+.19*I,B.Responding() || (B.Cop() && Emergency),B.boosting,
-                     (Me-B.Pos()).length()<51.);
+                     Distances.InRange(Distance,51.));
     }
     auto& Peer=*Models.Last();
     const auto* Other=Player.Lobby ? Player.Lobby->Other() : nullptr;

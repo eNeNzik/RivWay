@@ -49,7 +49,7 @@ namespace RivGarage
 
 struct FRivGame
 {
-    static constexpr int OptionCount=6;
+    static constexpr int OptionCount=7;
     RivWay::RoadSession Run;
     TSharedPtr<FFleetView> Visuals;
     TSharedPtr<FRivAudio> Audio;

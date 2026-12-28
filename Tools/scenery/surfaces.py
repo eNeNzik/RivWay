@@ -60,6 +60,7 @@ def material(name, instanced=True, two_sided=False):
     configure(mat,two_sided=two_sided)
     if instanced:
         lib.set_base_material_usage(mat,u.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
+        lib.set_base_material_usage(mat,u.MaterialUsage.MATUSAGE_NANITE)
     return mat
 
 def node(kind,x=-1500,y=0,**props):

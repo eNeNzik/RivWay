@@ -1,11 +1,14 @@
 """Batch FBX transfer with spatial/LOD integrity checks. Run as a UE commandlet."""
 from pathlib import Path
 import os
+import sys
 import json
 import unreal as u
 
 root = Path(os.environ.get('RIVWAY_ASSETS', Path(__file__).resolve().parents[2]))
 source = root / 'Saved/Scenery'
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import meshquality
 group, *only = os.environ['RIVWAY_TASK'].split()
 fleet = group=='Vehicles'
 out = '/Game/Models/Vehicles/Fleet' if fleet else '/Game/World/' + group
@@ -112,6 +115,7 @@ def verify(mesh, file):
     assert editor.get_lod_count(mesh)==len(levels)+1
     for i in range(len(levels)+1):
         assert editor.get_num_uv_channels(mesh,i)>=3, (file,i)
+    meshquality.preserve(mesh,group)
     assert asset.save_loaded_asset(mesh, False)
 
 files = [p for p in sorted((source/group).glob('SM_*.fbx'))

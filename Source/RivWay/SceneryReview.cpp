@@ -1067,6 +1067,54 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotFov=Face ? 57. : 59.;
         }
     }
+    else if(Gallery==TEXT("RoadViews") || Gallery==TEXT("Quality"))
+    {
+        // The first four camera stations were surveyed from the roads and
+        // north bearings on the driver's minimap. Keep the same tyre patch
+        // and lens for all four detail levels.
+        struct RoadView { const TCHAR* Name; Point Coord; double Heading; int Model; };
+        const RoadView Views[]={
+            {TEXT("Fork"),{553.9769,408.1875},1.062458,3},
+            {TEXT("RedCut"),{583.1536,352.9819},2.624142,3},
+            {TEXT("FirShoulder"),{104.6357,474.6188},1.023671,9},
+            {TEXT("ChalkBank"),{242.8172,491.2586},2.504713,9},
+            {TEXT("Meadow"),{1171,563},10.,1},
+            {TEXT("Conifers"),{316,654},-10.,2},
+            {TEXT("Highway"),{1088,196},10.,7},
+            {TEXT("Estuary"),{772,756},-10.,0}
+        };
+        constexpr int Count=int(std::size(Views));
+        const bool Compare=Gallery==TEXT("Quality");
+        if(Step>=Count*(Compare ? Graphics::Count : 1)) { End(); return; }
+        const auto& V=Views[Step%Count];
+        const int Level=Compare ? Step/Count : Run.profile.settings.graphics;
+        Label=FString::Printf(TEXT("View%d_%s"),Level,V.Name);
+        if(Frame==0)
+        {
+            auto& P=Run.profile;
+            P.settings.graphics=Level;
+            P.selected=V.Model;
+            P.police=false;
+            P.Current().owned=true;
+            P.Current().paint=Fleet[V.Model].paint;
+            Launch(Car,0);
+            Run.bots={};
+            Point At=MapPosition(V.Coord.x,V.Coord.y);
+            const auto S=Nearest(At);
+            const bool Along=std::abs(V.Heading)>Pi;
+            const Point D=Along ? S.dir*(V.Heading>0 ? 1. : -1.) :
+                                      Point{std::cos(V.Heading),std::sin(V.Heading)};
+            if(Along) At=S.centre+D.normal()*2.3;
+            Car.State={At.x,At.y,D.heading()};
+            Car.State.mainRoad=S.main();
+            const double Pitch=std::atan(Gradient(At,S.main()).dot(D))-6.6*Pi/180.;
+            const FVector Aim(D.x*std::cos(Pitch),D.y*std::cos(Pitch),std::sin(Pitch));
+            ShotTarget=FVector(At.x,At.y,Surface(At,S.main())+.98)*100.;
+            ShotEye=ShotTarget-Aim*616.;
+            ShotFov=74.;
+            UE_LOG(LogTemp,Display,TEXT("RivWay detail frame %s error=%.3f heading=%.4f"),*Label,S.distance,D.heading());
+        }
+    }
     else if(Gallery==TEXT("Nature"))
     {
         struct LandscapeShot { const TCHAR* Name; Point Map; int Side; FVector Eye,Target; double Lens; };

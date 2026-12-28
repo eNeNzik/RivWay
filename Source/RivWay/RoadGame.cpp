@@ -70,6 +70,7 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayProof"))) ReplayFrame=25*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayMenus"))) ReplayFrame=32*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayIsland"))) ReplayFrame=42*76;
+    if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayGraphicsPage"))) ReplayFrame=51*76;
     bInputCheck=FParse::Param(FCommandLine::Get(),TEXT("RivWayInputTest"));
     bCheck=bInputCheck || FParse::Param(FCommandLine::Get(),TEXT("RivWayGameTest"));
     bLobbyCheck=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
@@ -82,6 +83,9 @@ void FRivGame::Open(APadCar& Car,bool Capture)
         Storage=MakeShared<FProgressStore>();
         Storage->Open(*this,Car);
     }
+    int Detail=-1;
+    if(FParse::Value(FCommandLine::Get(),TEXT("RivWayGraphics="),Detail) && RivWay::Graphics::Valid(Detail))
+        Run.profile.settings.graphics=Detail;
     Visuals=MakeShared<FFleetView>();
     Visuals->Create(Car);
     const bool TestAudio=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayAudioTest"));
@@ -118,6 +122,7 @@ void FRivGame::ChangeOption(APadCar& Car,int Direction)
         case 3: Car.bShowFPS=!Car.bShowFPS; break;
         case 4: Car.bHighView=!Car.bHighView; break;
         case 5: Options.effects=FMath::Clamp(Options.effects+Direction,0,10); break;
+        case 6: Options.graphics=Cycle(Options.graphics,Direction,RivWay::Graphics::Count); break;
         default: return;
     }
     Run.dirty=true;
@@ -1021,7 +1026,8 @@ void FRivGame::Showcase(APadCar& Car)
         TEXT("Symbols"),TEXT("Blueprints"),TEXT("Purchase"),TEXT("Nitrous"),TEXT("LockOn"),TEXT("Finish"),TEXT("Busted"),
         TEXT("Settings"),TEXT("Online"),TEXT("GarageEN"),TEXT("GarageRU"),TEXT("MapEN"),TEXT("GoalsRU"),
         TEXT("PursuitEN"),TEXT("ResultsRU"),TEXT("SettingsEN"),TEXT("ControlsRU"),
-        TEXT("Coast"),TEXT("Island"),TEXT("NorthRepair"),TEXT("NorthGarage"),TEXT("PoliceMap"),TEXT("StationOnline"),TEXT("WreckLoss"),TEXT("ServiceLane"),TEXT("Repaired")};
+        TEXT("Coast"),TEXT("Island"),TEXT("NorthRepair"),TEXT("NorthGarage"),TEXT("PoliceMap"),TEXT("StationOnline"),TEXT("WreckLoss"),TEXT("ServiceLane"),TEXT("Repaired"),
+        TEXT("GraphicsLow"),TEXT("GraphicsMedium"),TEXT("GraphicsHigh"),TEXT("GraphicsUltra")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
@@ -1213,6 +1219,18 @@ void FRivGame::Showcase(APadCar& Car)
                 Menu(HomeItem::Online);
                 bCheckOK&=Page==PageId::Friends && Run.profile.police;
                 break;
+            case 51: case 52: case 53: case 54:
+                if(Step==51)
+                {
+                    Park(); Run.profile.police=false; Menu(HomeItem::Settings);
+                    Row=6; Run.profile.settings.graphics=RivWay::Graphics::Low;
+                }
+                else ChangeOption(Car,1);
+                Run.profile.settings.language=(Step-51)%3;
+                RivText::Use(Run.profile.settings.language);
+                bCheckOK&=Page==PageId::Settings && Row==6 && Run.profile.settings.graphics==Step-51;
+                NoteLife=0;
+                break;
             case 21:
                 Run.profile.police=true;
                 Launch(Car,0);
@@ -1302,7 +1320,15 @@ void FRivGame::CheckGame(APadCar& Car)
         for(int I=0;I<5;++I) ChangeOption(Car,1);
         Check(P.settings.effects==10,TEXT("audio-limit"));
         Enter(Car); ChangeOption(Car,-1); Move(0,1);
-        Check(P.settings.effects==0 && Row==0,TEXT("audio-mute"));
+        Check(P.settings.effects==0 && Row==6,TEXT("audio-mute"));
+        const int SavedLevel=P.settings.graphics;
+        for(int I=1;I<=RivWay::Graphics::Count;++I)
+        {
+            Enter(Car);
+            Check(P.settings.graphics==(SavedLevel+I)%RivWay::Graphics::Count,TEXT("graphics-level"));
+        }
+        ChangeOption(Car,-1); ChangeOption(Car,1); Move(0,1);
+        Check(P.settings.graphics==SavedLevel && Row==0,TEXT("graphics-wrap"));
         P.settings={};
         Back(Car); Menu(HomeItem::Online);
         Check(Page==PageId::Friends && InGarage() && !P.police,TEXT("online-page"));
