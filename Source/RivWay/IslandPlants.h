@@ -1,84 +1,11 @@
 #pragma once
-#include "IslandShore.h"
-#include "CivicGrid.h"
-#include "OuterSlope.h"
-#include "Wayside.h"
+#include "FirStand.h"
+#include "PlantBed.h"
 
 namespace RivWay
 {
 namespace Botany
 {
-using Species=Prefab;
-struct Footprint { double leaves,wood,height; };
-inline constexpr Footprint Radius(Species tree)
-{
-    switch(tree)
-    {
-#define RIV_TREE(Name,Leaves,Wood,Height) case Prefab::Name: return {Leaves*.001,Wood*.001,Height*.001};
-#include "CrownFootprints.inl"
-#undef RIV_TREE
-        default: return {};
-    }
-}
-
-struct Habitat
-{
-    double canopy,meadow,rock;
-    Species trees[6],grasses[5],shrubs[4],flowers[3],stones[4],litter[5];
-};
-
-inline const Habitat& Zone(Point p,bool maritime=false)
-{
-    using enum Prefab;
-    static constexpr Habitat highland{
-        .61,.74,.34,{Fir,Spruce,Spruce,Larch,Pine,Fir},
-        {BlueFescue,MoorGrass,HeatherGrass,BentGrass,GoldOats},{JuniperBush,RockRose,Sage,Fern},
-        {Lupine,Yarrow,Fireweed},{Granite,Basalt,Shale,Quartz},{Talus,Gravel,Needles,Pinecones,Cairn}};
-    static constexpr Habitat wildwood{
-        .93,1.,.19,{Redwood,Fir,Cedar,Spruce,Pine,Birch},
-        {Sedge,HeatherGrass,Bracken,Clover,DitchGrass},{WoodFern,Fern,Hazel,Bramble},
-        {Fireweed,Buttercup,Lupine},{MossStone,Shale,Granite,Basalt},{Needles,BranchPile,Pinecones,MossPatch,DryLeaves}};
-    static constexpr Habitat badlands{
-        .056,.28,.52,{Juniper,Juniper,Pine,Palm,Juniper,Pine},
-        {DuneGrass,Steppe,Steppe,GoldOats,MoorGrass},{Manzanita,Chamise,Yucca,Sage},
-        {Poppy,Yarrow,Lavender},{RedRock,Sandstone,RedRock,Limestone},{Gravel,Talus,Cairn,Shingle,Gravel}};
-    static constexpr Habitat paddock{
-        .30,1.11,.061,{Oak,Beech,Cypress,Birch,Aspen,Maple},
-        {Fallow,GoldOats,RyeTuft,Clover,CreepingGrass},{Hawthorn,Briar,Spirea,Bramble},
-        {Sunflower,Poppy,Cornflower},{Limestone,MossStone,Quartz,Shale},{DryLeaves,Gravel,BranchPile,Shingle,DryLeaves}};
-    static constexpr Habitat park{
-        .41,.73,.03,{Maple,Cypress,Oak,Palm,Cypress,Aspen},
-        {BentGrass,BentGrass,CreepingGrass,BlueFescue,RyeTuft},{Boxwood,Spirea,Hawthorn,Briar},
-        {Daisy,Cosmos,Lavender},{Quartz,Limestone,Basalt,Granite},{Gravel,DryLeaves,MossPatch,Shingle,DryLeaves}};
-    static constexpr Habitat seaboard{
-        .39,.69,.19,{Alder,Palm,Pine,Cypress,Juniper,Pine},
-        {DuneGrass,SeaGrass,SeaGrass,BlueFescue,DitchGrass},{Manzanita,RockRose,Chamise,JuniperBush},
-        {Lavender,Yarrow,Daisy},{Shale,Basalt,Sandstone,Granite},{Shingle,Gravel,BranchPile,Shingle,Driftwood}};
-    static constexpr Habitat waterline{
-        .68,1.12,.20,{Willow,Birch,Alder,Aspen,Beech,Willow},
-        {Sedge,Reed,DitchGrass,Reed,Bracken},{Briar,Hazel,WoodFern,Fern},
-        {Buttercup,Cosmos,Daisy},{MossStone,Shale,Granite,Limestone},{MossPatch,DryLeaves,Driftwood,Shingle,BranchPile}};
-    static constexpr Habitat copse{
-        .65,.94,.09,{Oak,Beech,Maple,Pine,Aspen,Birch},
-        {BentGrass,Clover,RyeTuft,CreepingGrass,HeatherGrass},{Hawthorn,Spirea,Bramble,Hazel},
-        {Daisy,Cornflower,Cosmos},{MossStone,Basalt,Quartz,Shale},{DryLeaves,Gravel,BranchPile,MossPatch,Needles}};
-    const auto [x,y]=Plan(p);
-    if(LakeDistance(p)<LakeRadius+172 || RiverDistance(p)<144) return waterline;
-    if((p-CityHub).length()<693 || (x>699 && x<859 && y>664 && y<726)) return park;
-    if(x<510+21*std::cos(y/60) && y<482+18*std::sin(x/65)) return highland;
-    if(y<416-31*std::cos(x/94) && x>488) return badlands;
-    if(maritime) return seaboard;
-    if(x>981+32*std::cos(y/38) && y<783) return paddock;
-    return x<689+38*std::cos(y/50) ? wildwood : copse;
-}
-
-inline bool DryLand(Point p)
-{
-    if((LakeDistance(p)<LakeRadius+145 && Relief::Shoulder(p)<12) || RiverDistance(p)<117) return false;
-    const auto rim=Nearest(p,-1,true);
-    return (p-rim.centre).dot(rim.dir.normal())<-4;
-}
-
 inline bool FreeSoil(Point p,double margin)
 {
     const auto road=Nearest(p);
@@ -241,7 +168,8 @@ template<class Emit> void Woodland(Point p,const Habitat& zone,Scatter& r,Emit& 
             if(b.grade.length()>.618) continue;
             const double scale=r.between(.811,1.528);
             const auto variant=j>0 && r.noise()<.56 ? r.choose(zone.grasses) : plant;
-            emit(Placement{variant,patch,b.height-.03,r.noise()*2*Pi,b.grade,scale,scale,scale});
+            Placement bedPlant{variant,patch,b.height-.03,r.noise()*2*Pi,b.grade,scale,scale,scale};
+            if(Fit(bedPlant,Ground)) emit(bedPlant);
         }
     }
     if(r.noise()>.178 || zone.canopy<.54) return;
@@ -291,8 +219,9 @@ template<class Emit> void GrassBanks(const Segment& s,int side,const Habitat& zo
         if(bed.grade.length()>.922) continue;
         const double size=r.between(.746,1.142);
         const auto type=r.noise()<.393 ? r.choose(zone.grasses) : grass;
-        emit(Placement{type,p,bed.height-.022,r.noise()*2*Pi,bed.grade,
-                       size*1.28,size*1.28,size*.849});
+        Placement verge{type,p,bed.height-.022,r.noise()*2*Pi,bed.grade,size*1.28,size*1.28,size*.849};
+        const auto strip=BankStrip(s,side);
+        if(Fit(verge,[&](Point q){ return strip.SurfaceAt(q).height; },offset-.145)) emit(verge);
     }
     if(!OuterSlope::Drawn(s) || (s.route==0 && side>0) || s.tunnel()) return;
     const OuterSlope slope(s,side);
@@ -325,8 +254,9 @@ template<class Emit> void GrassBanks(const Segment& s,int side,const Habitat& zo
             const Species type=r.noise()<.71 ? head : r.choose(zone.grasses);
             const double size=scale*r.between(.843,1.196);
             const double width=size*(type>=Species::Poppy ? 1.05 : 1.297);
-            emit(Placement{type,p,soil.height-.025,orientation+r.between(-2.98,3.067),
-                           soil.grade,width,width*.913,size});
+            Placement accent{type,p,soil.height-.025,orientation+r.between(-2.98,3.067),
+                             soil.grade,width,width*.913,size};
+            if(Fit(accent,[&](Point q){ return FillBed(slope,q); })) emit(accent);
         }
     }
 }
@@ -375,14 +305,14 @@ template<class Emit> void Bank(const Segment& s,int side,Scatter& r,double densi
             type==Prefab::Gravel || type==Prefab::Pinecones ? .009 :
             type==Prefab::Driftwood ? .051 : type==Prefab::Talus ? .034 : .016;
         const double z=soil.height-(i<0 ? depth : bush ? .063 : .032);
-        const double cross=soil.grade.dot(n);
-        const auto vergeGrade=i<0 ? soil.grade :
-            soil.grade+n*(Limit(cross,-.6,bush ? .161 : .79)-cross);
         const double yaw=r.noise()*2*Pi;
         const double size=r.between(.773,1.257);
         const double wide=bush ? size*.95 : size*1.118;
-        if(Street::CanPlant(s,p,bush ? 1.49*wide : .27))
-            emit(Placement{type,p,z,yaw,vergeGrade,wide,wide,size});
+        if(!Street::CanPlant(s,p,bush ? 1.49*wide : .27)) continue;
+        Placement tuftPlant{type,p,z,yaw,soil.grade,wide,wide,size};
+        const auto strip=BankStrip(s,side);
+        if(i<0 || Fit(tuftPlant,[&](Point q){ return strip.SurfaceAt(q).height; },offset-.151))
+            emit(tuftPlant);
     }
     GrassBanks(s,side,zone,Scatter(r.state,1781),growth,tuft,bloom,emit);
     if(sea || cut) return;
@@ -453,7 +383,7 @@ inline void PlantScale(Placement& p)
     else
     {
         const double cap=p.model==Clover ? .962 : p.model==Poppy ? .994 :
-                         p.model==GoldOats ? .943 : p.model==Sunflower ? 1.448 : 1.279;
+                         p.model==GoldOats ? .799 : p.model==Sunflower ? 1.448 : 1.279;
         p.sz=std::min(p.sz,cap);
     }
 }
@@ -469,13 +399,14 @@ template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& output)
         PlantScale(p);
         const double room=p.model<=Prefab::Palm ? Radius(p.model).leaves*p.sx :
             p.model>=Prefab::Granite && p.model<=Prefab::BasaltCut ? p.sx*2.6 :
-            p.model>=Prefab::Boxwood && p.model<=Prefab::Yucca ? .93*p.sx : .23*p.sx;
+            p.model>=Prefab::BentGrass && p.model<=Prefab::Fireweed ? CrownSpread(p.model)*p.sx : .23*p.sx;
         if((p.model<=Prefab::Palm || room>2.4) && Wayside::Layout().high.Blocked(p.position,room)) return;
         if(!Wayside::Occupied(p.position,room)) output(p);
     };
     Outcrops(layout.seed,emit);
     Shore::ScatterBanks(layout,emit);
     if(layout.density<=0) return;
+    FirStand::Silhouettes(layout,emit);
     // Street trees have a narrower crown than mature forest specimens.
     // Use the same wind envelope and minimum clearances as the wild groves.
     unsigned planting=0;

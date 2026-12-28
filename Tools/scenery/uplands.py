@@ -152,7 +152,8 @@ def install(api,verge_mesh=False):
         float powder=snow*smoothstep(-.147,.131,lip-tilted-(g-.119)*.533);
         return float4(saturate(edge+.275*exposed),lowland*exposed,powder,dry);
     """,-913,4,x=-1452,N=normal,C=tints,Big=rock.colour,Slab=slabs.colour,Flow=erosion,P=position)
-    common=dict(Mix=basin,N=normal)
+    import works_material
+    common=dict(Mix=basin,N=normal,Yard=works_material.survey(api,position))
     output('BASE_COLOR',custom('Turf, dry banks, moraine, cliff bands and meltwater',"""
         float cliff=Mix.x;
         float dry=Mix.w;
@@ -191,7 +192,14 @@ def install(api,verge_mesh=False):
         material*=clamp(1.-.286*water+.132*max(-Flow.y,0.)+.054*patchWave,.663,1.28);
         float snowBed=saturate(.344+.29*lichen+.279*dot(normalize(N),float3(-.57,.63,.54)));
         float3 snow=lerp(float3(.324,.421,.508),float3(.872,.921,.982),snowBed);
-        return lerp(material,snow,snowy)*lerp(.539,1.,Shade);
+        // Worn dirt has a broken margin rather than a straight rectangular
+        // change in colour. Deep wheel bands follow the machine's local axis.
+        float3 dust=lerp(float3(.129,.109,.087),float3(.209,.128,.072),dry);
+        float3 aggregate=dust*clamp(.57*chips+.38*benches+.18*grains,.246,2.36);
+        aggregate*=1.-.124*Yard.y-.387*Yard.z;
+        float edge=smoothstep(.038,.958,Yard.x+.366*(chips-1.)*Yard.x*(1.-Yard.x));
+        material=lerp(material,aggregate,edge*.931);
+        return lerp(material,snow,snowy*(1.-.71*Yard.y))*lerp(.539,1.,Shade);
     """,-1522,x=-537,**common,P=position,C=tints,Shade=(vertex,'A'),Flow=erosion,
         Big=rock.colour,Quartz=quartz.colour,Slabs=slabs.colour,Turf=pasture.colour,
         Grit=dry.colour,Weeds=cover.colour))
@@ -200,6 +208,7 @@ def install(api,verge_mesh=False):
         float2 grit=lerp(Weeds.xy,Grit.xy,Mix.w);
         float2 low=grit*.71+Turf.xy*.932+Slate.xy*(.147+.837*Mix.y);
         float3 d=lerp(float3(low,0.),Big*.856+Quartz*.661,Mix.x);
+        d=lerp(d,float3(Grit.xy*.869+Slate.xy*.608,0.),Yard.x);
         d-=n*dot(d,n);
         return normalize(n+d*(1.-.591*Mix.z));
     """,737,x=-555,**common,Big=rock.normal,Quartz=quartz.normal,Grit=dry.normal,

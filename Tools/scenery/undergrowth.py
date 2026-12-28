@@ -103,6 +103,10 @@ def blade(m,root,tip,width,side,tone,bow,up=Z,flex=1.,base=0.,fold=.31,twist=.22
     if shape=='petal': count=4 if high else 2
     elif shape=='clover': count=4 if high else 2
     else: count=2 if high else 1
+    fine=getattr(m,'fine',False)
+    if fine:
+        n+=3 if shape in ('leaf','petal','lance','clover') else 2
+        count=6 if shape=='petal' else 4 if shape!='grass' else 2
     finish=tone._replace(metal=1.,glow=.57 if shape=='petal' else .16 if shape=='grass' else .343)
     nodes=[]
     for i in range(n+1):
@@ -128,6 +132,17 @@ def blade(m,root,tip,width,side,tone,bow,up=Z,flex=1.,base=0.,fold=.31,twist=.22
             slant=side*cos(t*twist)+normal*sine
             folded=abs(x)*fold*(.583+.437*sin(pi*t))
             p+=(slant*x+normal*folded)*width*spread
+            if fine:
+                # Fine serration on leaves, vein down the centre, slightly
+                # scalloped tips to the corolla. All rows share the wind.
+                taper=sin(pi*t)
+                if shape=='leaf':
+                    p+=slant*x*abs(x)**2*width*taper*(.073 if i%2 else -.043)
+                    p+=normal*width*taper*(.147*abs(x)**1.7-.069*(1.-abs(x))**3)
+                if shape=='petal':
+                    p+=normal*width*(t**3)*(.041*cos(11*x)+.137*sin(7*x+t*2.))
+                if shape=='lance':
+                    p+=normal*width*(.23*x*x-.092)*taper
             row.append(p)
         nodes.append(m.points(row))
     for i in range(n):
@@ -139,6 +154,10 @@ def blade(m,root,tip,width,side,tone,bow,up=Z,flex=1.,base=0.,fold=.31,twist=.22
             light=.704+.386*b if shape=='grass' else .771+.304*b
             light*=.935+.137*(j+.5)/count
             if shape=='clover' and i==n-2: light*=1.151
+            if fine:
+                if shape in ('leaf','lance') and abs((j+.5)/count-.5)<.251: light*=1.083
+                if shape=='petal': light*=.836+.271*b+.067*sin(17*j)
+                if shape=='grass': light*=.74+.343*b
             uv=((j/count,a),((j+1)/count,a),((j+1)/count,b),(j/count,b))
             ids=(nodes[i][j],nodes[i][j+1],nodes[i+1][j+1],nodes[i+1][j])
             m.face(ids,shade(finish,light),normal,True,uv,weights=(lo,lo,hi,hi))
@@ -227,7 +246,8 @@ def fern(m,p,a,h,reach,col,lateral=1.):
     w=axis(a+pi*.5)
     def curve(t):
         return p+Z*h*(t+.34*sin(pi*t))+d*reach*(.43*t+.57*t**2)+w*(.052*sin(4.212*t)*reach)
-    count=21 if not m.lod else 11
+    fine=getattr(m,'fine',False)
+    count=31 if fine else 21 if not m.lod else 11
     stalk(m,[curve(k/9) for k in range(10)],.0057*h+.0021,shade(col,.701),.887,0.,4)
     for i in range(count):
         for side in (-1,1):
@@ -258,6 +278,11 @@ def meadow(m,name):
     reed=name in ('GoldOats','SeaGrass','Reed','Fallow','MoorGrass','Steppe','RyeTuft')
     clover=name=='Clover'
     r=Random(172+list(GRASSES).index(name)*151)
+    fine=getattr(m,'fine',False)
+    if fine:
+        if not clover and name!='Bracken': count+=7
+        # Measured half width of a blade, not the width of the tussock.
+        width*=.414 if name not in ('Reed','Sedge','BlueFescue') else .596
     spots=[(axis(j*ANGLE)*r.uniform(.021,radius),r.uniform(.595,1.227)) for j in range(count)]
     for j,(p,density) in enumerate(spots):
         h=height*density
@@ -269,13 +294,15 @@ def meadow(m,name):
                      shade(base,rand.uniform(.813,1.248)),1.196)
             continue
         blades=(21 if not m.lod else 8)
-        if clover: blades=8 if not m.lod else 4
+        if clover: blades=13 if fine else 8 if not m.lod else 4
+        elif fine: blades=54 if reed else 63
         for k in range(blades):
             a=k*ANGLE+rand.uniform(-.362,.442)+j*ANGLE
             f=axis(a)
             scale=rand.uniform(.42,1.143)
             root=p+axis(rand.random()*TAU)*rand.uniform(0,.122)-Z*.048
             reach=h*rand.uniform(.137,.771)*(1.341-.592*scale)
+            if fine: reach*=.927
             if clover:
                 trifoliate(m,root,f,h*scale,rand)
                 continue
@@ -290,9 +317,10 @@ def meadow(m,name):
             blade(m,root,tip,breadth,Z.cross(f),col,Z*arc-f*reach*.243+Z.cross(f)*curl,
                   fold=.389,twist=rand.uniform(-1.17,1.17),n=6 if not m.lod else 3)
         if reed:
-            panicle(m,p-Z*.037,axis(j*ANGLE),h,name,rand,base)
+            head=m.inflorescence if fine else panicle
+            head(m,p-Z*.037,axis(j*ANGLE),h,name,rand,base)
             if j%2==0 and not m.lod:
-                panicle(m,p+axis(j*ANGLE)*.068-Z*.044,axis(j*ANGLE+2.412),h*.871,name,rand,base)
+                head(m,p+axis(j*ANGLE)*.068-Z*.044,axis(j*ANGLE+2.412),h*.871,name,rand,base)
         if name=='HeatherGrass' and not m.lod:
             mid=p+Z*(h*1.39)
             stalk(m,[p-Z*.037,mid],.002,herb(0x614d32),.74)
@@ -306,7 +334,7 @@ def wildflower(m,q,up,radius,n,pigment,name,weight,rand):
     sun=name=='Sunflower'
     poppy=name=='Poppy'
     daisy=name in ('Daisy','Cornflower')
-    high=not m.lod and name!='Yarrow'
+    high=not m.lod and (name!='Yarrow' or getattr(m,'species',None)=='Yarrow')
     core=herb(0x552b19 if sun else 0x272035 if poppy else 0x3e4485 if name=='Cornflower' else 0xf2b32a)
     z=unit(up)
     side=unit(z.cross(X if abs(z.x)<.83 else Y))
@@ -355,6 +383,7 @@ def wildflower(m,q,up,radius,n,pigment,name,weight,rand):
     if not high: return
     # Golden-angle phyllotaxis of the seeds, a fringe of pollen-bearing tips.
     count=113 if sun else (29 if poppy else 15)
+    if getattr(m,'fine',False): count=int(count*2.267)
     for k in range(count):
         t=sqrt((k+.5)/count)
         a=phase+k*ANGLE
@@ -372,7 +401,7 @@ def yucca(m,radius,h,r):
     dry=herb(0x896036)
     stem=herb(0x615230)
     stalk(m,[-Z*.18,Z*.043,Z*.236],.108,stem,.091,0.,10)
-    count=62 if not m.lod else 29
+    count=115 if getattr(m,'fine',False) else 62 if not m.lod else 29
     for i in range(count):
         f=i/(count-1)
         a=i*ANGLE
@@ -478,8 +507,12 @@ def shrub(m,name):
                 offset=aim.cross(normal)*(.29 if j else -.319)
                 stop=start.lerp(end,r.uniform(.61,.96))+offset*length
                 fan=unit((stop-start).cross(aim.cross(normal) if not j else normal))
-                card(m,cell,start,stop,breadth*.773,fan,tint0,.028,.807,
-                     weight+(.74-weight)*.227,.804)
+                if getattr(m,'fine',False):
+                    m.spray(m,cell,start,stop,fan,leaf,base,weight+(.74-weight)*.227,
+                            tint0,size,aspect,name,k,i,j)
+                else:
+                    card(m,cell,start,stop,breadth*.773,fan,tint0,.028,.807,
+                         weight+(.74-weight)*.227,.804)
             for j in range(13 if not compact else 14):
                 t=.154+j*.063
                 joint=origin.lerp(mid,t*2.) if t<.5 else mid.lerp(end,(t-.5)*2.)

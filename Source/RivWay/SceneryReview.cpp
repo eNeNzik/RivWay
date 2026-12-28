@@ -27,12 +27,29 @@ void FRivGame::InspectScenery(APadCar& Car)
     int First=0,LimitViews=0;
     FParse::Value(FCommandLine::Get(),TEXT("RivWayFirstView="),First);
     FParse::Value(FCommandLine::Get(),TEXT("RivWayViewCount="),LimitViews);
+    // A contact sheet can compare several regions without rebuilding the
+    // world and streaming the full island again. Individual spans can use
+    // e.g. -RivWayGallery=RoadViews+Plots+Wayside@20x6.
+    FString Reel,Following,Selection;
+    if(!Gallery.Split(TEXT("+"),&Reel,&Following)) Reel=Gallery;
+    if(Reel.Contains(TEXT("@")))
+    {
+        const FString SegmentSpec=Reel;
+        FString Start,Length;
+        SegmentSpec.Split(TEXT("@"),&Reel,&Selection);
+        if(Selection.Split(TEXT("x"),&Start,&Length))
+        {
+            First=FCString::Atoi(*Start);
+            LimitViews=FCString::Atoi(*Length);
+        }
+    }
     const int ReviewOffset=FMath::Clamp(First,0,4095);
     const int Step=ReviewOffset+ReplayFrame/Hold,Frame=ReplayFrame%Hold;
     FString Label;
     auto End=[&] {
-        UE_LOG(LogTemp,Display,TEXT("RivWay gallery %s PASS | views=%d"),*Gallery,Step-ReviewOffset);
-        FPlatformMisc::RequestExit(false);
+        UE_LOG(LogTemp,Display,TEXT("RivWay gallery %s PASS | views=%d"),*Reel,Step-ReviewOffset);
+        if(Following.IsEmpty()) FPlatformMisc::RequestExit(false);
+        else { Gallery=Following; ReplayFrame=0; }
     };
     if(LimitViews>0 && Step-ReviewOffset>=LimitViews) { End(); return; }
     auto View=[&](Point Anchor,Point Forward,bool Main,FVector Eye,FVector Aim,double Angle)
@@ -46,11 +63,11 @@ void FRivGame::InspectScenery(APadCar& Car)
         ShotTarget=World(Aim);
         ShotFov=Angle;
     };
-    if(Gallery==TEXT("Cars") || Gallery==TEXT("Details"))
+    if(Reel==TEXT("Cars") || Reel==TEXT("Details"))
     {
         const FVector Origin(0,0,150000);
         Page=ERivPage::Cars;
-        if(Gallery==TEXT("Cars"))
+        if(Reel==TEXT("Cars"))
         {
             if(Step>=CarCount*2) { End(); return; }
             const bool Rear=Step%2!=0;
@@ -88,7 +105,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         Run.profile.cars[Choice].paint=Fleet[Choice].paint;
     }
-    else if(Gallery==TEXT("Garage"))
+    else if(Reel==TEXT("Garage"))
     {
         struct Bay { const TCHAR* Name; int Model; FVector Eye,Target; double Fov; bool Cop=false; };
         const Bay Shots[]={
@@ -112,7 +129,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         ShotTarget=FVector(0,0,150000)+D.Target;
         ShotFov=D.Fov;
     }
-    else if(Gallery==TEXT("Tarmac"))
+    else if(Reel==TEXT("Tarmac"))
     {
         using E=RoadPaint::Detail;
         using K=RoadPaint::Lines;
@@ -162,7 +179,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         if(Label.IsEmpty()) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | paint %s"),D.Name); End(); return; }
     }
-    else if(Gallery==TEXT("Margins"))
+    else if(Reel==TEXT("Margins"))
     {
         using Facet=Margin::Kind;
         struct EdgeView { const TCHAR* Name; Facet Kind; Point Map; FVector Eye,Look; double Lens; };
@@ -218,7 +235,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         Label=D.Name;
         View(P,Best->dir*Side,Best->main(),D.Eye,D.Look,D.Lens);
     }
-    else if(Gallery==TEXT("Contact"))
+    else if(Reel==TEXT("Contact"))
     {
         using SideType=Margin::Kind;
         struct Test { const TCHAR* Name; SideType Kind; Point Location; int Model; double Angle; bool Patrol=false; };
@@ -316,7 +333,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         View(P,F,Upper,Step==11 ? FVector(-3.,-4.9,2.41) : FVector(-4.6,-1.17,1.41),
              {0,-.83,.57},Step==11 ? 56 : 57);
     }
-    else if(Gallery==TEXT("Wind"))
+    else if(Reel==TEXT("Wind"))
     {
         constexpr int Samples=5;
         const int Station=Step/Samples,Sample=Step%Samples;
@@ -367,7 +384,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         if(Frame==Hold-6)
             UE_LOG(LogTemp,Display,TEXT("RivWay wind sample %s at %.3f"),*Label,Car.GetWorld()->GetTimeSeconds());
     }
-    else if(Gallery==TEXT("Street"))
+    else if(Reel==TEXT("Street"))
     {
         using enum Prefab;
         struct Detail { Prefab Model; FVector Eye,Look; double Lens; int Skip=0; };
@@ -422,7 +439,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         Label=FString::Printf(TEXT("Road%02d_%hs"),Step,Prefabs[int(P.model)].name);
         View(P.position,{std::cos(P.heading),std::sin(P.heading)},Main,D.Eye,D.Look,D.Lens);
     }
-    else if(Gallery==TEXT("Wayside"))
+    else if(Reel==TEXT("Wayside"))
     {
         using enum Prefab;
         struct Detail { Prefab Model; FVector Eye,Look; double Lens; int Index=1; };
@@ -496,7 +513,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotFov=D.Lens;
         }
     }
-    else if(Gallery==TEXT("Structures"))
+    else if(Reel==TEXT("Structures"))
     {
         using enum Prefab;
         struct Detail { const TCHAR* Name; Prefab Model; Point Near; FVector Eye,Aim; double Lens; };
@@ -542,7 +559,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             if(Best>=1.e19) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | %s"),*Label); End(); return; }
         }
     }
-    else if(Gallery==TEXT("Tunnels"))
+    else if(Reel==TEXT("Tunnels"))
     {
         if(Step>=22) { End(); return; }
         if(!Frame)
@@ -588,7 +605,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         Label=FString::Printf(TEXT("BoreDetail%02d"),Step);
     }
-    else if(Gallery==TEXT("Landmarks"))
+    else if(Reel==TEXT("Landmarks"))
     {
         if(!Frame) { Launch(Car,0); Run.bots={}; }
         const auto Tower=Structures::Pylons[0];
@@ -602,7 +619,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         {
         case 0: LakeShot(TEXT("Sleeve"),{151.15,6.2,2.297},{150.46,8.24,1.299},47); break;
         case 1: LakeShot(TEXT("Toe"),{156.10,11.764,2.32},{150.11,8.28,.36},61); break;
-        case 2: LakeShot(TEXT("Gallery"),{15.7,22.171,16.55},{.107,12.899,9.91},66); break;
+        case 2: LakeShot(TEXT("Reel"),{15.7,22.171,16.55},{.107,12.899,9.91},66); break;
         case 3: LakeShot(TEXT("Crown"),{-16.361,16.571,76.843},{.71,7.191,73.9},64); break;
         case 4: LakeShot(TEXT("Telltale"),{12.712,16.89,-16.273},{5.39,13.73,-15.889},71); break;
         case 5: LakeShot(TEXT("Portal"),{26.171,-3.634,2.39},{1.23,1.488,16.9},72); break;
@@ -617,7 +634,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         default: End(); return;
         }
     }
-    else if(Gallery==TEXT("Passages"))
+    else if(Reel==TEXT("Passages"))
     {
         if(!Frame) { Launch(Car,0); Run.bots={}; }
         if(Step<6)
@@ -653,7 +670,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         else { End(); return; }
     }
-    else if(Gallery==TEXT("Harbour"))
+    else if(Reel==TEXT("Harbour"))
     {
         if(!Frame) { Launch(Car,0); Run.bots={}; }
         using enum Prefab;
@@ -713,7 +730,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         ShotTarget=Pose(D.Aim);
         ShotFov=D.Fov;
     }
-    else if(Gallery==TEXT("Weather"))
+    else if(Reel==TEXT("Weather"))
     {
         if(!Frame) { Launch(Car,0); Run.bots={}; }
         auto SurfaceView=[&](Point Start,double Level,FVector Eye,FVector Aim,double Lens) {
@@ -745,7 +762,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         default: End(); return;
         }
     }
-    else if(Gallery==TEXT("MotorPool"))
+    else if(Reel==TEXT("MotorPool"))
     {
         struct RoadModel { const TCHAR* Name; int Id,Paint; double X,Y,H; bool Police=false; };
         const RoadModel Shots[]={
@@ -779,7 +796,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             View(PhotoCar.Pos(),Lane.Dir(),Lane.Road().main(),{Shot.X,Shot.Y,Shot.H},{0,0,.659},47);
         }
     }
-    else if(Gallery==TEXT("Sites"))
+    else if(Reel==TEXT("Sites"))
     {
         struct StopShot { const TCHAR* Name; int Index; bool Cop; FVector Eye,Target; double Lens; };
         constexpr int Bay=GarageCount;
@@ -811,7 +828,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         View(Socket.position,Stop.lane.Dir(),Stop.lane.Road().main(),Shot.Eye,Shot.Target,Shot.Lens);
     }
-    else if(Gallery==TEXT("City"))
+    else if(Reel==TEXT("City"))
     {
         struct CivicShot { const TCHAR* Name; FVector Eye, Target; double Fov; };
         const CivicShot Shots[]={
@@ -841,7 +858,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         ShotTarget=(Floor+S.Target)*100.;
         ShotFov=S.Fov;
     }
-    else if(Gallery==TEXT("Architecture"))
+    else if(Reel==TEXT("Architecture"))
     {
         struct DetailShot { const TCHAR* Name; Prefab Model; FVector From, To; double Lens; };
         using enum Prefab;
@@ -908,7 +925,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotFov=D.Lens;
         }
     }
-    else if(Gallery==TEXT("Districts"))
+    else if(Reel==TEXT("Districts"))
     {
         struct LandmarkShot { Prefab Model; double Height,Lens; };
         using enum Prefab;
@@ -988,22 +1005,22 @@ void FRivGame::InspectScenery(APadCar& Car)
             View(CityHub,{1,0},true,{-240,-7,28},{50,13,33.3},74);
         }
     }
-    else if(Gallery==TEXT("Trees") || Gallery==TEXT("Twigs") || Gallery==TEXT("Leaves") ||
-            Gallery==TEXT("GroundCover") || Gallery==TEXT("Boulders") || Gallery==TEXT("Cuttings"))
+    else if(Reel==TEXT("Trees") || Reel==TEXT("Twigs") || Reel==TEXT("Leaves") ||
+            Reel==TEXT("GroundCover") || Reel==TEXT("Boulders") || Reel==TEXT("Cuttings"))
     {
         // Photograph actual instances on a road edge. The camera takes the
         // uphill or sun-facing side where practical. This also catches
         // wrongly scaled assets, missing LODs and exposed roots in situ.
         using enum Prefab;
-        const bool Foliage=Gallery==TEXT("Leaves");
-        const bool Detail=Foliage || Gallery==TEXT("Twigs");
-        const bool Grass=Gallery==TEXT("GroundCover");
-        const bool Edge=Gallery==TEXT("Cuttings");
-        const bool Stone=Edge || Gallery==TEXT("Boulders");
+        const bool Foliage=Reel==TEXT("Leaves");
+        const bool Detail=Foliage || Reel==TEXT("Twigs");
+        const bool Grass=Reel==TEXT("GroundCover");
+        const bool Edge=Reel==TEXT("Cuttings");
+        const bool Stone=Edge || Reel==TEXT("Boulders");
         const int Index=int(Grass ? BentGrass : Edge ? WBeam : Stone ? Granite : Fir)+Step;
         if(Index>int(Grass ? Fireweed : Edge ? LavaRock : Stone ? MossPatch : Palm)) { End(); return; }
         const FName Tag(ANSI_TO_TCHAR(Prefabs[Index].name));
-        Label=Gallery+TEXT("_")+Tag.ToString();
+        Label=Reel+TEXT("_")+Tag.ToString();
         if(!Frame)
         {
             Launch(Car,0);
@@ -1168,7 +1185,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             if(Best>=1.e19) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | %s"),*Label); End(); return; }
         }
     }
-    else if(Gallery==TEXT("Bluffs"))
+    else if(Reel==TEXT("Bluffs"))
     {
         // Select real hillside ledges rather than repeating the roadside
         // mesh on a flat studio floor. Look back along the bedding plane
@@ -1219,7 +1236,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotFov=Face ? 57. : 59.;
         }
     }
-    else if(Gallery==TEXT("RoadViews") || Gallery==TEXT("Quality"))
+    else if(Reel==TEXT("RoadViews") || Reel==TEXT("Quality"))
     {
         // The first four camera stations were surveyed from the roads and
         // north bearings on the driver's minimap. Keep the same tyre patch
@@ -1236,7 +1253,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             {TEXT("Estuary"),{772,756},-10.,0}
         };
         constexpr int Count=int(std::size(Views));
-        const bool Compare=Gallery==TEXT("Quality");
+        const bool Compare=Reel==TEXT("Quality");
         if(Step>=Count*(Compare ? Graphics::Count : 1)) { End(); return; }
         const auto& V=Views[Step%Count];
         const int Level=Compare ? Step/Count : Run.profile.settings.graphics;
@@ -1267,7 +1284,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             UE_LOG(LogTemp,Display,TEXT("RivWay detail frame %s error=%.3f heading=%.4f"),*Label,S.distance,D.heading());
         }
     }
-    else if(Gallery==TEXT("Plots"))
+    else if(Reel==TEXT("Plots"))
     {
         // Actual field locations, well clear of the race surface. The last
         // four stations are on the steeper planted shoulder itself.
@@ -1303,18 +1320,55 @@ void FRivGame::InspectScenery(APadCar& Car)
             const auto F=Edge ? Lane.dir.normal()*((P-Lane.centre).dot(Lane.dir.normal())>0. ? 1. : -1.) :
                                 Point{std::cos(Site.Angle),std::sin(Site.Angle)};
             const auto Eye=P-F*(Edge ? 3.94 : 5.24)+F.normal()*(Edge ? 1.86 : 1.233);
-            double Z=Ground(P),Height=Ground(Eye)+1.58;
+            double Z=Ground(P),Height=Ground(Eye)+(Step==1 || Step==8 ? 2.45 : 1.69);
             if(Edge)
             {
                 Z=BankSurface(*Lane.segment,(P-Lane.centre).dot(Lane.dir.normal())>0 ? 1 : -1,P).height;
-                Height=Surface(Eye,Lane.main())+1.302;
+                Height=Surface(Eye,Lane.main())+2.51;
             }
             ShotTarget=FVector(P.x,P.y,Z+.322)*100.;
             ShotEye=FVector(Eye.x,Eye.y,Height)*100.;
             ShotFov=67.;
         }
     }
-    else if(Gallery==TEXT("Ridges"))
+    else if(Reel==TEXT("Grove"))
+    {
+        // These are the actual columns and rows in Survey with the
+        // widest breaks between the old groves. Alternate road and
+        // hillside lenses to catch bare road cuts and distant gaps.
+        constexpr int GridCells[][2]={{7,8},{8,3},{8,7},{8,8},{8,9},{8,10},
+                                      {9,5},{9,6},{9,7},{10,4},{10,5},{11,7}};
+        if(Step>=int(std::size(GridCells))*2) { End(); return; }
+        const auto& Cell=GridCells[Step/2];
+        Label=FString::Printf(TEXT("Grove%02d_%02d_%02d"),Step,Cell[0],Cell[1]);
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const Point P{(36.*Cell[0]-622.)*Grid,(64.*Cell[1]-608.)*Grid};
+            const auto Site=Nearest(P);
+            const auto F=Site.dir;
+            const auto Side=F.normal()*((P-Site.centre).dot(F.normal())>=0. ? 1. : -1.);
+            if(Step%2==0)
+            {
+                const auto Eye=P-Side*136.-F*57.;
+                const double Z=FMath::Max3(Ground(Eye),Ground(P),Ground((Eye+P)*.5));
+                ShotEye=FVector(Eye.x,Eye.y,Z+68.)*100.;
+                ShotTarget=FVector(P.x,P.y,Ground(P)+10.)*100.;
+                ShotFov=74.;
+            }
+            else
+            {
+                const auto Eye=Site.centre-Side*2.26;
+                const auto Aim=Eye+F*34.7+Side*16.5;
+                ShotEye=FVector(Eye.x,Eye.y,Surface(Eye,Site.main())+1.86)*100.;
+                ShotTarget=FVector(Aim.x,Aim.y,Surface(Eye,Site.main())+2.34+
+                    Gradient(Eye,Site.main()).dot(F)*26.)*100.;
+                ShotFov=69.;
+            }
+        }
+    }
+    else if(Reel==TEXT("Ridges"))
     {
         // Review every cap from just above the canopy, plus the largest
         // measured clearings out in the fields and the eastern dunes.
@@ -1340,7 +1394,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotFov=K>=0 ? 76. : 79.;
         }
     }
-    else if(Gallery==TEXT("Stream"))
+    else if(Reel==TEXT("Stream"))
     {
         // Inspect each bend, including the headwater, viaduct and mouth.
         if(Step>=int(std::size(River))) { End(); return; }
@@ -1358,7 +1412,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotFov=75.;
         }
     }
-    else if(Gallery==TEXT("Survey"))
+    else if(Reel==TEXT("Survey"))
     {
         // One overhead view per dry sector. The footprint overlaps its
         // neighbours even at the tallest point in that sector.
@@ -1400,7 +1454,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotFov=79.;
         }
     }
-    else if(Gallery==TEXT("Nature"))
+    else if(Reel==TEXT("Nature"))
     {
         struct LandscapeShot { const TCHAR* Name; Point Map; int Side; FVector Eye,Target; double Lens; };
         const LandscapeShot Shots[]={

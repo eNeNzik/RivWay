@@ -193,6 +193,7 @@ void TunnelSegment(TMap<uint32,FIslandSection>& Sections,const RivWay::Segment& 
 void ARivPad::BuildSurface(UMaterialInterface* Base)
 {
     using namespace RivWay;
+    YardAtlas.Reset();
     constexpr uint32 GroundKey=0x1000000,PaverKey=0x1000001,GravelKey=0x1000002,BankKey=0x2000000;
     auto* Batter=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_LandMargin.M_LandMargin"));
     auto* SoilMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_BankSoil.M_BankSoil"));
@@ -241,6 +242,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 Mat=UMaterialInstanceDynamic::Create(Parent ? Parent : Base,this);
                 const FColor Tint=Color==GroundKey ? FColor::White : FColor((Color>>16)&255,(Color>>8)&255,Color&255);
                 Mat->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(Tint));
+                if(!Asphalt && (Color==GroundKey || (Color&BankKey))) BindYards(Mat);
             }
             auto& Mesh=Entry.Value;
             Mesh.Finish();

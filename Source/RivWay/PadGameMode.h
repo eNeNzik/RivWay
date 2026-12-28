@@ -32,10 +32,12 @@ public:
     void SetGraphics(int Level);
     void BuildSky(UStaticMesh* Dome);
     void BindWater();
+    void BindYards(class UMaterialInstanceDynamic* Material);
     void RegisterStudio(class UMaterialInstanceDynamic* Floor);
     void ReflectScene(float DeltaSeconds,const class APlayerController& Player);
 
 private:
+    TWeakObjectPtr<class UTexture2D> YardAtlas;
     TSharedPtr<struct FRivPlanarViews> Planar;
     TSharedPtr<struct FRivDisplayGroups> DisplayGroups;
     TSharedPtr<struct FSeaSwell> Moorings;

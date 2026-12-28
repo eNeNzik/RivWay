@@ -1,4 +1,6 @@
 """Grounding and wind for the island's dense, fully geometric ground cover."""
+import works_material
+
 def plant(api):
     u=api['u']
     node,uv,custom,output=map(api.get,('node','uv','custom','output'))
@@ -109,6 +111,7 @@ def plant(api):
         float amplitude=.911+.13*sin(.432*planted.x-.633*planted.y)
                              +.128*sin(.982*planted.y+.897*planted.x);
         float alive=smoothstep(.339,.659,foot.w);
+        """+works_material.sample('planted.xy',True)+"""
         float3 detail=(east*leaf.x+side*leaf.y+rise*Shape.x)*amplitude;
         float phase=.141*planted.x+.096*planted.y-1.964*TimeSec;
         float wave=sin(phase+.318*sin(planted.x*.917+TimeSec*1.723));
@@ -124,7 +127,7 @@ def plant(api):
         planted+=detail*alive;
         planted.z-=.29*(1.-alive);
         return planted*100.-Position;
-    """,584,Survey=table,First=datum(0,479),Pack=datum(1,624),OX=datum(2,772),
+    """,584,Survey=table,**works_material.inputs(api),First=datum(0,479),Pack=datum(1,624),OX=datum(2,772),
         OY=datum(3,932),OZ=datum(4,1081),Seed=uv(1,1190),Offset=uv(0,1401),Shape=shape,Flex=flex,
         Position=node('WorldPosition',-1600,1633),TimeSec=node('Time',-1658,1861),
         Wind=api['scalar']('WindStrength',1.,2065))

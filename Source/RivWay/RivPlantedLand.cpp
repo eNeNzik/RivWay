@@ -2,6 +2,9 @@
 #include "PadGameMode.h"
 #include "Graphics.h"
 #include "Wildland.h"
+#include "PlantFrame.h"
+#include "GroundPlans.h"
+#include "Async/ParallelFor.h"
 #include "Ridge.h"
 #include "RivSceneryGroup.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -27,6 +30,12 @@ struct FPlantBatch
     TArray<float> Custom;
 };
 
+struct FRivSeeds
+{
+    RivWay::LayoutSettings Settings;
+    TArray<FBox> Clearings;
+};
+
 struct FRivSurvey
 {
     TArray<FFloat16Color> Surface;
@@ -34,12 +43,42 @@ struct FRivSurvey
     TArray<TArray<FTransform>> Stands;
     TArray<uint32> Soils;
 
+    int32 FirstRow=0;
     FRivSurvey()
     {
-        Surface.Reserve(7*1024*1024);
         Patches.SetNum(int(Type::Count));
         Stands.SetNum(int(RivWay::Prefab::Count));
-        Soils.SetNumZeroed(1281*897);
+    }
+
+    void Strip(int32 Start,int32 End)
+    {
+        FirstRow=Start;
+        Soils.SetNumZeroed(1281*(End-Start+1));
+        Surface.Reserve(7910*(End-Start));
+    }
+
+    void Collect(FRivSurvey&& Other)
+    {
+        // The atlas address on every instance is relative to its local
+        // strip. Applying one integer offset preserves exact texel indices.
+        const int32 Base=Surface.Num();
+        Surface.Append(MoveTemp(Other.Surface));
+        for(int32 K=0;K<Patches.Num();++K)
+        {
+            auto& Source=Other.Patches[K];
+            for(int32 I=0;I<Source.Custom.Num();I+=Parameters) Source.Custom[I]+=float(Base);
+            Patches[K].Poses.Append(MoveTemp(Source.Poses));
+            Patches[K].Custom.Append(MoveTemp(Source.Custom));
+        }
+        for(int32 K=0;K<Stands.Num();++K)
+            Stands[K].Append(MoveTemp(Other.Stands[K]));
+    }
+
+    void Plant(const RivWay::Placement& P,const FRivSeeds& Seeds)
+    {
+        auto Pose=RivScenery::SocketTransform(P);
+        for(const auto& Box:Seeds.Clearings) if(Box.IsInsideOrOn(Pose.GetLocation())) return;
+        Stands[int(P.model)].Add(MoveTemp(Pose));
     }
 
     // Store a shared soil sample at each field corner. An integer RGB
@@ -56,38 +95,27 @@ struct FRivSurvey
             return TerrainColor(P,Corner.z,std::sqrt(D/(D+Grid*Grid)));
         };
         if(!Field) return float(Sample());
-        const int32 I=FMath::RoundToInt(P.x/Grid)+640,J=FMath::RoundToInt(P.y/Grid)+640;
+        const int32 I=FMath::RoundToInt(P.x/Grid)+640,J=FMath::RoundToInt(P.y/Grid)-FirstRow;
         uint32& RGB=Soils[I+J*1281];
         if(!RGB) RGB=Sample();
         return float(RGB);
     }
 
-    void Sow(const Plot& Tile,const ARivPad& Pad,bool Field)
+    void Sow(const Plot& Tile,const FRivSeeds& Seeds,bool Field)
     {
         const Peg Centre=Tile.Root(.5,.5);
         const auto Origin=FVector(Centre.p.x,Centre.p.y,Centre.z);
         const FVector World=Origin*100.;
-        for(const auto& Box:Pad.Clearings) if(Box.IsInsideOrOn(World)) return;
-        Scatter Vary(uint32(Pad.ScenerySeed)+12973u,uint32(int(Centre.p.x+14000.))*34183u+uint32(int(Centre.p.y+15000.)));
-        if(Pad.PlantDensity<1.f && Vary.noise()>Pad.PlantDensity) return;
+        for(const auto& Box:Seeds.Clearings) if(Box.IsInsideOrOn(World)) return;
+        Scatter Vary(Seeds.Settings.seed+12973u,uint32(int(Centre.p.x+14000.))*34183u+uint32(int(Centre.p.y+15000.)));
+        if(Seeds.Settings.density<1. && Vary.noise()>Seeds.Settings.density) return;
         // Rotate plantings at right angles to break up repetition. Crop
         // furrows remain aligned across neighbouring plots. Reverse the
         // left-hand bank to retain the same orientation above both lanes.
         const int Turns=!Field ? 0 : Tile.type==Type::Orchard || Tile.type==Type::Barley ?
             int(Vary.noise()*2)*2 : int(Vary.noise()*4);
-        const auto Cross=(Tile.v[1].p-Tile.v[0].p).normal().dot(Tile.v[Tile.nx+1].p-Tile.v[0].p);
-        const bool Reverse=Cross<0.;
-        auto Index=[&](int U,int V)
-        {
-            int X=Reverse ? Tile.nx-U : U,Y=V;
-            for(int Step=0;Step<Turns;++Step)
-            {
-                const int Next=Tile.nx-Y;
-                Y=X;
-                X=Next;
-            }
-            return Tile.Id(X,Y);
-        };
+        const RivWay::Understory::PlantFrame Frame(Tile,Turns);
+        auto Index=[&](int X,int Y) { return Frame.Index(X,Y); };
         auto Delta=[&](int X,int Y) {
             const auto& Q=Tile.v[Index(X,Y)];
             return FVector(Q.p.x,Q.p.y,Q.z)-Origin;
@@ -102,7 +130,17 @@ struct FRivSurvey
         const double W=Narrow ? 12. : 16.,H=Narrow ? 3.5 : 16.;
         auto& Batch=Patches[int(Tile.type)];
         Batch.Poses.Emplace(Basis,World,FVector(Span.Size()/W,Out.Size()/H,1.));
-        Batch.Custom.Append({float(Surface.Num()),float(Tile.nx+(Tile.ny<<4)),
+        // Only plots touching an active directory tile need the second
+        // lookup. Cover every knot, including warped strips at corners.
+        double East=8.01,North=8.01;
+        if(!Field) for(int K=0;K<Tile.Size();++K)
+        {
+            const auto Diff=Tile.v[K].p-Centre.p;
+            East=FMath::Max(East,std::abs(Diff.x));
+            North=FMath::Max(North,std::abs(Diff.y));
+        }
+        const int32 YardFlag=RivWay::GroundPlans::Map().Near(Centre.p,East,North) ? 256 : 0;
+        Batch.Custom.Append({float(Surface.Num()),float(Tile.nx+(Tile.ny<<4)+YardFlag),
                              float(Origin.X),float(Origin.Y),float(Origin.Z),
                              Colour(Tile.v[Index(0,0)],Field),Colour(Tile.v[Index(Tile.nx,0)],Field),
                              Colour(Tile.v[Index(0,Tile.ny)],Field),Colour(Tile.v[Index(Tile.nx,Tile.ny)],Field)});
@@ -110,15 +148,7 @@ struct FRivSurvey
         for(int I=0;I<=Tile.nx;++I)
         {
             const auto Local=Delta(I,J);
-            const int Id=Index(I,J);
-            double Mask=std::abs(Tile.v[Id].weight);
-            if(I<Tile.nx && J<Tile.ny)
-            {
-                const auto Other=Index(I+1,J+1);
-                const int Corner=FMath::Min(Id%(Tile.nx+1),Other%(Tile.nx+1))+
-                    FMath::Min(Id/(Tile.nx+1),Other/(Tile.nx+1))*(Tile.nx+1);
-                if((Tile.v[Corner].weight<0.)!=bool((Turns&1)^int(Reverse))) Mask=-Mask;
-            }
+            const double Mask=Frame.Weight(I,J);
             Surface.Emplace(FLinearColor(float(Local.X),float(Local.Y),float(Local.Z),float(Mask)));
         }
     }
@@ -144,35 +174,81 @@ struct FRivSurvey
 };
 }
 
+void ARivPad::BindYards(UMaterialInstanceDynamic* Material)
+{
+    using RivWay::GroundPlans::Ground;
+    if(!YardAtlas.IsValid())
+    {
+        const auto& Plan=RivWay::GroundPlans::Map();
+        TArray<FFloat16Color> Pixels;
+        Pixels.SetNumZeroed(Ground::Directory);
+        const int32 Count=Plan.Write([&](int Index,double R,double G,double B,double A) {
+            const FFloat16Color Value{FLinearColor(float(R),float(G),float(B),float(A))};
+            if(Index<Ground::Directory) Pixels[Index]=Value;
+            else Pixels.Add(Value);
+        });
+        const int32 Rows=FMath::DivideAndRoundUp(Count,Ground::Stride);
+        if(!ensure(Count==Pixels.Num() && Rows<2048)) return;
+        Pixels.SetNumZeroed(Rows*Ground::Stride);
+        const TConstArrayView64<uint8> Data(reinterpret_cast<const uint8*>(Pixels.GetData()),
+                                             int64(Pixels.Num())*sizeof(FFloat16Color));
+        auto* Atlas=UTexture2D::CreateTransient(Ground::Stride,Rows,PF_FloatRGBA,NAME_None,Data);
+        if(!Atlas) return;
+        Atlas->SRGB=false;
+        Atlas->NeverStream=true;
+        Atlas->Filter=TF_Nearest;
+        Atlas->AddressX=Atlas->AddressY=TA_Clamp;
+        Atlas->UpdateResource();
+        YardAtlas=Atlas;
+    }
+    Material->SetTextureParameterValue(TEXT("YardPlan"),YardAtlas.Get());
+    Material->SetScalarParameterValue(TEXT("YardsEnabled"),1.f);
+}
+
 void FRivPlantedLand::Build(ARivPad& Pad,float WindStrength,bool Source)
 {
     using namespace RivWay::Understory;
     auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Sward.M_Sward"));
     if(!Base || Pad.PlantDensity<=0) return;
     const auto Start=FPlatformTime::Seconds();
+    const FRivSeeds Seeds{{uint32(Pad.ScenerySeed),FMath::Clamp(Pad.PlantDensity,0.f,2.f)},Pad.Clearings};
+    // Only CPU geometry and the read-only planting plan enter the workers.
+    // Merge in map order so worker scheduling cannot change random variation,
+    // HISM indices, or colours at a shared meadow edge.
+    constexpr int32 Strips=14;
+    TArray<FRivSurvey> Fields;
+    Fields.SetNum(Strips);
+    ParallelFor(Strips,[&](int32 K)
+    {
+        const int32 StartRow=-640+K*64;
+        FRivSurvey& Field=Fields[K];
+        Field.Strip(StartRow,StartRow+64);
+        auto Plant=[&](const RivWay::Placement& P) { Field.Plant(P,Seeds); };
+        Hills([&](const Plot& P){
+            Field.Sow(P,Seeds,true);
+            RivWay::Wildland::Patch(P,Seeds.Settings).Grow(Plant);
+        },StartRow,StartRow+64);
+        Field.Soils.Empty();
+    });
     FRivSurvey Survey;
-    const RivWay::LayoutSettings Settings{uint32(Pad.ScenerySeed),FMath::Clamp(Pad.PlantDensity,0.f,2.f)};
-    auto Plant=[&](const RivWay::Placement& P) {
-        auto Pose=RivScenery::SocketTransform(P);
-        for(const auto& Box:Pad.Clearings) if(Box.IsInsideOrOn(Pose.GetLocation())) return;
-        Survey.Stands[int(P.model)].Add(MoveTemp(Pose));
-    };
-    Hills([&](const Plot& P){
-        Survey.Sow(P,Pad,true);
-        RivWay::Wildland::Patch(P,Settings).Grow(Plant);
-    });
-    Shoulders([&](const Plot& P){ Survey.Sow(P,Pad,false); });
+    int32 Capacity=0;
+    for(const auto& Field:Fields) Capacity+=Field.Surface.Num();
+    Survey.Surface.Reserve(Capacity+1900*1024);
+    for(auto& Field:Fields) Survey.Collect(MoveTemp(Field));
+    Fields.Empty();
+    auto Plant=[&](const RivWay::Placement& P) { Survey.Plant(P,Seeds); };
+    Shoulders([&](const Plot& P){ Survey.Sow(P,Seeds,false); });
     RivWay::Ridge::Mantles([&](const Plot& P,int,bool Portal){
-        Survey.Sow(P,Pad,false);
-        RivWay::Ridge::Grow(P,Portal,Settings,Plant);
+        Survey.Sow(P,Seeds,false);
+        RivWay::Ridge::Grow(P,Portal,Seeds.Settings,Plant);
     });
-    Survey.Soils.Empty();
     const int32 Pegs=Survey.Surface.Num();
     if(!Pegs) return;
     auto* Atlas=Survey.Texture();
     if(!Atlas) return;
     auto* Mat=UMaterialInstanceDynamic::Create(Base,&Pad);
     Mat->SetTextureParameterValue(TEXT("PlantSurvey"),Atlas);
+    Pad.BindYards(Mat);
     Mat->SetScalarParameterValue(TEXT("WindStrength"),WindStrength);
     const auto Planted=FPlatformTime::Seconds();
     int32 Count=0,Missing=0;

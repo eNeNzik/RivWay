@@ -90,9 +90,17 @@ inline bool Garden(Point p,double margin)
         ((p-CityHub).length()<690. && Civic::District().Occupied(p,margin));
 }
 
+// Civic pavement and drive-through service bays have their own surface.
+// Smaller yards, fence posts and front walks use the exact per-root mask
+// shared with the soil material instead of clearing a 4 m lattice square.
+inline bool Paved(Point p,double margin)
+{
+    return WithinSite(p,margin) || ((p-CityHub).length()<690. && Civic::District().Occupied(p,margin));
+}
+
 inline double Room(Point p,double z,bool wet,bool lake,bool built)
 {
-    if(built && Garden(p,1.42)) return .035;
+    if(built && Paved(p,1.42)) return .035;
     double height=SeaLevel;
     if(lake && LakeDistance(p)<LakeRadius+120.) height=LakeLevel;
     if(wet && RiverDistance(p)<162.) height=RiverLevel(p);
@@ -114,7 +122,7 @@ template<class Emit> void Hills(Emit&& emit,int startRow=-640,int endRow=256)
         const Point centre=cell.Position(12);
         const double river=RiverDistance(centre),lake=LakeDistance(centre)-LakeRadius;
         const auto mid=cell.Sample(centre);
-        const bool built=Garden(centre,12.3);
+        const bool built=Paved(centre,12.3);
         const bool wet=river<176.,reservoir=lake<136.;
         const int dim=(built || wet || reservoir || mid.height<SeaLevel+7.) ? 4 : 1<<shape.level;
         Plot sheet;
@@ -142,7 +150,7 @@ inline double BankRoom(const Segment& s,Point p,double z,bool close)
 {
     if(close)
     {
-        if(Garden(p,.88)) return .035;
+        if(Paved(p,.88)) return .035;
         const auto road=Nearest(p);
         if(road.segment->route!=s.route && road.distance<road.halfWidth+1.27) return .035;
     }

@@ -340,7 +340,7 @@ class Kit:
         assert all(isfinite(k) for k in lo+hi)
         # The high-resolution source is streamed by Nanite and is stored
         # separately from the conventional LODs on the same static mesh.
-        budget={'Canopy':2200000,'Sward':1050000}.get(folder,325000)
+        budget={'Canopy':2200000,'Sward':1050000,'Thicket':610000}.get(folder,325000)
         assert 5<tris<budget and len(obj.material_slots)<=16,(key,tris)
         info = dict(name=key, slots=[s.name for s in obj.material_slots], tris=tris, low=lo, high=hi)
         if self.tangent_angle is not None:

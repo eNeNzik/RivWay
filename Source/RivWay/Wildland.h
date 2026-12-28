@@ -15,10 +15,11 @@ struct Patch
     Type habitat;
     Scatter r;
     double amount;
+    const LayoutSettings layout;
     explicit Patch(const Plot& plot,const LayoutSettings& settings) :
         centre(plot.Root(.5,.5).p),habitat(plot.type),
         r(settings.seed+7217u,unsigned(centre.x+11000.)+unsigned(centre.y+11000.)*23741u),
-        amount(settings.density) {}
+        amount(settings.density),layout(settings) {}
 
     static bool Dry(Point p,double z,double water)
     {
@@ -66,6 +67,7 @@ struct Patch
         Placement shrub{model,p,bed.height-.048*scale,r.noise()*2.*Pi,bed.grade*.64,
                         scale,scale*r.between(.811,1.14),scale*r.between(.789,1.23)};
         PlantScale(shrub);
+        if(!Botany::Fit(shrub,Ground)) return false;
         emit(shrub);
         return true;
     }
@@ -181,6 +183,7 @@ struct Patch
     {
         using enum Prefab;
         if(amount<=0.) return;
+        FirStand::Grove(centre,layout,true,emit);
         const Point p=centre+Point{r.between(-6.3,6.3),r.between(-6.3,6.3)};
         const auto soil=SampleGround(p);
         if(!Dry(p,soil.height,.064)) return;

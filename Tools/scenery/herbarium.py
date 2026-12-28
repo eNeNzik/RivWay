@@ -375,12 +375,12 @@ class Colonies:
                              'sorrel','sea_kale','sand_sedge','chickweed'):
                 self.bloom(key)
 
-    def populate(self):
+    def populate(self,abundance=1.,spread=1.):
         if self.n>1: return
         p=self.mat
         r=self.r
         taxa=COMMUNITIES[p.name]
-        count=max(11,int(DENSITY[p.name]*p.scale*.01*(.476 if self.n else 1.)))
+        count=max(11,int(DENSITY[p.name]*p.scale*.01*abundance*(.476 if self.n else 1.)))
         # A core, satellites and occasional strays. Do not leave any
         # species tied to a line across the parcel or to a biome boundary.
         drift=r.uniform(.46,2.593)
@@ -394,7 +394,7 @@ class Colonies:
             key=r.choice(family)
             many=r.randint(2,6) if pick<.636 else r.randint(1,4)
             if key in ('lady_fern','bracken','juniper','yucca'): many=min(2,many)
-            size=r.uniform(.707,1.35)*(.81 if p.edge else 1.)
+            size=r.uniform(.707,1.35)*(.81 if p.edge else 1.)*spread
             for j in range(min(many,count-i)):
                 f=direction(j*2.399+drift)*(sqrt(j)*r.uniform(.166,.615))
                 x=(cx-.5)*p.w+f.x

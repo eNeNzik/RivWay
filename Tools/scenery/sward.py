@@ -45,6 +45,8 @@ LEAVES=(0x805832,0x90652e,0x8a7135,0x9f6437,0xad8739,0x7e4e2a,0x554b26)
 BLOSSOMS=(0xf1dd97,0xfacd38,0xbf5732,0xf3eac2,0x8874b1,0xd5ccab)
 
 class Mat:
+    companions=Colonies
+
     def __init__(self,m,name):
         self.m=m
         self.name=name
@@ -216,7 +218,7 @@ class Mat:
                 if lod==0 and self.name in ('Forest','Meadow','Common','Orchard','Verge','Roadcut'):
                     if r.random()<(.48 if self.name=='Forest' else .173):
                         self.broad(r.uniform(.127,.381)*toe,r.choice(self.palette))
-        Colonies(self).populate()
+        self.companions(self).populate()
         # Sidings and cliff faces retain solid stones in every detail level.
         # In woods add fallen leaves in between the upright fronds.
         count=int(self.scale*self.grit*(1.,.413,.139,.043,.013)[lod])
