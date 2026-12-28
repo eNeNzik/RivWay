@@ -5,14 +5,79 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/RectLightComponent.h"
 
-namespace
+#include "RivSceneryGroup.h"
+
+using RivScenery::SocketTransform;
+
+UInstancedStaticMeshComponent* RivScenery::Place(ARivPad& Pad,RivWay::Prefab Model,const TArray<FTransform>& Batch)
 {
-FTransform SocketTransform(const RivWay::Placement& P)
-{
-    const RivWay::Point F{std::cos(P.heading),std::sin(P.heading)};
-    const auto Rot=FRotationMatrix::MakeFromXZ(FVector(F.x,F.y,P.grade.dot(F)),FVector(-P.grade.x,-P.grade.y,1));
-    return FTransform(Rot.ToQuat(),FVector(P.position.x,P.position.y,P.height)*100,FVector(P.sx,P.sy,P.sz));
+    using namespace RivWay;
+    const int32 I=int(Model);
+    const auto& Info=Prefabs[I];
+    const FName Key(ANSI_TO_TCHAR(Info.name));
+    UStaticMesh* Mesh=Pad.PrefabOverrides.FindRef(Key);
+    if(!Mesh)
+    {
+        const FString Path=FString::Printf(TEXT("/Game/World/%hs/SM_%hs.SM_%hs"),Info.group,Info.name,Info.name);
+        Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
+    }
+    if(!Mesh)
+    {
+        UE_LOG(LogTemp,Error,TEXT("RivWay missing prefab %s"),*Key.ToString());
+        return nullptr;
+    }
+    const bool Driver=Model>=Prefab::CivicHatch && Model<=Prefab::CivicSaloon;
+    const bool Moves=Driver || Model==Prefab::CivicSpiral ||
+                     Model==Prefab::WindBlade || Model==Prefab::TunnelRotor ||
+                     Model==Prefab::BeaconLens || Harbour::Floats(Model);
+    UInstancedStaticMeshComponent* Group=Moves ?
+        NewObject<UInstancedStaticMeshComponent>(&Pad) :
+        NewObject<UHierarchicalInstancedStaticMeshComponent>(&Pad);
+    Group->CreationMethod=EComponentCreationMethod::UserConstructionScript;
+    Group->ComponentTags.Add(Key);
+    Group->SetupAttachment(Pad.GetRootComponent());
+    if(Harbour::Floats(Model)) Group->ComponentTags.Add(TEXT("Floating"));
+    if(Driver) Group->ComponentTags.Add(TEXT("LocalTraffic"));
+    Group->SetMobility(Moves ? EComponentMobility::Movable : EComponentMobility::Static);
+    Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Group->SetGenerateOverlapEvents(false);
+    Group->SetCanEverAffectNavigation(false);
+    Group->InstancingRandomSeed=int32((uint32(Pad.ScenerySeed)+uint32(I)*131071u)|1u);
+    Group->SetForceDisableNanite(true);
+    Group->SetStaticMesh(Mesh);
+    if((Model>=Prefab::Fir && Model<=Prefab::Fireweed) || Model==Prefab::WindCone)
+    {
+        Group->ComponentTags.Add(TEXT("IslandBreeze"));
+        Group->SetEvaluateWorldPositionOffset(true);
+        Group->SetWorldPositionOffsetDisableDistance(Model==Prefab::WindCone ? 51800 : 43500);
+        Group->SetBoundsScale(Model<Prefab::BentGrass ? 1.054f : 1.136f);
+    }
+    else if(Model>=Prefab::Granite && Model<=Prefab::MossPatch)
+        Group->SetEvaluateWorldPositionOffset(false);
+    Group->SetCullDistances(Info.range*85,Info.range*100);
+    Group->SetCastShadow(Info.shadow);
+    Group->AddInstances(Batch,false,false,false);
+    Group->RegisterComponent();
+    return Group;
 }
+
+void RivScenery::FBreeze::Bind(UInstancedStaticMeshComponent* Group,float WindScale)
+{
+    if(!Group->ComponentHasTag(TEXT("IslandBreeze"))) return;
+    Group->SetEvaluateWorldPositionOffset(WindScale>0.f);
+    if(WindScale<=0.f || WindScale==1.f) return;
+    for(int Slot=0;Slot<Group->GetNumMaterials();++Slot)
+    {
+        auto* Parent=Group->GetMaterial(Slot);
+        if(!Parent) continue;
+        auto*& Motion=WindMaterials.FindOrAdd(Parent);
+        if(!Motion)
+        {
+            Motion=UMaterialInstanceDynamic::Create(Parent,Group->GetOwner());
+            Motion->SetScalarParameterValue(TEXT("WindStrength"),WindScale);
+        }
+        Group->SetMaterial(Slot,Motion);
+    }
 }
 
 struct FRivCityMovement
@@ -195,51 +260,12 @@ void ARivPad::BuildScenery()
         for(const auto& Extra:ExtraPrefabs)
             if(Extra.Prefab==Key) Batch.Add(Extra.Transform);
         if(!Batch.Num()) continue;
-        UStaticMesh* Mesh=PrefabOverrides.FindRef(Key);
-        if(!Mesh)
+        const auto Model=Prefab(I);
+        if(!RivScenery::Place(*this,Model,Batch))
         {
-            const FString Path=FString::Printf(TEXT("/Game/World/%hs/SM_%hs.SM_%hs"),Info.group,Info.name,Info.name);
-            Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
-        }
-        if(!Mesh)
-        {
-            UE_LOG(LogTemp,Error,TEXT("RivWay missing prefab %s"),*Key.ToString());
             ++Missing;
             continue;
         }
-        const auto Model=Prefab(I);
-        const bool Driver=Model>=Prefab::CivicHatch && Model<=Prefab::CivicSaloon;
-        const bool Moves=Driver || Model==Prefab::CivicSpiral ||
-                         Model==Prefab::WindBlade || Model==Prefab::TunnelRotor ||
-                         Model==Prefab::BeaconLens || Harbour::Floats(Model);
-        UInstancedStaticMeshComponent* Group=Moves ?
-            NewObject<UInstancedStaticMeshComponent>(this) :
-            NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
-        Group->CreationMethod=EComponentCreationMethod::UserConstructionScript;
-        Group->ComponentTags.Add(Key);
-        Group->SetupAttachment(GetRootComponent());
-        if(Harbour::Floats(Model)) Group->ComponentTags.Add(TEXT("Floating"));
-        if(Driver) Group->ComponentTags.Add(TEXT("LocalTraffic"));
-        Group->SetMobility(Moves ? EComponentMobility::Movable : EComponentMobility::Static);
-        Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Group->SetGenerateOverlapEvents(false);
-        Group->SetCanEverAffectNavigation(false);
-        Group->InstancingRandomSeed=int32((uint32(ScenerySeed)+uint32(I)*131071u)|1u);
-        Group->SetForceDisableNanite(true);
-        Group->SetStaticMesh(Mesh);
-        if((Model>=Prefab::Fir && Model<=Prefab::Fireweed) || Model==Prefab::WindCone)
-        {
-            Group->ComponentTags.Add(TEXT("IslandBreeze"));
-            Group->SetEvaluateWorldPositionOffset(true);
-            Group->SetWorldPositionOffsetDisableDistance(Model==Prefab::WindCone ? 51800 : 43500);
-            Group->SetBoundsScale(Model<Prefab::BentGrass ? 1.054f : 1.136f);
-        }
-        else if(Model>=Prefab::Granite && Model<=Prefab::MossPatch)
-            Group->SetEvaluateWorldPositionOffset(false);
-        Group->SetCullDistances(Info.range*85,Info.range*100);
-        Group->SetCastShadow(Info.shadow);
-        Group->AddInstances(Batch,false,false,false);
-        Group->RegisterComponent();
         if(Model==Prefab::TunnelRib || Model==Prefab::TunnelWideRib)
         {
             for(int J=0;J<Batch.Num();J+=2)
@@ -282,7 +308,7 @@ void ARivPad::BindWind()
     WindTime=0.;
     WindScale=FParse::Param(FCommandLine::Get(),TEXT("RivWayNoWind")) ? 0.f :
         FMath::Clamp(WindStrength,0.f,1.65f);
-    TMap<UMaterialInterface*,UMaterialInstanceDynamic*> WindMaterials;
+    RivScenery::FBreeze Breeze;
     TInlineComponentArray<UInstancedStaticMeshComponent*> Groups(this);
     for(auto* Group:Groups)
     {
@@ -297,21 +323,7 @@ void ARivPad::BindWind()
         if(Group->ComponentHasTag(TEXT("CivicSpiral")) && Group->GetInstanceCount()>0)
             Rotunda->Bind(Group);
         if(Group->ComponentHasTag(TEXT("LocalTraffic"))) Commuters->Bind(Group);
-        if(!Group->ComponentHasTag(TEXT("IslandBreeze"))) continue;
-        Group->SetEvaluateWorldPositionOffset(WindScale>0.f);
-        if(WindScale<=0.f || WindScale==1.f) continue;
-        for(int Slot=0;Slot<Group->GetNumMaterials();++Slot)
-        {
-            auto* Parent=Group->GetMaterial(Slot);
-            if(!Parent) continue;
-            auto*& Motion=WindMaterials.FindOrAdd(Parent);
-            if(!Motion)
-            {
-                Motion=UMaterialInstanceDynamic::Create(Parent,this);
-                Motion->SetScalarParameterValue(TEXT("WindStrength"),WindScale);
-            }
-            Group->SetMaterial(Slot,Motion);
-        }
+        Breeze.Bind(Group,WindScale);
     }
     UE_LOG(LogTemp,Display,TEXT("RivWay underpass | streets=%d commuters=%d rotunda=%d"),
         int(RivWay::Civic::District().streets.size()),Commuters->Count,Rotunda->Hubs.Num());

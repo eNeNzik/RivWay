@@ -1167,6 +1167,32 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotFov=67.;
         }
     }
+    else if(Gallery==TEXT("Ridges"))
+    {
+        // Review every cap from just above the canopy, plus the largest
+        // measured clearings out in the fields and the eastern dunes.
+        const auto& Tunnels=TunnelHills();
+        const Point Clearings[]={{4152,-888},{7416,-3640},{-6632,-3976},{-2712,1784}};
+        const int K=Step-int(Tunnels.size());
+        if(K>=int(std::size(Clearings))) { End(); return; }
+        Label=FString::Printf(TEXT("Ridge%02d"),Step);
+        if(Frame==0)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const Point Site=K>=0 ? Clearings[K] :
+                (Tunnels[Step].entrance+Tunnels[Step].exit)*.5;
+            const Point Axis=K>=0 ? Point{1.,0.} : Tunnels[Step].exit-Tunnels[Step].entrance;
+            const Point F=Axis*(1./Axis.length()),D=F.normal();
+            const Point Viewpoint=K>=0 ? Site-D*18.-F*13. : Site-D*81.-F*128.;
+            const double H=K>=0 ? Ground(Site) : TunnelCrest(Site);
+            const double Above=K>=0 ? 6.3 : 72.;
+            const double EyeZ=FMath::Max(Ground(Viewpoint),H)+Above;
+            ShotEye=FVector(Viewpoint.x,Viewpoint.y,EyeZ)*100.;
+            ShotTarget=FVector(Site.x,Site.y,H)*100.;
+            ShotFov=K>=0 ? 76. : 79.;
+        }
+    }
     else if(Gallery==TEXT("Survey"))
     {
         // One overhead view per dry sector. The footprint overlaps its
@@ -1180,7 +1206,19 @@ void FRivGame::InspectScenery(APadCar& Car)
                 double High=SeaLevel-20.;
                 for(int V=J;V<=J+H;++V) for(int U=I;U<=FMath::Min(I+W,640);++U)
                     High=FMath::Max(High,TerrainSample(U,V));
-                if(High>SeaLevel-.5) Land.Add({I,J,High});
+                // The separate tunnel roof can rise above the grid. The
+                // additional clearance also includes trees on the crest.
+                if(High>SeaLevel-.5)
+                {
+                    for(const auto& hill:TunnelHills())
+                    {
+                        const auto P=(hill.entrance+hill.exit)*.5;
+                        if(P.x<I*Grid-422. || P.x>(I+W)*Grid+422. ||
+                           P.y<J*Grid-422. || P.y>(J+H)*Grid+422.) continue;
+                        High=FMath::Max(High,TunnelCrest(P)+36.);
+                    }
+                    Land.Add({I,J,High});
+                }
             }
             return Land;
         }();

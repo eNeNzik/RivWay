@@ -8,6 +8,36 @@ def plant(api):
     vertex=node('VertexColor',-2725,-567)
     shape=uv(2,-1229)
     flex=(vertex,'A')
+    def datum(k,y):
+        return node('PerInstanceCustomData',-3020,y,data_index=k)
+    # The same 24-bit sRGB survey is used by the main terrain. Evaluate
+    # once per vertex. At a field border the colour is shared by all four
+    # adjacent pastures, including those rotated to scatter their seeds.
+    habitat=custom('Shared topsoil at the four roots',"""
+        uint4 corners=(uint4)round(float4(NW,NE,SW,SE));
+        float4 w=float4(1.-Seed.x,Seed.x,1.-Seed.x,Seed.x)*
+                 float4(1.-Seed.y,1.-Seed.y,Seed.y,Seed.y);
+        float4 r=float4((corners>>16u)&255u);
+        float4 g=float4((corners>>8u)&255u);
+        float4 b=float4(corners&255u);
+        return float3(dot(r,w),dot(g,w),dot(b,w))/255.;
+    """,-2283,x=-2331,NW=datum(5,-2718),NE=datum(6,-2537),SW=datum(7,-2356),SE=datum(8,-2157),
+            Seed=uv(1,-1962))
+    earth=node('VertexInterpolator',-1560,-2122)
+    api['input_pin'](habitat,earth,'')
+    world=node('WorldPosition',-3021,-1399)
+    surface=custom('Granite veins and wind worn fragments',"""
+        return (P.xy+float2(.337,-.723)*P.z)*.0128;
+    """,-1463,2,x=-2395,P=world)
+    # Local projection tracks each moving leaf. It cannot swim as the
+    # shoot bends or the player drives past it.
+    ribs=custom('Leaf veins and pigment flecks',"""
+        float2 p=D-float2(.421,-.207)*G.x;
+        return float2(.773*p.x+.642*p.y,G.x+.127*p.y)+Seed*4.;
+    """,-1781,2,x=-2395,D=uv(0,-1556),G=shape,Seed=uv(1,-1637))
+    flecks=api['sample']('Haven_WildGrass_Base',ribs,-1870,x=-1240)
+    veins=api['sample']('Haven_DarkRock_Base',surface,-1528,x=-1240)
+    chips=api['sample']('Haven_DarkRock_ORM',surface,-968,x=-1240)
     tone=custom('Grass tips, deep shade at roots and natural stone',"""
         float3 c=pow(saturate(Pigment),2.09);
         float mineral=smoothstep(.77,.974,Shape.y);
@@ -16,27 +46,36 @@ def plant(api):
         float3 v=lerp(tint*.64,float3(1.277,1.21,1.)*tint,tip);
         float3 grit=lerp(float3(.619,.612,.59),float3(1.11,1.073,1.029),
                          smoothstep(-.014,.163,Shape.x));
-        float grain=sin(P.x*.412+.341*P.z-.291*P.y);
-        return c*lerp(v,grit,mineral)*(.982+.071*grain);
-    """,-1454,Pigment=vertex,Shape=shape,Flex=flex,
-           Variation=node('PerInstanceRandom',-1582,-1415),P=node('WorldPosition',-1750,-1908))
+        float3 luma=float3(.237,.665,.098);
+        float gritValue=saturate(dot(Rock,luma)*6.4);
+        float wax=saturate(dot(Fleck,luma)*4.1);
+        float3 dye=clamp(Earth/max(.117,dot(Earth,luma)),.32,1.71);
+        float variation=lerp(.844+.337*wax,.624+.899*gritValue,mineral);
+        float leaf=smoothstep(.04,.36,Pigment.g-Pigment.b);
+        float3 light=lerp(v,grit,mineral)*variation;
+        float3 pigment=lerp(1.,dye,lerp(leaf*.352,.44,mineral));
+        return c*light*pigment;
+    """,-1454,Pigment=vertex,Shape=shape,Flex=flex,Fleck=flecks,Rock=veins,Earth=earth,
+           Variation=node('PerInstanceRandom',-1582,-1415))
     output('BASE_COLOR',tone)
     output('SUBSURFACE_COLOR',custom('Backlit grass',"""
         return Pigment*float3(.546,.569,.274)*(1.-smoothstep(.55,.955,Follow.y));
     """,-1073,Pigment=tone,Follow=shape))
-    output('ROUGHNESS',api['scalar']('Roughness',.813,-752))
+    output('ROUGHNESS',custom('Polished leaves and chipped stone',"""
+        float leaf=lerp(.861,.581,smoothstep(.01,.532,Shape.x)*(.39+Flex*.61));
+        return lerp(leaf,clamp(Chips.g,.522,.927),smoothstep(.77,.974,Shape.y));
+    """,-756,1,Chips=chips,Shape=shape,Flex=flex))
     output('SPECULAR',api['scalar']('Specular',.188,-577))
     output('AMBIENT_OCCLUSION',custom('Darken the base',"""
-        return lerp(.677,1.,smoothstep(-.014,.184,Shape.x));
-    """,-218,1,Shape=shape))
+        return lerp(.637,1.,smoothstep(-.014,.184,Shape.x))*
+               lerp(1.,Chips.r,smoothstep(.77,.974,Shape.y)*.56);
+    """,-218,1,Shape=shape,Chips=chips))
     # Four explicit loads use the integer lattice, without filtering across
     # unrelated cells. A 4096-wide atlas allows more than six million pegs
     # to share a single texture. It is rebuilt from the actual map at load.
     table=node('TextureObjectParameter',-1660,248,parameter_name='PlantSurvey',
                texture=u.load_asset(api['DEST']+'/T_Flint_ORM'),
                sampler_type=u.MaterialSamplerType.SAMPLERTYPE_MASKS)
-    def datum(k,y):
-        return node('PerInstanceCustomData',-1720,y,data_index=k)
     offset=custom('Surface triangles, planted pivots and breeze',"""
         if (Pack<1.) return float3(0,0,0);
         uint dims=uint(Pack+.5);
@@ -73,9 +112,13 @@ def plant(api):
         float3 detail=(east*leaf.x+side*leaf.y+rise*Shape.x)*amplitude;
         float phase=.141*planted.x+.096*planted.y-1.964*TimeSec;
         float wave=sin(phase+.318*sin(planted.x*.917+TimeSec*1.723));
-        float breeze=wave+.528*sin(.76*phase-.81*TimeSec);
-        detail.xy+=float2(.078,.021)*breeze*Flex*min(1.,max(0.,Shape.x)*2.165)*Wind;
-        detail.z-=.006*wave*wave*Flex;
+        float gust=.71+.26*sin(phase*.434+.164*planted.y);
+        float flutter=sin(3.97*TimeSec+dot(planted.xy,float2(2.427,3.169)));
+        float breeze=wave+.528*sin(.76*phase-.81*TimeSec)+.251*flutter;
+        float bend=Flex*min(1.,max(0.,Shape.x)*1.883)*Wind;
+        float2 direction=float2(.084+.021*wave,.024+.033*flutter);
+        detail.xy+=direction*breeze*bend*gust;
+        detail.z-=.007*wave*wave*bend;
         // Clearance tapers the shoot into the ground next to walls,
         // underwater and at the edge of the asphalt.
         planted+=detail*alive;

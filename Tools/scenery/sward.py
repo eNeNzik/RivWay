@@ -11,6 +11,7 @@ from random import Random
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from kit import V,Z,TAU,Finish,export_variants
+from herbarium import Colonies,habit,mix,direction,colour
 
 # Species groups share their growth habit and some colours, but differ in
 # height, tuft spacing, leaf width, exposed gravel, and flowering density.
@@ -43,12 +44,6 @@ SHELL=(0xbf9770,0xdebc89,0xd8c7ab,0x79766e,0x8f775a,0xbca88a,0xe4cba6)
 LEAVES=(0x805832,0x90652e,0x8a7135,0x9f6437,0xad8739,0x7e4e2a,0x554b26)
 BLOSSOMS=(0xf1dd97,0xfacd38,0xbf5732,0xf3eac2,0x8874b1,0xd5ccab)
 
-def direction(a):
-    return V((cos(a),sin(a),0.))
-
-def colour(rgb,brightness):
-    return sum(max(1,min(255,round(((rgb>>k)&255)*brightness)))<<k for k in (0,8,16))
-
 class Mat:
     def __init__(self,m,name):
         self.m=m
@@ -75,16 +70,21 @@ class Mat:
 
     def tuft(self,height,tint,sprout):
         r=self.rng
-        count=(10,6,5,4,2)[self.n]
+        hscale,breadth,curvature,yaw,number,hues=habit(self.name,r,self.base.x,self.base.y)
+        tint=mix(tint,r.choice(hues),r.uniform(.242,.684))
+        height*=hscale
+        count=(number,min(6,number),5,4,2)[self.n]
         face=self.m.face
-        thick=self.width*(1.,1.49,3.67,7.43,13.)[self.n]
+        thick=self.width*breadth*(.88,1.36,3.42,7.43,13.)[self.n]
+        angle=r.random()*TAU
         for j in range(count):
-            theta=j*2.399963+r.uniform(-.63,.63)
+            theta=angle+j*2.399963+r.uniform(-yaw,yaw)
             axis=direction(theta)
             side=direction(theta+pi*.5)
             bend=r.uniform(.122,.314) if self.farm else r.uniform(.144,.815)
             if self.name in ('Reeds','Barley'): bend*=.504
-            h=height*r.uniform(.53,1.13)*(1.09-.391*bend)
+            bend*=curvature
+            h=height*r.uniform(.47,1.19)*(1.07-.351*bend)
             if self.n>1: h*=1.11
             lean=axis*(h*bend)+V((.058*h,.012*h,0.))
             half=side*(thick*r.uniform(.23,.61))
@@ -92,9 +92,9 @@ class Mat:
             end=foot+Z*(h+.047)+lean
             f=self.finish(colour(tint,r.uniform(.784,1.173)),.042 if self.farm else .237)
             if self.n==0:
-                twist=axis*r.uniform(-.71,.71)*thick
-                bottom=foot+lean*.112+Z*(h*.432)
-                shoulder=foot+lean*.464+Z*(h*.84+.026)
+                twist=axis*r.uniform(-.92,.92)*thick
+                bottom=foot+lean*.112+Z*(h*.432+.064*bend*h)
+                shoulder=foot+lean*.464+Z*(h*.81+.026+.289*bend*h)
                 q=half*.798+twist*.42
                 k=half*.524+twist*.71
                 a,b,c,d,e,g,t=self.m.points((foot-half,foot+half,bottom-q,bottom+q,
@@ -145,12 +145,13 @@ class Mat:
         m=self.m
         a=r.random()*TAU
         axis=direction(a)*scale
-        side=direction(a+pi*.5)*scale*r.uniform(.49,1.14)
-        up=Z*scale*r.uniform(.26,.862)
+        side=direction(a+pi*.5)*scale*r.uniform(.311,1.087)
+        up=Z*scale*r.uniform(.193,.829)
         # Partly buried ellipsoids with broken upper rims and a blunt or
         # chipped edge. Anchor the local +Z to the normal of the soil.
         f=self.finish(c,1.)
-        n=(6,5,4,3,3)[self.n]
+        strata=self.finish(colour(c,r.uniform(.683,.854)),1.)
+        n=r.randint(5,8) if not self.n else (0,5,4,3,3)[self.n]
         angles=[(i+r.uniform(-.18,.18))*TAU/n for i in range(n)]
         rim=[(axis*cos(t)+side*sin(t))*r.uniform(.68,1.152) for t in angles]
         base=m.points([self.base+u-up*.42 for u in rim])
@@ -158,8 +159,8 @@ class Mat:
         if not self.n:
             cap=m.points([self.base+v*r.uniform(.51,.926)+up*r.uniform(.37,.87) for v in rim])
             for i in range(n):
-                m.face((base[i-1],base[i],cap[i],cap[i-1]),f,smooth=True)
-                m.face((cap[i-1],cap[i],top),f,smooth=True)
+                m.face((base[i-1],base[i],cap[i],cap[i-1]),strata if i%3 else f,smooth=i%4!=0)
+                m.face((cap[i-1],cap[i],top),f,smooth=i%3!=0)
         else:
             for i in range(n):
                 m.face((base[i-1],base[i],top),f)
@@ -215,6 +216,7 @@ class Mat:
                 if lod==0 and self.name in ('Forest','Meadow','Common','Orchard','Verge','Roadcut'):
                     if r.random()<(.48 if self.name=='Forest' else .173):
                         self.broad(r.uniform(.127,.381)*toe,r.choice(self.palette))
+        Colonies(self).populate()
         # Sidings and cliff faces retain solid stones in every detail level.
         # In woods add fallen leaves in between the upright fronds.
         count=int(self.scale*self.grit*(1.,.413,.139,.043,.013)[lod])
@@ -224,7 +226,7 @@ class Mat:
             dia=.052 if self.edge else .101
             if coarse: dia*=1.827
             elif self.name in ('Common','Orchard','Barley','Verge'): dia*=.42
-            size=r.uniform(.238,1.52)*dia*(1.,1.36,2.6,3.79,4.97)[lod]
+            size=(.142+1.486*r.random()**1.92)*dia*(1.,1.36,2.6,3.79,4.97)[lod]
             self.shard(size,r.choice(self.grains))
             if not lod and self.name in ('Forest','Verge','Meadow','Common','Alpine','Roadcut'):
                 for _ in range(4):

@@ -13,22 +13,30 @@ struct FRivDisplayGroups
     {
         TWeakObjectPtr<UInstancedStaticMeshComponent> Parts;
         int32 Begin=0,End=0,Wind=0;
+        bool Extra=false;
     };
     TArray<Entry> All;
     FRivPlantedLand Land;
     int Level=-1;
+    int32 Tracked=0;
+    void Track(UInstancedStaticMeshComponent* Group,bool Extra)
+    {
+        if(!Group || !Group->GetStaticMesh() || Group->bHiddenInGame) return;
+        auto& Item=All.AddDefaulted_GetRef();
+        Item.Parts=Group;
+        Item.Extra=Extra;
+        Group->GetCullDistances(Item.Begin,Item.End);
+        Item.Wind=Group->GetWorldPositionOffsetDisableDistance();
+    }
+    void IncludeStands()
+    {
+        while(Tracked<Land.Stands.Num()) Track(Land.Stands[Tracked++].Get(),true);
+    }
     explicit FRivDisplayGroups(ARivPad& Pad)
     {
         TInlineComponentArray<UInstancedStaticMeshComponent*> Groups(&Pad);
         All.Reserve(Groups.Num());
-        for(auto* Group:Groups)
-        {
-            if(!Group || !Group->GetStaticMesh() || Group->bHiddenInGame) continue;
-            auto& Item=All.AddDefaulted_GetRef();
-            Item.Parts=Group;
-            Group->GetCullDistances(Item.Begin,Item.End);
-            Item.Wind=Group->GetWorldPositionOffsetDisableDistance();
-        }
+        for(auto* Group:Groups) Track(Group,false);
     }
 };
 
@@ -44,11 +52,18 @@ void ARivPad::SetGraphics(int Level)
     const bool Virtual=Level>=RivWay::Graphics::High && UseNanite(GMaxRHIShaderPlatform);
     DisplayGroups->Level=Level;
     DisplayGroups->Land.Set(*this,Level,WindScale);
+    DisplayGroups->IncludeStands();
     int32 Unlimited=0,Count=0,Sources=0;
     for(const auto& Item:DisplayGroups->All)
     {
         auto* Group=Item.Parts.Get();
         if(!Group) continue;
+        if(Item.Extra)
+        {
+            const bool Draw=RivWay::Graphics::GroundCover(Level);
+            Group->SetVisibility(Draw);
+            if(!Draw) continue;
+        }
         const UStaticMesh* Mesh=Group->GetStaticMesh();
         const bool Full=Virtual && Mesh && Mesh->HasValidNaniteData();
         if(Group->IsForceDisableNanite()==Full) Group->SetForceDisableNanite(!Full);

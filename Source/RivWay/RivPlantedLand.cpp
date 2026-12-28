@@ -1,7 +1,9 @@
 #include "RivPlantedLand.h"
 #include "PadGameMode.h"
 #include "Graphics.h"
-#include "LandCover.h"
+#include "Wildland.h"
+#include "Ridge.h"
+#include "RivSceneryGroup.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/Texture2D.h"
 #include "Engine/StaticMesh.h"
@@ -17,7 +19,7 @@ using RivWay::Understory::Peg;
 using RivWay::Understory::Plot;
 
 constexpr int32 Line=4096;
-constexpr int32 Parameters=5;
+constexpr int32 Parameters=9;
 
 struct FPlantBatch
 {
@@ -29,11 +31,35 @@ struct FRivSurvey
 {
     TArray<FFloat16Color> Surface;
     TArray<FPlantBatch> Patches;
+    TArray<TArray<FTransform>> Stands;
+    TArray<uint32> Soils;
 
     FRivSurvey()
     {
         Surface.Reserve(7*1024*1024);
         Patches.SetNum(int(Type::Count));
+        Stands.SetNum(int(RivWay::Prefab::Count));
+        Soils.SetNumZeroed(1281*897);
+    }
+
+    // Store a shared soil sample at each field corner. An integer RGB
+    // fits exactly in a float. Vertices unpack it before interpolation.
+    float Colour(const Peg& Corner,bool Field)
+    {
+        using namespace RivWay;
+        const auto P=Corner.p;
+        auto Sample=[&]() {
+            const double R=Grid*.5;
+            const double EW=Ground({P.x+R,P.y})-Ground({P.x-R,P.y});
+            const double NS=Ground({P.x,P.y+R})-Ground({P.x,P.y-R});
+            const double D=EW*EW+NS*NS;
+            return TerrainColor(P,Corner.z,std::sqrt(D/(D+Grid*Grid)));
+        };
+        if(!Field) return float(Sample());
+        const int32 I=FMath::RoundToInt(P.x/Grid)+640,J=FMath::RoundToInt(P.y/Grid)+640;
+        uint32& RGB=Soils[I+J*1281];
+        if(!RGB) RGB=Sample();
+        return float(RGB);
     }
 
     void Sow(const Plot& Tile,const ARivPad& Pad,bool Field)
@@ -77,7 +103,9 @@ struct FRivSurvey
         auto& Batch=Patches[int(Tile.type)];
         Batch.Poses.Emplace(Basis,World,FVector(Span.Size()/W,Out.Size()/H,1.));
         Batch.Custom.Append({float(Surface.Num()),float(Tile.nx+(Tile.ny<<4)),
-                             float(Origin.X),float(Origin.Y),float(Origin.Z)});
+                             float(Origin.X),float(Origin.Y),float(Origin.Z),
+                             Colour(Tile.v[Index(0,0)],Field),Colour(Tile.v[Index(Tile.nx,0)],Field),
+                             Colour(Tile.v[Index(0,Tile.ny)],Field),Colour(Tile.v[Index(Tile.nx,Tile.ny)],Field)});
         for(int J=0;J<=Tile.ny;++J)
         for(int I=0;I<=Tile.nx;++I)
         {
@@ -123,8 +151,22 @@ void FRivPlantedLand::Build(ARivPad& Pad,float WindStrength,bool Source)
     if(!Base || Pad.PlantDensity<=0) return;
     const auto Start=FPlatformTime::Seconds();
     FRivSurvey Survey;
-    Hills([&](const Plot& P){ Survey.Sow(P,Pad,true); });
+    const RivWay::LayoutSettings Settings{uint32(Pad.ScenerySeed),FMath::Clamp(Pad.PlantDensity,0.f,2.f)};
+    auto Plant=[&](const RivWay::Placement& P) {
+        auto Pose=RivScenery::SocketTransform(P);
+        for(const auto& Box:Pad.Clearings) if(Box.IsInsideOrOn(Pose.GetLocation())) return;
+        Survey.Stands[int(P.model)].Add(MoveTemp(Pose));
+    };
+    Hills([&](const Plot& P){
+        Survey.Sow(P,Pad,true);
+        RivWay::Wildland::Patch(P,Settings).Grow(Plant);
+    });
     Shoulders([&](const Plot& P){ Survey.Sow(P,Pad,false); });
+    RivWay::Ridge::Mantles([&](const Plot& P,int,bool Portal){
+        Survey.Sow(P,Pad,false);
+        RivWay::Ridge::Grow(P,Portal,Settings,Plant);
+    });
+    Survey.Soils.Empty();
     const int32 Pegs=Survey.Surface.Num();
     if(!Pegs) return;
     auto* Atlas=Survey.Texture();
@@ -187,8 +229,22 @@ void FRivPlantedLand::Build(ARivPad& Pad,float WindStrength,bool Source)
         Groups.Add(Parts);
         Batch=FPlantBatch{};
     }
-    UE_LOG(LogTemp,Display,TEXT("RivWay understory | types=%d plots=%d knots=%d missing=%d survey=%.2f register=%.2f"),
-        Groups.Num(),Count,Pegs,Missing,Planted-Start,FPlatformTime::Seconds()-Planted);
+    RivScenery::FBreeze Breeze;
+    int32 Accents=0;
+    for(int32 I=0;I<Survey.Stands.Num();++I)
+    {
+        auto& Batch=Survey.Stands[I];
+        if(!Batch.Num()) continue;
+        auto* Group=RivScenery::Place(Pad,RivWay::Prefab(I),Batch);
+        if(!Group) { ++Missing; continue; }
+        Group->ComponentTags.Add(TEXT("Wildland"));
+        Breeze.Bind(Group,WindStrength);
+        Stands.Add(Group);
+        Accents+=Batch.Num();
+        Batch.Empty();
+    }
+    UE_LOG(LogTemp,Display,TEXT("RivWay understory | types=%d plots=%d knots=%d missing=%d survey=%.2f register=%.2f accents=%d"),
+        Groups.Num(),Count,Pegs,Missing,Planted-Start,FPlatformTime::Seconds()-Planted,Accents);
 }
 
 void FRivPlantedLand::Set(ARivPad& Pad,int Level,float WindStrength)
