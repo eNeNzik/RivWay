@@ -1,5 +1,6 @@
 #include "PadGameMode.h"
 #include "Terrain.h"
+#include "Breakers.h"
 #include "TunnelGeometry.h"
 #include "OuterSlope.h"
 #include "Pavement.h"
@@ -420,13 +421,51 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     UMaterialInstanceDynamic* Bodies[3]{};
     constexpr int N=64;
     FIslandSection Water[3];
+    // Project each LOD 0 waterline through its own socket frame. Most
+    // triangles see open water. A second projection covers the small
+    // craft moored alongside the piles, and both legs of a bridge.
+    Breakers::Field Surf;
+    Surf.Populate([&](const Placement& P) {
+        const FVector Anchor=FVector(P.anchor.x,P.anchor.y,P.base)*100;
+        const FVector At=FVector(P.position.x,P.position.y,P.height)*100;
+        for(const auto& Box:Clearings)
+            if(Box.IsInsideOrOn(Anchor) || Box.IsInsideOrOn(At)) return false;
+        return true;
+    });
+    for(const auto& Extra:ExtraPrefabs) for(const auto& Profile:Breakers::Atlas)
+    {
+        if(Extra.Prefab!=FName(ANSI_TO_TCHAR(Prefabs[int(Profile.model)].name))) continue;
+        const auto P=Extra.Transform.GetLocation()*.01;
+        const auto S=Extra.Transform.GetScale3D();
+        Surf.Add({Profile.model,{P.X,P.Y},P.Z,FMath::DegreesToRadians(Extra.Transform.Rotator().Yaw),
+                  {},S.X,S.Y,S.Z});
+    }
+    using FCorner=Breakers::Water;
+    auto AddWave=[](FIslandSection& Mesh,FCorner A,FCorner B,FCorner C,Breakers::Pair Mask)
+    {
+        auto Corner=[&](FCorner Q) {
+            const Point U=Mask.First(Q.p),V=Mask.Second(Q.p);
+            Mesh.Coordinates.Emplace(Q.depth,double(Mask.Code()));
+            Mesh.Widths.Emplace(U.x,U.y);
+            Mesh.Shoulders.Emplace(V.x,V.y);
+            return FVector(Q.p.x,Q.p.y,Q.z);
+        };
+        // Attributes in the vertex arrays must be appended in this order.
+        const FVector P=Corner(A);
+        const FVector Q=Corner(B);
+        const FVector R=Corner(C);
+        Mesh.Triangle(P,Q,R);
+    };
+    Breakers::Tile Contact;
     auto Wet=[&](int Body,FVector A,FVector B,FVector C,double ZA,double ZB,double ZC)
     {
         if(FMath::Max3(ZA-A.Z,ZB-B.Z,ZC-C.Z)<=0.) return;
-        auto& Mesh=Water[Body];
-        Mesh.Coordinates.Append({{ZA-A.Z,0},{ZB-B.Z,0},{ZC-C.Z,0}});
-        A.Z=ZA; B.Z=ZB; C.Z=ZC;
-        Mesh.Triangle(A,B,C);
+        auto Write=[&](FCorner U,FCorner V,FCorner W,Breakers::Pair Mask){
+            AddWave(Water[Body],U,V,W,Mask);
+        };
+        const FCorner U{{A.X,A.Y},ZA,ZA-A.Z},V{{B.X,B.Y},ZB,ZB-B.Z},W{{C.X,C.Y},ZC,ZC-C.Z};
+        if(Contact.close.empty()) Write(U,V,W,{});
+        else Contact.Slice(Body,U,V,W,Write);
     };
     auto PublishWater=[&] {
         for(int Body=0;Body<3;++Body)
@@ -442,7 +481,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Tile->SetCastShadow(false);
             Tile->SetHiddenInSceneCapture(true);
             Tile->ComponentTags.Add(Body==0 ? FName(TEXT("Ocean")) : Body==1 ? FName(TEXT("Lake")) : FName(TEXT("River")));
-            Tile->CreateMeshSection(0,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,{},{},false);
+            Tile->CreateMeshSection(0,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,
+                Mesh.Widths,Mesh.Shoulders,{},{},{},false);
             if(!Bodies[Body])
             {
                 Bodies[Body]=UMaterialInstanceDynamic::Create(SurfaceMat ? SurfaceMat : Base,this);
@@ -458,7 +498,12 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     {
         auto& Wave=Water[0];
         Wave.Strip({X0,Y0,SeaLevel},{X0,Y1,SeaLevel},{X1,Y1,SeaLevel},{X1,Y0,SeaLevel});
-        for(int I=0;I<6;++I) Wave.Coordinates.Emplace(20.,0.);
+        for(int I=0;I<6;++I)
+        {
+            Wave.Coordinates.Emplace(20.,0.);
+            Wave.Widths.Emplace(0.,0.);
+            Wave.Shoulders.Emplace(0.,0.);
+        }
     };
     constexpr double Extent=2*N*Grid;
     Shelf(-52000.,-52000.,52000.,-5*Extent);
@@ -483,9 +528,14 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Points[(J+1)*Pitch+I+1]=FVector(P.x,P.y,Bed);
             OpenSea&=Bed<=SeaLevel-19.99;
         }
+        const Point Low{TX*N*Grid,TY*N*Grid};
+        Contact=Surf.Query(Low,N*Grid);
         if(OpenSea)
         {
-            Shelf(TX*N*Grid,TY*N*Grid,(TX+1)*N*Grid,(TY+1)*N*Grid);
+            auto Deep=[&](FCorner A,FCorner B,FCorner C,Breakers::Pair Mask){
+                AddWave(Water[0],A,B,C,Mask);
+            };
+            Contact.Shelf(Low,N*Grid,Deep);
             PublishWater();
             continue;
         }

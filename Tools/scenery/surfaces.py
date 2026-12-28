@@ -42,7 +42,7 @@ def import_textures(files):
                       alpha_coverage_thresholds=u.Vector4(0.,0.,0.,clip))
         # Generated road sections are absent from the level streaming UV
         # table. Keep the repeating seal coat resident at the start line.
-        if p.stem.startswith(('T_Cinder_', 'T_RoadWear_', 'T_Aggregate_')):
+        if p.stem.startswith(('T_Cinder_', 'T_RoadWear_', 'T_Aggregate_', 'T_Wash_')):
             configure(t,never_stream=True)
         assert assets.save_loaded_asset(t,False)
         u.log('RIV TEXTURE '+p.stem)
@@ -1048,8 +1048,6 @@ def waterways():
               +swell*(Kind<.5 ? 1.18 : Kind<1.5 ? .411 : .17);
     """,-276,2,x=-1030,A=long,B=short,Kind=mode,D=deep)
     output('NORMAL',custom('Water surface','return normalize(float3(Wave,1.));',-467,Wave=slope))
-    output('ROUGHNESS',custom('Glint strength','return clamp(MapIn.g*1.28,.123,.29);',
-                               -632,1,MapIn=orm))
     output('SPECULAR',custom('Index of refraction','return .261;',-778,1,Kind=mode))
     uv2=custom('Sunlight refracted onto the bed',"""
         float h=clamp(Bed.x,0.,15.);
@@ -1061,6 +1059,34 @@ def waterways():
     """,251,2,x=-1270,q=uv2,Seconds=clock)
     c1=sample('Swell_ORM',uv2,96)
     c2=sample('Swell_ORM',uv3,325)
+    def projection(i,pos):
+        page=uv(i,pos)
+        return custom('Waterline projection '+str(i),"""
+            float index=floor(Bed.y+.5);
+            float slot="""+('fmod(index,16.);' if i==1 else 'floor(index/16.);')+"""
+            float2 cell=float2(fmod(slot,4.),floor(slot/4.));
+            return (cell+clamp(Project,.03125,.96875))*.25;
+        """,pos,2,x=-2030,Bed=depth,Project=page)
+    water_a=sample('Wash_ORM',projection(1,1012),1024,x=-1380)
+    water_b=sample('Wash_ORM',projection(2,1329),1316,x=-1370)
+    contact=custom('Wash, broken curl and thin rim at the waterline',"""
+        // Each page has a neutral gutter. Combine the nearer surfaces
+        // where the wave washes across both a pier and a small boat.
+        float3 q=max(FieldA,FieldB)*step(.5,FloorDepth.y);
+        float2 p=World.xy*.01;
+        float irregular=sin(dot(p,float2(1.17,-.92))+Sec*1.44)+.44*sin(p.y*3.2-Sec*1.71);
+        float rising=sin(q.r*13.1-Sec*2.533+irregular*.936+2.111*Cross.b);
+        float wake=saturate(q.r+.36*Wave.y+.2*(Src.b-.36));
+        float froth=smoothstep(.021,.599,Src.b*.89+Cross.b*.639+Crests.b*.816+.071*irregular);
+        float band=smoothstep(.272,.914,rising)*smoothstep(.044,.413,wake);
+        float pulse=.581+.144*sin(Sec*1.57+irregular*1.53);
+        float eddies=q.g*(.394+.784*froth)*(.314+band*.666+pulse*.201);
+        float swash=q.b*(.84+.256*froth)+eddies;
+        return saturate(swash)*(Kind>.5 && Kind<1.5 ? .557 : .915);
+    """,1134,1,x=-705,FieldA=water_a,FieldB=water_b,FloorDepth=depth,World=world,Sec=clock,
+                   Wave=slope,Cross=c2,Src=c1,Crests=spray,Kind=mode)
+    output('ROUGHNESS',custom('Glint and aerated water',
+        'return lerp(clamp(MapIn.g*1.28,.123,.29),.527,saturate(Amount));',-632,1,MapIn=orm,Amount=contact))
     bed=custom('Shallows, scattered light and foam',"""
         float h=max(0.,Below.x);
         float lake=smoothstep(.1,.95,Kind);
@@ -1078,8 +1104,9 @@ def waterways():
         float surf=saturate(narrow*(.28+.72*B.b+.87*A.b)+
                          river*smoothstep(.183,.314,abs(Wave.y))+wash+caps);
         water*=.942+.214*Spray.b;
-        return lerp(water,float3(.74,.86,.83),surf);
-    """,-941,Below=depth,A=c1,B=c2,Wave=slope,Kind=mode,TimeSec=clock,P=world,Spray=spray)
+        float3 still=lerp(water,float3(.74,.86,.83),surf);
+        return lerp(still,float3(.767,.918,.879),Around);
+    """,-941,Below=depth,A=c1,B=c2,Wave=slope,Kind=mode,TimeSec=clock,P=world,Spray=spray,Around=contact)
     output('BASE_COLOR',bed)
     distort=custom('Displace the reflected ray',"""
         return float2(Wave.x*.032,Wave.y*.081)*(1.-.716*saturate(V.z));
@@ -1095,8 +1122,9 @@ def waterways():
         float3 sheen=lerp(offView,min(3.,ViewMap.rgb),ViewMap.a*fit);
         float focus=max(A.b*B.b*3.96,(A.b+B.b)*.41);
         float amount=exp(-.25*max(0.,FloorDepth.x))*(1.-grazing);
-        return sheen*reflectance+float3(.236,.521,.363)*(focus*amount);
-    """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection,P=world,O=point,N=plane))
+        return sheen*reflectance*(1.-.586*Around)+float3(.236,.521,.363)*(focus*amount)
+              +float3(.113,.147,.139)*Around;
+    """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection,P=world,O=point,N=plane,Around=contact))
     finish()
 
 if 'CraftMaps' in TASK:
@@ -1122,6 +1150,8 @@ if 'Clouds' in TASK:
     import_textures([SOURCE/'T_Sky_ORM.png'])
 if 'Sky' in TASK:
     cloudscape()
+if 'Wash' in TASK:
+    import_textures([SOURCE/'T_Wash_ORM.png'])
 if 'Water' in TASK:
     waterways()
 
