@@ -16,6 +16,40 @@ inline Point MarginEdge(const Segment& s,int side,bool end)
 {
     return BayEdge(s,side,end)+(end ? s.rightJoin : s.leftJoin)*(side*EdgeOf(s,side).Run(end ? 1. : 0.));
 }
+// Six bands of pavers join the two gate jambs to the last path tile.
+// Elevations along the lip come from the actual roadway vertices. Taper
+// out the crown over the sidewalk and align both edges with the path.
+struct Threshold
+{
+    struct Node { Point p; double z; };
+    static constexpr int Bands=6;
+    Node rows[Bands+1][2];
+    Threshold(const TownPlan::Frontage& gate,const Segment& s,int side)
+    {
+        const bool paved=EdgeOf(s,side).kind==Margin::Kind::Walk;
+        const auto a=MarginEdge(s,side,false),b=MarginEdge(s,side,true);
+        const auto v=b-a;
+        const double za=Surface(a,s.main()),zb=Surface(b,s.main());
+        for(int k=0;k<2;++k)
+        {
+            const double sign=k ? 1. : -1.;
+            const auto lip=gate.lip+gate.axis*((gate.width-.126)*sign);
+            const auto toe=gate.toe+gate.across*(gate.innerWidth*sign);
+            const double fraction=(lip-a).dot(v)/v.dot(v);
+            const double head=za+(zb-za)*fraction+(paved ? .227 : .026);
+            for(int j=0;j<=Bands;++j)
+            {
+                const double t=double(j)/Bands;
+                const auto q=lip+(toe-lip)*t;
+                const double blend=.754*t+.246*Smooth(t);
+                const double z=head+(gate.height+.009-head)*blend;
+                const double bed=Surface(q,s.main())+(paved ? .224 : -.045-.535*t);
+                rows[j][k]={q,j==0 || j==Bands ? z : std::max(z,bed)};
+            }
+        }
+    }
+};
+
 // The driving edge is shared with the gravel. Subsequent rows rise
 // through the toe, the eroded crest and the outside edge of the fill.
 // Coarse terrain, plant placement and collision all use metres.

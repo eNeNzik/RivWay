@@ -236,6 +236,44 @@ void FRivGame::InspectScenery(APadCar& Car)
         Label=D.Name;
         View(P,Best->dir*Side,Best->main(),D.Eye,D.Look,D.Lens);
     }
+    else if(Reel==TEXT("Frontages") || Reel==TEXT("GateDetails"))
+    {
+        const auto& Town=TownPlan::Settlements();
+        const auto& Gates=Town.Entrances();
+        const bool Details=Reel==TEXT("GateDetails");
+        if(Step>=(Details ? 24 : int(Gates.size()))) { End(); return; }
+        int GateId=Step;
+        if(Details)
+        {
+            const int Type=int(Prefab::GardenGate)+Step/6;
+            const double Goal=(Step%6)/2==0 ? .032 : Step%6<4 ? .209 : 1.;
+            double Best=10.;
+            int Id=0;
+            for(const auto& Lot:Town.Details())
+            {
+                if(Lot.model!=Prefab::YardLane && Lot.model!=Prefab::Walkway) continue;
+                const auto Cost=FMath::Abs(Goal-Lot.grade.length());
+                if(int(Gates[Id].model)==Type && Cost<Best) { Best=Cost; GateId=Id; }
+                ++Id;
+            }
+        }
+        Label=FString::Printf(TEXT("%s%03d"),Details ? TEXT("Gate") : TEXT("Entry"),Step);
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const auto& Gate=Gates[GateId];
+            const auto& S=Roads()[Gate.link/2];
+            const double W=Gate.width;
+            const double Hand=(GateId&1) ? -1. : 1.;
+            if(Details && Step%2==0)
+                View(Gate.lip,Gate.axis,S.main(),{W*.61,-2.4-W,.961},{0.,.11,.822},54.);
+            else if(Details)
+                View(Gate.lip,Gate.axis,S.main(),{-5.1*Hand,-4.6,7.1},{0.,5.2,.02},70.);
+            else View(Gate.lip,Gate.axis,S.main(),{-3.8*Hand,-7.2,3.8},{0.,6.2,1.96},63.);
+            UE_LOG(LogTemp,Display,TEXT("RivWay frontage | entry=%d segment=%d"),GateId,Gate.link/2);
+        }
+    }
     else if(Reel==TEXT("Runouts"))
     {
         // Fixed road-level views on both sides of the island. Look along

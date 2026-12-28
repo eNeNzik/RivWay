@@ -1,6 +1,7 @@
 #pragma once
 #include "Rural.h"
 #include "PlantBed.h"
+#include "GroundPlans.h"
 
 namespace RivWay
 {
@@ -401,6 +402,8 @@ template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& output)
             p.model>=Prefab::Granite && p.model<=Prefab::BasaltCut ? p.sx*2.6 :
             p.model>=Prefab::BentGrass && p.model<=Prefab::Fireweed ? CrownSpread(p.model)*p.sx : .23*p.sx;
         if((p.model<=Prefab::Palm || room>2.4) && Wayside::Layout().high.Blocked(p.position,room)) return;
+        if(p.model>=Prefab::BentGrass && p.model<=Prefab::Fireweed &&
+           GroundPlans::Map().Covers(p.position,CrownSpread(p.model)*std::max(p.sx,p.sy))) return;
         if(!Wayside::Occupied(p.position,room) && !Rural::Occupied(p.position,room)) output(p);
     };
     Outcrops(layout.seed,emit);

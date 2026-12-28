@@ -14,6 +14,7 @@ from steelwork import (zinc,silver,steel,dark,iron,slab,wood,upright,seam,
                        white,orange,red,paint,chalk,bolt,scupper,cross_section,
                        reflector)
 from kit import civil
+from frontages import ENTRANCES
 
 grime=civil(1,0x393639,.792)
 brick=coat(0x615c52,.814,slot='Crag')
@@ -518,6 +519,7 @@ def stones(m,seed,tone):
                   r.uniform(-1.324,1.292),pitch=.319,minimum=.137)
 
 ASSETS={
+    **ENTRANCES,
     'WBeam':(lambda m:guard(m,False),3),'BoreRail':(lambda m:guard(m,True),3),
     'RailPost':(upright_guard,3),'RailTie':(lambda m:upright_guard(m,True),3),
     'RailCap':(cap,3),'Median':(median,3),'MedianCap':(median_cap,3),

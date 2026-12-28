@@ -172,6 +172,12 @@ template<class Emit> void Build(Emit& emit)
             // Rotate around bumper height. Rotating around the root of
             // the post shifts the terminal along a steep grade.
             const auto shift=tilt*(.625/std::sqrt(1.+tilt.dot(tilt)));
+            if(const auto* gate=TownPlan::Settlements().Access(s,side); gate && gate->Split(a,b))
+            {
+                emit(Placement{gate->model,centre+shift,(za+zb)*.5+shift.dot(tilt),forward.heading(),
+                               tilt,std::hypot(1.,(zb-za)/span),1.,1.,centre,(za+zb)*.5});
+                return;
+            }
             bool capA=false,capB=false;
             RailEnds(s,side,a,b,[&](Point tip,Point away) {
                 (away.dot(forward)>0 ? capA : capB)=true;

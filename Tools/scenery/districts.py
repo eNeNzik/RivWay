@@ -829,6 +829,43 @@ def path_tile(m,drive):
                 m.box((0,(k-4)*.447,.003),(w-.18,.007,.009),seam)
                 m.box(((-.339 if k%2 else .339),(k-4)*.447-.218,.003),(.022,.441,.008),seam)
 
+def tread(m):
+    # 33 cm going, 17 cm rise. The back overlaps the inclined stone
+    # stringer. Only the front edge has a lip and non-slip grooves.
+    cast=wall.finish(wall.SCREED,coat(0xa29784,.839))
+    m.box((0,.002,-.109),(1.86,.337,.21),cast,.006)
+    m.box((0,-.012,-.023),(1.874,.358,.046),shade(cast,1.093),.005)
+    if m.lod<2:
+        m.box((0,-.178,-.054),(1.859,.011,.016),seam)
+        if not m.lod:
+            for j in range(3):
+                m.box((0,-.17+j*.017,.0016),(1.836,.008,.0033),rubber)
+            for s in (-1,1):
+                m.box((s*.757,-.11,.001),(.178,.023,.002),shade(cast,.727))
+
+
+def hand_post(m):
+    from steelwork import bolt
+    n=(18,10,6)[m.lod]
+    m.cylinder((0,0,.448),.029,.927,iron,n)
+    m.cylinder((0,0,.017),.083,.043,iron,n,Z,.005)
+    if m.lod<2:
+        m.lathe((0,0,0),Z,[(.034,.061),(.052,.046),(.162,.039),(.193,.046),
+               (.209,.042),(.224,.027)],iron,n,True)
+        for z in (.517,.912):
+            m.cylinder((0,0,z),.043,.074,iron,n,Z,.007)
+            m.cylinder((0,0,z-.043),.037,.014,alloy,n,Z,.002)
+    if not m.lod:
+        for j in range(4):
+            a=(j+.5)*pi/2
+            bolt(m,(.061*cos(a),.061*sin(a),.039),Z,.009,alloy)
+
+
+def hand_rail(m):
+    # The post heads hide the sockets. No internal end caps.
+    m.lathe((0,0,0),X,[(-.501,.025),(.501,.025)],iron,(16,9,6)[m.lod])
+
+
 def mailbox(m):
     m.box((0,0,-1.04),(.118,.122,4.348),timber)
     m.box((0,0,1.093),(.198,.616,.083),stain,.013)
@@ -872,6 +909,7 @@ RECIPES.update({'HarborCafe':(partial(shop,cafe=True),3),'Market':(shop,3),'Road
 RECIPES.update({name:(partial(tower,name=name),3) for name in TOWNS})
 RECIPES.update({'LightHouse':(lighthouse,3),'WaterTank':(reservoir,3),'Lookout':(firewatch,3),
                 'WindTower':(turbine,3),'WindBlade':(rotor,2),'Containers':(cargo_yard,3)})
+RECIPES.update({'StoneTread':(tread,3),'StairPost':(hand_post,3),'StairRail':(hand_rail,3)})
 RECIPES.update({'Walkway':(partial(path_tile,drive=False),2),'YardLane':(partial(path_tile,drive=True),2),
                 'LetterBox':(mailbox,2),'Planter':(planter,2),'Pallets':(pallets,2)})
 if __name__=='__main__':

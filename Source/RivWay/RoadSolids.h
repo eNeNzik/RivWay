@@ -116,6 +116,22 @@ void Spans(const Segment& s,int side,Point a,Point b,Emit emit)
     // exposed end profiles rather than extruding a barrier into a junction.
     const double dz=BorderHeight(s,side,b)-BorderHeight(s,side,a);
     const double tilt=std::abs(dz)/std::hypot(length,dz);
+    if(const auto* gate=TownPlan::Settlements().Access(s,side); gate && gate->Split(a,b))
+    {
+        // Keep the contact at the front of the continuous rail. The
+        // posts are wider, so use two short returns at their real depths.
+        const double post=gate->model==Prefab::YardBarrier ? .246 : .317;
+        emit(Solid{mid+n*.018,f,length*.5,.084,1.153,s.main(),PartKind::Wall});
+        for(double sign:{-1.,1.})
+        {
+            const bool cabinet=sign<0. && gate->model==Prefab::YardBarrier;
+            const double w=cabinet ? .503 : post;
+            const double back=cabinet ? .378 : gate->model==Prefab::YardBarrier ? .153 : .273;
+            emit(Solid{mid+f*(sign*(length-w)*.5)+n*((back-.068)*.5),f,
+                       w*.5,(back+.068)*.5,1.364,s.main(),PartKind::Wall});
+        }
+        return;
+    }
     const double reach=verge.kind==Margin::Kind::Timber ? .5073 :
         verge.kind==Margin::Kind::Stone || verge.kind==Margin::Kind::Coast ? .5057 : metal ? .5046 : .502;
     const double range=metal ? .235 : verge.kind==Margin::Kind::Timber ? .41 :

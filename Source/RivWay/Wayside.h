@@ -396,7 +396,7 @@ struct Planner
         const auto& s=lane.Road();
         const int side=Street::Shoulder(lane);
         const auto material=EdgeOf(s,side).kind;
-        if(island.precast[lane.edge] || !WorkEdge(s,side) || CurvingBeam(int(&s-Roads().data()),side) ||
+        if(island.precast[lane.edge] || TownPlan::Settlements().Access(s,side) || !WorkEdge(s,side) || CurvingBeam(int(&s-Roads().data()),side) ||
            (material!=Margin::Kind::Steel && material!=Margin::Kind::Timber)) return;
         bool interrupted=false;
         RoadEdges(s,side,[&](Point a,Point b)

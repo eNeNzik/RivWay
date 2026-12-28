@@ -464,6 +464,31 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 End.Strip(V0,KerbA,OuterA,V3);
                 End.Strip(V2,OuterB,KerbB,V1);
             }
+            if(const auto* Gate=TownPlan::Settlements().Access(S,Side))
+            {
+                const Threshold Ramp(*Gate,S,Side);
+                Sections.FindOrAdd(PaverKey);
+                auto& Cheek=Sections.FindOrAdd(0x97958b);
+                auto& Path=Sections.FindChecked(PaverKey);
+                const double Across=Gate->innerWidth>1. ? 6. : 3.;
+                auto PointAt=[&](int J,int K)
+                {
+                    const auto& P=Ramp.rows[J][K];
+                    return FVector(P.p.x,P.p.y,P.z);
+                };
+                const FVector Under(0.,0.,1.45);
+                for(int J=0;J<Threshold::Bands;++J)
+                {
+                    const auto L=PointAt(J,0),R=PointAt(J,1);
+                    const auto L1=PointAt(J+1,0),R1=PointAt(J+1,1);
+                    const double U=J,V=J+1;
+                    Path.Coordinates.Append({{0,U},{0,V},{Across,V},{0,U},{Across,V},{Across,U}});
+                    Path.Strip(L,L1,R1,R);
+                    Cheek.Strip(L,L-Under,L1-Under,L1);
+                    Cheek.Strip(R,R1,R1-Under,R-Under);
+                    if(!J) Cheek.Strip(L,R,R-Under,L-Under);
+                }
+            }
             auto& Fill=Sections.FindOrAdd(BankKey|0xffffff);
             int32 Crest[BankStrip::Maximum+1]{};
             int32 Spans=1;

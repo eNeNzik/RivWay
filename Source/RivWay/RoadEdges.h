@@ -93,6 +93,21 @@ template<class Emit,class Curb>
 void BorderEdges(const Segment& s,int side,Emit emit,Curb curb)
 {
     const int i=int(&s-Roads().data());
+    if(const auto* gate=TownPlan::Settlements().Access(s,side))
+    {
+        const auto first=side>0 ? gate->Left() : gate->Right();
+        const auto last=side>0 ? gate->Right() : gate->Left();
+        // A common cut for geometry and contact surfaces. Never bridge
+        // over a clipped junction, even if the street layout changes.
+        SiteEdges(s,side,[&](Point a,Point b) {
+            const auto f=gate->axis*side;
+            if((first-a).dot(f)<0. || (b-last).dot(f)<0.) { emit(a,b); return; }
+            emit(a,first);
+            emit(first,last);
+            emit(last,b);
+        },curb);
+        return;
+    }
     if(!CurvingBeam(i,side)) { SiteEdges(s,side,emit,curb); return; }
     const Point a=MarginEdge(s,side,false),b=MarginEdge(s,side,true);
     const double length=(b-a).length();
@@ -129,6 +144,8 @@ template<class Emit>
 void RailEnds(const Segment& s,int side,Point a,Point b,Emit emit)
 {
     const double span=(b-a).length();
+    const auto* gate=TownPlan::Settlements().Access(s,side);
+    if(gate && gate->Split(a,b)) return;
     if(span<1.694 || EdgeOf(s,side).kind!=Margin::Kind::Steel ||
        CurvingBeam(int(&s-Roads().data()),side)) return;
     for(int direction:{-1,1})

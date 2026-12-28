@@ -48,7 +48,8 @@ def audit():
     for group in (debris,edge,street,wayfinding,workgear,machine_glass,spans,SITES,service_glass,town,docks,civic,rural):
         recipes.update(group)
     safety=set('WBeam BoreRail RailPost RailTie RailCap Median MedianCap Parapet BridgeFill '
-               'SeaWall CoastFill FieldFence Bollards LimeWall SlateWall WorkStrip HazardStrip Fuel CrashDrum'.split())
+               'GardenGate LodgeGate StockGate YardBarrier SeaWall CoastFill FieldFence Bollards '
+               'LimeWall SlateWall WorkStrip HazardStrip Fuel CrashDrum'.split())
     count=total=0
     for name,(generate,levels) in recipes.items():
         if only and name not in only: continue

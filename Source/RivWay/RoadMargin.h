@@ -154,7 +154,24 @@ template<class Reserved> std::vector<Row> Survey(Reserved reserved)
         const bool entry=reserved(s);
         for(int k=0;k<2;++k)
         {
-            const auto aim=Choose(s,p,2*k-1,dist,entry);
+            const int side=2*k-1;
+            auto aim=Choose(s,p,side,dist,entry);
+            // Keep the ramp and its shared endpoints free of high banks.
+            const auto& lots=TownPlan::Settlements();
+            if(!s.bridge() && !s.tunnel() && !entry)
+            {
+                const auto* gate=lots.Access(s,side);
+                auto neighbour=[&](size_t j) {
+                    return j<roads.size() && roads[j].route==s.route && lots.Access(roads[j],side);
+                };
+                if(gate || neighbour(i-1) || neighbour(i+1))
+                {
+                    if(gate) aim.room=0.;
+                    if(gate && TownPlan::BuiltUp(p)) aim={Kind::Walk};
+                    else if(aim.rise>0. || aim.kind==Kind::Brush || aim.kind==Kind::Slope || aim.kind==Kind::Cliff)
+                        aim={Kind::Timber,aim.room};
+                }
+            }
             desired[i][k]=aim;
             profiles[i][k].kind=aim.kind;
         }

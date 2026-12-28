@@ -178,21 +178,42 @@ template<class Emit> void Shoulders(Emit&& emit)
         };
         if(form.Run(.5)>4.7 && std::min(form.start,form.end)>2.6)
         {
-            // Root an extra scatter on the actual dirt run-out. Keep the
-            // inner wheel track open, letting tufts, shingle and flowers
-            // colonise the outer half. The diagonal matches Shoulder().
-            Plot apron;
-            apron.nx=apron.ny=1;
-            apron.type=form.Run(.5)>9. ? (dry ? Type::Sand : Type::Meadow) :
-                                         (dry ? Type::Gravel : Type::Verge);
+            // Use the same diagonal as the two drivable triangles. A
+            // square subdivision permits irregular patches on their inner
+            // edges without changing the support plane of a single root.
+            Plot plane;
+            plane.nx=plane.ny=1;
             for(int end=0;end<2;++end)
             {
                 const auto a=Pavement::Node(BayEdge(s,side,end!=0),s.main());
                 const auto b=Pavement::Node(MarginEdge(s,side,end!=0),s.main(),form.Bed(end,0.));
-                const double room=BankRoom(s,b.p,b.z,close);
-                const double edge=Smooth((form.Run(end)-2.6)/7.);
-                apron.v[apron.Id(end,0)]={a.p,a.z,.035};
-                apron.v[apron.Id(end,1)]={b.p,b.z,.035+(room-.035)*edge*.884};
+                plane.v[plane.Id(end,0)]={a.p,a.z,1.};
+                plane.v[plane.Id(end,1)]={b.p,b.z,1.};
+            }
+            Plot apron;
+            constexpr int cells=6;
+            apron.nx=apron.ny=cells;
+            const Ecology::Climate weather(mid);
+            const bool sparse=weather.arid>.52;
+            apron.type=form.Run(.5)>9. ? (sparse ? Type::Sand : Type::Meadow) :
+                                         (sparse ? Type::Gravel : Type::Verge);
+            for(int xk=0;xk<=cells;++xk)
+            {
+                const double t=double(xk)/cells;
+                const auto rim=plane.Root(t,0.);
+                for(int yk=0;yk<=cells;++yk)
+                {
+                    auto q=plane.Root(t,double(yk)/cells);
+                    const double distance=(q.p-rim.p).length();
+                    const double patch=Relief::Noise(q.p*(1./3.2)+Point{4.3,51.2});
+                    const double coarse=Relief::Noise(q.p*(1./11.8));
+                    const double depth=Smooth((distance-.61)/1.56);
+                    const double opening=Smooth((distance-1.4)/6.);
+                    const double growth=Limit(.556+.23*opening+.376*patch+.167*coarse,.27,1.);
+                    const double room=yk ? BankRoom(s,q.p,q.z,close) : .035;
+                    q.weight=.035+(room-.035)*growth*depth;
+                    apron.v[apron.Id(xk,yk)]=q;
+                }
             }
             sow(apron);
         }
