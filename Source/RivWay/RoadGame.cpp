@@ -164,6 +164,7 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayIsland"))) ReplayFrame=42*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayGraphicsPage"))) ReplayFrame=51*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayHandling"))) ReplayFrame=55*76;
+    if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayLossShots"))) ReplayFrame=65*76;
     bInputCheck=FParse::Param(FCommandLine::Get(),TEXT("RivWayInputTest"));
     bCheck=bInputCheck || FParse::Param(FCommandLine::Get(),TEXT("RivWayGameTest"));
     bLobbyCheck=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
@@ -329,10 +330,11 @@ void FRivGame::CoDrive(APadCar& Car,APlayerController* PC,float Dt)
     if(Solo && !Car.Lobby->Visiting()) Restore(Car);
     else if(Solo && !Car.Lobby->Waiting() && Run.health<=0 && !Run.crash.Active())
     {
+        const bool InPursuit=Run.Pursuing();
         Car.Lobby->Control(false,true);
         Restore(Car);
         // A visitor's solo save stays independent of the shared drive.
-        Notify(RIV_TEXT("АВТО РОЗБИТО"));
+        Notify(InPursuit ? RIV_TEXT("АВТО РОЗБИТО") : RIV_TEXT("РОЗБИТО"));
     }
 }
 bool FRivGame::InGarage() const
@@ -1235,7 +1237,8 @@ void FRivGame::Showcase(APadCar& Car)
         TEXT("Coast"),TEXT("Island"),TEXT("NorthRepair"),TEXT("NorthGarage"),TEXT("PoliceMap"),TEXT("StationOnline"),TEXT("WreckLoss"),TEXT("ServiceLane"),TEXT("Repaired"),
         TEXT("GraphicsLow"),TEXT("GraphicsMedium"),TEXT("GraphicsHigh"),TEXT("GraphicsUltra"),
         TEXT("Bindings"),TEXT("DuplicateKey"),TEXT("Development"),TEXT("RoadCamera"),TEXT("Overhead"),
-        TEXT("Orbit"),TEXT("Cockpit"),TEXT("Reacquired"),TEXT("EscapeBar"),TEXT("CrashPan"),TEXT("Arrest")};
+        TEXT("Orbit"),TEXT("Cockpit"),TEXT("Reacquired"),TEXT("EscapeBar"),TEXT("CrashPan"),TEXT("Arrest"),
+        TEXT("Wreck"),TEXT("PursuitWreck")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
@@ -1379,13 +1382,14 @@ void FRivGame::Showcase(APadCar& Car)
                 Park(); Run.profile.police=false; Menu(HomeItem::Settings); NoteLife=0;
                 break;
             case 33: Menu(HomeItem::Online); Notify(RIV_TEXT("Список оновлено")); break;
-            case 48:
+            case 48: case 66: case 67:
                 Run.profile.police=false;
-                Launch(Car,1);
-                Run.phase=RivWay::Phase::Running;
+                Launch(Car,Step==48 ? 1 : Step==66 ? 0 : 2);
+                if(Step!=66) Run.phase=RivWay::Phase::Running;
                 Run.elapsed=42; Run.unbanked=12800; Run.health=0;
                 Run.Tick(.016,Car.State); Run.Tick(RivWay::CrashShot::Duration,Car.State);
                 bCheckOK&=Run.result.busted && Run.result.lost==12800 && Run.health==0;
+                bCheckOK&=Run.notice==RivWay::Notice::Wrecked && Run.value==int(Step==67);
                 Navigate(PageId::Results);
                 break;
             case 34: NoteLife=0; Menu(HomeItem::Settings); ChangeOption(Car,1); Back(Car); Home=RivGarage::Index(HomeItem::Online); break;
@@ -1499,7 +1503,7 @@ void FRivGame::Showcase(APadCar& Car)
         }
     }
     const bool PulseSample=Step==7 && (Frame==13 || Frame==30 || Frame==48);
-    const bool Transition=(Step==65 && (Frame==11 || Frame==22)) || ((Step==11 || Step==37) && (Frame==9 || Frame==17 || Frame==22)) ||
+    const bool Transition=(Step>=65 && Step<=67 && (Frame==11 || Frame==22)) || ((Step==11 || Step==37) && (Frame==9 || Frame==17 || Frame==22)) ||
         (Step==0 && (Frame==4 || Frame==21 || Frame==42)) ||
         (Step==1 && (Frame==7 || Frame==15)) || (Step==5 && (Frame==6 || Frame==22));
     if(Frame==69 || PulseSample || Transition)
@@ -1690,6 +1694,7 @@ void FRivGame::CheckGame(APadCar& Car)
         Run.Tick(.016,Car.State);
         Run.Tick(RivWay::CrashShot::Duration,Car.State);
         Check(Run.result.busted && Run.health==0 && Run.result.lost==1070 && !Run.unbanked,TEXT("wreck-loss"));
+        Check(Run.notice==RivWay::Notice::Wrecked && Run.value==0,TEXT("wreck-outside-pursuit"));
         Navigate(PageId::Results); Back(Car);
         Check(Page==PageId::Results,TEXT("wreck-no-retry"));
         PageAge=2.4;

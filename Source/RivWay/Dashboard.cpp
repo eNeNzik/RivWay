@@ -1004,7 +1004,10 @@ void Dash::Finish()
         Rect(-L/K,360+Half,C.SizeX/K,360+T/K-Half,Color::Black);
         const double Shift=(1-Close)*194;
         Shade(383,319,516,82,.65*Reveal,36);
-        Text(Arrest ? RIV_TEXT("ЗАТРИМАНО") : RIV_TEXT("АВТО РОЗБИТО"),695-Shift,360,48,Fade(White,Reveal),1,320,true,.77);
+        const bool WreckedInPursuit=S.notice==RivWay::Notice::Wrecked && S.value!=0;
+        const auto Caption=Arrest ? RIV_TEXT("ЗАТРИМАНО") :
+            WreckedInPursuit ? RIV_TEXT("АВТО РОЗБИТО") : RIV_TEXT("РОЗБИТО");
+        Text(Caption,695-Shift,360,48,Fade(White,Reveal),1,320,true,.77);
         Badge(Arrest ? Law : Auto,761+Shift,360,49,Fade(White,Reveal));
         Text(FString(TEXT("– "))+Money(Result.lost),640,597,21,Fade(White,Reveal),.5);
         return;
@@ -1021,8 +1024,7 @@ void Dash::Finish()
     Gradient(640,174,484,1.25,Fade(White,.65f*A),Fade(White,0));
     Badge(Result.busted ? (S.health<=0 ? Auto : Law) : Result.medal ? AwardMedal : Flag,640,152+Offset,41,Fade(Tone,A));
     Text(Events[S.event],640,216+Offset,24,Light,.5);
-    Text(Result.busted ? (S.health<=0 ? RIV_TEXT("АВТО РОЗБИТО") : RIV_TEXT("ЗАТРИМАНО")) :
-        Result.medal ? Medals[Result.medal] : RIV_TEXT("ЗАЇЗД ЗАВЕРШЕНО"),640,280+Offset,59,Fade(Tone,A),.5,935,false,.85);
+    Text(Result.medal ? Medals[Result.medal] : RIV_TEXT("ЗАЇЗД ЗАВЕРШЕНО"),640,280+Offset,59,Fade(Tone,A),.5,935,false,.85);
     Line(640-307*Reveal,331,640+307*Reveal,331,Fade(White,.45f*Reveal));
     Text(Time(Result.seconds),640,372,35,Fade(White,Reveal),.5);
     if(Result.place) Text(RivText::Format(TEXT("%d / %d   МІСЦЕ"),Result.place,S.grid+1),390,372,21,Fade(White,Reveal),.5);

@@ -26,8 +26,8 @@
 namespace
 {
 constexpr double Degrees=180./RivWay::Pi;
-constexpr int Bodies=RivWay::CarCount+3;
-enum : int { CaliperKit=2*Bodies,YokeKit,SteeringKit,PatrolKit,NudgeBarKit,
+constexpr int FleetBodyCount=RivWay::CarCount+3;
+enum : int { CaliperKit=2*FleetBodyCount,YokeKit,SteeringKit,PatrolKit,NudgeBarKit,
     PilotKit,CommuterKit,RaceLidKit,CapKit,UpperArmKit,ForearmKit,GloveKit,KitCount };
 constexpr auto& HalfLength=RivWay::HalfLengthCm;
 const FVector StudioOrigin(0,0,150000);
@@ -312,7 +312,7 @@ public:
             const FVector Size(Scale,Scale*(I%2 ? 1 : -1),Scale);
             const FName Axle(*FString::Printf(TEXT("Axle%d"),I));
             Hubs[I]=Socket(Axle);
-            Wheels[I]=Part(Actor,Library.Cars[Bodies+Id].Get(),nullptr,Hubs[I],Size);
+            Wheels[I]=Part(Actor,Library.Cars[FleetBodyCount+Id].Get(),nullptr,Hubs[I],Size);
             Wheels[I]->SetMaterialByName(TEXT("Rim"),Alloy);
             Calipers[I]=Part(Actor,Library.Cars[CaliperKit].Get(),nullptr,Hubs[I],Size);
             Calipers[I]->SetMaterialByName(TEXT("Caliper"),Brake);
@@ -435,14 +435,14 @@ void FFleetView::Create(APadCar& Player)
     const FString Root=TEXT("/Game/Models/Vehicles/Fleet/");
     const TCHAR* Extra[]={TEXT("Saloon"),TEXT("Hatch"),TEXT("Wagon")};
     TArray<FString> Names;
-    for(int I=0;I<Bodies;++I)
+    for(int I=0;I<FleetBodyCount;++I)
     {
         const FString Name=I<RivWay::CarCount ? FString(ANSI_TO_TCHAR(RivWay::Fleet[I].mesh)) : FString(Extra[I-RivWay::CarCount]);
         Names.Add(Name);
         if(I<RivWay::CarCount)
             Thumbs.Emplace(LoadObject<UTexture2D>(nullptr,*(Root+TEXT("T_")+Name)));
     }
-    for(int I=0;I<Bodies;++I)
+    for(int I=0;I<FleetBodyCount;++I)
     {
         const FString Suffix=I==0 ? TEXT("") : I==1 ? TEXT("GT") : Names[I];
         Names.Add(TEXT("Wheel")+Suffix);
@@ -537,17 +537,17 @@ bool FFleetView::Ready() const
     for(int Index:{PilotKit,CommuterKit})
         for(const TCHAR* Joint:{TEXT("Neck"),TEXT("ShoulderL"),TEXT("ShoulderR")})
             if(!Cars[Index]->FindSocket(FName(Joint))) return false;
-    for(int I=0;I<Bodies;++I)
+    for(int I=0;I<FleetBodyCount;++I)
     {
         const auto* Model=Cars[I].Get();
-        if(Model->GetNumLODs()!=4 || Cars[Bodies+I]->GetNumLODs()!=4) return false;
+        if(Model->GetNumLODs()!=4 || Cars[FleetBodyCount+I]->GetNumLODs()!=4) return false;
         for(const TCHAR* Socket:{TEXT("Axle0"),TEXT("Axle1"),TEXT("Axle2"),TEXT("Axle3"),
             TEXT("Plate"),TEXT("Column"),TEXT("DriverSeat"),TEXT("Beacon"),TEXT("Pushbar"),TEXT("ExhaustL"),TEXT("ExhaustR"),
             TEXT("HeadL"),TEXT("HeadR"),TEXT("TailL"),TEXT("TailR")})
             if(!Model->FindSocket(FName(Socket))) return false;
         for(const TCHAR* Slot:{TEXT("Coach"),TEXT("Glazing"),TEXT("Paint"),TEXT("Ice"),TEXT("Lamp")})
             if(Model->GetMaterialIndex(FName(Slot))==INDEX_NONE) return false;
-        if(Cars[Bodies+I]->GetMaterialIndex(TEXT("Rim"))==INDEX_NONE) return false;
+        if(Cars[FleetBodyCount+I]->GetMaterialIndex(TEXT("Rim"))==INDEX_NONE) return false;
     }
     return true;
 }

@@ -308,6 +308,7 @@ static void Wrecks()
         s.Begin(id,car);
         while(s.phase==Phase::Intro) s.Tick(.1,car);
         const int bank=s.profile.bank;
+        const bool wasPursuing=s.Pursuing();
         s.health=0; s.unbanked=12345; s.multiplier=5; s.crash.immunity=1;
         s.Tick(.016,car);
         assert(s.crash.Active());
@@ -321,6 +322,11 @@ static void Wrecks()
         assert(!loaded.crash.Active() && loaded.phase==Phase::Results && !loaded.health);
         assert(loaded.result.busted && loaded.result.lost==12345 && !loaded.unbanked && !loaded.result.payout);
         assert(!loaded.pursuit && !loaded.result.medal && !loaded.suspects && loaded.multiplier==1);
+        assert(loaded.notice==Notice::Wrecked && loaded.value==int(wasPursuing));
+        const auto resultBytes=restored.Encode();
+        SaveBlob result;
+        assert(result.Decode(resultBytes.data(),resultBytes.size(),0));
+        assert(result.run.notice==Notice::Wrecked && result.run.value==int(wasPursuing));
         loaded.Tick(1,restored.car);
         loaded.Cruise(restored.car);
         assert(!loaded.health && !loaded.unbanked && loaded.profile.bank==bank);

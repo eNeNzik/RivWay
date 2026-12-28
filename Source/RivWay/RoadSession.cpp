@@ -729,6 +729,10 @@ void RoadSession::Finish(bool busted,bool failure)
     auto& driver=profile.Driver();
     if(busted)
     {
+        // Save the cause for the result screen before the chase is cleared.
+        // A wreck notice carries the pursuit flag across save/resume.
+        if(health<=0) Say(Notice::Wrecked,int(Pursuing()),0);
+        else Say(Notice::Busted,0,0);
         result.lost=unbanked;
         unbanked=0; multiplier=1; pursuit=false; suspects=0;
         arrest=escape=lockOn=0;
