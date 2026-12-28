@@ -180,7 +180,8 @@ inline Point MarginEdge(const Segment& s,int side,bool end)
 struct BankStrip
 {
     static constexpr int Maximum=9;
-    static constexpr double Widths[]={0.,.324,.664,1.021,1.406,1.774,2.142,2.497,2.83,3.16,3.5};
+    static constexpr double Widths[]={0.,.014,.035,.069,.126,.219,.324,.664,1.021,
+                                       1.406,1.774,2.142,2.497,2.83,3.16,3.5};
     static constexpr int Steps=int(std::size(Widths))-1;
     struct Node
     {
@@ -217,7 +218,7 @@ struct BankStrip
         const double x=Relief::Noise(spot*(1./4.57));
         const double y=Relief::Noise(spot*(1./9.777)+Point{52.3,-11.7});
         const double z=Relief::Noise(spot*(1./2.16)+Point{-15.9,27.3});
-        const double crest=Limit(rise*.392,.39,.794)*(.371*x+.42*y+.179*z);
+        const double crest=Limit(rise*.392,.39,.794)*(.307*x+.348*y+.145*z);
         const double lip=Limit(.033*x+.009*z,-.009,.04);
         const double z0=Surface(a,road.main()),z1=Surface(b,road.main());
         const double y0=Surface(a+na*3.5,road.main()),y1=Surface(b+nb*3.5,road.main());
@@ -235,7 +236,7 @@ struct BankStrip
         for(int i=0;i<=Steps;++i)
         {
             const double f=Widths[i]/3.5;
-            const double r=std::max(0.,(Widths[i]-Widths[1])/(3.5-Widths[1]));
+            const double r=std::max(0.,(Widths[i]-.324)/(3.5-.324));
             const double u=r*(1.-r);
             const double relief=4.*f*(1.-f)*lip+16.*u*u*crest;
             out.row[i]=vertex(Widths[i],std::min(1.,rise)*relief);

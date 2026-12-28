@@ -289,8 +289,17 @@ struct Sight
             auto& faces=ground[s.main()].faces;
             BankStrip(s,side).Each([&](int,const auto& a,const auto& b) {
                 auto v=[](auto x){ return V{x.p.x,x.p.y,x.rise}; };
-                faces.push_back({v(a.row[0]),v(b.row[0]),v(b.row[1])});
-                faces.push_back({v(a.row[0]),v(a.row[1]),v(b.row[1])});
+                const double lip=RoadsideContact::Lip;
+                for(int k=0;k<BankStrip::Steps;++k)
+                {
+                    const auto a0=v(a.row[k]),a1=v(a.row[k+1]),b0=v(b.row[k]),b1=v(b.row[k+1]);
+                    auto add=[&](V l,V m,V n) {
+                        if(std::min({l.z,m.z,n.z})<=lip && std::max({l.z,m.z,n.z})>=lip)
+                            faces.push_back({l,m,n});
+                    };
+                    add(a0,b0,b1);
+                    add(a0,a1,b1);
+                }
             });
         }
         for(auto& tree:ground) if(!tree.faces.empty())

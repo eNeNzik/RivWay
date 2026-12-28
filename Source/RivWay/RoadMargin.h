@@ -26,7 +26,15 @@ struct Profile
     {
         const double d=std::max(0.,distance);
         const double v=std::max(0.,1.-d/3.5);
-        return -.045-.505*d/3.5+1.14*(1.-v*v*v)*Rise(t);
+        const double rise=Rise(t);
+        const double bank=-.045-.505*d/3.5+1.14*(1.-v*v*v)*rise;
+        if(rise<=0. || d>=.361) return bank;
+        // Start tangent to the loose gravel. The eased foot joins the
+        // original incline with zero derivative of the correction.
+        const double length=.207+.154*Smooth((rise-1.)/1.5);
+        const double q=std::max(0.,1.-d/length);
+        const double change=(3.*1.14*rise-.505)/3.5+.019;
+        return bank-change*d*q*q;
     }
     double Height(double t,double distance) const
     {

@@ -67,19 +67,37 @@ void BankContour(const Segment& s,int side,Point a,Point b,Emit emit)
         emit(Solid{(first+last)*.5+axis.normal()*(.139*side),axis*side,length*.5,.139,.32,s.main(),PartKind::Bank});
     };
     strip.Each([&](int index,const BankStrip::Section& left,const BankStrip::Section& right) {
-        auto climb=[](const BankStrip::Section& section) {
-            const auto& row=section.row;
-            return Limit((Lip-row[0].rise)/(row[1].rise-row[0].rise),0.,1.);
+        // Every band uses the left-low to right-high diagonal. A rounded
+        // toe may put the lip on different bands at the ends of one cell.
+        // Clip both triangles against the bumper plane. Keep longitudinal
+        // coordinates so a junction can trim the same contour in plan.
+        struct Crossing { Point p; double u; };
+        using Node=BankStrip::Node;
+        auto triangle=[&](Node a0,Node b1,Node corner,double u)
+        {
+            Crossing hits[2];
+            int count=0;
+            auto edge=[&](Node l,Node r,double x,double y)
+            {
+                if((l.rise<Lip)==(r.rise<Lip)) return;
+                const double f=(Lip-l.rise)/(r.rise-l.rise);
+                hits[count++]={l.p+(r.p-l.p)*f,(index+x+(y-x)*f)/strip.count};
+            };
+            edge(a0,b1,0.,1.);
+            edge(b1,corner,1.,u);
+            edge(corner,a0,u,0.);
+            if(count!=2) return;
+            if(hits[0].u>hits[1].u) std::swap(hits[0],hits[1]);
+            piece(hits[0].p,hits[1].p,hits[0].u,hits[1].u);
         };
-        auto edge=[](const BankStrip::Section& section,double t) {
-            return section.row[0].p+(section.row[1].p-section.row[0].p)*t;
-        };
-        const double lo=climb(left),hi=climb(right);
-        const auto origin=left.row[0].p;
-        const Point seam=origin+(right.row[1].p-origin)*hi;
-        const double cut=(index+hi)/strip.count;
-        piece(edge(left,lo),seam,double(index)/strip.count,cut);
-        piece(seam,edge(right,hi),cut,double(index+1)/strip.count);
+        for(int k=0;k<BankStrip::Steps;++k)
+        {
+            const auto a0=left.row[k],a1=left.row[k+1],b0=right.row[k],b1=right.row[k+1];
+            if(a0.rise>=Lip && b0.rise>=Lip) break;
+            if(a1.rise<Lip && b1.rise<Lip) continue;
+            triangle(a0,b1,a1,0.);
+            triangle(a0,b1,b0,1.);
+        }
     });
 }
 

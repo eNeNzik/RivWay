@@ -114,9 +114,27 @@ int main()
                     }
                     for(const auto* edge:{&ll,&rr})
                     {
-                        const double depth=(edge->row[1].p-edge->row[0].p).length()*
-                            (RoadsideContact::Lip-edge->row[0].rise)/(edge->row[1].rise-edge->row[0].rise);
-                        assert(edge->row[1].rise>.19 && depth>.04 && depth<.245);
+                        double along=0.,prior=-.019;
+                        bool found=false;
+                        for(int k=0;k<BankStrip::Steps;++k)
+                        {
+                            const auto& lo=edge->row[k];
+                            const auto& hi=edge->row[k+1];
+                            const double span=(hi.p-lo.p).length();
+                            const double grade=(hi.rise-lo.rise)/span;
+                            const double turn=std::abs(std::atan(grade)-std::atan(prior));
+                            if(k==0) assert(turn<.31);
+                            if(lo.rise<RoadsideContact::Lip && hi.rise>=RoadsideContact::Lip)
+                            {
+                                const double t=(RoadsideContact::Lip-lo.rise)/(hi.rise-lo.rise);
+                                const double depth=along+span*t;
+                                assert(!found && depth>.04 && depth<.245);
+                                found=true;
+                            }
+                            prior=grade;
+                            along+=span;
+                        }
+                        assert(found);
                     }
                 });
             }
