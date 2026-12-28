@@ -312,12 +312,14 @@ def pavement(name,map_name,tile):
         north=sample('Strata_ORM',sx,-1455)
         east=sample('Strata_ORM',sy,-1715)
         macro_north=custom('Eroded western face',"""
-            float2 q=Position.xz+Position.yy*float2(.237,.126);
-            return q/22846.+.051*sin(q.yx*.000166);
+            float2 q=(Position.xz+Position.yy*float2(.237,.126))/27846.;
+            return q+.139*sin(q.yx*2.49)+.063*sin(q*5.276)
+                   +.018*sin(q.yx*14.72+.79*sin(q*7.82));
         """,1152,2,x=-1438,Position=world)
         macro_east=custom('Eroded eastern face',"""
-            float2 q=Position.yz+Position.xx*float2(-.226,-.168);
-            return q/18754.+.045*sin(q.yx*.000213);
+            float2 q=(Position.yz+Position.xx*float2(-.226,-.168))/22754.;
+            return q+.096*sin(q.yx*3.277)+.047*sin(q*5.391)
+                   +.032*sin(q.yx*10.277+.851*sin(q*5.37));
         """,1498,2,x=-1438,Position=world)
         nx=sample('Erosion_N',macro_north,1138)
         ny=sample('Erosion_N',macro_east,1418)
@@ -329,7 +331,7 @@ def pavement(name,map_name,tile):
             float2 proj=n.xy*n.xy;
             float k=proj.x/max(.0001,proj.x+proj.y);
             float3 flutes=lerp(float3(A.x,0.,A.y),float3(0.,B.x,B.y),k);
-            float3 surface=lerp(float3(Grain.xy,0.)*.92,flutes*1.39,cliff);
+            float3 surface=lerp(float3(Grain.xy,0.)*.92,flutes*1.845,cliff);
             surface-=n*dot(surface,n);
             return normalize(n+surface);
         """,725,A=nx,B=ny,Grain=normal,Raw=vertex_n))
@@ -343,7 +345,7 @@ def pavement(name,map_name,tile):
             float3 local=lerp(Grain,ledge,slope);
             local.r*=lerp(1.,large.r,slope);
             local.g=lerp(local.g,large.g,slope*.469);
-            local.b+=(ledge.b-.48)*.35*slope+(large.b-.498)*(.32+.726*slope);
+            local.b+=(ledge.b-.48)*.45*slope+(large.b-.469)*(.33+1.08*slope);
             return local;
         """,-1250,x=-685,A=north,B=east,WideN=rgbx,WideE=rgby,Grain=orm,Normals=vertex_n)
         cover_uv=custom('Organic ground cover',"""
@@ -353,8 +355,10 @@ def pavement(name,map_name,tile):
         peat=sample('Loam_ORM',cover_uv,2225)
         if name=='Land':
             contact=(node('VertexColor',-1202,511),'A')
+            basin=uv(0,2411)
         else:
             contact=scalar('RockShade',1.,431)
+            basin=custom('Isolated rock face','return float2(0,0);',2411,2,F=contact)
         output('BASE_COLOR',custom('Runoff, snow shelves and soil variation',"""
             float3 p=World*.01;
             float vein=sin(dot(p,float3(.042,.011,.29))+.81*sin(p.x*.08)+2.4*Grain.b);
@@ -365,11 +369,27 @@ def pavement(name,map_name,tile):
             float3 soil=C*float3(1.+patch*.482,1.-patch*.093,1.-patch*.24);
             float3 gray=dot(soil,float3(.32,.41,.27))*float3(.925,.969,1.015);
             float3 igneous=lerp(soil,gray,.871*saturate((soil.g-soil.r)*42)*slope);
-            float snow=smoothstep(1064.,1233.,p.z+103.*d+138.*patch);
-            float ledge=1.-smoothstep(.247,.68,slope+.973*(Grain.b-.435));
-            igneous=lerp(igneous,float3(.734,.816,.879),snow*ledge);
-            return igneous*clamp(t,.215,1.92)*lerp(.47,1.,Horizon);
-        """,-855,C=tint,Coarse=detail,Grain=face,World=world,Normals=vertex_n,Peat=peat,Horizon=contact))
+            // Pelitic bands and limestone exposed along weak, eroded seams.
+            float crack=Grain.b-.47;
+            float band=smoothstep(.071,.679,abs(vein)+.81*patch)*slope;
+            float channel=smoothstep(.148,.756,Flow.x+.751*Flow.y+.231*patch-.269*crack);
+            float crown=smoothstep(.039,.603,-Flow.y+crack*.191);
+            float fresh=clamp(1.-.379*channel+.236*crown+.132*band,.49,1.49);
+            igneous=lerp(igneous,igneous*float3(1.029,1.044,.941),band);
+            igneous*=lerp(1.,fresh,saturate(slope+.179));
+            // Patchy snow collects in shallow gullies and on upturned shelves,
+            // with exposed ribs even above the usual snow line.
+            float high=smoothstep(324.,685.,p.z);
+            float cold=smoothstep(863.,1117.,p.z+81.*d+157.*patch+115.*channel);
+            float sun=dot(normalize(Normals),normalize(float3(-.573,.607,.55)));
+            float shelves=.29+.17*cold+saturate(Flow.y)*.7+.138*channel
+                         -.201*crown-.1*sun+patch*.67+.27*crack;
+            float dust=smoothstep(-.083,.081,shelves-slope)*cold;
+            float frost=high*smoothstep(.378,.587,-crack)*saturate(.46-slope+channel);
+            float3 snow=lerp(float3(.269,.376,.478),float3(.831,.891,.957),saturate(.491+crack+.291*sun));
+            igneous=lerp(igneous,snow,saturate(dust+.27*frost));
+            return igneous*clamp(t,.24,1.837)*lerp(.39,1.,Horizon);
+        """,-855,C=tint,Coarse=detail,Grain=face,World=world,Normals=vertex_n,Peat=peat,Horizon=contact,Flow=basin))
         output('ROUGHNESS',custom('Rock and soil roughness','return Layer.g;',-452,1,Layer=face))
         output('AMBIENT_OCCLUSION',custom('Horizon and bank shadows','return Layer.r*Horizon;',
                                           -183,1,Layer=face,Horizon=contact))
@@ -826,6 +846,9 @@ if 'Textures' in TASK:
     import_textures(sorted([p for p in SOURCE.glob('T_*.png') if p.stem.endswith(('_N','_ORM'))]))
 if 'Masonry' in TASK:
     masonry()
+if 'Uplands' in TASK:
+    pavement('Land','Loam',559)
+    pavement('Stone','Grain',336)
 if 'Terrain' in TASK:
     pavement('Road','Aggregate',435)
     pavement('Land','Loam',559)

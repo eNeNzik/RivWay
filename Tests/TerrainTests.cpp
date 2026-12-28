@@ -1,4 +1,4 @@
-#include "../Source/RivWay/IslandShore.h"
+#include "../Source/RivWay/IslandPlants.h"
 #include <cassert>
 #include <cstdio>
 using namespace RivWay;
@@ -33,6 +33,44 @@ int main()
         }
     }
     assert(rock>1000 && alpine>1000 && forest>10000);
+    int channels=0;
+    for(int j=-600;j<220;++j) for(int i=-540;i<546;++i)
+    {
+        const double v=Runoff(i,j);
+        assert(v>=0. && v<=1.);
+        if(v<=.31) continue;
+        const auto p=Point{i*Grid,j*Grid};
+        const auto road=Nearest(p);
+        assert(road.distance>road.halfWidth+15 && Ground(p)>SeaLevel+5);
+        ++channels;
+    }
+    assert(channels>18000);
+    std::printf("Watercourses PASS: %d points outside the driving corridor\n",channels);
+    int ledges=0,fragments=0;
+    for(unsigned seed:{392u,36720u,15112u})
+    {
+        auto check=[&](const Placement& p) {
+            if(p.model==Prefab::Granite || p.model==Prefab::RedRock)
+            {
+                assert(p.height<Ground(p.position) && p.grade.length()<.73);
+                ++fragments;
+                return;
+            }
+            assert(p.model>=Prefab::SlateCut && p.model<=Prefab::BasaltCut);
+            const Point tangent{std::cos(p.heading),std::sin(p.heading)};
+            for(int x=-7;x<=7;++x)
+            {
+                const auto front=p.position+tangent*(x*p.sx);
+                const auto back=front+tangent.normal()*(10.67*p.sy);
+                assert(p.height-1.15*p.sz<=std::min(Ground(front),Ground(back)));
+                assert(p.height<Ground((front+back)*.5)+.65*p.sz);
+            }
+            ++ledges;
+        };
+        Botany::Outcrops(seed,check);
+    }
+    assert(ledges>1700 && fragments>1180);
+    std::printf("Outcrop support PASS: %d shelves, %d fragments across three seeds\n",ledges,fragments);
     int shore=0;
     for(int i=0;i<360;++i)
     {

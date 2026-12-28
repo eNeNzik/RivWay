@@ -82,6 +82,36 @@ inline double GroveCover(Point p)
 }
 
 
+// Long shelves straddle several triangles. A high anchor alone is not
+// enough: near a ridge the opposite end might stick out into empty space.
+// Check across the entire buried base, including the uphill return. Try
+// progressively shorter ledges before giving up on a narrow rock spur.
+inline bool SeatShelf(Placement& rock)
+{
+    const Point along{std::cos(rock.heading),std::sin(rock.heading)};
+    const auto normal=along.normal();
+    const auto base=rock.position;
+    for(double span:{1.,.777,.57,.413})
+    {
+        double z=rock.height;
+        const double w=rock.sx*span;
+        const double d=rock.sy*span;
+        for(int i=-7;i<=7;++i)
+        {
+            const auto edge=base+along*(i*w);
+            z=std::min({z,Ground(edge)+rock.sz,Ground(edge+normal*(5.5*d))-.413*rock.sz,
+                        Ground(edge+normal*(10.67*d))+1.1*rock.sz});
+        }
+        if(rock.height-z>2.116*rock.sz) continue;
+        rock.height=z;
+        rock.base=z;
+        rock.sx=w;
+        rock.sy=d;
+        return true;
+    }
+    return false;
+}
+
 // Select outcrops from the actual grade of the underlying triangle. A
 // ledge's local Y points uphill, so its chipped face is visible from below.
 template<class Emit> void Outcrops(unsigned seed,Emit& emit)
@@ -115,14 +145,27 @@ template<class Emit> void Outcrops(unsigned seed,Emit& emit)
             const double angle=sub.grade.heading()-Pi*.5+r.between(-.134,.134);
             const double taper=1.-.437*std::abs(i)/count;
             const double h=lift*taper*r.between(.663,1.32);
-            emit(Placement{ledge,q,sub.height-h*3.023,angle,{},reach,reach*.97,h});
+            Placement shelf{ledge,q,sub.height-h*3.023,angle,{},reach,reach*.97,h};
+            if(!SeatShelf(shelf)) continue;
+            emit(shelf);
             for(int j=0;j<2;++j)
             {
                 const auto toe=q+normal.normal()*r.between(-14,14)-normal*r.between(1.,13.);
                 const double size=r.between(3.23,8.92)*taper;
-                if(!FreeSoil(toe,size*2.14+12) || SampleGround(toe).grade.length()>1.11) continue;
-                emit(Placement{warm ? Prefab::RedRock : Prefab::Granite,toe,Ground(toe)-size*.23,
-                           r.noise()*2*Pi,{},size*1.342,size,size*1.113});
+                if(!FreeSoil(toe,size*2.51+12)) continue;
+                const auto foot=SampleGround(toe);
+                if(foot.grade.length()>.861) continue;
+                const double heading=r.noise()*2*Pi;
+                const double base=foot.height-size*.395;
+                bool seated=true;
+                for(int k=0;k<8 && seated;++k)
+                {
+                    const double phi=Pi*k/4.;
+                    const auto rim=toe+Point{std::cos(phi),std::sin(phi)}*(size*1.598);
+                    seated=Ground(rim)>base-1.153*size;
+                }
+                if(seated) emit(Placement{warm ? Prefab::RedRock : Prefab::Granite,toe,base,
+                           heading,foot.grade*.83,size*1.342,size,size*1.113});
             }
         }
     }

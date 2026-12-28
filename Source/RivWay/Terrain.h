@@ -239,16 +239,84 @@ inline double TerrainVertex(Point p,double* displacement=nullptr)
     return z;
 }
 
+namespace Relief
+{
+// Compute catchment area on the completed height field. Working down from
+// the highest point makes each source contribute exactly once. Blend the
+// two steepest drops and dissipate a little flow at every step to avoid a
+// regular eight-way drainage pattern. The mask excludes road embankments,
+// towns, lake beds and the outer rim of the survey.
+struct Catchment
+{
+    static constexpr int left=-641,top=-641,width=1283,height=899;
+    std::vector<double> bed;
+    std::vector<unsigned char> runoff;
+
+    static int Index(int x,int y)
+    {
+        if(x<left || y<top || x>=left+width || y>=top+height) return -1;
+        return (y-top)*width+x-left;
+    }
+
+    void Weather(const std::vector<float>& erode)
+    {
+        constexpr int n=width*height;
+        std::vector<int> order;
+        order.reserve(n/3);
+        runoff.assign(n,0);
+        for(int i=width+1;i<n-width-1;++i)
+            if(erode[i]>.002f && i%width && i%width!=width-1)
+                order.push_back(i);
+        std::sort(order.begin(),order.end(),[&](int a,int b) {
+            return bed[a]>bed[b] || (bed[a]==bed[b] && a<b);
+        });
+        std::vector<float> rain(n,1.f);
+        std::vector<float> cuts(n,0.f);
+        constexpr int steps[]={1,width,-1,-width,width+1,width-1,-width+1,-width-1};
+        for(int i:order)
+        {
+            int a=i,b=i;
+            double x=0,y=0;
+            const double z=bed[i];
+            for(int j=0;j<8;++j)
+            {
+                const int k=i+steps[j];
+                const double fall=(z-bed[k])*(j<4 ? 1. : .70710678118);
+                if(fall>x) { y=x; b=a; x=fall; a=k; }
+                else if(fall>y) { y=fall; b=k; }
+            }
+            if(x<=0.) continue;
+            const double weight=x*x*x/(x*x*x+y*y*y);
+            rain[a]+=float(.956*weight*rain[i]);
+            if(y>0.) rain[b]+=float(.956*(1.-weight)*rain[i]);
+            const double grade=x/Grid;
+            const double water=Limit(std::log2(rain[i])*.197,0.,1.);
+            const double incision=water*water*Smooth(grade/.94)*std::min(18.5,.513*x);
+            // Break down needle-like peaks and talus above the local angle
+            // of repose without depositing anything on the driving mesh.
+            const double mean=(bed[i-1]+bed[i+1]+bed[i-width]+bed[i+width])*.25;
+            const double frost=std::max(0.,z-mean)*.31+std::max(0.,x-Grid*1.97)*.161;
+            cuts[i]=float(erode[i]*std::min(.56*x,incision+frost));
+            runoff[i]=static_cast<unsigned char>(255*water*erode[i]+.5);
+        }
+        for(int i:order)
+        {
+            const double nudge=(cuts[i-1]+cuts[i+1]+cuts[i-width]+cuts[i+width])*.25;
+            bed[i]-=.769*cuts[i]+.231*nudge*erode[i];
+        }
+    }
+};
+}
+
 // Grading roads is the expensive part. Survey it at 32 m, then refine
 // to a 16 m indexed mesh, including small-scale ridges on exposed faces.
 // Interpolate the displacement limit too, so an adjacent knife edge never
 // pushes a vertex up through a neighbouring carriageway.
-inline double TerrainSample(int x,int y)
+inline const Relief::Catchment& SurveyedTerrain()
 {
-    constexpr int left=-641,top=-641,w=1283,h=899;
-    if(x<left || y<top || x>=left+w || y>=top+h)
-        return TerrainVertex({x*Grid,y*Grid});
     static const auto samples=[] {
+        Relief::Catchment land;
+        constexpr int left=land.left,top=land.top,w=land.width,h=land.height;
         struct Survey { double height=0,amplitude=0; };
         constexpr int firstX=-321,firstY=-321,pitch=643,rows=451;
         std::vector<Survey> coarse(pitch*rows);
@@ -258,8 +326,9 @@ inline double TerrainSample(int x,int y)
             auto& v=at(i,j);
             v.height=TerrainVertex({i*2*Grid,j*2*Grid},&v.amplitude);
         }
-        std::vector<double> values;
-        values.reserve(w*h);
+        std::vector<float> erode;
+        land.bed.reserve(w*h);
+        erode.reserve(w*h);
         for(int j=top;j<top+h;++j) for(int i=left;i<left+w;++i)
         {
             const int a=int(std::floor(i*.5)),b=int(std::floor(j*.5));
@@ -275,11 +344,25 @@ inline double TerrainSample(int x,int y)
                     Relief::Seed(i,j)*.229;
                 z+=amount*talus;
             }
-            values.push_back(z);
+            land.bed.push_back(z);
+            erode.push_back(float(Smooth((amount-.32)/4.53)*Smooth((z-SeaLevel-15.)/41.)));
         }
-        return values;
+        land.Weather(erode);
+        return land;
     }();
-    return samples[(y-top)*w+x-left];
+    return samples;
+}
+
+inline double TerrainSample(int x,int y)
+{
+    const auto i=Relief::Catchment::Index(x,y);
+    return i<0 ? TerrainVertex({x*Grid,y*Grid}) : SurveyedTerrain().bed[i];
+}
+
+inline double Runoff(int x,int y)
+{
+    const auto i=Relief::Catchment::Index(x,y);
+    return i<0 ? 0. : SurveyedTerrain().runoff[i]/255.;
 }
 
 struct GroundPatch

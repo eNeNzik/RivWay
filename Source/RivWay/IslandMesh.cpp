@@ -426,6 +426,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         const int Stride=N+1;
         Soil.Positions.Reserve(Stride*Stride);
         Soil.Normals.Reserve(Stride*Stride);
+        Soil.Coordinates.Reserve(Stride*Stride);
         Soil.Tints.Reserve(Stride*Stride);
         Soil.Indices.Reserve(6*N*N);
         for(int J=0;J<=N;++J)
@@ -440,6 +441,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             const double Ridge=(Points[K+1].Z+Points[K-1].Z+Points[K+Pitch].Z+
                                 Points[K-Pitch].Z-4.*P.Z)/(4.*Grid);
             const uint8 Visibility=uint8(255.-116.*Smooth((Ridge+.04)*1.52));
+            Soil.Coordinates.Emplace(Runoff(TX*N+I,TY*N+J),FMath::Clamp(Ridge,-1.,1.));
             Soil.Tints.Emplace(Tint>>16,(Tint>>8)&255,Tint&255,Visibility);
         }
         auto Face=[&](int U,int V,int W)
