@@ -42,7 +42,7 @@ def import_textures(files):
                       alpha_coverage_thresholds=u.Vector4(0.,0.,0.,clip))
         # Generated road sections are absent from the level streaming UV
         # table. Keep the repeating seal coat resident at the start line.
-        if p.stem.startswith(('T_Cinder_', 'T_RoadWear_', 'T_Aggregate_', 'T_Wash_')):
+        if p.stem.startswith(('T_Cinder_', 'T_RoadWear_', 'T_Aggregate_', 'T_Wash_', 'T_Haven_')):
             configure(t,never_stream=True)
         assert assets.save_loaded_asset(t,False)
         u.log('RIV TEXTURE '+p.stem)
@@ -89,6 +89,8 @@ def sample(short,coords,y,x=-920):
     assert texture,short
     mode = 'NORMAL' if short.endswith('_N') else 'MASKS' if short.endswith('_ORM') else 'COLOR'
     tex = node('TextureSample',x,y,texture=texture,sampler_type=getattr(u.MaterialSamplerType,'SAMPLERTYPE_'+mode))
+    if short.startswith('Haven_'):
+        configure(tex,sampler_source=u.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
     input_pin(coords,tex,'UVs')
     return tex
 
@@ -215,73 +217,10 @@ def enamel_sign():
     finish()
 
 def soil_cut():
-    material('BankSoil',instanced=False,two_sided=True)
-    configure(mat,tangent_space_normal=False)
-    point=node('WorldPosition',-3030,-68)
-    tone=colour('Color',(.184,.143,.081,1),-1968)
-    normal=node('VertexInterpolator',-2642,1827)
-    input_pin(node('VertexNormalWS',-3090,1827),normal,'')
-    weights=custom('Soil projection weights',"""
-        float3 q=abs(normalize(Up));
-        float3 w=q*q*q;
-        return w/max(.0001,w.x+w.y+w.z);
-    """,1863,x=-1907,Up=normal)
-    world=custom('Worn gravel heel',"""
-        float3 p=P*.01;
-        p+=.029*sin(p.zxy*6.412+p*.424)+.011*sin(p.yzx*13.7);
-        return p;
-    """,-2376,x=-2462,P=point)
-    def layer(short,metres,y):
-        maps=[]
-        bump=[]
-        for k,pair in enumerate(('yz','xz','xy')):
-            at=y+584*k
-            coord=custom(short+' '+pair,f'return P.{pair}*{1./metres:.7f};',at,2,x=-2148,P=world)
-            maps.append(sample(short+'_ORM',coord,at,-1639))
-            bump.append(sample(short+'_N',coord,at+259,-1639))
-        colour=custom(short+' silt and occlusion',"""
-            return A*W.x+B*W.y+C*W.z;
-        """,y+327,x=-1172,A=maps[0],B=maps[1],C=maps[2],W=weights)
-        slopes=custom(short+' normals in world space',"""
-            return float3(0,A.x,A.y)*W.x+float3(B.x,0,B.y)*W.y+float3(C.x,C.y,0)*W.z;
-        """,y+713,x=-1172,A=bump[0],B=bump[1],C=bump[2],W=weights)
-        return colour,slopes
-    dirt,Earth=layer('Loam',2.68,-1843)
-    chip,Stone=layer('Flint',1.374,108)
-    channels=custom('Subsoil following the hillside',"""
-        return float2(P.x+.43*P.y,P.z+.137*P.x-.161*P.y)*.192;
-    """,2215,2,x=-2250,P=world)
-    cut=sample('RockBed_ORM',channels,2172,-1415)
-    cover=custom('Mats of moss on gentle slopes',"""
-        float3 p=P*.01;
-        float bands=.514+.156*sin(p.x*.627+p.y*.297+p.z*.814)+
-                    .173*cos(p.z*.534+p.x*.194-p.y*.461);
-        float warm=1.-smoothstep(.017,.161,C.r-C.g);
-        float cliff=smoothstep(.63,.87,1.-abs(normalize(N).z));
-        float layer=(M.b-.497)*.76+(A.b-.491)*.343+(D.b-.5)*.511;
-        float coarse=smoothstep(.221,.834,bands+layer);
-        return float3(coarse*warm*(1.-cliff),layer,bands);
-    """,-268,x=-779,P=point,C=tone,N=normal,M=dirt,A=chip,D=cut)
-    output('BASE_COLOR',custom('Exposed clay, chippings and fine roots',"""
-        float3 brown=lerp(C*float3(1.057,.811,.731),C*float3(.961,.996,.978),Mix.z);
-        float3 green=float3(.128,.163,.063)*(.771+.413*D.b);
-        float3 bed=lerp(brown,green,.883*Mix.x);
-        float gravel=smoothstep(.638,.821,A.b+.319*(D.b-.5));
-        float3 fines=lerp(C*float3(1.168,.882,.72),C.rrr*float3(.923,.936,.954),D.b);
-        float t=.946+1.172*Mix.y+.812*(A.b-.46)+.623*(D.b-.51);
-        return lerp(bed,fines,gravel)*clamp(t,.291,2.047);
-    """,-979,A=chip,D=cut,C=tone,Mix=cover))
-    output('ROUGHNESS',custom('Rough clay and gravel','return clamp(.679*A.g+.417*P.g,.481,.966);',
-                             -614,1,A=dirt,P=chip))
-    output('AMBIENT_OCCLUSION',custom('Soil pores','return A.r*P.r*D.r;',
-                                     -111,1,A=dirt,P=chip,D=cut))
-    output('NORMAL',custom('Silt slopes and crystalline chips',"""
-        float3 up=normalize(N);
-        float3 steep=B*1.067+A*1.283;
-        steep-=up*dot(up,steep);
-        return normalize(up+steep);
-    """,487,N=normal,B=Earth,A=Stone))
-    finish()
+    import sys
+    sys.path.insert(0,str(ROOT/'Tools'/'scenery'))
+    import uplands
+    uplands.cut(globals())
 
 def hardscape():
     material('Pavers',instanced=False)
@@ -333,6 +272,12 @@ def hardscape():
     finish()
 
 def pavement(name,map_name,tile):
+    if name=='Land':
+        import sys
+        sys.path.insert(0,str(ROOT/'Tools'/'scenery'))
+        import uplands
+        uplands.install(globals())
+        return
     material(name,instanced=True,two_sided=True)
     world = node('WorldPosition',-1900,-1160)
     projection='World.xy' if name=='Road' else '(World.xy+World.zz*float2(.373,.615))'
@@ -346,10 +291,6 @@ def pavement(name,map_name,tile):
     """,-839,2,x=-1340,World=world)
     detail = sample(map_name+'_ORM',macro,-860)
     tint = colour('Color',(.11,.14,.16,1),-520)
-    if name=='Land':
-        tint = custom('Blend the biome palette at the grid vertices',
-                      'return pow(saturate(Palette),2.2)*.83;',-553,x=-934,
-                      Palette=node('VertexColor',-1480,-574))
     if name=='Road':
         import sys
         sys.path.insert(0,str(ROOT/'Tools'/'scenery'))
@@ -469,12 +410,8 @@ def pavement(name,map_name,tile):
             return q+.028*sin(q.yx*16.32);
         """,2305,2,x=-1438,World=world)
         peat=sample('Loam_ORM',cover_uv,2225)
-        if name=='Land':
-            contact=(node('VertexColor',-1202,511),'A')
-            basin=uv(0,2411)
-        else:
-            contact=scalar('RockShade',1.,431)
-            basin=custom('Isolated rock face','return float2(0,0);',2411,2,F=contact)
+        contact=scalar('RockShade',1.,431)
+        basin=custom('Isolated rock face','return float2(0,0);',2411,2,F=contact)
         output('BASE_COLOR',custom('Runoff, snow shelves and soil variation',"""
             float3 p=World*.01;
             float vein=sin(dot(p,float3(.042,.011,.29))+.81*sin(p.x*.08)+2.4*Grain.b);
@@ -708,6 +645,9 @@ def wood():
     finish()
 
 def crag():
+    import sys
+    sys.path.insert(0,str(ROOT/'Tools'/'scenery'))
+    import uplands
     material('Crag')
     configure(mat,tangent_space_normal=False)
     world=node('WorldPosition',-3710,570)
@@ -775,6 +715,34 @@ def crag():
                    smoothstep(.564,.829,unitN.z-.372*(Beds.b-.44));
         return saturate(float3(moss,wet,snow));
     """,2011,x=-911,P=real,N=normal,Kind=props,Weather=weather,Beds=bed,Grain=grain)
+    # Photogrammetric inclusions share one coverage field across base
+    # colour, slopes, roughness and occlusion. Keep the scale independent
+    # of the prefab scale, even on the kilometre-long cliffs.
+    layer_xy,project=uplands.projections(globals(),normal)
+    shells=custom('Rotated lichen growth',"""
+        float3 p=W+.286*sin(W.zxy*.322+sin(W.xyz*.95));
+        return float3(p.xy+float2(.251,.167)*W.z,W.z);
+    """,3367,x=-4171,W=real)
+    ballast=custom('Joints and weathered slips',"""
+        return P+Phase*float3(7.314,5.893,6.135)+.0476*sin(1.99*P.yzx+.26*P.zxy);
+    """,-3782,x=-4129,P=geography,Phase=variation)
+    fault=project('DarkRock',ballast,2.143,-8974)
+    rust=project('Ochre',geography,3.698,-6327)
+    slip=project('Marble',ballast,18.72,-3801,False)
+    lichen=layer_xy('Lichen','xy',2.407,2971,shells)
+    mix=custom('Mineral family on this outcrop',"""
+        float desert=smoothstep(.593,.626,Kind.x)*(1.-smoothstep(.775,.799,Kind.x));
+        float light=1.-smoothstep(.031,.154,abs(.392-Kind.x));
+        float quartz=1.-smoothstep(.027,.108,abs(.168-Kind.x));
+        float slab=1.-smoothstep(.035,.114,abs(.274-Kind.x));
+        float3 n=normalize(N);
+        float side=1.-smoothstep(.71,.962,abs(n.z));
+        float slips=saturate(.225+.681*light+.255*slab+.447*quartz);
+        float growth=smoothstep(.023,.146,Lichen.g+.074*(Fracture.b-.417));
+        float specks=lerp(.147,.839,saturate(Life.x+.154*slab));
+        return float3(desert,side*slips*(1.-desert),
+                      specks*growth*smoothstep(.26,.73,n.z)*(1.-desert));
+    """,-2612,x=-1027,N=normal,Life=organic,Kind=props,Lichen=lichen.colour,Fracture=grain)
     output('BASE_COLOR',custom('Minerals, oxide, lichen and alpine dust',"""
         float3 p=BedPoint;
         float3 stone=pow(saturate(Tint),2.171);
@@ -797,26 +765,45 @@ def crag():
         bare=lerp(bare,bare*float3(1.21,1.23,1.18)+.009,broad*sandy*.481);
         bare+=float3(.27,.258,.233)*crystals*(.162+.777*quartz);
         float3 growth=lerp(float3(.066,.106,.032),float3(.277,.311,.114),fungal);
-        bare=lerp(bare,growth,Life.x);
+        float3 luma=float3(.311,.487,.202);
+        float flakes=clamp(dot(Dark,luma)/.067,.206,2.621);
+        float bleach=clamp(dot(Marble,luma)/.273,.271,2.031);
+        float earth=clamp(dot(Ochre,luma)/.119,.166,2.316);
+        float3 light=lerp(bare*float3(1.036,1.043,1.077),Marble,.143);
+        float3 chalk=light*clamp(.127+.585*bleach+.336*flakes,.17,2.475);
+        float3 slate=bare*clamp(.039+.848*flakes+.123*bleach,.134,2.169);
+        float3 red=lerp(bare*(.189+.834*earth),Ochre*float3(1.392,1.113,1.043),.297);
+        bare=lerp(lerp(slate,chalk,Mix.y),red,Mix.x);
+        bare=lerp(bare,growth,Life.x*.714);
+        bare=lerp(bare,(Lichen+.037)*float3(1.367,1.483,1.157),Mix.z);
         bare=lerp(bare,float3(.683,.73,.754),Life.z);
         bare*=lerp(1.,.578,Life.y);
-        return saturate(bare*clamp(l,.29,1.894));
+        return saturate(bare*clamp(l*.774+.214,.296,1.828));
     """,-1425,Tint=tint,BedPoint=geography,Kind=props,Weather=weather,Beds=bed,
-        Grain=grain,Life=organic,Phase=variation))
+        Grain=grain,Life=organic,Phase=variation,Mix=mix,Dark=fault.colour,
+        Marble=slip.colour,Lichen=lichen.colour,Ochre=rust.colour))
+    pores=custom('Occlusion and wear on rock faces',"""
+        float2 dry=lerp(lerp(Dark.rg,Marble.rg,Mix.y),Ochre.rg,Mix.x);
+        return lerp(dry,Lichen.rg,Mix.z);
+    """,2337,2,x=-1531,Mix=mix,Dark=fault.orm,Marble=slip.orm,Lichen=lichen.orm,Ochre=rust.orm)
     output('ROUGHNESS',custom('Polished crystals and damp rock',"""
         float quartz=1.-smoothstep(.022,.083,abs(Kind.x-.168));
         float rough=Grain.g*.683+Beds.g*.317-.223*quartz+.067*Life.x;
-        return clamp(lerp(rough,.223,Life.y),.181,.946);
-    """,-615,1,Grain=grain,Beds=bed,Kind=props,Life=organic))
+        return clamp(lerp(lerp(rough,Pores.y,.579),.223,Life.y),.181,.946);
+    """,-615,1,Grain=grain,Beds=bed,Kind=props,Life=organic,Pores=pores))
     output('NORMAL',custom('Project chipped lips along surface',"""
         float3 n=normalize(N);
-        float3 g=Macro*1.647+Fine*.804;
+        float3 gray=lerp(Dark,Marble,Mix.y*.723);
+        float3 red=lerp(gray,Ochre,Mix.x);
+        float3 scanned=lerp(red,float3(Lichen.xy,0.),Mix.z);
+        float3 g=Macro*1.196+Fine*.644+scanned*.937;
         g-=n*dot(n,g);
         return normalize(n+g*(1.-Life.z*.482));
-    """,409,N=normal,Macro=macro,Fine=fine,Life=organic))
+    """,409,N=normal,Macro=macro,Fine=fine,Life=organic,Mix=mix,Dark=fault.normal,
+        Marble=slip.normal,Lichen=lichen.normal,Ochre=rust.normal))
     output('AMBIENT_OCCLUSION',custom('Fracture shadows',"""
-        return saturate(Kind.y*Grain.r*Beds.r*Weather.r);
-    """,1251,1,Kind=props,Grain=grain,Beds=bed,Weather=weather))
+        return saturate(Kind.y*Grain.r*Beds.r*Weather.r*Pores.x);
+    """,1251,1,Kind=props,Grain=grain,Beds=bed,Weather=weather,Pores=pores))
     finish()
 
 def studio():
@@ -1127,6 +1114,26 @@ def waterways():
     """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection,P=world,O=point,N=plane,Around=contact))
     finish()
 
+if 'Scans' in TASK:
+    import json
+    catalog=json.loads((ROOT/'Tools/scenery/polyhaven.json').read_text(encoding='utf8'))
+    for key,info in catalog.items():
+        if any(t.startswith('Only=') for t in TASK) and 'Only='+key not in TASK: continue
+        import_textures([SOURCE/('T_Haven_'+key+'_'+ch+'.jpg') for ch in info['files']])
+if 'VerifyScans' in TASK:
+    import json
+    catalog=json.loads((ROOT/'Tools/scenery/polyhaven.json').read_text(encoding='utf8'))
+    channels={'Base':'TC_DEFAULT','N':'TC_NORMALMAP','ORM':'TC_MASKS'}
+    for key,info in catalog.items():
+        size=int(info['resolution'][:-1])*1024
+        assert set(info['files'])==set(channels)
+        for ch,compression in channels.items():
+            path=DEST+'/T_Haven_'+key+'_'+ch
+            t=u.load_asset(path)
+            assert t and t.blueprint_get_size_x()==size and t.blueprint_get_size_y()==size,path
+            assert t.get_editor_property('srgb')==(ch=='Base'),path
+            assert t.get_editor_property('compression_settings')==getattr(u.TextureCompressionSettings,compression),path
+    u.log('RIVWAY SCANS PASS | maps='+str(len(catalog)*3))
 if 'CraftMaps' in TASK:
     import_textures([SOURCE/'T_Craft_N.png', SOURCE/'T_Craft_ORM.png'])
 if 'Civil' in TASK:
@@ -1195,6 +1202,8 @@ if 'Textures' in TASK:
     import_textures(sorted([p for p in SOURCE.glob('T_*.png') if p.stem.endswith(('_N','_ORM'))]))
 if 'Masonry' in TASK:
     masonry()
+if 'Landscape' in TASK:
+    pavement('Land','Loam',559)
 if 'Uplands' in TASK:
     pavement('Land','Loam',559)
     pavement('Stone','Grain',336)

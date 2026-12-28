@@ -1,0 +1,33 @@
+# Карти матеріалів RivWay
+
+Зразки поверхонь походять із [бібліотеки Poly Haven за ліцензією CC0](https://polyhaven.com/license). У таблиці наведено розмір ділянки з оригінального знімання у метрах. Під час проєкції великих пластів і окремих включень масштаб змінюється незалежно від розміру моделі.
+
+| Назва в грі | Знімання | Автори | Роздільність | Ширина, м |
+| --- | --- | --- | ---: | ---: |
+| `Clifftop` | [Aerial Rocks 04](https://polyhaven.com/a/aerial_rocks_04) | Rob Tuytel | 4K | 80 |
+| `BrokenRock` | [Rocky Terrain 03](https://polyhaven.com/a/rocky_terrain_03) | Amal Kumar | 2K | 90 |
+| `Marble` | [Marble Cliff 05](https://polyhaven.com/a/marble_cliff_05) | Amal Kumar | 2K | 20,002 |
+| `Hillside` | [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) | Rob Tuytel | 2K | 15 |
+| `WildGrass` | [Leafy Grass](https://polyhaven.com/a/leafy_grass) | Charlotte Baglioni | 2K | 2 |
+| `ForestFloor` | [Forrest Ground 01](https://polyhaven.com/a/forrest_ground_01) | Rob Tuytel | 2K | 2 |
+| `DryBed` | [Dry Ground Rocks](https://polyhaven.com/a/dry_ground_rocks) | Rob Tuytel | 2K | 4 |
+| `Ochre` | [Cliff Side](https://polyhaven.com/a/cliff_side) | James Ray Cock, Jenelle van Heerden, Dario Barresi | 2K | 1,83 |
+| `DarkRock` | [Rock Face 04](https://polyhaven.com/a/rock_face_04) | Dimitrios Savva | 2K | 2 |
+| `Lichen` | [Lichen Rock](https://polyhaven.com/a/lichen_rock) | Rico Cilliers | 2K | 2 |
+
+## Матеріали ландшафту
+
+`Tools/scenery/uplands.py` проєктує текстури одразу на три площини. Для пласких ділянок і поверхонь зрізу використовуються окремі проєкції. Межі, ухил і напрямок шарів спільні для кольору, нормалі, шорсткості й затінення дрібних заглиблень.
+
+- `M_Land` поєднує поверхні відповідно до клімату, висоти, стоку, опуклості й ухилу. На вершині сніг залишається в заглибленнях, а з крутого схилу виступає порода.
+- `M_BankSoil` покриває укоси, насипи і ділянки біля порталів. Круті зрізи відкривають каміння, а на пологих ділянках тримається трава. Шар матеріалу не зміщує точки контакту з дорогою.
+- `M_Crag` враховує тип мінералу, лишайник, висоту над морем і відстань від води. Нахил породи та її колір закладені в геометрії. Дрібні включення мають спільний фізичний масштаб у різних префабах.
+
+## Відтворення
+
+Для запуску, перевірок і пакування достатньо збережених ресурсів `Content/World/Surfaces`. Гра не завантажує текстури з мережі. Нижче кроки для тих, хто оновлює матеріали.
+
+1. Маніфест `Tools/scenery/polyhaven.json` фіксує назви джерел, авторів, розміри та SHA-256 оригіналів. Запусти `python -I Tools/scenery/haven.py --download` для отримання відсутніх файлів з Poly Haven. Без параметра `--download` скрипт перевіряє тільки локальні дані. Назви матеріалів можна передати окремими аргументами.
+2. Запусти `Tools/scenery/surfaces.py` як [командлет Unreal](IslandKit.md#генерація-моделей) із `RIVWAY_TASK=Scans`. Для вибіркового імпорту використовуй, наприклад, `Scans Only=Marble Only=Ochre`.
+3. У наступному процесі встанови `RIVWAY_TASK=VerifyScans Landscape Bank Crag`. Перевірка читає фактичну роздільність і стиснення з ресурсів Unreal. Канал Base містить колір sRGB, N містить нормалі DirectX, ORM містить лінійні значення затінення, шорсткості та металевості.
+4. Запусти режими `-RivWayGallery=Nature`, `Boulders`, `Cuttings`, `Contact`, `Sites` і `Harbour`. Перевір журнал на помилки компіляції шейдерів. Командлет імпорту можна запускати без GPU, для галереї потрібна звичайна відеокарта.

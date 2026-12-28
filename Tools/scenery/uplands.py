@@ -1,0 +1,281 @@
+"""Slope and drainage driven materials for the adaptive highland survey.
+The sources are CC0 photogrammetry from Poly Haven (see polyhaven.json).
+Large scale projections use metre coordinates. Each channel shares UVs
+with its companion maps so that light follows the actual fractures.
+"""
+from collections import namedtuple
+
+Layer=namedtuple('Layer','colour normal orm')
+
+def projections(api,normal):
+    """Bind all three channels of a scan to the same metre-space field.
+
+    Vertical faces can omit the overhead lookup when they will be blended
+    into an independent topsoil layer according to the surface normal.
+    """
+    custom=api['custom']
+    sample=api['sample']
+    weights=custom('Mutually perpendicular bedding planes',"""
+        float3 n=abs(normalize(N));
+        float3 w=pow(n,3.62);
+        return w/max(.001,dot(w,float3(1.,1.,1.)));
+    """,730,x=-4389,N=normal)
+    exposed=custom('Exposed faces',"""
+        float2 n=N.xy*N.xy;
+        return n/max(.002,n.x+n.y);
+    """,1054,2,x=-4373,N=normal)
+    def layer(key,pair,dist,y,position):
+        t=custom(key+' '+pair+' '+str(dist)+' m',f'return float2(P.{pair})/{float(dist)};',
+                 y,2,x=-3419,P=position)
+        return Layer(*(sample('Haven_'+key+'_'+tag,t,y+244*i,x=-2971)
+                       for i,tag in enumerate(('Base','N','ORM'))))
+    def project(key,p,metres,y,top=True):
+        a=layer(key,'yz',metres,y,p)
+        b=layer(key,'xz',metres,y+811,p)
+        if top:
+            c=layer(key,'xy',metres,y+1622,p)
+            def mix(desc,h,x,q,z,is_slope=False):
+                code='return '+('float3(0.,A.x,A.y)*W.x+float3(B.x,0.,B.y)*W.y+float3(C.xy,0.)*W.z;' if is_slope
+                               else 'A*W.x+B*W.y+C*W.z;')
+                return custom(desc,code,y+h,x=-2161,A=x,B=q,C=z,W=weights)
+            return Layer(mix(key+' albedo',551,a.colour,b.colour,c.colour),
+                         mix(key+' grain',910,a.normal,b.normal,c.normal,True),
+                         mix(key+' pores',1264,a.orm,b.orm,c.orm))
+        return Layer(custom(key+' mottling','return A*W.x+B*W.y;',y+539,x=-2105,A=a.colour,B=b.colour,W=exposed),
+                     custom(key+' seams','return float3(0.,A.x,A.y)*W.x+float3(B.x,0.,B.y)*W.y;',
+                            y+799,x=-2105,A=a.normal,B=b.normal,W=exposed),
+                     custom(key+' patina','return A*W.x+B*W.y;',y+1102,x=-2105,A=a.orm,B=b.orm,W=exposed))
+    return layer,project
+
+
+def install(api):
+    material=api['material']
+    node=api['node']
+    custom=api['custom']
+    output=api['output']
+    mat=material('Land',instanced=False,two_sided=True)
+    api['configure'](mat,tangent_space_normal=False)
+    world=node('WorldPosition',-5100,-1035)
+    position=custom('Terrain in metres','return Surface*.01;',-1039,x=-4670,Surface=world)
+    vertex=node('VertexColor',-4938,-497)
+    normal=node('VertexInterpolator',-4512,227)
+    api['input_pin'](node('VertexNormalWS',-4990,267),normal,'')
+    erosion=api['uv'](0,2402)
+    tints=custom('Terrain palette',"""
+        float3 c=pow(saturate(Tint),2.2);
+        float3 soil=lerp(float3(.023,.032,.017),float3(.014,.012,.011),smoothstep(.061,.292,c.r));
+        return c*.913+soil;
+    """,-386,x=-4493,Tint=vertex)
+    layer,project=projections(api,normal)
+    # Large displacements are low frequency. The small, sharp layers have
+    # much less warp, preserving the proportions of the individual stones.
+    folds=custom('Weathered folds',"""
+        float3 s=P.yzx*float3(.0221,.0267,.0314);
+        float3 v=P*.059+sin(s.zxy);
+        return P+8.91*sin(s+sin(P.zxy*.0117))+
+                 2.641*cos(v.zxy+cos(P*.091))+1.374*sin(P.yzx*.121+v);
+    """,-3021,x=-3970,P=position)
+    bed=custom('Gently dipping beds',"""
+        float3 v=P+1.031*sin(P.yzx*.19+P.zxy*.023);
+        return float3(v.xy,v.z+.146*v.x-.08*v.y)+.376*sin(P.zxy*.311);
+    """,-947,x=-3917,P=position)
+    scree=custom('Pattern of fallen slabs',"""
+        float2 v=float2(.859*P.x+.512*P.y,.859*P.y-.512*P.x);
+        float2 bend=sin(v*.0186+cos(v.yx*.033));
+        return float3(v+P.zz*float2(.372,.246)+8.643*bend+
+                      1.731*sin(.09*v+1.912*bend.yx),P.z);
+    """,1803,x=-4141,P=position)
+    verge=custom('Grass and shingle',"""
+        float2 p=P.xy+P.zz*float2(.137,.252);
+        float2 v=p+.413*sin(p.yx*.517+sin(.172*p));
+        return float3(v+.1*sin(.921*v),P.z);
+    """,2472,x=-4163,P=position)
+    shell=custom('Wind-dried surface',"""
+        float2 v=float2(.925*P.x+.38*P.y,.925*P.y-.38*P.x);
+        return float3(v+P.zz*float2(-.143,.317)+.098*sin(1.62*v.yx),P.z);
+    """,3341,x=-4139,P=position)
+    rock=project('Clifftop',folds,83.172,-4404)
+    quartz=project('Marble',bed,21.67,-1847,False)
+    slabs=layer('BrokenRock','xy',91.79,-169,scree)
+    pasture=layer('Hillside','xy',15.531,829,verge)
+    dry=layer('DryBed','xy',4.137,1840,shell)
+    cover=layer('ForestFloor','xy',2.211,2812,verge)
+    basin=custom('Exposed bedrock, alluvium, snow shelf and dryness',"""
+        float3 up=normalize(N);
+        float v=abs(up.z);
+        float lowland=smoothstep(.456,.937,v);
+        float g=dot(Big,float3(.332,.493,.175));
+        float crack=saturate((.135-g)*5.68);
+        float dry=smoothstep(.04,.149,C.r-C.g);
+        float pools=smoothstep(.179,.788,Flow.x+.86*Flow.y+.268*crack);
+        float crown=smoothstep(.069,.431,-Flow.y);
+        float wave=.118*sin(P.y*.082+1.776*sin(P.x*.038))+
+                    .107*sin(P.x*.054+P.z*.026+1.61*sin(P.y*.044));
+        float tilted=clamp(1.-v+wave*.318,0.,1.);
+        float edge=smoothstep(.073,.536,tilted+.161*crown+.137*crack-.052);
+        float ribs=pow(saturate(.66*Slab.r+.29*Slab.g),.72);
+        float exposed=smoothstep(.154,.465,tilted+.239*ribs+wave+.132*crack+.16*Flow.x);
+        float height=P.z+75.*wave+39.*sin(P.x*.023+P.y*.011)+55.*pools;
+        float snow=smoothstep(873.,1087.,height);
+        float lip=.31+.206*snow+.561*max(Flow.y,0.)+.173*pools-.21*crown
+                 -.117*dot(up,normalize(float3(-.573,.607,.55)))+.077*crack;
+        float powder=snow*smoothstep(-.098,.079,lip-tilted-(g-.119)*.586);
+        return float4(saturate(edge+.275*exposed),lowland*exposed,powder,dry);
+    """,-913,4,x=-1452,N=normal,C=tints,Big=rock.colour,Slab=slabs.colour,Flow=erosion,P=position)
+    common=dict(Mix=basin,N=normal)
+    output('BASE_COLOR',custom('Turf, dry banks, moraine, cliff bands and meltwater',"""
+        float cliff=Mix.x;
+        float dry=Mix.w;
+        float snowy=Mix.z;
+        float3 faults=P.yzx*float3(.061,.039,.103)+1.52*sin(P*.027);
+        float braid=dot(sin(faults),float3(.851,.624,.427));
+        float bedLine=.532*sin(dot(P,float3(.0286,-.0473,.2283))+
+                   1.31*braid+.067*sin(.261*P.y)+1.713*Big.b)+.437*sin(braid+.04*P.z);
+        float patchWave=sin(dot(P,float3(.019,.016,.01))+sin(P.y*.0031));
+        float moss=smoothstep(.008,.05,Big.g-Big.b);
+        float3 luma=float3(.317,.486,.197);
+        float lichen=clamp(dot(Big,luma)/.108,.206,2.967);
+        float benches=clamp(dot(Slabs,luma)/.056,.261,2.569);
+        float grains=clamp(dot(Turf,luma)/.126,.391,1.915);
+        float chips=clamp(dot(Grit,luma)/.201,.323,2.172);
+        float meadow=clamp(dot(Weeds,luma)/.225,.346,1.936);
+        float band=clamp(dot(Quartz,luma)/.273,.332,1.812);
+        float altitude=smoothstep(550.,940.,P.z);
+        float water=smoothstep(.119,.653,Flow.x+.793*Flow.y);
+        float flake=smoothstep(.23,.61,Quartz.r+Big.b+.094*bedLine);
+        float3 drySoil=lerp(float3(.146,.074,.037),float3(.37,.19,.091),grains*.637);
+        float3 hillside=lerp(C,C*float3(1.073,1.035,.834),.51+.45*patchWave);
+        float3 bedrock=lerp(hillside,hillside*.679+drySoil*.399,dry);
+        float leaf=saturate((1.-dry)*(.183+.643*grains));
+        bedrock*=clamp(lerp(chips,meadow,leaf)*.629+grains*.527-.116,.198,2.215);
+        float3 gray=lerp(float3(.071,.078,.076),float3(.221,.218,.193),flake);
+        gray=lerp(gray,gray*float3(.768,.874,.981),altitude*.92);
+        float3 desert=lerp(float3(.287,.126,.067),float3(.413,.235,.146),.422+.322*bedLine+.209*flake);
+        float3 rock=lerp(gray,desert,dry);
+        float3 clean=rock*lerp(float3(.927,.914,.863),float3(1.14,1.087,1.032),flake);
+        rock=lerp(clean,C*.663+rock*.497,moss*.641*(1.-altitude)*(1.-dry));
+        rock*=clamp(.342+.731*lichen+.364*(band-1.)+.043*bedLine,.186,2.93);
+        float3 outcrop=lerp(rock,bedrock*benches,.436*Mix.y);
+        float3 material=lerp(bedrock,outcrop,saturate(cliff+.318*Mix.y));
+        material*=clamp(1.-.286*water+.132*max(-Flow.y,0.)+.054*patchWave,.663,1.28);
+        float snowBed=saturate(.344+.29*lichen+.279*dot(normalize(N),float3(-.57,.63,.54)));
+        float3 snow=lerp(float3(.324,.421,.508),float3(.872,.921,.982),snowBed);
+        return lerp(material,snow,snowy)*lerp(.539,1.,Shade);
+    """,-1522,x=-537,**common,P=position,C=tints,Shade=(vertex,'A'),Flow=erosion,
+        Big=rock.colour,Quartz=quartz.colour,Slabs=slabs.colour,Turf=pasture.colour,
+        Grit=dry.colour,Weeds=cover.colour))
+    output('NORMAL',custom('Oriented strata and rough deposits',"""
+        float3 n=normalize(N);
+        float2 grit=lerp(Weeds.xy,Grit.xy,Mix.w);
+        float2 low=grit*.71+Turf.xy*.932+Slate.xy*(.147+.837*Mix.y);
+        float3 d=lerp(float3(low,0.),Big*.856+Quartz*.661,Mix.x);
+        d-=n*dot(d,n);
+        return normalize(n+d*(1.-.591*Mix.z));
+    """,737,x=-555,**common,Big=rock.normal,Quartz=quartz.normal,Grit=dry.normal,
+        Turf=pasture.normal,Slate=slabs.normal,Weeds=cover.normal))
+    packed=custom('Porosity, ambient occlusion and roughness',"""
+        float2 grass=lerp(Weeds.rg,Rock.rg,Mix.w);
+        float2 base=lerp(.475*grass+.525*Turf.rg,Slabs.rg,Mix.y*.636);
+        float2 cliff=.671*Cliff.rg+.329*Quartz.rg;
+        float2 finalMix=lerp(base,cliff,Mix.x);
+        return float2(saturate((.516+.519*finalMix.x)*Shade),
+                      clamp(finalMix.y-.121*Flow.x-Mix.z*.187,.429,.978));
+    """,1735,2,x=-641,Mix=basin,Rock=dry.orm,Cliff=rock.orm,Weeds=cover.orm,Slabs=slabs.orm,
+                  Turf=pasture.orm,Quartz=quartz.orm,Shade=(vertex,'A'),Flow=erosion)
+    output('ROUGHNESS',custom('Rock and soil roughness','return S.y;',1441,1,S=packed))
+    output('AMBIENT_OCCLUSION',custom('Sheltered cracks','return S.x;',1908,1,S=packed))
+    api['finish']()
+
+def cut(api):
+    """The battered and freshly cut faces of shoulders, embankments and passes."""
+    mat=api['material']('BankSoil',instanced=False,two_sided=True)
+    api['configure'](mat,tangent_space_normal=False)
+    node=api['node']
+    custom=api['custom']
+    sample=api['sample']
+    output=api['output']
+    normal=node('VertexInterpolator',-4697,1747)
+    api['input_pin'](node('VertexNormalWS',-5111,1747),normal,'')
+    tone=api['colour']('Color',(.184,.143,.081,1),-1968)
+    world=custom('Land survey in metres','return P*.01;',-667,x=-5153,P=node('WorldPosition',-5557,-693))
+    layer,project=projections(api,normal)
+    bank=custom('Horizontal joints above the shoulder',"""
+        float3 p=P+.067*sin(1.881*P.yzx+.329*P.zxy);
+        p.z+=.061*p.x-.123*p.y+.039*sin(.853*p.x+.292*p.y);
+        return p+.363*sin(.361*p.zxy+.128*p);
+    """,-2804,x=-4053,P=world)
+    terrace=custom('Tilted rock terraces',"""
+        float3 p=P+.795*sin(.202*P.zxy-.0163*P.yzx);
+        p.z+=.397*sin(dot(P,float3(.367,.169,.234)))+.158*P.y;
+        return p;
+    """,-906,x=-4065,P=world)
+    steppe=custom('Soil mats and scree',"""
+        float2 p=P.xy+float2(.236,.335)*P.z;
+        p+=.0251*sin(p.yx*4.517)+.1416*sin(.192*p+.381*p.yx);
+        return float3(p,P.z);
+    """,2240,x=-4011,P=world)
+    russet=project('Ochre',bank,3.956,-4176,False)
+    quartz=project('Marble',terrace,20.06,-2604,False)
+    granite=project('DarkRock',bank,2.364,-968)
+    grass=layer('WildGrass','xy',2.022,1526,steppe)
+    grit=layer('DryBed','xy',4.117,2373,steppe)
+    uv=custom('Surface chips','return float2(P.x+.474*P.y,P.z+.462*P.y-.06*P.x)*1.317;',
+             3461,2,x=-3253,P=bank)
+    fine=sample('Flint_ORM',uv,3461,-2771)
+    blends=custom('Erosion, slope and soil colour',"""
+        float steep=1.-abs(normalize(N).z);
+        float dry=smoothstep(.042,.115,C.r-C.g);
+        float stone=saturate(1.-smoothstep(.006,.035,C.g-C.b));
+        float bands=sin(P.z*2.226+.342*P.x+.131*P.y+sin(.734*P.y-.049*P.x));
+        float turf=.53+.181*sin(dot(P,float3(.551,.314,.192)))+
+                   .238*cos(dot(P,float3(.183,-.411,.668)));
+        float green=dot(Grass,float3(-.8,2.137,-.79));
+        float gravel=smoothstep(.202,.742,turf+.916*(green-.261)+
+                          .562*(F.b-.482)-.386*steep+.121*bands);
+        float topsoil=1.-smoothstep(.066,.462,steep+.151*stone+.057*bands-.081*gravel);
+        float shelf=1.-smoothstep(.83,.974,1.-steep);
+        float cliff=saturate((1.-topsoil)*.572+.418*stone+.414*steep);
+        return float4(dry,topsoil*gravel*(1.-.924*dry)*(1.-stone),shelf,cliff);
+    """,-1734,4,x=-1324,P=bank,N=normal,C=tone,Grass=grass.colour,F=fine)
+    output('BASE_COLOR',custom('Meadow, gravel fans, cut sandstone and limestone',"""
+        float3 luma=float3(.312,.492,.196);
+        float gray=dot(Granite,luma);
+        float light=clamp(gray/.068,.227,2.357);
+        float grain=dot(Russet,luma);
+        float oxide=clamp(grain/.118,.157,2.351);
+        float vein=clamp(dot(Marble,luma)/.279,.278,1.791);
+        float turf=clamp(dot(Grass,luma)/.228,.244,2.017);
+        float chert=clamp(dot(Grit,luma)/.202,.259,2.419);
+        float metal=smoothstep(.082,.161,gray);
+        float3 chalk=lerp(C*.944+.009+metal*.018,float3(.147,.152,.149),.314);
+        float3 flint=chalk*clamp(.251+.712*light+.175*Mix.z*(vein-.845),.155,1.836);
+        flint+=Mix.z*.082*(Marble-float3(.25,.25,.23));
+        float3 granite=lerp(flint,C*lerp(.822,1.,metal)*light,.248);
+        float3 desert=C*float3(1.102,.928,.769);
+        float3 redface=lerp(desert*(.281+.743*oxide),Russet*float3(1.355,1.146,.978),.393);
+        float3 cliff=lerp(granite,redface,Mix.x*Mix.z);
+        float3 soil=lerp(C*float3(.878,.791,.694),C*float3(1.042,.925,.722),Mix.x)*chert;
+        float3 verdant=lerp(C*float3(.691,.936,.432)*turf,Grass*float3(.435,.657,.416),.373);
+        float3 earth=lerp(soil,verdant,Mix.y);
+        return max(.004,lerp(earth,cliff,Mix.w)*(.797+.428*F.b));
+    """,-948,Mix=blends,F=fine,Granite=granite.colour,Marble=quartz.colour,Russet=russet.colour,
+        Grass=grass.colour,Grit=grit.colour,C=tone))
+    output('NORMAL',custom('Scoured edges with seams in world space',"""
+        float3 up=normalize(N);
+        float3 ledge=lerp(Granite*.944+Marble*.738*Mix.z,Russet*1.235+Granite*.276,Mix.x*Mix.z);
+        float3 earth=float3(lerp(Grit.xy,Grass.xy,Mix.y),0.);
+        float3 slope=lerp(earth,ledge,Mix.w);
+        slope-=up*dot(up,slope);
+        return normalize(up+slope);
+    """,328,Mix=blends,N=normal,Granite=granite.normal,Marble=quartz.normal,Russet=russet.normal,
+        Grass=grass.normal,Grit=grit.normal))
+    finish=custom('Surface roughness and shade',"""
+        float2 cliff=lerp(lerp(Gray.rg,Veins.rg,.315*Mix.z),Red.rg,Mix.x*Mix.z);
+        float2 earth=lerp(Grit.rg,Grass.rg,Mix.y);
+        float2 mixValue=lerp(earth,cliff,Mix.w);
+        return float2(saturate(F.r*mixValue.x),clamp(.832*mixValue.y+.116,.511,.974));
+    """,1512,2,x=-903,Mix=blends,F=fine,Gray=granite.orm,Red=russet.orm,Veins=quartz.orm,
+                     Grit=grit.orm,Grass=grass.orm)
+    output('ROUGHNESS',custom('Rocky ledge roughness','return S.y;',1128,1,S=finish))
+    output('AMBIENT_OCCLUSION',custom('Deposits','return S.x;',1580,1,S=finish))
+    api['finish']()

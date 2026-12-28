@@ -87,7 +87,7 @@ void PassShoulder(TMap<uint32,FIslandSection>& Sections,const RivWay::Segment& S
     constexpr uint32 Colors[]={0x505863,0x69727a,0x586470,0x788392};
     for(int I=0;I<4;++I)
     {
-        auto& Rock=Sections.FindOrAdd(Colors[I]);
+        auto& Rock=Sections.FindOrAdd(0x4000000|Colors[I]);
         if(Side>0) Rock.Strip(A[I],A[I+1],B[I+1],B[I]);
         else Rock.Strip(B[I],B[I+1],A[I+1],A[I]);
     }
@@ -403,7 +403,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 OuterSlope::Vertex X,OuterSlope::Vertex Y,OuterSlope::Vertex Z,Point Facing)
             {
                 const auto At=[](OuterSlope::Vertex V){ return FVector(V.p.x,V.p.y,V.z); };
-                auto& Face=Sections.FindOrAdd(0x766f5c);
+                auto& Face=Sections.FindOrAdd(0x4000000|0x766f5c);
                 const auto P=At(W),Q=At(X),R=At(Y),T=At(Z);
                 const auto N=(R-P)^(Q-P);
                 if(N.X*Facing.x+N.Y*Facing.y>0) Face.Strip(P,Q,R,T);

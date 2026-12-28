@@ -1,0 +1,232 @@
+{
+  "Clifftop": {
+    "asset": "aerial_rocks_04",
+    "artist": "Rob Tuytel",
+    "metres": 80,
+    "resolution": "4k",
+    "files": {
+      "Base": {
+        "file": "aerial_rocks_04_diff_4k.jpg",
+        "bytes": 9420393,
+        "sha256": "aa59c0918861c54d9c43ee098ec21aea4b6bbdec989fe8ce5adab1104be18af2"
+      },
+      "N": {
+        "file": "aerial_rocks_04_nor_dx_4k.jpg",
+        "bytes": 13686436,
+        "sha256": "2a839c85d5acad9064e4330b17bcecee42f740afa8c09e33a0b333deba47a5a3"
+      },
+      "ORM": {
+        "file": "aerial_rocks_04_arm_4k.jpg",
+        "bytes": 3431585,
+        "sha256": "3911e94d7c6fdde0ab5026c5113058497c74812a51bb1ab2c2407737281fbb72"
+      }
+    }
+  },
+  "BrokenRock": {
+    "asset": "rocky_terrain_03",
+    "artist": "Amal Kumar",
+    "metres": 90,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "rocky_terrain_03_diff_2k.jpg",
+        "bytes": 3670277,
+        "sha256": "b8668e8b26919174d878c3abe29aa2ad49a2e698d5881c8c2d888fce14852324"
+      },
+      "N": {
+        "file": "rocky_terrain_03_nor_dx_2k.jpg",
+        "bytes": 4743669,
+        "sha256": "bc7f70795bc4dd56ee53a091b6a8d4ed8a5da41e22b3d94484419015905cd60e"
+      },
+      "ORM": {
+        "file": "rocky_terrain_03_arm_2k.jpg",
+        "bytes": 2772779,
+        "sha256": "c12fa543ab9f4e0570009ec20f3f784bc74e94897737019414233f641a16738c"
+      }
+    }
+  },
+  "Marble": {
+    "asset": "marble_cliff_05",
+    "artist": "Amal Kumar",
+    "metres": 20.002,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "marble_cliff_05_diff_2k.jpg",
+        "bytes": 3540217,
+        "sha256": "3b3cc8260290b381a0625047d8c6220f2a4ce7b1d1c7613c41cf2180288e7518"
+      },
+      "N": {
+        "file": "marble_cliff_05_nor_dx_2k.jpg",
+        "bytes": 3602867,
+        "sha256": "d1a8fc381d18de34ee20bcc3fa407450a34461923f72d65207e694f8fa3758eb"
+      },
+      "ORM": {
+        "file": "marble_cliff_05_arm_2k.jpg",
+        "bytes": 2330430,
+        "sha256": "fce24f3c8de2096d58da03f2e1cd22cfe65af97de81247c23db03e7334cda7b0"
+      }
+    }
+  },
+  "Hillside": {
+    "asset": "aerial_grass_rock",
+    "artist": "Rob Tuytel",
+    "metres": 15,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "aerial_grass_rock_diff_2k.jpg",
+        "bytes": 2624635,
+        "sha256": "1a2ddfa4652adbe00447b940c40019d46f4b88245bc1b341cdf622c2110b7bc5"
+      },
+      "N": {
+        "file": "aerial_grass_rock_nor_dx_2k.jpg",
+        "bytes": 3879028,
+        "sha256": "2522704b40a81e0da84b024ba170834e34d0226fc9b15c679f69a56bb91dddb9"
+      },
+      "ORM": {
+        "file": "aerial_grass_rock_arm_2k.jpg",
+        "bytes": 945301,
+        "sha256": "a7daabd9aa877f861ced2830b792709f31a399324db47df2bdac256c0414fc14"
+      }
+    }
+  },
+  "WildGrass": {
+    "asset": "leafy_grass",
+    "artist": "Charlotte Baglioni",
+    "metres": 2,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "leafy_grass_diff_2k.jpg",
+        "bytes": 4766204,
+        "sha256": "8e1c6d21365d4b89bc5a35ab664da98a78dbc3ab9ba6100474881c8619a5b113"
+      },
+      "N": {
+        "file": "leafy_grass_nor_dx_2k.jpg",
+        "bytes": 6049495,
+        "sha256": "6ad4b29842cb68dd4ccadeaa14f76cc52e7717eded3bac41e537a166be07356b"
+      },
+      "ORM": {
+        "file": "leafy_grass_arm_2k.jpg",
+        "bytes": 4116600,
+        "sha256": "70d61c669fe9d186a84f5bb50e8a337083014d7e46534306a89d47d48fd5eb0e"
+      }
+    }
+  },
+  "ForestFloor": {
+    "asset": "forrest_ground_01",
+    "artist": "Rob Tuytel",
+    "metres": 2,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "forrest_ground_01_diff_2k.jpg",
+        "bytes": 3077552,
+        "sha256": "e4d557ff61a0b42712a58e8a2e91c6010738977d4e172b7af47abd7d406ae735"
+      },
+      "N": {
+        "file": "forrest_ground_01_nor_dx_2k.jpg",
+        "bytes": 5664401,
+        "sha256": "fcc8900b8f1d67d3ff242ad3111b91d2a72d8183c850f1d8ae21eaf9c67a5ba4"
+      },
+      "ORM": {
+        "file": "forrest_ground_01_arm_2k.jpg",
+        "bytes": 1160819,
+        "sha256": "abc91717bc60c831f2cd86ad06a5c575ac0e5bd11870b1e7b6dcefc122fc64db"
+      }
+    }
+  },
+  "DryBed": {
+    "asset": "dry_ground_rocks",
+    "artist": "Rob Tuytel",
+    "metres": 4,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "dry_ground_rocks_diff_2k.jpg",
+        "bytes": 3428360,
+        "sha256": "ebfb8b98b48a4fcafac354d1e206944824c549e93ea6d977f69664f0dc3dbb6a"
+      },
+      "N": {
+        "file": "dry_ground_rocks_nor_dx_2k.jpg",
+        "bytes": 5426178,
+        "sha256": "af1c800442a5541597ceab75c8133b9561ce64a66755cb5f9a6a5fe4417ec4cd"
+      },
+      "ORM": {
+        "file": "dry_ground_rocks_arm_2k.jpg",
+        "bytes": 1122277,
+        "sha256": "b50476ee925418fe81560bc0b2cb709f7f2d0309eed4e4ada89c6f47330f018f"
+      }
+    }
+  },
+  "Ochre": {
+    "asset": "cliff_side",
+    "artist": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+    "metres": 1.83,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "cliff_side_diff_2k.jpg",
+        "bytes": 3387348,
+        "sha256": "bc6f92d72eb6383ecc3a1094ed9f5b37efb36ccf83cf29699bb5990e6775afee"
+      },
+      "N": {
+        "file": "cliff_side_nor_dx_2k.jpg",
+        "bytes": 3594268,
+        "sha256": "662c3a48018c4e20ca0dc4cb9ba881955d502ae789f9ae9e26d090df199fa058"
+      },
+      "ORM": {
+        "file": "cliff_side_arm_2k.jpg",
+        "bytes": 2130381,
+        "sha256": "4c7eda3983f14892717baea852690840e6b4f6e7f30fb95f4f2c7c25b1856230"
+      }
+    }
+  },
+  "DarkRock": {
+    "asset": "rock_face_04",
+    "artist": "Dimitrios Savva",
+    "metres": 2,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "rock_face_04_diff_2k.jpg",
+        "bytes": 3929674,
+        "sha256": "297035d0c9c92ae8d8e17952ca527105916e06bb3160adfa4ceaa2689750688d"
+      },
+      "N": {
+        "file": "rock_face_04_nor_dx_2k.jpg",
+        "bytes": 4413589,
+        "sha256": "fd9fcb6c04e6d19755ea0fca58955e638121998a03670011ae06d0f147e1262d"
+      },
+      "ORM": {
+        "file": "rock_face_04_arm_2k.jpg",
+        "bytes": 2512407,
+        "sha256": "37698fe51b60a59e36a8c8ff7ea679cbb150574d9da602a19985957ae00dab93"
+      }
+    }
+  },
+  "Lichen": {
+    "asset": "lichen_rock",
+    "artist": "Rico Cilliers",
+    "metres": 2,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "lichen_rock_diff_2k.jpg",
+        "bytes": 4010129,
+        "sha256": "f2ec7a10c6cb929653278e00dcfb0e7e07aea178136a37eac7478d2b9cdd5e96"
+      },
+      "N": {
+        "file": "lichen_rock_nor_dx_2k.jpg",
+        "bytes": 4858346,
+        "sha256": "cb48f30c2c49ac99a20d046c30c5da0252f8ef45379947cee05dd8d775209fd5"
+      },
+      "ORM": {
+        "file": "lichen_rock_arm_2k.jpg",
+        "bytes": 2978561,
+        "sha256": "957b2195e9c9addbec23add8b05315d9e9e5b4ab301c2f1f0595db4f6bca982e"
+      }
+    }
+  }
+}

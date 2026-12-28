@@ -131,11 +131,11 @@ Saved\IslandAtlas.exe
 
 ## Генерація моделей
 
-Джерела у `Tools/scenery` відтворюють оригінальну геометрію й текстури. Проміжні FBX, JSON і PNG з'являються під `Saved/Scenery`. У репозиторій входять скрипти та імпортовані ресурси UE. Під час запуску гри Blender і Python не потрібні.
+Скрипти у `Tools/scenery` відтворюють оригінальну геометрію й процедурні текстури. Для фотограмметрії див. [джерела та імпорт](Materials.md). Проміжні FBX, JSON і PNG з'являються під `Saved/Scenery`. У репозиторій входять скрипти та імпортовані ресурси UE. Під час запуску гри Blender і Python не потрібні.
 
 1. Запусти `python -I Tools/scenery/textures.py` для карт нормалей, затінення, шорсткості та дрібного рельєфу. Для стиків покриття виконай `python -I Tools/scenery/roadwear.py`. Для масок гілок використовуй `python -I Tools/scenery/leaf_atlas.py`.
 2. Запусти Blender у фоновому режимі з параметрами `--background --factory-startup --python-exit-code 1 --python Tools/scenery/architecture.py`. Кожна з трьох будівель має власні три рівні деталізації. Для однієї моделі додай, наприклад, `-- Precinct`.
-3. В UnrealEditor-Cmd для цього проєкту запусти Python-командлет. Змінна оточення `RIVWAY_TASK` задає крок. Для матеріалів `surfaces.py` вкажи `Textures Masonry Terrain Botany Plants`. Для `import_world.py` вкажи `Sites` або `Sites Precinct`.
+3. В UnrealEditor-Cmd для цього проєкту запусти Python-командлет. Змінна оточення `RIVWAY_TASK` задає крок. Для матеріалів `surfaces.py` вкажи `Textures Masonry Terrain Botany Plants`. Для оновлення скель і ґрунту вкажи `Landscape Bank Crag`. Для `import_world.py` вкажи `Sites` або `Sites Precinct`.
 4. Параметри командлета у PowerShell наведено нижче. Сценарії переходять до збереження після перевірки розмірів, кількості UV-каналів та LOD. Не відкривай цільові меші під час переімпорту.
 
 ```powershell

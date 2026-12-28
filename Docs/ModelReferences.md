@@ -67,3 +67,6 @@
 Геометрія оптики й ліхтарної кімнати маяків натхненна [Old Point Loma](https://www.nps.gov/places/old-point-loma-lighthouse-watch-room-and-lantern-room.htm) і [панорамами Cape Hatteras](https://home.nps.gov/articles/000/hatteras-panos-exterior.htm). Конструкція причалів, захисні накладки, характер деревини й наростів біля води звірені з [оглядом гавані Монтерея](https://media.fisheries.noaa.gov/dam-migration/uscgmonterey_2017iha_sea.pdf).
 
 Орієнтирами для кабіни й такелажу вітрильника стали [фото Oceanis 37](https://www.beneteau.com/en-us/oceanis-2005-2014/oceanis-37). Палубу траулера звірено зі [знімками дослідницьких суден](https://www.fisheries.noaa.gov/feature-story/ships-we-have-known) та [фото кормового підйомника Gloria Michelle](https://media.fisheries.noaa.gov/2021-06/NEFSC_2021LOA_APP_OPR1.pdf#page=187). Для трюмів контейнеровоза використано [габарити вантажних контейнерів](https://www.maersk.com/~/media_sc9/maersk/local-information/files/europe/italy/export/equipment-flyer.pdf#page=2).
+## Фотограмметрія
+
+Окремий [перелік карт матеріалів](Materials.md) містить назви, авторів і посилання на фотограмметричні знімання поверхонь. Рельєф і геометрія скель створюються засобами RivWay.
