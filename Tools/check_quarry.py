@@ -1,6 +1,6 @@
 """Audit the actual source geometry and the manifests of the island rocks.
 
-Run in Blender after exporting geology.py and roadframes.py. Set optional
+Run in Blender after exporting geology.py, roadframes.py and harbour.py. Set optional
 names after -- to check just those prefabs. Units are metres.
 """
 from pathlib import Path
@@ -12,6 +12,8 @@ from kit import Kit,OUT,init
 from geology import MODELS,LITTER
 from roadframes import ASSETS
 from quarry import FORMATIONS
+from tidal import ROCKS
+from kit import V,Y,Z
 from mathutils.bvhtree import BVHTree
 
 init()
@@ -52,13 +54,13 @@ def shells(key,points,faces,data):
     return shells
 
 
-def anchor(name,items):
+def anchor(name,items,depth=.07):
     boxes=[]
     trees={}
     for geom,_,__ in items:
         xyz=list(zip(*geom))
         boxes.append(tuple(min(row) for row in xyz)+tuple(max(row) for row in xyz))
-    connected={i for i,b in enumerate(boxes) if b[2]<.07}
+    connected={i for i,b in enumerate(boxes) if b[2]<depth}
     def tree(i):
         if i not in trees:
             vs,fs,base=items[i]
@@ -84,8 +86,23 @@ def anchor(name,items):
     for i in sorted(loose)[:4]: print('Floating',name,i,tuple(round(x,3) for x in boxes[i]))
     return len(loose)
 
+def shore(name,key,m,blocks):
+    # A footprint must fit inside its reservation in Harbour.h. Require a
+    # continuous path to the seabed for every fragment, including tidal chips.
+    radius=max((p.x*p.x+p.y*p.y)**.5 for p in m.vertices)
+    assert radius<(29. if name=='SeaStack' else 37.),(key,radius)
+    assert min(p.z for p in m.vertices)<-33.,key
+    if name=='SeaArch':
+        reef=BVHTree.FromPolygons(m.vertices,m.faces,all_triangles=True)
+        for x in (-2.25,-1.,0.,1.,2.25):
+            for z in (1.5,4.,8.,10.):
+                assert not reef.ray_cast(V((x,-32,z)),Y,64)[0],(key,x,z)
+        crown=reef.ray_cast(V((0,0,1.)),Z)[0]
+        assert crown and 12.<crown.z<28.,(key,crown)
+    return anchor(key,blocks,-30.)
+
 count=total=floating=0
-for family,group in ((MODELS,'Debris'),(ASSETS,'Edges')):
+for family,group in ((MODELS,'Debris'),(ASSETS,'Edges'),(ROCKS,'Harbour')):
     for name,(make,levels) in family.items():
         if selected and name not in selected: continue
         if group=='Edges' and name not in FORMATIONS and 'Scree' not in name: continue
@@ -119,10 +136,11 @@ for family,group in ((MODELS,'Debris'),(ASSETS,'Edges')):
                 total+=len(blocks)
                 if name in FORMATIONS or 'Scree' in name:
                     assert info['low'][1]>.03,(key,info['low'])
+                if group=='Harbour': floating+=shore(name,key,m,blocks)
                 if name in FORMATIONS and index<3:
                     floating+=anchor(key,blocks)
             count+=1
         print(name,sizes,flush=True)
-assert selected or count==134,count
+assert selected or count==146,count
 assert floating==0,floating
 print('RIVWAY QUARRY PASS',count,'models',total,'closed shells')

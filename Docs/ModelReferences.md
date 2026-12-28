@@ -59,3 +59,7 @@
 ## Тунелі
 
 Приклади розташування обладнання, сервісних шаф і кабельних трас є в [посібнику FHWA для огляду тунелів](https://www.fhwa.dot.gov/bridge/inspection/tunnel/tomie/hif15005.pdf#page=99). Для масштабу світильників, стін і в’їзних сигналів використано [матеріали WSDOT про тунель SR 99](https://apps.wsdot.wa.gov/construction-planning/search-projects/sr-99-tunnel). Скрипт `bores.py` створює деталі у двох типорозмірах поперечного профілю.
+
+## Морське узбережжя
+
+Форма мисів, стовпів, склепіння і надводних уступів спирається на огляд [берегових утворень Кенай-Фіордс](https://www.nps.gov/articles/unique-features-of-the-kenai-fjords-coast.htm) та [матеріал про морські печери](https://www.nps.gov/subjects/caves/sea-or-littoral-caves.htm). Колір мокрих уступів і відмітки припливу звірено з [прибережною зоною парку Олімпік](https://www.nps.gov/olym/learn/nature/tidal-life.htm).

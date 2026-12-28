@@ -5,11 +5,11 @@ from functools import partial
 from math import sin,cos,pi
 from random import Random
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from kit import V,Z,TAU,shade,export_variants
+from kit import V,Z,shade,export_variants
 from trees import axis,ANGLE
 from forestfloor import floor
 from quarry import (ellipsoid,cliff,mineral,counts,GRANITE,QUARTZ,BASALT,
-                    LIME,SAND,SLATE,MOSS,IRON,WET,FORMATIONS)
+                    LIME,SAND,SLATE,MOSS,IRON,FORMATIONS)
 
 ROCKS={
     'Granite':(0x757679,1.28,.92,1.04,.89),
@@ -24,19 +24,6 @@ ROCKS={
 WALLS=[name for name in FORMATIONS if name.endswith('Cut')]
 LITTER=['Shingle','Talus','Gravel','DryLeaves','Needles','Pinecones','BranchPile','Log','Stump',
         'ShelfFungi','Driftwood','Snag','Cairn','MossPatch']
-
-def stone(color):
-    return mineral(color,WET)
-
-
-def lump(m,p,radius,height,color,rand,shape=.77,small=False,tilt=0):
-    # Small weathered stones and other waterline fragments.
-    seed=rand.randint(1,7731197)
-    angle=rand.random()*TAU
-    size=max(radius)
-    n=counts(m,6 if size>.3 else 4,3,2,1) if small else counts(m,16,8,4,2)
-    ellipsoid(m,p,(*radius,height),color,seed,n,2.13/shape,angle,tilt,rough=1.11)
-
 
 def rock(m,name):
     rgb,w,d,h,profile=ROCKS[name]

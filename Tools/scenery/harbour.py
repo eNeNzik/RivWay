@@ -5,10 +5,10 @@ floating craft and channel marker follow the wind at runtime.
 import sys
 from pathlib import Path
 from random import Random
-from math import cos,sin,pi,exp
+from math import cos,sin,pi
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from kit import V,X,Y,Z,TAU,coat,shade,export_variants
-from geology import lump,stone
+from tidal import ROCKS
 
 pine=coat(0x8c6d51,.82)
 oak=coat(0x684530,.843)
@@ -34,87 +34,6 @@ plank=coat(0x776358,.739)
 burn=coat(0xffc378,.23,.093,2.713,slot='EnamelSign')
 port=coat(0xff3827,.23,.113,1.716,slot='EnamelSign')
 starboard=coat(0x55f3a8,.23,.113,1.513,slot='EnamelSign')
-
-def arc(m,name):
-    # Each ring is one eroded bed. Height changes across a joint, with
-    # a stronger undercut around the tide line and long vertical fissures.
-    seed,color={'SeaArch':(951,0x73685b),'SeaStack':(475,0x575556),
-                'Skerry':(817,0x595f61)}[name]
-    shape=Random(seed)
-    detail=Random(97*seed)
-    tier=m.lod
-    def column(x,y,h,rx,ry,drift,angle,step=0.,foot=-24.,n=21):
-        n=[n,max(7,n//2),6][tier]
-        bands=[21,10,5][tier]
-        waves=shape.uniform(.073,.241)
-        phase=shape.random()*TAU
-        col=shade(stone(color),shape.uniform(.882,1.135))
-        skew=shape.uniform(-.116,.121)
-        samples=[((i+detail.uniform(-.21,.217))*TAU/n,detail.uniform(.811,1.116))
-                 for i in range(n)]
-        # A few bands lower than sea level hide changes in the wave profile.
-        sections=[foot]+[step+(h-step)*j/bands for j in range(bands+1)]
-        rows=[]
-        for j,z in enumerate(sections):
-            t=(z-step)/(h-step)
-            v=max(0.,min(1.,t))
-            radius=1.-.274*v-.163*v**6+.057*cos(z*1.537+phase)
-            radius-=.134*exp(-((z-1.)/2.72)**2)
-            row=[]
-            for i,(a,r) in enumerate(samples):
-                cross=1.+waves*sin(4.*a+phase+.491*t)+.047*sin(9.*a+t*.275)
-                d=radius*r*cross*(1.+detail.uniform(-.078,.062))
-                xx=rx*cos(a)*d
-                yy=ry*sin(a)*d
-                px=x+v*drift+xx*cos(angle)-yy*sin(angle)
-                py=y+xx*sin(angle)+yy*cos(angle)+.339*sin(phase+v*8.1)
-                pz=z+xx*skew+(.54+.321*v)*sin(a*3.49+v)+detail.uniform(-.236,.236)
-                row.append((px,py,pz))
-            rows.append(row)
-        for j in range(len(rows)-1):
-            tide=.578 if sections[j+1]<1.43 else .771 if sections[j+1]<3.64 else 1.
-            bed=.941+.078*sin(sections[j+1]*1.58)
-            for i in range(n):
-                b=(i+1)%n
-                pa,pb,pc,pd=rows[j][i],rows[j][b],rows[j+1][b],rows[j+1][i]
-                face=shade(col,tide*bed*detail.uniform(.823,1.126))
-                m.poly((pa,pb,pd),face)
-                m.poly((pb,pc,pd),shade(face,detail.uniform(.934,1.062)))
-        for ring,q,up in [(rows[0],(x,y,foot-.531),-Z),(rows[-1],(x+drift,y,h+.951),Z)]:
-            for j in range(n):
-                m.poly((ring[j-1],ring[j],q),shade(col,detail.uniform(.972,1.186)),up)
-    def buttress(x,y,h,w,d,tilt):
-        column(x,y,h,w,d,tilt,shape.uniform(-.35,.35))
-        for j in range(5):
-            a=j*TAU/5+shape.uniform(-.41,.41)
-            k=shape.uniform(.321,.761)
-            column(x+w*.673*cos(a),y+d*.593*sin(a),h*k,w*.51,d*.654,
-                   tilt*k*.971,a,n=13)
-    if name=='SeaArch':
-        buttress(-15,0,32.,9.8,11.4,4.2)
-        buttress(16,1.8,28.,10.4,12.7,-3.54)
-        # The soffit is above the tide. Build an actual opening at low level.
-        column(0,.28,27.43,16.7,9.46,-1.21,.117,19.1,17.19,24)
-        for i in range(-3,4):
-            column(i*3.64,shape.uniform(-4.12,4.56),shape.uniform(26.2,31.4),
-                   4.77,5.51,shape.uniform(-1.37,1.78),-.12,21.43,17.946-.653*i*i,n=12)
-    elif name=='SeaStack':
-        buttress(0,0,36,11.1,10.7,-3.261)
-        column(-6,2,42.,6.14,6.473,-2.71,.417)
-        column(11.4,3.119,12.38,6.72,8.68,-2.964,.739)
-    else:
-        for i in range(-3,4):
-            h=shape.uniform(4.8,13.8)*(.61+.653*cos(i*.489))
-            column(i*4.5,shape.uniform(-4.9,5.6),h,6.912,7.39,1.97,.125)
-    if tier<2:
-        for j in range(23 if not tier else 9):
-            a=j*2.3999632
-            x=cos(a)*shape.uniform(11,24 if name=='SeaArch' else 17)
-            if name=='SeaArch' and abs(x)<7: continue
-            y=sin(a)*shape.uniform(7,14)
-            w=shape.uniform(2.76,6.24)
-            lump(m,(x,y,-1.16),(w,w*.89),w*shape.uniform(.76,1.615),
-                 shade(stone(color),.871),detail,.57,True)
 
 def lamp(m,p):
     with m.local(p):
@@ -476,8 +395,7 @@ ASSETS={
     'ChannelBuoy':(lambda m:lighthouse(m,True),2),'Skiff':(skiff,2),
     'Sloop':(sloop,3),'Trawler':(trawler,3),'Freighter':(freighter,3)
 }
-for name in ('SeaArch','SeaStack','Skerry'):
-    ASSETS[name]=(lambda m,n=name:arc(m,n),3)
+ASSETS.update(ROCKS)
 
 if __name__=='__main__':
     export_variants('Harbour',ASSETS,sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ())
