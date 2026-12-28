@@ -36,7 +36,7 @@ struct Patch
         const double gap=lane.distance-lane.halfWidth-MarginAt(lane,p);
         // Even the lowest branches and tilted boulders remain beyond the
         // shoulder. Reserve the entire swept width of aprons and portals.
-        if(gap<radius+5.72 || Understory::Garden(p,radius+.3)) return false;
+        if(gap<radius+5.72 || Understory::Garden(p,radius+.3) || Rural::Occupied(p,radius+.17)) return false;
         if(gap<radius+ServiceBay::Width+3. && (ServiceAt(s) || DrivewayAt(s))) return false;
         if(lane.distance<radius+91. && s.tunnel()) return false;
         if(lane.distance<radius+44.)
@@ -139,6 +139,88 @@ struct Patch
             Shrub(p+Point{r.between(-6.,6.),r.between(-4.,4.)},shrub,scale,emit);
     }
 
+    // Separate the dry wash from the chalky crest. Ocotillo canes
+    // mingle with pears on shallow fans, while small barrel cacti
+    // gather on gravel under the broken faces.
+    template<class Emit> void Arroyo(Point p,double hill,bool sand,double near,Emit& emit)
+    {
+        using enum Prefab;
+        const double erosion=Relief::Noise(p*(1./57.)+Point{-9.,8.});
+        const double band=Relief::Noise(p*(1./157.)+Point{17.,-1.9});
+        const double density=Smooth(.453+.442*erosion+.427*band);
+        Scatter dry(r.state+7813u);
+        if(dry.noise()>amount*(.14+.297*density+.253*near+.11*std::min(hill,1.))) return;
+        if(hill>.582 || dry.noise()<.121+.295*(1.-density))
+        {
+            const double foot=near*.274+std::min(1.,hill*.827);
+            const double span=dry.between(1.4,4.81)+3.752*foot+1.492*std::abs(band);
+            const double yaw=erosion*Pi*.46+band*2.71;
+            const Point axis{std::cos(yaw),std::sin(yaw)};
+            const auto stone=sand ? dry.choose({Sandstone,Limestone,Sandstone}) :
+                                   dry.choose({RedRock,Sandstone,RedRock});
+            if(Block(p,stone,span,yaw,emit))
+                for(int k=0;k<4;++k)
+                {
+                    const auto q=p+axis*(span*((k&1) ? -1. : 1.)*(.68+.35*k))+
+                                   axis.normal()*(span*dry.between(-.77,.56));
+                    Block(q,stone,span*dry.between(.132,.631),yaw+dry.between(-.36,.48),emit);
+                }
+            if(hill>.739 || dry.noise()<.47) return;
+            p=p+axis*(span*2.322);
+        }
+        const auto dominant=hill>.341 ? BarrelCactus : erosion<-.19 ? Ocotillo : PricklyPear;
+        const int n=2+int(dry.noise()*(1.76+3.21*density));
+        const double phase=dry.noise()*Pi*2.;
+        for(int k=0;k<n;++k)
+        {
+            const double a=phase+2.399963*k;
+            const auto q=p+Point{std::cos(a),std::sin(a)}*(std::sqrt(double(k))*2.16);
+            const auto bed=SampleGround(q);
+            if(bed.grade.dot(bed.grade)>.673 || !Dry(q,bed.height,.29) || FirStand::Belt(q) || !Space(q,2.13)) continue;
+            const auto sp=k && dry.noise()<.448 ? dry.choose({BarrelCactus,PricklyPear,Ocotillo}) : dominant;
+            const double w=dry.between(.53,1.279);
+            const double height=w*dry.between(.877,1.151);
+            const double sink=.086*w+.117*bed.grade.length();
+            emit(Placement{sp,q,bed.height-sink,a,bed.grade*(sp==Ocotillo ? .344 : .824),w,w,height});
+        }
+    }
+
+    template<class Emit> void Wetland(Point p,double hill,Emit& emit)
+    {
+        using enum Prefab;
+        const bool stream=RiverDistance(p)<161.;
+        const double level=stream ? RiverLevel(p) : LakeLevel;
+        const double rise=Ground(p)-level;
+        const double shade=Relief::Noise(p*(1./63.)+Point{36.3,-5.7});
+        if(rise<-.14 || r.noise()>amount*(.39+.31*shade+.151*Smooth((16.-rise)/12.))) return;
+        if(hill>.551 || (shade<-.32 && rise<6.))
+        {
+            GrowTalus(p,r.between(.76,2.7),false,false,emit);
+            return;
+        }
+        if(rise>1.86 && shade>-.216 && r.noise()<.61)
+            GrowGrove(p,Botany::Zone(p),emit);
+        const auto bed=SampleGround(p);
+        const auto neighbour=bed.grade.normal()*(1./std::max(.008,hill));
+        const int n=3+int(r.noise()*4.);
+        for(int j=0;j<n;++j)
+        {
+            const Point q=p+neighbour*(j*2.13-4.71)+neighbour.normal()*r.between(-1.97,1.37);
+            const double z=Ground(q);
+            const double dy=z-(stream ? RiverLevel(q) : LakeLevel);
+            if(dy<-.156 || !Space(q,1.97)) continue;
+            if(dy>1.87) Shrub(q,r.choose({WoodFern,Hazel,Bramble,Briar}),r.between(.717,1.156),emit);
+            else
+            {
+                const auto tuft=dy<.71 ? Reed : r.choose({Sedge,DitchGrass,Reed});
+                const double s=r.between(.739,1.33);
+                Placement v{tuft,q,z,r.noise()*Pi*2.,{},s,s,s};
+                PlantScale(v);
+                if(Botany::Fit(v,Ground)) emit(v);
+            }
+        }
+    }
+
     template<class Emit> bool Farm(Point p,Emit& emit)
     {
         using enum Prefab;
@@ -196,7 +278,7 @@ struct Patch
         const bool crop=orchard || habitat==Type::Barley;
         const double shade=Relief::Noise(p*(1./101.)+Point{51.,-18.});
         const double wet=Runoff(int(std::round(p.x/Grid)),int(std::round(p.y/Grid)));
-        if(crop && r.noise()<amount*.753 && Farm(p,emit)) return;
+        if(crop && r.noise()<amount*.956 && Farm(p,emit)) return;
 
         // The major objects in each biome follow the low-frequency beds.
         // A low but nonzero baseline splits very large featureless areas.
@@ -206,6 +288,8 @@ struct Patch
         double chance=odds*(.414+.739*sky+wet*.478);
         const auto road=Nearest(p);
         const double near=Smooth((140.-road.distance)/95.);
+        if(desert) Arroyo(p,hill,sand,near,emit);
+        if(water) Wetland(p,hill,emit);
         chance+=near*(crop ? .066 : .209)+near*Smooth((hill-.135)/.652)*.188;
         // One independently jittered location per 64 m square is favoured.
         // It has a chance to grow even in an otherwise dry wind shadow.
@@ -247,8 +331,11 @@ struct Patch
             else
             {
                 Shrub(p,water ? WoodFern : Chamise,1.16,emit);
-                if(Space(p,4.1)) emit(Placement{water ? Reed : Driftwood,p,
-                    soil.height-.055,r.noise()*Pi,soil.grade});
+                if(Space(p,4.1))
+                {
+                    Placement v{water ? Reed : Driftwood,p,soil.height-.055,r.noise()*Pi,soil.grade};
+                    if(!water || Botany::Fit(v,Ground)) emit(v);
+                }
             }
         }
         else if(hill>.937 || (high && r.noise()<.55))

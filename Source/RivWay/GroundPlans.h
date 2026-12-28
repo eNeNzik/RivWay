@@ -1,5 +1,5 @@
 #pragma once
-#include "Wayside.h"
+#include "Rural.h"
 
 namespace RivWay::GroundPlans
 {
@@ -69,6 +69,8 @@ struct Ground
         };
         switch(placement.model)
         {
+            case WindPump:base(2.13,2.16,3.37,1.43);break;
+            case HayRoll:deck(.84*placement.sx,.91*placement.sy,.94);break;
             case Pylon:
                 for(int i:{-1,1}) for(int j:{-1,1})
                     Put({p+f*(3.136*i)+n*(3.136*j),f,.55,.55,.73,0.});
@@ -119,9 +121,37 @@ struct Ground
         }
     }
 
+    // Hundreds of individual stones can share a single continuous
+    // prepared strip. Join only neighbours on the same line. An open
+    // gate or a missing trellis always ends the strip.
+    void AddFields()
+    {
+        const auto& parts=Rural::Layout().parts;
+        for(size_t k=0;k<parts.size();)
+        {
+            const auto& a=parts[k++];
+            const bool vine=a.model==Prefab::GrapeTrellis;
+            if(!vine && a.model!=Prefab::FieldWall) { Add(a); continue; }
+            const double half=vine ? 3.871 : 3.;
+            const auto f=Wayside::Head(a);
+            auto end=a.position;
+            while(k<parts.size())
+            {
+                const auto& b=parts[k];
+                if(a.model!=b.model || std::abs(a.heading-b.heading)>1.e-6 ||
+                   (b.position-end-f*(2.*half)).length()>.012) break;
+                end=b.position;
+                ++k;
+            }
+            const double length=half+.5*(end-a.position).length();
+            Put({(a.position+end)*.5,f,length,vine ? .59 : .39,vine ? .49 : .41,0.});
+        }
+    }
+
     Ground()
     {
         for(const auto& part:Wayside::Layout().parts) Add(part);
+        AddFields();
         const auto& towns=TownPlan::Settlements();
         for(const auto& part:towns.Lots()) Add(part);
         for(const auto& part:towns.Details()) Add(part);

@@ -1,5 +1,5 @@
 #pragma once
-#include "FirStand.h"
+#include "Rural.h"
 #include "PlantBed.h"
 
 namespace RivWay
@@ -401,12 +401,13 @@ template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& output)
             p.model>=Prefab::Granite && p.model<=Prefab::BasaltCut ? p.sx*2.6 :
             p.model>=Prefab::BentGrass && p.model<=Prefab::Fireweed ? CrownSpread(p.model)*p.sx : .23*p.sx;
         if((p.model<=Prefab::Palm || room>2.4) && Wayside::Layout().high.Blocked(p.position,room)) return;
-        if(!Wayside::Occupied(p.position,room)) output(p);
+        if(!Wayside::Occupied(p.position,room) && !Rural::Occupied(p.position,room)) output(p);
     };
     Outcrops(layout.seed,emit);
     Shore::ScatterBanks(layout,emit);
     if(layout.density<=0) return;
     FirStand::Silhouettes(layout,emit);
+    Rural::Scrub(layout,emit);
     // Street trees have a narrower crown than mature forest specimens.
     // Use the same wind envelope and minimum clearances as the wild groves.
     unsigned planting=0;

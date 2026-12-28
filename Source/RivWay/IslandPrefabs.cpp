@@ -28,7 +28,7 @@ UInstancedStaticMeshComponent* RivScenery::Place(ARivPad& Pad,RivWay::Prefab Mod
     }
     const bool Driver=Model>=Prefab::CivicHatch && Model<=Prefab::CivicSaloon;
     const bool Moves=Driver || Model==Prefab::CivicSpiral ||
-                     Model==Prefab::WindBlade || Model==Prefab::TunnelRotor ||
+                     Model==Prefab::WindBlade || Model==Prefab::PumpRotor || Model==Prefab::TunnelRotor ||
                      Model==Prefab::BeaconLens || Harbour::Floats(Model);
     UInstancedStaticMeshComponent* Group=Moves ?
         NewObject<UInstancedStaticMeshComponent>(&Pad) :
@@ -45,7 +45,8 @@ UInstancedStaticMeshComponent* RivScenery::Place(ARivPad& Pad,RivWay::Prefab Mod
     Group->InstancingRandomSeed=int32((uint32(Pad.ScenerySeed)+uint32(I)*131071u)|1u);
     Group->SetForceDisableNanite(true);
     Group->SetStaticMesh(Mesh);
-    if((Model>=Prefab::Fir && Model<=Prefab::Fireweed) || Model==Prefab::WindCone)
+    if((Model>=Prefab::Fir && Model<=Prefab::Fireweed) || Model==Prefab::WindCone ||
+       (Model>=Prefab::JoshuaTree && Model<=Prefab::Ocotillo) || Model==Prefab::GrapeTrellis)
     {
         Group->ComponentTags.Add(TEXT("IslandBreeze"));
         Group->SetEvaluateWorldPositionOffset(true);
@@ -301,6 +302,7 @@ void ARivPad::BindWind()
 {
     Moorings=MakeShared<FSeaSwell>();
     WindRotors=MakeShared<FRivShaftSet>();
+    FarmRotors=MakeShared<FRivShaftSet>();
     JetFans=MakeShared<FRivShaftSet>();
     Beacons=MakeShared<FRivShaftSet>();
     Rotunda=MakeShared<FRivShaftSet>();
@@ -317,6 +319,8 @@ void ARivPad::BindWind()
             Moorings->Add(Group);
         if(Group->ComponentHasTag(TEXT("WindBlade")) && Group->GetInstanceCount()>0)
             WindRotors->Bind(Group);
+        if(Group->ComponentHasTag(TEXT("PumpRotor")) && Group->GetInstanceCount()>0)
+            FarmRotors->Bind(Group);
         if(!StopFans && Group->ComponentHasTag(TEXT("TunnelRotor")) && Group->GetInstanceCount()>0)
             JetFans->Bind(Group);
         if(Group->ComponentHasTag(TEXT("BeaconLens")) && Group->GetInstanceCount()>0)
@@ -328,8 +332,8 @@ void ARivPad::BindWind()
     }
     UE_LOG(LogTemp,Display,TEXT("RivWay underpass | streets=%d commuters=%d rotunda=%d"),
         int(RivWay::Civic::District().streets.size()),Commuters->Count,Rotunda->Hubs.Num());
-    UE_LOG(LogTemp,Display,TEXT("RivWay wind | rotors=%d strength=%.2f ventilation=%d lanterns=%d"),
-        WindRotors->Hubs.Num(),WindScale,JetFans->Hubs.Num(),Beacons->Hubs.Num());
+    UE_LOG(LogTemp,Display,TEXT("RivWay wind | rotors=%d strength=%.2f ventilation=%d lanterns=%d pumps=%d"),
+        WindRotors->Hubs.Num(),WindScale,JetFans->Hubs.Num(),Beacons->Hubs.Num(),FarmRotors->Hubs.Num());
 }
 
 void ARivPad::UpdateWind(float DeltaSeconds)
@@ -343,4 +347,5 @@ void ARivPad::UpdateWind(float DeltaSeconds)
     if(WindScale<=0.f) return;
     if(Moorings) Moorings->Update(WindTime,WindScale);
     if(WindRotors) WindRotors->Spin(WindTime,WindScale,Motor::Wind);
+    if(FarmRotors) FarmRotors->Spin(WindTime*1.73,WindScale,Motor::Wind);
 }

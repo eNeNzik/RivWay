@@ -1284,6 +1284,92 @@ void FRivGame::InspectScenery(APadCar& Car)
             UE_LOG(LogTemp,Display,TEXT("RivWay detail frame %s error=%.3f heading=%.4f"),*Label,S.distance,D.heading());
         }
     }
+    else if(Reel==TEXT("Rural"))
+    {
+        using enum Prefab;
+        // Each lens uses a real placement, at its surveyed scale and
+        // orientation. Close lenses reveal seams at the foot of a wall.
+        struct Shot { Prefab Model; FVector Eye,Aim; double Fov; Point Near; };
+        const Shot Shots[]={
+            {WindPump,{9.,-19.,5.9},{0.,0.,5.74},65.,{5472.,-846.}},
+            {WindPump,{3.,-5.2,11.23},{0.,-.53,10.55},69.,{5472.,-846.}},
+            {FieldWall,{-3.82,-4.78,1.86},{.2,0.,.53},67.,{5527.,-1297.}},
+            {FieldWall,{17.,-26.,6.48},{0.,0.,.56},79.,{3280.,-802.}},
+            {GrapeTrellis,{-3.71,-2.47,1.46},{-.91,0.,1.16},66.,{4661.,-113.}},
+            {GrapeTrellis,{21.,-14.,9.6},{1.,0.,1.17},79.,{4661.,-113.}},
+            {HayRoll,{2.38,-1.58,1.1},{.1,0.,.74},64.,{5863.,-1731.}},
+            {HayRoll,{36.,-21.,7.84},{-.6,0.,.82},76.,{5507.,-1517.}},
+            {JoshuaTree,{8.06,-9.61,1.91},{0.,0.,3.76},68.,{6038.,-6346.}},
+            {JoshuaTree,{-2.21,-4.05,5.77},{0.,0.,5.15},58.,{4053.,-7098.}},
+            {SilverSnag,{-8.,-16.31,5.58},{0.,0.,4.33},65.,{-1815.,-5507.}},
+            {Saguaro,{-4.71,-8.58,2.7},{0.,0.,3.52},65.,{3539.,-5518.}},
+            {BarrelCactus,{1.23,-1.39,.96},{0.,0.,.34},58.,{6782.,-6388.}},
+            {PricklyPear,{-1.72,-1.49,1.29},{0.,0.,.58},62.,{-1961.,-5164.}},
+            {Ocotillo,{1.13,-3.54,1.36},{0.,0.,1.08},62.,{1761.,-6147.}},
+            {GrapeTrellis,{-42.,14.,26.1},{0.,0.,1.7},71.,{6312.,-1814.}}
+        };
+        if(Step>=int(std::size(Shots))) { End(); return; }
+        const auto& D=Shots[Step];
+        Label=FString::Printf(TEXT("Rural%02d_%hs"),Step,Prefabs[int(D.Model)].name);
+        if(!Frame)
+        {
+            Launch(Car,0); Run.bots={};
+            double Best=1.e20;
+            const FName Key(ANSI_TO_TCHAR(Prefabs[int(D.Model)].name));
+            for(TActorIterator<ARivPad> It(Car.GetWorld());It;++It)
+            {
+                TArray<UInstancedStaticMeshComponent*> Sets;
+                It->GetComponents(Sets);
+                for(auto* Set:Sets)
+                {
+                    if(!Set->ComponentHasTag(Key) || !Set->GetStaticMesh()) continue;
+                    for(int I=0;I<Set->GetInstanceCount();++I)
+                    {
+                        FTransform T;
+                        if(!Set->GetInstanceTransform(I,T,true)) continue;
+                        const auto XY=T.GetLocation()*.01;
+                        const Point P{XY.X,XY.Y};
+                        double Cost=(P-D.Near).length()+std::abs(T.GetScale3D().Z-1.)*1471.;
+                        if(Cost>=Best) continue;
+                        const auto Eye=T.TransformPosition(D.Eye*100.);
+                        const auto Aim=T.TransformPosition(D.Aim*100.);
+                        for(int K=0;K<10;++K)
+                        {
+                            const auto Q=FMath::Lerp(Eye,Aim,.099*K)*.01;
+                            if(Q.Z<Ground({Q.X,Q.Y})+.266) { Cost+=4440.; break; }
+                        }
+                        if(Cost>=Best) continue;
+                        Best=Cost; ShotEye=Eye; ShotTarget=Aim; ShotFov=D.Fov;
+                    }
+                }
+            }
+            if(Best>=1.e19) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | %s"),*Label); End(); return; }
+        }
+    }
+    else if(Reel==TEXT("Gaps"))
+    {
+        // Worst uncovered distances from DiversityTests. Include an
+        // oblique view of the margins beyond the city and dry sand flats.
+        constexpr Point Locations[]={{4152,-888},{2984,-3128},{3320,-120},{-6632,-3976},
+            {-40,-6664},{3064,-6072},{4040,56},{7784,-152},{856,-152},{-6968,-4856},
+            {-3992,-7352},{-5496,-4056},{1240,-2040},{-3578,-5928},{4050,-6090},
+            {4820,-5230},{6954,-6282},{2227,-6550}};
+        if(Step>=int(std::size(Locations))) { End(); return; }
+        const auto P=Locations[Step];
+        Label=FString::Printf(TEXT("Gaps%02d"),Step);
+        if(!Frame)
+        {
+            Launch(Car,0); Run.bots={};
+            const auto G=SampleGround(P);
+            const auto D=G.grade.length()>.09 ? G.grade*(1./G.grade.length()) :
+                Point{std::cos(Step*2.107),std::sin(Step*2.107)};
+            const auto A=P-D*49.+D.normal()*9.;
+            const double Height=FMath::Max3(Ground(A)+14.,Ground((A+P)*.5)+8.,G.height+6.);
+            ShotEye=100.*FVector(A.x,A.y,Height);
+            ShotTarget=100.*FVector(P.x,P.y,G.height+.71);
+            ShotFov=79.;
+        }
+    }
     else if(Reel==TEXT("Plots"))
     {
         // Actual field locations, well clear of the race surface. The last
@@ -1328,6 +1414,42 @@ void FRivGame::InspectScenery(APadCar& Car)
             }
             ShotTarget=FVector(P.x,P.y,Z+.322)*100.;
             ShotEye=FVector(Eye.x,Eye.y,Height)*100.;
+            if(Step==1 || Step==8)
+            {
+                // Keep the subject fixed. Move the inspection camera if
+                // the denser canopy happens to grow through the lens.
+                TArray<UInstancedStaticMeshComponent*> Nearby;
+                for(TActorIterator<ARivPad> It(Car.GetWorld());It;++It)
+                    for(auto* Set:It->GetComponents())
+                        if(auto* Stand=Cast<UInstancedStaticMeshComponent>(Set))
+                            if(Stand->IsVisible() && Stand->GetStaticMesh() &&
+                               Stand->ComponentHasTag(TEXT("IslandBreeze"))) Nearby.Add(Stand);
+                int Best=MAX_int32;
+                for(int I=0;I<17 && Best>0;++I)
+                {
+                    const double A=I*2.399963;
+                    const Point D=F*std::cos(A)+F.normal()*std::sin(A);
+                    const Point Spot=P-D*5.24+D.normal()*1.233;
+                    const FVector Start=100.*FVector(Spot.x,Spot.y,Ground(Spot)+2.45);
+                    const FVector RayEnd=Start*.39+ShotTarget*.61;
+                    int Cost=0;
+                    for(auto* Stand:Nearby)
+                    {
+                        const auto Box=Stand->GetStaticMesh()->GetBoundingBox().ExpandBy(14.);
+                        for(int Id:Stand->GetInstancesOverlappingSphere(Start,478.f,true))
+                        {
+                            FTransform Pose;
+                            if(!Stand->GetInstanceTransform(Id,Pose,true)) continue;
+                            const FVector X=Pose.InverseTransformPosition(Start);
+                            const FVector Y=Pose.InverseTransformPosition(RayEnd);
+                            if(Box.IsInsideOrOn(X)) Cost+=8;
+                            if(FMath::LineBoxIntersection(Box,X,Y,Y-X)) ++Cost;
+                        }
+                        if(Cost>=Best) break;
+                    }
+                    if(Cost<Best) { Best=Cost; ShotEye=Start; }
+                }
+            }
             ShotFov=67.;
         }
     }

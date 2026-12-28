@@ -79,8 +79,12 @@ int main()
         if((v.model>=Fir && v.model<=Palm) || (v.model>=Boxwood && v.model<=Yucca) ||
            (v.model>=Granite && v.model<=BasaltCut) || v.model==Snag || v.model==Log)
             field.Put(v.position);
+        if(v.model>=JoshuaTree && v.model<=SilverSnag) field.Put(v.position);
     };
     PlantIsland(LayoutSettings{},record);
+    for(const auto& p:Rural::Layout().parts)
+        if(p.model==Prefab::WindPump || p.model==Prefab::GrapeTrellis || p.model==Prefab::FieldWall)
+            field.Put(p.position);
     int planted=0;
     Wildland::Plant(LayoutSettings{},[&](const Placement& v) {
         assert(std::isfinite(v.position.x+v.position.y+v.height+v.grade.x+v.grade.y+v.heading));

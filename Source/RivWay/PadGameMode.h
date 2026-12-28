@@ -42,7 +42,7 @@ private:
     TSharedPtr<struct FRivDisplayGroups> DisplayGroups;
     TSharedPtr<struct FSeaSwell> Moorings;
     double ClimateTime=0;
-    TSharedPtr<struct FRivShaftSet> WindRotors,JetFans,Beacons,Rotunda;
+    TSharedPtr<struct FRivShaftSet> WindRotors,FarmRotors,JetFans,Beacons,Rotunda;
     TSharedPtr<struct FRivCityMovement> Commuters;
     double WindTime=0;
     float WindScale=1;
