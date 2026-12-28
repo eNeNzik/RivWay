@@ -1,6 +1,7 @@
 #include "PadGameMode.h"
 #include "Terrain.h"
 #include "Pavement.h"
+#include "RoadPaint.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -10,7 +11,8 @@ struct FIslandSection
 {
     TArray<FVector> Positions,Normals;
     TArray<int32> Indices;
-    TArray<FVector2D> Coordinates;
+    TArray<FVector2D> Coordinates,Widths,Shoulders,Local;
+    TArray<FProcMeshTangent> Frames;
     TArray<FColor> Tints;
 
     void Triangle(FVector A,FVector B,FVector C)
@@ -24,6 +26,18 @@ struct FIslandSection
     void Paved(RivWay::Pavement::Vertex A,RivWay::Pavement::Vertex B,RivWay::Pavement::Vertex C)
     {
         Triangle({A.p.x,A.p.y,A.z},{B.p.x,B.p.y,B.z},{C.p.x,C.p.y,C.z});
+    }
+    void Ink(const RivWay::RoadPaint::Ink& Mark,RivWay::Point Dir)
+    {
+        Coordinates.Add({Mark.uv.x,Mark.uv.y});
+        Widths.Add({Mark.widths.x,Mark.widths.y});
+        Shoulders.Add({Mark.shoulders.x,Mark.shoulders.y});
+        Local.Add({Mark.local.x,Mark.local.y});
+        Tints.Add(FColor(uint8(Mark.pattern),uint8(Mark.detail),uint8(Mark.flags),255));
+        // +U points to the right and +V follows the surveyed route.
+        const FVector Along(-Dir.y,Dir.x,0.);
+        const auto& N=Normals[Frames.Num()];
+        Frames.Add(FProcMeshTangent((Along-(Along|N)*N).GetSafeNormal(),true));
     }
     void Strip(FVector A,FVector B,FVector C,FVector D)
     {
@@ -190,7 +204,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             }
             const auto& Mesh=Entry.Value;
             if(Mesh.Indices.IsEmpty()) continue;
-            Tile->CreateMeshSection(Index,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,Mesh.Tints,{},Physical(Color));
+            Tile->CreateMeshSection(Index,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,
+                Mesh.Widths,Mesh.Shoulders,Mesh.Local,Mesh.Tints,Mesh.Frames,Physical(Color));
             Tile->SetMaterial(Index++,Mat);
         }
         Tile->RegisterComponent();
@@ -215,11 +230,12 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             }
             ++Count;
             auto& Road=Sections.FindOrAdd(0x414950);
-            // Lateral distance in metres keeps paired tyre wear continuous
-            // around bends, on each fork and through changes of road width.
-            const double W=S.startWidth,T=S.endWidth;
-            Road.Coordinates.Append({{-W,0},{W,0},{T,S.length},{-W,0},{T,S.length},{-T,S.length}});
+            const auto& Lines=RoadPaint::Survey()[&S-Roads().data()];
             Pavement::Deck(S,[&](auto A,auto B,auto C){ Road.Paved(A,B,C); });
+            const Point Direction=S.sharedDeck() ? Point{1,0} : S.dir;
+            const auto A=Lines.At(S,-1,false),B=Lines.At(S,1,false);
+            const auto C=Lines.At(S,1,true),D=Lines.At(S,-1,true);
+            for(const auto& V:{A,B,C,A,C,D}) Road.Ink(V,Direction);
         }
         Flush(true,Elevated);
         for(const auto& Joint:Intersection::Layout().links)
@@ -228,9 +244,13 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Pavement::Corner(Joint,[&](auto A,auto B,auto C)
             {
                 auto& Road=Sections.FindOrAdd(0x414950);
-                const auto Length=(Joint.b-Joint.a).length();
-                Road.Coordinates.Append({{0,0},{Length,0},{Length*.5,6}});
                 Road.Paved(A,B,C);
+                for(auto P:{A.p,B.p,C.p})
+                {
+                    RoadPaint::Ink Mark{};
+                    Mark.uv={P.y-Joint.hub.y,P.x-Joint.hub.x};
+                    Road.Ink(Mark,{1,0});
+                }
                 Flush(true,Elevated);
             });
         }
@@ -248,9 +268,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 Pavement::Entrance(S,[&](auto A,auto B,auto C)
                 {
                     auto& Front=Sections.FindOrAdd(0x6b6b64);
-                    for(auto P:{A.p,B.p,C.p})
-                        Front.Coordinates.Add({Lot->Along(P),(P-Lot->front).dot(Lot->forward.normal())});
                     Front.Paved(A,B,C);
+                    for(auto P:{A.p,B.p,C.p}) Front.Ink(RoadPaint::Entrance(*Lot,P),Lot->forward);
                 });
             }
             Flush(true,Elevated);
@@ -267,9 +286,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 Pavement::Apron(S,Bay->side,[&](auto A,auto B,auto C)
                 {
                     auto& Bays=Sections.FindOrAdd(0x56636b);
-                    for(auto P:{A.p,B.p,C.p})
-                        Bays.Coordinates.Add({(P-Bay->Pump()).dot(Bay->forward.normal()),Bay->Along(P)});
                     Bays.Paved(A,B,C);
+                    for(auto P:{A.p,B.p,C.p}) Bays.Ink(RoadPaint::Apron(*Bay,P),Bay->forward);
                 });
             }
         }

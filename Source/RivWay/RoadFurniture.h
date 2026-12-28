@@ -2,6 +2,7 @@
 #include "IslandTowns.h"
 #include "PadLayout.h"
 #include "Pavement.h"
+#include "RoadPaint.h"
 #include <unordered_map>
 
 namespace RivWay::Street
@@ -168,15 +169,9 @@ struct Survey
                 Approach(lane,CautionNarrow,108.,1.46,4.9);
             if(lane.Options().size()>=2)
             {
-                bool through=false,priority=false;
-                for(int branch:lane.Options())
-                {
-                    const auto& other=Lane{branch}.Road();
-                    through|=other.route==s.route;
-                    priority|=other.main() || other.kind==RoadKind::Circle;
-                }
-                if(!s.main() && s.kind!=RoadKind::Circle && (!through || priority))
-                    Approach(lane,priority ? SignYield : SignStop,19.,1.32,3.46);
+                const auto rule=RoadPaint::RightOfWay(lane);
+                if(rule!=RoadPaint::Detail::None)
+                    Approach(lane,rule==RoadPaint::Detail::Yield ? SignYield : SignStop,19.,1.32,3.46);
                 else if(s.kind==RoadKind::Ramp || s.carriageway())
                     Approach(lane,CautionMerge,74.,1.42,5.1);
                 else

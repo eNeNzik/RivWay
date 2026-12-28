@@ -36,6 +36,10 @@ def import_textures(files):
             configure(t,srgb=False,compression_settings=u.TextureCompressionSettings.TC_MASKS)
         else:
             configure(t,srgb=True,compression_settings=u.TextureCompressionSettings.TC_DEFAULT)
+        # Generated road sections are absent from the level streaming UV
+        # table. Keep the repeating seal coat resident at the start line.
+        if p.stem.startswith(('T_Cinder_', 'T_RoadWear_', 'T_Aggregate_')):
+            configure(t,never_stream=True)
         assert assets.save_loaded_asset(t,False)
         u.log('RIV TEXTURE '+p.stem)
 
@@ -254,47 +258,66 @@ def pavement(name,map_name,tile):
                       'return pow(saturate(Palette),2.2)*.83;',-553,x=-934,
                       Palette=node('VertexColor',-1480,-574))
     if name=='Road':
-        channels = uv(0,148)
-        stripe = custom('Rubber polish in paired wheel paths',"""
-            float d=abs(RoadUV.x);
-            float axle=abs(frac(d*.25)-.5);
-            float wheel=1.-smoothstep(.013,.073,abs(axle-.195));
-            float patches=smoothstep(.20,.54,Tar.b);
-            return smoothstep(.1,1.,d)*wheel*patches;
-        """,0,1,x=-810,RoadUV=channels,Tar=detail)
-        # A continuous sheen forms along the flanks of each tyre path.
-        # Large wet regions bend around patches of exposed aggregate.
+        import sys
+        sys.path.insert(0,str(ROOT/'Tools'/'scenery'))
+        import lanes
+        configure(mat,tangent_space_normal=True)
+        channels=uv(0,148)
+        widths=uv(1,338)
+        clip=uv(2,569)
+        local=uv(3,850)
+        meta=node('VertexColor',-2113,1116)
         damp_coords=custom('Passing showers',"""
-            float2 p=World.xy*.000216;
-            return p+float2(.061,-.032)*sin(8.7*p.yx+sin(9.*p.xy));
-        """,355,2,x=-1520,World=world)
+            float2 p=World.xy*.000164;
+            return p+float2(.051,-.032)*sin(8.7*p.yx+sin(9.*p.xy));
+        """,355,2,x=-1971,World=world)
         rain=sample('Loam_ORM',damp_coords,630,x=-1100)
+        seam_uv=custom('Resurfaced course',"""
+            float2 p=World.xy*.01;
+            float2 drift=sin(p.xy*.059+cos(p.yx*.176))*float2(.062,.179);
+            return RoadUV/float2(16.,32.)+drift;
+        """,1213,2,x=-1587,RoadUV=channels,World=world)
+        cuts=sample('RoadWear_ORM',seam_uv,1191)
+        bond=sample('RoadWear_N',seam_uv,1522)
+        chip_uv=custom('Chipped stone course',"""
+            float2 p=World.xy*.001228;
+            return float2(.923*p.x+.386*p.y,.923*p.y-.386*p.x);
+        """,1979,2,x=-1607,World=world)
+        chip=sample('Cinder_ORM',chip_uv,1970)
+        chips=sample('Cinder_N',chip_uv,2276)
+        stripe=custom('Rubber polish in paired wheel paths',lanes.WEAR,-1441,1,x=-805,
+                      RoadUV=channels,Field=rain,Mask=detail,Cuts=cuts,Tag=meta)
         water=custom('Surface moisture',"""
             float2 p=World.xy*.01;
-            float span=.164*sin(p.x*.0107+cos(p.y*.0173))+.227*sin(p.y*.0118+p.x*.0076);
-            float shower=.528+span+.273*sin((p.x-p.y)*.043);
-            float textureMask=Soil.b*.68+Tar.b*.36;
-            return smoothstep(.274,.821,shower*.78+.883*(textureMask-.273)+.082*Track);
-        """,79,1,x=-509,World=world,Soil=rain,Tar=detail,Track=stripe)
-        aggregate=custom('Anisotropic wheel wear',"""
-            float2 xy=Micro.xy*(1.01-.418*Wet-.179*Track);
-            return normalize(float3(xy,Micro.z));
-        """,490,Micro=normal,Wet=water,Track=stripe)
-        output('BASE_COLOR',custom('Dry aggregate and worn tracks',"""
-            float value=.907+1.39*(Grit.b-.49)+.721*(Tar.b-.5)-Polish*.157;
-            value-=.072*(1.-smoothstep(.35,.62,Grit.r));
-            float3 weather=lerp(float3(1.083,1.024,.989),float3(.684,.707,.734),Wet);
-            return C*max(.112,value)*weather;
-        """,-748,C=tint,Grit=orm,Tar=detail,Polish=stripe,Wet=water))
-        output('ROUGHNESS',custom('Asphalt and tyre tracks',"""
-            float height=(Grit.b-.42)+.38*(Tar.b-.465);
-            float wet=Wet*(1.-smoothstep(.051,.281,height));
-            return clamp(.71*Grit.g+.22*(Tar.b-.48)-wet*.207-Polish*.096,.236,.96);
-        """,-412,1,Grit=orm,Tar=detail,Polish=stripe,Wet=water))
-        output('SPECULAR',custom('Water film and stone',"""
-            return lerp(.296,.513,Wet);
-        """,-236,1,Wet=water))
-        output('NORMAL',aggregate)
+            float span=.131*sin(p.x*.0107+cos(p.y*.0173))+.179*sin(p.y*.0118+p.x*.0076);
+            float shower=.412+span+.201*sin((p.x-p.y)*.043);
+            float low=(Soil.b-.499)*.574+(Tar.b-.459)*.418;
+            float amount=shower+low+.097*Track;
+            float cap=((int)round(Tag.b*255.)&2)!=0?.18:1.;
+            return smoothstep(.232,.799,amount)*cap;
+        """,79,1,x=-509,World=world,Soil=rain,Tar=detail,Track=stripe,Tag=meta)
+        props=dict(UV=channels,Width=widths,Clip=clip,Local=local,Tag=meta)
+        marks=custom('Thermoplastic markings',lanes.MARKS,-1128,4,x=-659,
+                     **props,Grit=orm,Coarse=detail,Cuts=cuts,Polish=stripe,Chip=chip)
+        fittings=custom('Comb joints, cast drains and shoulder grooves',lanes.FIXINGS,1590,4,x=-556,**props)
+        output('BASE_COLOR',custom('Dry chips and worn tracks',lanes.STONE,-667,x=-187,C=tint,Grit=orm,
+               Tar=detail,Track=stripe,Wet=water,Ink=marks,Cuts=cuts,Hardware=fittings,Wash=rain,Chip=chip,
+               Local=local,RoadUV=channels,Tag=meta))
+        output('NORMAL',custom('Joint creases, rubber and aggregate',lanes.BUMPS,521,x=-172,
+               RoadUV=channels,Micro=normal,Bond=bond,Gravel=chips,Cuts=cuts,Hardware=fittings,Wet=water,Ink=marks,Track=stripe))
+        output('ROUGHNESS',custom('Asphalt, tar and crushed glass',"""
+            float pore=.193*(Grit.b-.466)+.099*(Tar.b-.466);
+            float wet=Wet*(1.-smoothstep(.019,.148,pore));
+            float rough=.257+.317*Grit.g+.161*Chip.g+pore-.358*wet-Track*.102-Cuts.g*.184;
+            return clamp(lerp(rough,.431-.131*wet,saturate(Ink.a*.711+Hardware.b)),.227,.93);
+        """,-412,1,Grit=orm,Tar=detail,Track=stripe,Wet=water,Cuts=cuts,Hardware=fittings,Ink=marks,Chip=chip))
+        output('SPECULAR',custom('Water film and beads',"""
+            return lerp(.333,.581,Wet)+Ink.a*.064;
+        """,-236,1,Wet=water,Ink=marks))
+        output('METALLIC',custom('Cast iron','return Hardware.b*.571;',1276,1,Hardware=fittings))
+        output('AMBIENT_OCCLUSION',custom('Open fissures and drain slots',"""
+            return saturate(Grit.r*(1.-.643*Cuts.r)*min(1.,.293+Hardware.r));
+        """,956,1,Hardware=fittings,Grit=orm,Cuts=cuts))
     else:
         # A smooth tangent frame from the same height samples as the tree
         # sockets. Project the mineral strata independently onto each face.
@@ -393,8 +416,6 @@ def pavement(name,map_name,tile):
         output('ROUGHNESS',custom('Rock and soil roughness','return Layer.g;',-452,1,Layer=face))
         output('AMBIENT_OCCLUSION',custom('Horizon and bank shadows','return Layer.r*Horizon;',
                                           -183,1,Layer=face,Horizon=contact))
-    if name=='Road':
-        output('AMBIENT_OCCLUSION',orm,'R')
     finish()
 
 def breeze(vertex):
@@ -824,6 +845,15 @@ if 'Hardscape' in TASK:
     hardscape()
 if 'Signs' in TASK:
     enamel_sign()
+if 'SealCoat' in TASK:
+    import_textures([SOURCE/'T_Cinder_N.png',SOURCE/'T_Cinder_ORM.png'])
+    for name in ('T_Aggregate_N','T_Aggregate_ORM','T_RoadWear_N','T_RoadWear_ORM'):
+        key=DEST+'/'+name
+        if assets.does_asset_exist(key):
+            field=configure(u.load_asset(key),never_stream=True)
+            assert assets.save_loaded_asset(field,False)
+if 'RoadWear' in TASK:
+    import_textures([SOURCE/'T_RoadWear_N.png',SOURCE/'T_RoadWear_ORM.png'])
 if 'Erosion' in TASK:
     import_textures([SOURCE/'T_Erosion_N.png',SOURCE/'T_Erosion_ORM.png'])
 if 'Clouds' in TASK:
@@ -864,8 +894,9 @@ if 'Masonry' in TASK:
 if 'Uplands' in TASK:
     pavement('Land','Loam',559)
     pavement('Stone','Grain',336)
+if 'Asphalt' in TASK or 'Terrain' in TASK:
+    pavement('Road','Aggregate',251)
 if 'Terrain' in TASK:
-    pavement('Road','Aggregate',435)
     pavement('Land','Loam',559)
     pavement('Stone','Grain',336)
 u.log('RIVWAY MATERIALS PASS')

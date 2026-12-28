@@ -47,40 +47,10 @@ template<class Emit> void BuildPad(Emit emit,bool wheelPhysics=true)
         const Point centre=(s.a+s.b)*.5;
         const bool viaduct=s.bridge() && (centre-CityHub).length()<650;
         upper=s.main();
-        const int layer=DeckRise(centre)>4 ? int(upper) : -1;
-        const double junction=Nearest(centre,s.route,false,layer).distance;
-        if(s.sharedDeck())
-        {
-            const double side=centre.y>CityHub.y?1.:-1.;
-            const double stripe=CityHub.y+side*.23;
-            beam({s.a.x,stripe},{s.b.x,stripe},.05,.19,.018,0xffc34e);
-            const Point divider{centre.x,CityHub.y+side*SharedDeckHalf/3};
-            const Point dash=s.dir*std::min(s.length*.25,2.4);
-            beam(divider-dash,divider+dash,.055,.23,.02,white);
-        }
-        if(junction>HighwayHalf+3)
-        {
-            const Point dash=s.dir*std::min(s.length*.25,2.4);
-            if(s.carriageway() || s.kind==RoadKind::Ramp)
-                beam(centre-dash,centre+dash,.055,.23,.02,white);
-            else if(upper)
-            {
-                for(double side:{-1.,1.})
-                {
-                    const Point shift=s.dir.normal()*(side*5.35);
-                    beam(centre+shift-dash,centre+shift+dash,.045,.17,.018,white);
-                    beam(s.a+s.leftJoin*(side*.19),s.b+s.rightJoin*(side*.19),.045,.15,.018,0xffc34e);
-                }
-            }
-            else if(s.kind!=RoadKind::Circle) beam(centre-dash,centre+dash,.033,.16,.016,0xffc34e);
-        }
+        // Lines, arrows and shoulder paint are embedded in M_Road.
         for(int side:{-1,1})
         {
-            const Point outward=s.dir.normal()*side;
             SiteEdges(s,side,[&](Point a,Point b){
-                const auto& margin=EdgeOf(s,side);
-                beam(a-s.leftJoin*(margin.start*side)-outward*.75,
-                     b-s.rightJoin*(margin.end*side)-outward*.75,.032,.16,.017,white);
                 if(viaduct)
                 {
                     beam(a,b,-1.55,.77,2.4,0xdedbd2);
@@ -91,18 +61,6 @@ template<class Emit> void BuildPad(Emit emit,bool wheelPhysics=true)
                 beam(a,b,.088,.27,.217,0x747270,true);
                 beam(a,b,.212,.24,.044,0xe69232);
             });
-            if(const auto* bay=ServiceAt(s); bay && side==bay->side)
-            {
-                // Break the old fog line on the approach. Keep signs, shrubs
-                // and the tall pines clear of both entrances.
-                const double travel=std::abs(bay->Along(centre));
-                if(travel>34 && travel<99)
-                {
-                    const Point stripe=(s.edge(side,false)+s.edge(side,true))*.5-outward*.53;
-                    beam(stripe-s.dir*2,stripe+s.dir*2,.045,.17,.018,white);
-                }
-                continue;
-            }
         }
     }
 
@@ -133,27 +91,12 @@ template<class Emit> void BuildPad(Emit emit,bool wheelPhysics=true)
                 {
                     const auto d=right*(sign*.224);
                     beam(c+d,end+d,.63,.025,.105,i%2 ? white : 0xffaa36);
-                    const auto line=right*(sign*.9);
-                    beam(a+line,b+line,.05,.2,.022,white);
                 }
             }
             if(i==0 || i==10) continue;
             const double z=Surface(a,upper);
             emit(Part{a.x,a.y,z+.52,.28,.5,1.05,steel,0,yaw});
             emit(Part{a.x,a.y,z+1.04,.3,.51,.12,0xffad28,0,yaw});
-        }
-        for(int sign:{-1,1})
-        {
-            // Painted arrows follow the diverging line into the apron.
-            for(double distance:{36.,57.,78.})
-            {
-                const auto p=bay.At(-sign*distance,bay.edge+6-8*Smooth((distance-36)/50));
-                const auto dir=bay.forward*sign+right*(distance==36 ? 0. : .21);
-                const auto tip=p+dir*2.5;
-                beam(p-dir*2.,tip,.058,.32,.02,0x73ebc2);
-                for(int flank:{-1,1})
-                    beam(tip,tip-dir*1.65+right*flank,.058,.34,.02,0x73ebc2);
-            }
         }
     }
 }

@@ -93,6 +93,56 @@ void FRivGame::InspectScenery(APadCar& Car)
         ShotTarget=FVector(0,0,150000)+D.Target;
         ShotFov=D.Fov;
     }
+    else if(Gallery==TEXT("Tarmac"))
+    {
+        using E=RoadPaint::Detail;
+        using K=RoadPaint::Lines;
+        struct Shot { const TCHAR* Name; E Detail; K Kind; Point Find; FVector Eye,Aim; double Angle; };
+        const Shot Angles[]={
+            {TEXT("FreshPaint"),E::None,K::Express,{851,550},{-1.8,.4,1.26},{1,0,.09},56},
+            {TEXT("RiverAsphalt"),E::None,K::Express,{582,383},{-16,4,2.18},{20,3,1.97},72},
+            {TEXT("MountainLane"),E::None,K::Local,{464,222},{-7,2.5,1.75},{27,1,1.23},70},
+            {TEXT("RumbleStrip"),E::None,K::Express,{1044,434},{-1.1,10.03,1.05},{.51,10.72,0},60},
+            {TEXT("TransitLane"),E::None,K::OneWay,{1080,214},{-14,-2.6,1.41},{24,-3,2.6},67},
+            {TEXT("BridgeSeam"),E::Joint,K::Local,{412,191},{-1.7,3,1.2},{.65,2.2,.033},53},
+            {TEXT("DeckLines"),E::Joint,K::Shared,{1088,196},{-44,6,8.4},{15,3,0.},76},
+            {TEXT("Crosswalk"),E::Walk,K::Local,{730,707},{-8,4,6.6},{0,0,0.},76},
+            {TEXT("StopBar"),E::Stop,K::Local,{611,403},{-12,2.7,3.96},{3,2.3,0.},71},
+            {TEXT("GiveWay"),E::Yield,K::Local,{818,421},{-11,2.6,4.81},{0,1.97,.3},57},
+            {TEXT("SplitArrow"),E::Station,K::None,{325,754},{-88,-6,5.1},{-38,-1,1.1},49},
+            {TEXT("ServicePaint"),E::Station,K::None,{442,833},{-43,-15,17},{-2,-1,0},59},
+            {TEXT("DoorApron"),E::Lot,K::None,{330,187},{-6,-9,6.3},{0,-1,0},67}
+        };
+        if(Step>=int(std::size(Angles))) { End(); return; }
+        if(!Frame) { Launch(Car,0); Run.bots={}; }
+        const auto& D=Angles[Step];
+        const auto Target=MapPosition(D.Find.x,D.Find.y);
+        const auto& Marks=RoadPaint::Survey();
+        double Best=1.e9;
+        for(size_t I=0;I<Marks.size();++I)
+        {
+            const auto& M=Marks[I];
+            if(M.detail!=D.Detail || (D.Kind!=K::None && M.pattern!=D.Kind)) continue;
+            const auto& S=Roads()[I];
+            Point P=M.origin,Forward=M.axis;
+            if(M.detail==E::None || M.detail==E::Joint)
+            {
+                if(M.flags&RoadPaint::NoCentre) continue;
+                if(M.detail==E::Joint && (M.span>0 || M.span+S.length<0.)) continue;
+                P=M.detail==E::Joint ? S.a-S.dir*M.span : (S.a+S.b)*.5;
+                if(S.sharedDeck()) P.y=CityHub.y;
+                Forward=S.dir;
+            }
+            const double Cost=(P-Target).length();
+            if(Cost<Best)
+            {
+                Best=Cost;
+                Label=D.Name;
+                View(P,Forward,S.main(),D.Eye,D.Aim,D.Angle);
+            }
+        }
+        if(Label.IsEmpty()) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | paint %s"),D.Name); End(); return; }
+    }
     else if(Gallery==TEXT("Margins"))
     {
         using Facet=Margin::Kind;

@@ -75,6 +75,27 @@ def road():
     detail=.445+bitumen*.52+bed*.058+fleck*.042+exposed*.24-pits*.22-.39*cracks+.038*wear
     f.write('Aggregate',height,.79+bitumen+.09*bed-.20*exposed,detail,.85,.28*cracks)
 
+def cinder():
+    # Rough seal coat / chip relief, eight metres per tile. The two
+    # aggregate populations share a surface but have different breakage.
+    f=Field(2048,40172)
+    stones,border=f.grains(274,.88)
+    fines,chips=f.grains(439,.42)
+    def crown(distance,rim):
+        return np.clip((.603-distance)*3.54,0.,1.)*np.clip((rim-.012)*5.63,0.,1.)
+    exposure=np.clip(.552+f.noise(31)*.203+f.noise(107)*.22,.0,1.)
+    large=crown(stones,border)
+    small=crown(fines,chips)
+    chip=np.maximum(exposure*large,(1.-.63*exposure)*small)
+    grain=f.noise(236)*.081+f.noise(645)*.091+f.noise(2048)*.042
+    stria=np.maximum(f.noise(106,415)*.511+f.noise(88,781)*.274-.314,0.)
+    pits=np.clip(.823*f.noise(110)+.267*f.noise(344)-1.339,0.,1.)
+    dragged=np.clip(.769*f.noise(121,11)+.223*f.noise(278,39),-1.,1.)
+    h=.598*chip+grain*.584+.107*stria-.35*pits+.033*dragged
+    shade=.411+.318*chip+grain*.467+.149*stria-.223*pits+.041*dragged
+    rough=.749-.252*chip-.113*stria+.136*pits+.063*dragged
+    f.write('Cinder',h,rough,shade,1.13,.132*pits)
+
 def grit():
     f=Field(1024,442)
     fine=f.noise(1024)
@@ -170,6 +191,6 @@ def clouds():
     print('Cloud cover',round(float(cover.mean()),3))
 
 if __name__=='__main__':
-    for recipe in (grit,road,soil,strata,water,erosion,clouds):
+    for recipe in (grit,road,cinder,soil,strata,water,erosion,clouds):
         if len(sys.argv)==1 or recipe.__name__ in sys.argv:
             recipe()
