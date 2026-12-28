@@ -125,12 +125,14 @@ if(Pattern>3.5) {
 return c;
 """,-620,Tint=colour,Pattern=stage,Livery=uv,Body=local)
 output(base,prop.MP_BASE_COLOR)
-output(scalar('Metallic',.42,335),prop.MP_METALLIC)
+metal=scalar('Metallic',.42,335)
+output(metal,prop.MP_METALLIC)
+output(custom('Metallic paint and alloys','return .5*step(.29,Metal);',589,1,Metal=metal),prop.MP_SPECULAR)
 output(scalar('Roughness',.26,448),prop.MP_ROUGHNESS)
 glow=custom('Reflected strip lights',"""
 float3 r=reflect(-Eye,Norm);
 float rim=pow(1-saturate(dot(Eye,Norm)),4);
-float shine=Params.x;
+float shine=Params.x*smoothstep(.29,.35,Metal);
 float3 light=ColorIn*Params.y;
 float3 sky=float3(.58,.78,1)*(smoothstep(-.16,.13,r.z)*.10+.08*saturate(r.z)+.35*rim);
 if(Params.z < .5) {
@@ -160,13 +162,12 @@ reflections+=.12*warmth*pow(saturate(dot(r,normalize(float3(-.6,-.55,.3)))),8.0)
 float diffuse=.078+.123*saturate(Norm.z)+.176*saturate(dot(Norm,normalize(float3(.35,-.6,1))));
 float occlusion=.36+.64*smoothstep(.02,.75,p.z);
 return light+occlusion*(diffuse*ColorIn+(reflections*(.42+1.55*rim)+rim*float3(.16,.19,.23))*shine);
-""",-90,ColorIn=base,Params=finish,Eye=view,Norm=normal,Pos=loc)
+""",-90,ColorIn=base,Params=finish,Eye=view,Norm=normal,Pos=loc,Metal=metal)
 output(glow,prop.MP_EMISSIVE_COLOR)
 save()
 
 mat=make_material('M_Workshop',True)
 normal=node('PixelNormalWS',y=135)
-view=node('CameraVectorWS',y=270)
 loc=node('WorldPosition',y=410)
 theme=vec('Tone',(1,.65,.36,1),545)
 def tile_sample(key,plane,frequency,y):
@@ -181,18 +182,7 @@ surface='(abs(FaceWS.z)>.5?Pos.xy:float2(abs(FaceWS.y)>.5?Pos.x:Pos.y,Pos.z-1500
 grain=tile_sample('Grain_N',surface,.00351,-1243)
 patch=tile_sample('Loam_ORM',surface,.00091,-971)
 grit=tile_sample('Aggregate_ORM',surface,.00223,-724)
-warp=custom('Lacquer and deposits',"""
-    float2 p=Pos.xy*.01;
-    float ripple=saturate(1.53*(Layer.b-.081));
-    float2 hair=.039*sin(float2(.731,1.07)*p.yx*17.+sin(p*6.)+Layer.b*19.)+Grain.xy;
-    return float3(hair*float2(.017,.06)*(.21+.84*ripple),0.);
-""",-1270,column=-834,Pos=loc,Layer=patch,Grain=grain)
-from pathlib import Path
-import sys,os
-sys.path.insert(0,str(Path(os.environ.get('RIVWAY_ASSETS',Path(__file__).resolve().parents[1]))/'Tools'/'scenery'))
-import mirror
-planar=mirror.projected(mat,loc,warp,-928,771)
-stage=custom('Hangar and polished concrete',"""
+stage=custom('Hangar and brushed concrete',"""
 float3 p=Pos*0.01-float3(0,0,1500);
 float2 tile=p.xy;
 float3 n=abs(Norm);
@@ -219,10 +209,6 @@ if(n.z>.5 && p.z<1) {
     col+=Tone*(.133*floorLine+.042*ring)*worn;
     col*=1.-.31*path*worn;
     col*=.47+.53*Layer.r;
-    float3 highlight=lerp(Tone*(.019+.11*noise),min(5.,Image.rgb),Image.a);
-    float grazing=pow(1.-saturate(Eye.z),3.);
-    float reflective=saturate((.064+.621*grazing)*(.98-.682*dry)*(.44+.865*noise));
-    col=col*(1.-.49*reflective)+highlight*reflective;
     col+=Tone*pow(saturate(1.-abs(tile.y+.104*tile.x)*.283),4.)*.021*worn;
     col*=1.-.71*joint;
     // Occlusion at the tyres and undertray.
@@ -255,7 +241,7 @@ if(n.z>.5 && p.z<1) {
     col*=.53+.47*section;
 }
 return max(.001,col);
-""",0,Pos=loc,Eye=view,Norm=normal,Tone=theme,Grain=grain,Layer=patch,Grit=grit,Image=planar)
+""",0,Pos=loc,Norm=normal,Tone=theme,Grain=grain,Layer=patch,Grit=grit)
 output(stage,prop.MP_EMISSIVE_COLOR)
 save()
 u.log('RIVWAY_MATERIAL_PASS')

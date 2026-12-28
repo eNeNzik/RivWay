@@ -50,7 +50,8 @@ def import_textures(files):
         u.log('RIV TEXTURE '+p.stem)
 
 def material(name, instanced=True, two_sided=False):
-    global mat
+    global mat,connections
+    connections=set()
     full = DEST+'/M_'+name
     if assets.does_asset_exist(full):
         mat = u.load_asset(full)
@@ -98,9 +99,21 @@ def sample(short,coords,y,x=-920):
     return tex
 
 def output(prop,source,pin=''):
+    # Metalness and specular are independent inputs in the UE lighting
+    # model. Do not let the default dielectric highlight leak back onto
+    # painted markings, soil, concrete, foliage or rubber.
+    if prop=='METALLIC':
+        assert not pin
+        source=custom('Bare metal or metallic paint',
+            'return Value*smoothstep(.29,.35,Value);',-510,1,x=-205,Value=source)
+        output('SPECULAR',custom('Metal edge light',
+            'return .5*step(.01,Metal);',-319,1,x=-47,Metal=source))
     assert lib.connect_material_property(source,pin,getattr(mp,'MP_'+prop)),prop
+    connections.add(prop)
 
 def finish():
+    if 'SPECULAR' not in connections and mat.get_editor_property('shading_model')!=u.MaterialShadingModel.MSM_UNLIT:
+        output('SPECULAR',node('Constant',-281,-111,r=0.))
     assert assets.save_loaded_asset(mat,False)
     u.log('RIV MATERIAL '+mat.get_name())
 
@@ -126,7 +139,7 @@ def masonry():
         float fres=pow(1-saturate(dot(EyeVec,Nrm)),4);
         float3 r=reflect(-EyeVec,Nrm);
         float3 bounce=float3(.35,.55,.74)*(.13+smoothstep(-.3,.2,r.z)*.23+fres*.52);
-        return Glow.x*Tint+pow(1-Props.x,4.)*bounce;
+        return Glow.x*Tint+smoothstep(.29,.35,Props.y)*pow(1-Props.x,4.)*bounce;
     """,105,Glow=emissive,Tint=base,Props=finishmap,
                   EyeVec=node('CameraVectorWS',-1240,280),Nrm=node('PixelNormalWS',-1240,405)))
     output('NORMAL',custom('Grain strength','return normalize(float3(Micro.xy*P.x*1.65,Micro.z));',
@@ -205,7 +218,7 @@ def civil():
         float edge=pow(1.-saturate(dot(EyeVec,Nrm)),3.6);
         float blue=pow(saturate(1.-P.x),2.9);
         float3 sky=float3(.36,.52,.68)*(.076+.264*edge)*blue;
-        return Tint*Light.x+sky;
+        return Tint*Light.x+sky*smoothstep(.29,.35,P.y);
     """,7,Tint=pigment,Light=light,P=props,
         EyeVec=node('CameraVectorWS',-1080,551),Nrm=node('PixelNormalWS',-1080,721)))
     output('NORMAL',custom('Spangles, pinholes, rings and oxide',
@@ -229,10 +242,10 @@ def enamel_sign():
                               -370,1,P=properties,MapIn=orm))
     output('AMBIENT_OCCLUSION',custom('Porosity','return saturate(MapIn.r*AO.y);',
                                       -165,1,MapIn=orm,AO=intensity))
-    output('EMISSIVE_COLOR',custom('Directional retroreflection',"""
+    output('EMISSIVE_COLOR',custom('Sign legibility near the vehicle',"""
         float incidence=pow(saturate(dot(EyeVec,Nrm)),2.6);
         float fromCar=1.-smoothstep(4700.,16000.,length(Camera-Position));
-        return Tint*ReturnPower.x*(.26+2.19*incidence*fromCar);
+        return Tint*ReturnPower.x*(.61+.12*incidence*fromCar);
     """,97,Tint=tint,ReturnPower=intensity,EyeVec=node('CameraVectorWS',-1140,209),
                Nrm=node('PixelNormalWS',-1140,319),Camera=node('CameraPositionWS',-1140,457),
                Position=node('WorldPosition',-1140,591)))
@@ -392,14 +405,11 @@ def pavement(name,map_name,tile):
         output('ROUGHNESS',custom('Asphalt, tar and crushed glass',"""
             float pore=.193*(Grit.b-.466)+.099*(Tar.b-.466);
             float wet=Wet*(1.-smoothstep(.019,.148,pore));
-            float rough=.257+.317*Grit.g+.161*Chip.g+pore-.358*wet-Track*.102-Cuts.g*.184;
+            float rough=.51+.317*Grit.g+.161*Chip.g+pore-.127*wet-Track*.042-Cuts.g*.067+Ink.a*.046;
             rough+=.229*(Pores.g-.75)+.044*Dress.y-.169*Dress.z+.077*Dress.w;
-            return clamp(lerp(rough,.431-.131*wet,saturate(Ink.a*.711+Hardware.b)),.227,.93);
+            return clamp(lerp(max(rough,.711),.431-.081*wet,Hardware.b),.32,.958);
         """,-412,1,Grit=orm,Tar=detail,Track=stripe,Wet=water,Cuts=cuts,Hardware=fittings,Ink=marks,
             Chip=chip,Pores=pores,Dress=coats))
-        output('SPECULAR',custom('Water film and beads',"""
-            return lerp(.333,.581,Wet)+Ink.a*.064;
-        """,-236,1,Wet=water,Ink=marks))
         output('METALLIC',custom('Cast iron','return Hardware.b*.571;',1276,1,Hardware=fittings))
         output('AMBIENT_OCCLUSION',custom('Open fissures and drain slots',"""
             return saturate(Grit.r*Pores.r*(1.-.643*Cuts.r)*(1.-.483*Dress.w)*min(1.,.293+Hardware.r));
@@ -568,7 +578,21 @@ def foliage(name,sprays=False):
         configure(mat,blend_mode=u.BlendMode.BLEND_MASKED,opacity_mask_clip_value=.372 if name=='Branches' else .296)
         atlas={'Crown':'Crowns','Meadow':'Meadow','Branches':'Botany'}[name]
         sprig=sample(atlas,coordinates,-528)
-        output('OPACITY_MASK',sprig,'A')
+        if name=='Branches':
+            # At 1-2 texels per twig the four conifer cells average
+            # 0.19-0.34, below the shared clip value. Retain the narrow
+            # tapered centre of a shoot as needles merge. A transparent
+            # texel stays transparent, even at the base of a branch.
+            output('OPACITY_MASK',custom('Fine needle coverage',"""
+                float2 p=frac(UV*4.);
+                float span=abs(p.x*2.-1.);
+                float r=.24+1.36*p.y*(1.-p.y)+.09*p.y;
+                float needle=(1.-step(.25,UV.y))*saturate((r-span)*4.4+.48);
+                float support=needle*smoothstep(.022,.16,p.y)*(1.-smoothstep(.87,1.,p.y));
+                return saturate(Alpha*(1.+1.77*support));
+            """,-214,1,Alpha=(sprig,'A'),UV=coordinates))
+        else:
+            output('OPACITY_MASK',sprig,'A')
         point=node('VertexInterpolator',-1640,-1526)
         input_pin(node('PreSkinnedPosition',-1991,-1517),point,'')
         tint=custom('Tints across the crown',"""
@@ -637,10 +661,8 @@ def foliage(name,sprays=False):
     """,-281,1,Flex=(vertex,'A'),Variation=node('PerInstanceRandom',-1304,-247)))
     output('AMBIENT_OCCLUSION',custom('Dense leaf bases','return saturate(Ambient.y);',
                                       -180,1,Ambient=uv(2,-125)))
-    output('EMISSIVE_COLOR',custom('Leaf edges',"""
-        float f=pow(1.-saturate(abs(dot(Nrm,Look))),3.);
-        return Pigment*(.033+.081*f);
-    """,58,Pigment=tint,Look=node('CameraVectorWS',-1020,227),Nrm=node('PixelNormalWS',-1010,38)))
+    output('EMISSIVE_COLOR',custom('Diffuse light through the shoot',
+        'return Pigment*.036;',58,Pigment=tint))
     breeze(vertex)
     finish()
 
@@ -885,7 +907,7 @@ def crag():
     output('ROUGHNESS',custom('Polished crystals and damp rock',"""
         float quartz=1.-smoothstep(.022,.083,abs(Kind.x-.168));
         float rough=Grain.g*.683+Beds.g*.317-.223*quartz+.067*Life.x;
-        return clamp(lerp(lerp(rough,Pores.y,.579),.223,Life.y),.181,.946);
+        return clamp(lerp(lerp(rough,Pores.y,.579),.679,Life.y),.618,.946);
     """,-615,1,Grain=grain,Beds=bed,Kind=props,Life=organic,Pores=pores))
     output('NORMAL',custom('Project chipped lips along surface',"""
         float3 n=normalize(N);
@@ -903,8 +925,7 @@ def crag():
     finish()
 
 def studio():
-    # Directional wet edge highlights keep the equipment behind the car
-    # legible at the same exposure as the backlit glazing.
+    # Painted steel can catch the key light. Uncoated objects stay matte.
     material('Studio',False,True)
     configure(mat,shading_model=u.MaterialShadingModel.MSM_UNLIT)
     st=uv(0,-414)
@@ -918,7 +939,7 @@ def studio():
         float3 r=reflect(-V,Nrm);
         float rim=pow(1.-saturate(abs(dot(Nrm,V))),3.);
         float window=pow(saturate(dot(r,normalize(float3(-.69,.31,.21)))),11.);
-        float sheen=pow(1.-Props.x,1.7)*(rim*.28+window*.63);
+        float sheen=smoothstep(.29,.35,Props.y)*pow(1.-Props.x,1.7)*(rim*.28+window*.63);
         float pool=.59+.41*cos(loc.x*1.51+.48*loc.y);
         float l=.082+.105*saturate(dot(Nrm,normalize(float3(-.17,-.19,1.))));
         float groundAO=.213+.787*smoothstep(.025,.721,loc.z);
@@ -981,14 +1002,14 @@ def coach():
         float rim=pow(1.-saturate(abs(dot(Nrm,EyeVec))),4.);
         float3 light=Tint*max(0.,Aux.x);
         float3 sheen=lerp(.017,Tint,P.y);
-        float polish=pow(1.-P.x,2.);
+        float polish=smoothstep(.29,.35,P.y)*pow(1.-P.x,2.);
         if(Pos.z<140000.) {
             float3 sky=float3(.51,.687,.897)*smoothstep(-.19,.28,r.z);
             float3 spec=sky*(sheen*.38+rim*.214)*polish;
             return light+Aux.y*(spec+Tint*.023);
         }
-        // Long softbox reflections reveal tyre contours, spokes, seams
-        // and the piano black finish of the instrument surrounds.
+        // The overhead softboxes are reflected by alloy rims, trim and
+        // metal controls. Rubber and upholstery keep diffuse lighting.
         float3 q=Pos*.01-float3(0,0,1500);
         float3 dist=(sign(r)*float3(14.,12.,9.)-q)*sign(r)/max(.0001,abs(r));
         float3 hit=q+r*max(0.,min(dist.x,min(dist.y,dist.z)));
@@ -1009,44 +1030,20 @@ def glazing():
               shading_model=u.MaterialShadingModel.MSM_UNLIT)
     normal=node('PixelNormalWS',-1408,-281)
     eye=node('CameraVectorWS',-1431,-123)
-    pos=node('WorldPosition',-1463,32)
     layer=uv(2,275)
     flecks=sample('Grain_ORM',uv(0,412),455)
-    angle=custom('Dielectric reflectivity',"""
+    angle=custom('Optical path through the tinted pane',"""
         float c=saturate(abs(dot(Nrm,V)));
-        return .039+.961*pow(1.-c,5.);
+        return .081+.919*pow(1.-c,2.32);
     """,-345,1,x=-912,Nrm=normal,V=eye)
     output('OPACITY',custom('Tint and anti-glare coating',"""
-        return min(.92,.011+.319*Kind.y+Fres*(.28+.59*Kind.y));
+        return min(.897,.044+.363*Kind.y+Fres*(.23+.32*Kind.y));
     """,84,1,Fres=angle,Kind=layer))
-    output('EMISSIVE_COLOR',custom('Reflection on bent automotive glass',"""
-        float3 r=reflect(-V,Nrm);
-        float3 refl=lerp(float3(.049,.063,.083),float3(.454,.662,.86),smoothstep(-.129,.27,r.z));
-        if(Pos.z>140000.) {
-            float3 p=Pos*.01-float3(0,0,1500);
-            float3 d=(sign(r)*float3(14.,12.,9.)-p)*sign(r)/max(.0001,abs(r));
-            float3 q=p+r*max(0.,min(d.x,min(d.y,d.z)));
-            float u=lerp(q.x,q.y,step(d.x,d.y));
-            float windows=smoothstep(1.936,2.098,q.z)*(1.-smoothstep(4.412,4.633,q.z));
-            windows*=.14+.86*smoothstep(.014,.068,abs(frac(u*.94)-.5));
-            windows*=.59+.41*smoothstep(.035,.124,abs(frac(q.z*1.84)-.5));
-            float panel=(1.-smoothstep(.52,.76,abs(abs(q.y)-3.5)))*smoothstep(8.88,8.98,q.z);
-            panel*=smoothstep(.018,.07,abs(frac(q.x*.3)-.5));
-            float3 key=normalize(float3(-.951,-.143,.679));
-            float hot=smoothstep(.86,.997,dot(key,r));
-            float dirt=saturate(.43+2.28*(Speck.b-.492));
-            float sheet=smoothstep(.127,.249,r.z)*(1.-smoothstep(.58,.84,r.z));
-            float sun=pow(saturate(.881*(-r.x)+.341*r.y+.26*r.z),6.);
-            refl=(windows*(.429+.61*sun)+hot*1.86+sun*sheet*1.644)
-                    *float3(1.,.719,.442)*(.667+.713*dirt)+.043;
-            refl+=panel*float3(.823,.921,1.)+.294*sheet*float3(.42,.531,.648);
-        } else {
-            float mask=sin(r.x*56.+r.y*121.)*.036+sin(r.x*28.-r.y*68.)*.059;
-            float band=smoothstep(.009,.068,r.z+mask)*(1.-smoothstep(.13,.31,r.z+mask));
-            refl*=1.-.52*band;
-        }
-        return float3(.011,.024,.037)*Kind.y+refl*(.28+.861*Fres)*(.492+.633*Kind.y);
-    """,-183,Fres=angle,Pos=pos,Nrm=normal,V=eye,Kind=layer,Speck=flecks))
+    output('EMISSIVE_COLOR',custom('Blue smoke dye and dust',"""
+        float dirt=saturate(.42+1.71*(Speck.b-.462));
+        float3 tint=lerp(float3(.037,.066,.094),float3(.009,.021,.033),Depth);
+        return tint*(.594+.279*Kind.y+.167*dirt);
+    """,-183,Depth=angle,Kind=layer,Speck=flecks))
     finish()
 
 def cloudscape():
@@ -1296,7 +1293,7 @@ if 'Crowns' in TASK or 'Wind' in TASK:
     foliage('Crown',True)
 if 'Plants' in TASK or 'Wind' in TASK or 'Trunks' in TASK:
     wood()
-if 'Plants' in TASK or 'Wind' in TASK:
+if 'Plants' in TASK or 'Wind' in TASK or 'BranchCoverage' in TASK:
     foliage('Branches',True)
 if 'Plants' in TASK or 'Wind' in TASK or 'GroundCover' in TASK:
     foliage('Leaves')

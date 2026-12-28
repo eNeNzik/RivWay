@@ -15,7 +15,6 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -86,12 +85,12 @@ class FRivMesh
     bool Police=false,Braking=false;
     FString Text;
     using Mat=UMaterialInstanceDynamic;
-    Mat* Material(uint32 Color,float Gloss,float Emission=0,float Metal=.2f,int Badge=0)
+    Mat* Material(uint32 Color,float Gloss,float Emission=0,float Metal=0.f,int Badge=0)
     {
         auto* D=Mat::Create(Library.Finish.Get(),Actor);
         D->SetVectorParameterValue(TEXT("Color"),RGB(Color));
         D->SetVectorParameterValue(TEXT("Finish"),FLinearColor(Gloss,Emission,float(Studio)));
-        D->SetScalarParameterValue(TEXT("Metallic"),Metal);
+        D->SetScalarParameterValue(TEXT("Metallic"),Metal>=.29f ? Metal : 0.f);
         D->SetScalarParameterValue(TEXT("Roughness"),.80f-.62f*Gloss);
         D->SetScalarParameterValue(TEXT("Badge"),float(Badge));
         return D;
@@ -411,7 +410,6 @@ void FFleetView::Create(APadCar& Player)
     Hangar->SetActorLocation(StudioOrigin);
     auto* Workshop=LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_Workshop")));
     Walls=UMaterialInstanceDynamic::Create(Workshop,Hangar);
-    Floor=UMaterialInstanceDynamic::Create(Workshop,Hangar);
     if(!ensure(Ready())) return;
     auto Plane=[&](FVector Centre,FVector Size)
     {
@@ -420,10 +418,7 @@ void FFleetView::Create(APadCar& Player)
         B->SetCastShadow(true);
         return B;
     };
-    auto* Slab=Plane(FVector(0,0,-6),FVector(2820,2420,12));
-    Slab->SetMaterial(0,Floor);
-    Slab->SetHiddenInSceneCapture(true);
-    for(TActorIterator<ARivPad> Pad(W);Pad;++Pad) Pad->RegisterStudio(Floor);
+    Plane(FVector(0,0,-6),FVector(2820,2420,12));
     Plane(FVector(0,0,906),FVector(2820,2420,12));
     for(int Sign:{-1,1})
     {
@@ -475,7 +470,7 @@ void FFleetView::Create(APadCar& Player)
 bool FFleetView::Skidding() const { return Tyres && Tyres->HasTracks(); }
 bool FFleetView::Ready() const
 {
-    if(!Tyres || !TerrainMap || !Finish || !Box || !Jet || !Showroom || !Walls || !Floor || Cars.Num()!=KitCount || Thumbs.Num()!=RivWay::CarCount) return false;
+    if(!Tyres || !TerrainMap || !Finish || !Box || !Jet || !Showroom || !Walls || Cars.Num()!=KitCount || Thumbs.Num()!=RivWay::CarCount) return false;
     for(const auto& Mesh:Cars) if(!Mesh) return false;
     for(const auto& Image:Thumbs) if(!Image) return false;
     for(int Index:{PilotKit,CommuterKit})
@@ -512,7 +507,6 @@ void FFleetView::Destroy()
     Hangar=nullptr;
     Camera=nullptr;
     Walls=nullptr;
-    Floor=nullptr;
 }
 void FFleetView::Studio(APadCar& Player,const FRivGame& Game,double Dt)
 {
@@ -657,7 +651,6 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
         Hangar->SetActorHiddenInGame(!Room);
         const auto Tone=Police ? FLinearColor(.31f,.56f,.99f) : FLinearColor(1,.625f,.31f);
         Walls->SetVectorParameterValue(TEXT("Tone"),Tone);
-        Floor->SetVectorParameterValue(TEXT("Tone"),Tone);
     }
     auto* World=Player.GetWorld();
     const bool Emergency=S.suspects || S.RacePolice() || S.Kind()==RivWay::Event::Response || S.pursuit;

@@ -33,7 +33,6 @@ public:
     void BuildSky(UStaticMesh* Dome);
     void BindWater();
     void BindYards(class UMaterialInstanceDynamic* Material);
-    void RegisterStudio(class UMaterialInstanceDynamic* Floor);
     void ReflectScene(float DeltaSeconds,const class APlayerController& Player);
 
 private:

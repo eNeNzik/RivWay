@@ -20,8 +20,7 @@ FLinearColor Channel(const FVector& V)
 }
 constexpr int MirrorWidth=768,MirrorHeight=480;
 constexpr double MirrorRatio=double(MirrorWidth)/MirrorHeight;
-constexpr double WorkshopZ=150000.;
-enum EPlane { OceanPlane, LakePlane, StudioPlane, RiverPlane, NoPlane };
+enum EPlane { OceanPlane, LakePlane, RiverPlane, NoPlane };
 }
 
 void ARivPad::BuildSky(UStaticMesh* Shape)
@@ -44,9 +43,8 @@ void ARivPad::BuildSky(UStaticMesh* Shape)
     Sky->RegisterComponent();
 }
 
-// One clipped HDR view, reused across the island. All reflective geometry
-// opts out of scene captures, including the studio floor itself. The dynamic
-// materials and capture target are owned by registered components.
+// One clipped HDR view reused by the sea, lake and river. Water surfaces
+// opt out of captures. The workshop floor needs only diffuse lighting.
 struct FRivPlanarViews
 {
     TWeakObjectPtr<UMaterialInstanceDynamic> Surface[NoPlane];
@@ -61,8 +59,6 @@ struct FRivPlanarViews
     EPlane Select(const FVector& Eye,const FVector& Ahead,RivWay::Point& Bend) const
     {
         using namespace RivWay;
-        if(std::abs(Eye.Z-WorkshopZ)<910 && FMath::Abs(Eye.X)<1450 && FMath::Abs(Eye.Y)<1250)
-            return StudioPlane;
         if(Eye.Z>125000 || Ahead.Z>.82) return NoPlane;
         const Point P{Eye.X*.01,Eye.Y*.01};
         const Point Look{Ahead.X,Ahead.Y};
@@ -124,13 +120,12 @@ struct FRivPlanarViews
         if(Plane==NoPlane) return;
 
         Elapsed+=Dt;
-        const bool Studio=Plane==StudioPlane;
-        const double Cadence=Studio ? 1./30. : 1./18.;
+        constexpr double Cadence=1./18.;
         if(!Changed && Elapsed<Cadence && Look.Dot(LastDir)>.997 && (Eye-LastEye).SizeSquared()<275.*275.) return;
         Elapsed=Changed ? 0. : FMath::Clamp(Elapsed-Cadence,0.,Cadence*.66);
         LastEye=Eye;
         LastDir=Look;
-        FVector Point(0,0,Studio ? WorkshopZ : 100.*(Plane==LakePlane ? RivWay::LakeLevel : RivWay::SeaLevel));
+        FVector Point(0,0,100.*(Plane==LakePlane ? RivWay::LakeLevel : RivWay::SeaLevel));
         FVector Normal=FVector::UpVector;
         if(Plane==RiverPlane)
         {
@@ -149,8 +144,7 @@ struct FRivPlanarViews
         const double Half=FMath::DegreesToRadians(double(PC.PlayerCameraManager->GetFOVAngle())*.5);
         const double Tangent=FMath::Clamp(FMath::Tan(Half)*Margin*1.13,.15,7.);
         C->FOVAngle=float(FMath::RadiansToDegrees(2.*FMath::Atan(Tangent)));
-        C->LODDistanceFactor=Studio ? 1.f : 1.65f;
-        C->MaxViewDistanceOverride=Studio ? 4700.f : -1.f;
+        C->LODDistanceFactor=1.65f;
         C->ClipPlaneBase=Point-Normal*.6;
         C->ClipPlaneNormal=Normal;
         Eye-=2.*(Eye-Point).Dot(Normal)*Normal;
@@ -176,18 +170,13 @@ struct FRivPlanarViews
         if(!bSeen[Plane])
         {
             UE_LOG(LogTemp,Display,TEXT("RivWay planar | surface=%s target=%dx%d"),
-                Studio ? TEXT("studio") : Plane==LakePlane ? TEXT("lake") :
+                Plane==LakePlane ? TEXT("lake") :
                 Plane==RiverPlane ? TEXT("river") : TEXT("ocean"),MirrorWidth,MirrorHeight);
             bSeen[Plane]=true;
         }
     }
 };
 
-void ARivPad::RegisterStudio(UMaterialInstanceDynamic* Floor)
-{
-    if(!Planar) Planar=MakeShared<FRivPlanarViews>();
-    Planar->Surface[StudioPlane]=Floor;
-}
 void ARivPad::BindWater()
 {
     if(!Planar) Planar=MakeShared<FRivPlanarViews>();
