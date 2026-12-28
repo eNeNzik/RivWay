@@ -92,9 +92,14 @@ def install(api,verge_mesh=False):
                       1.731*sin(.09*v+1.912*bend.yx),P.z);
     """,1803,x=-4141,P=position)
     verge=custom('Grass and shingle',"""
-        float2 p=P.xy+P.zz*float2(.137,.252);
-        float2 v=p+.413*sin(p.yx*.517+sin(.172*p));
-        return float3(v+.1*sin(.921*v),P.z);
+        // Two rotations at different scales hide both the axis of the
+        // fine soil scan and its repeat interval on a distant plateau.
+        float2 p=float2(.824*P.x-.567*P.y,.567*P.x+.824*P.y)+P.zz*float2(.137,.252);
+        float2 drift=sin(p.yx*.0257+1.617*sin(.0138*p));
+        float2 offset=sin(p*.079+.933*drift.yx+sin(.026*p.yx));
+        float2 v=p+11.7*drift+2.45*offset;
+        v+=.346*sin(p.yx*.517+sin(.172*p));
+        return float3(v+.074*sin(.921*v),P.z);
     """,2472,x=-4163,P=position)
     shell=custom('Wind-dried surface',"""
         float2 v=float2(.925*P.x+.38*P.y,.925*P.y-.38*P.x);
@@ -103,7 +108,23 @@ def install(api,verge_mesh=False):
     rock=project('Clifftop',folds,83.172,-4404)
     quartz=project('Marble',bed,21.67,-1847,False)
     slabs=layer('BrokenRock','xy',91.79,-169,scree)
-    pasture=layer('Hillside','xy',15.531,829,verge)
+    gravel=layer('Hillside','xy',15.531,829,verge)
+    # Mix a second continuous projection of the same scan in when the
+    # first one is too small to resolve. An unvarying mip of the whole
+    # scan would erase all the grasses and pebbles from open countryside.
+    hummocks=layer('Hillside','xy',63.127,4191,scree)
+    far=custom('Blend two spatial frequencies without a visible ring',"""
+        float d=length(Camera*.01-P);
+        float a=.56+.221*sin(.043*P.y+sin(P.x*.12))+.171*sin(P.x*.077+P.z*.036);
+        return .048+.882*smoothstep(47.,323.,d*(.82+.35*a))+.06*a;
+    """,4169,1,x=-2314,P=position,Camera=node('CameraPositionWS',-2831,3941))
+    pasture=Layer(*[custom('Soil at two scales '+channel,
+                       f'return lerp(Nearby,lerp({centre},Wide,{contrast}),RangeWeight);',
+                       3821+j*283,x=-1496,RangeWeight=far,Nearby=a,Wide=b)
+                  for j,(channel,a,b,centre,contrast) in enumerate(zip(
+                        ('colour','normal','roughness'),gravel,hummocks,
+                        ('float3(.129,.131,.118)','float3(0.,0.,1.)','float3(.91,.74,.0)'),
+                        ('.624','.49','.57')))])
     dry=layer('DryBed','xy',4.137,1840,shell)
     cover=layer('ForestFloor','xy',2.211,2812,verge)
     basin=custom('Exposed bedrock, alluvium, snow shelf and dryness',"""
