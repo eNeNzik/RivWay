@@ -10,7 +10,7 @@ assets=u.EditorAssetLibrary
 editor=u.get_default_object(u.StaticMeshEditorSubsystem)
 lib=u.MaterialEditingLibrary
 usage=u.MaterialUsage.MATUSAGE_NANITE
-groups=('Trees','Ground','Edges','Debris','Structures','Districts','Sites','Harbour','Roadside','Civic','Cover')
+groups=('Trees','Ground','Edges','Debris','Structures','Districts','Sites','Harbour','Roadside','Civic','Cover','Rural')
 checked=set()
 
 
