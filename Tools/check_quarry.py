@@ -20,8 +20,8 @@ init()
 selected=set(sys.argv[sys.argv.index('--')+1:]) if '--' in sys.argv else set()
 
 def shells(key,points,faces,data):
-    # Every ellipsoid owns its vertices and has a single contiguous set
-    # of quad patches. Count opposing half-edges, area and tangent frames.
+    # Each solid owns its vertices. Granite and sedimentary beds use
+    # irregular polygon fans, the boulders use six quad patches. Count opposing half-edges, area and tangent frames.
     edges=set()
     maximum=-1
     shells=[]
@@ -137,7 +137,7 @@ for family,group in ((MODELS,'Debris'),(ASSETS,'Edges'),(ROCKS,'Harbour')):
                 if name in FORMATIONS or 'Scree' in name:
                     assert info['low'][1]>.03,(key,info['low'])
                 if group=='Harbour': floating+=shore(name,key,m,blocks)
-                if name in FORMATIONS and index<3:
+                if name in FORMATIONS and (index<3 or name not in ('LavaRock','BasaltCut')):
                     floating+=anchor(key,blocks)
             count+=1
         print(name,sizes,flush=True)

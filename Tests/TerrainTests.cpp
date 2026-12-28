@@ -127,7 +127,7 @@ int main()
     }
     assert(channels>18000);
     std::printf("Watercourses PASS: %d points outside the driving corridor\n",channels);
-    int ledges=0,fragments=0;
+    int ledges=0,fragments=0,exposed=0,canyon=0;
     for(unsigned seed:{392u,36720u,15112u})
     {
         auto check=[&](const Placement& p) {
@@ -146,11 +146,17 @@ int main()
                 assert(p.height-1.15*p.sz<=std::min(Ground(front),Ground(back)));
                 assert(p.height<Ground((front+back)*.5)+.65*p.sz);
             }
+            const double height=p.height+8.2*p.sz-Ground(p.position+tangent.normal()*(p.sy*2.5));
+            assert(height>2.319);
+            if(height>8.) ++exposed;
+            if(p.model==Prefab::SandCut && height>12.) ++canyon;
             ++ledges;
         };
         Botany::Outcrops(seed,check);
     }
     assert(ledges>1700 && fragments>1180);
+    assert(exposed>ledges/3 && canyon>1024);
+    std::printf("Cliff bands PASS: %d faces above 8 m, %d tall sandstone outcrops\n",exposed,canyon);
     std::printf("Outcrop support PASS: %d shelves, %d fragments across three seeds\n",ledges,fragments);
     int shore=0;
     for(int i=0;i<360;++i)

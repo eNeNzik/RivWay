@@ -116,6 +116,11 @@ inline bool SeatShelf(Placement& rock)
                         Ground(edge+normal*(10.67*d))+1.1*rock.sz});
         }
         if(rock.height-z>2.116*rock.sz) continue;
+        // A short row of tiny exposed edges on an otherwise buried cliff
+        // reads as floating stones. Keep a continuous mineral face between
+        // the upper break in the terrain and the downhill toe.
+        const double crest=z+8.2*rock.sz;
+        if(crest-Ground(base+normal*(2.5*d))<2.32) continue;
         rock.height=z;
         rock.base=z;
         rock.sx=w;
@@ -154,11 +159,18 @@ template<class Emit> void Outcrops(unsigned seed,Emit& emit)
             const auto step=normal.normal()*(reach*10.63*i);
             const auto q=p+step+normal*r.between(-6,4);
             const auto sub=SampleGround(q);
-            if(!FreeSoil(q,52) || sub.grade.dot(normal)<.572 || sub.grade.length()>2.04) continue;
+            const double gradient=sub.grade.length();
+            if(gradient>3.424 || sub.grade.dot(normal)<.572 || !FreeSoil(q,52)) continue;
             const double angle=sub.grade.heading()-Pi*.5+r.between(-.134,.134);
             const double taper=1.-.437*std::abs(i)/count;
-            const double h=lift*taper*r.between(.663,1.32);
-            Placement shelf{ledge,q,sub.height-h*3.023,angle,{},reach,reach*.97,h};
+            // Make room for a real dip slope on the far side of the
+            // ledge. A steep canyon exposes higher and narrower faces.
+            // Preserve the bedding direction around neighbouring spurs.
+            const double depth=reach*Limit(1.117-.172*gradient,.57,.941);
+            const double cover=2.61*gradient*depth;
+            const double face=lift*(5.247*taper)*r.between(.747,1.409);
+            const double h=Limit((cover+face)/6.314,1.216,4.83);
+            Placement shelf{ledge,q,sub.height-h*1.749,angle,{},reach,depth,h};
             if(!SeatShelf(shelf)) continue;
             emit(shelf);
             for(int j=0;j<2;++j)

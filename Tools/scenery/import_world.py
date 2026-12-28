@@ -34,10 +34,13 @@ def transfer(file):
                   import_as_skeletal=False, import_animations=False, create_physics_asset=False,
                   import_materials=False, import_textures=False,
                   mesh_type_to_import=u.FBXImportType.FBXIT_STATIC_MESH)
+    has_basis=json.loads(file.with_suffix('.json').read_text()).get('include_tangents',False)
+    method=u.FBXNormalImportMethod
     settings(ui.get_editor_property('static_mesh_import_data'),
              convert_scene=True, combine_meshes=True, auto_generate_collision=False,
              generate_lightmap_u_vs=False, vertex_color_import_option=u.VertexColorImportOption.REPLACE,
-             normal_import_method=u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS)
+             normal_import_method=(method.FBXNIM_IMPORT_NORMALS_AND_TANGENTS if has_basis else
+                                   method.FBXNIM_IMPORT_NORMALS))
     settings(task, options=ui)
     return task
 

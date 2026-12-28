@@ -202,7 +202,6 @@ def cliff(m,name):
     width,rgb,kind,seed=FORMATIONS[name]
     r=Random(seed)
     wide=width/16.19
-    sand=kind in (SAND,IRON)
     dark=kind==BASALT
     tilt=r.uniform(-.29,.297)
     base=shade(mineral(rgb,kind),r.uniform(.876,1.092))
@@ -246,68 +245,9 @@ def cliff(m,name):
             x=r.uniform(-6.92,7.)
             place(x,1.417,1.119,r.uniform(.47,1.088),.988,r.uniform(1.51,3.17),
                   r.uniform(-.388,.372),slant=.236,col=6,level=2,threshold=2,wear=.029)
-    elif sand or kind==SLATE:
-        # Sandstone benches weather back at different rates. A shale seam
-        # forms a notch in the folds below alternating resistant layers.
-        count={'Mesa':7,'SandCut':9,'Banded':12,'Schist':13,'SlateCut':9,
-               'Fold':10,'DuneRock':6}[name]
-        base_z=-2.772
-        phase=r.random()*TAU
-        cracked=name in ('Schist','Fold','SlateCut')
-        for i in range(count):
-            f=(i+.5)/count
-            height=(12.376/count)*r.uniform(.81,1.329)
-            z=base_z+.5*height
-            base_z+=height
-            value=1.+.13*sin(i*1.76+phase)+r.uniform(-.071,.063)
-            split=3 if name=='Fold' else (2 if i%3 or cracked else 1)
-            bend=.22*sin(i*.37+phase) if name=='Fold' else .089*sin(i*.43)
-            for j in range(split):
-                x=(j-(split-1)*.5)*15.231/split+r.uniform(-.628,.632)
-                rise=.693*cos(x*.412+f*1.917) if name=='Fold' else .116*cos(x*.797)
-                thickness=height*r.uniform(.723,.919)
-                depth=3.463+r.uniform(-.584,.682)
-                groove=.612+.396*cos(i*.671+x*.483+phase)+f*f*2.247
-                steep=tilt+bend+(.172*sin(x*.483) if cracked else .036)
-                place(x,depth+groove,z+rise,9.319/split+r.uniform(.145,.649),depth,thickness,
-                      r.uniform(-.161,.162),4.33 if cracked else 3.396,steep,
-                      r.uniform(-.038,.05),.993 if cracked else .823,value*r.uniform(.889,1.103),
-                      level=1,threshold=3 if i%2==0 or split<2 else 2,wear=.096 if not cracked else .047)
-                # Fragile plates above the line of erosion. Keep even the
-                # broken outer edge keyed well into the parent bed.
-                for k in range(3 if split==1 else 2):
-                    dx=r.uniform(-5.18,5.18)/split
-                    q=x+dx
-                    s=r.uniform(.76,1.871)
-                    place(q,groove+.811,z+rise+steep*dx+r.uniform(-.34,.37)*height,
-                          s,1.411,.11+thickness*r.uniform(.193,.42),r.uniform(-.317,.277),
-                          4.9,steep,-.083,.91,value*r.uniform(.883,1.139),level=3,threshold=1)
-        if name=='DuneRock':
-            for j in range(3):
-                x=-4.591+4.456*j
-                place(x,3.571,1.464,3.98,3.086,r.uniform(3.56,7.4),.219,2.42,tilt,.301,.894,1.097,level=1)
     else:
-        # Interlocking spurs with two families of joints. Rounded corners
-        # distinguish exfoliating granite from weathered limestone.
-        soft=kind==GRANITE
-        for i in range(6):
-            x=(i-2.5)*2.663+r.uniform(-.57,.48)
-            a=r.uniform(1.964,2.581)
-            b=r.uniform(2.881,4.176)
-            rise=r.uniform(6.51,10.89)+.773*sin(x*.76)
-            y=b+.798+.538*sin(i*.98)
-            yaw=r.uniform(-.33,.294)
-            direction=r.uniform(-.571,.487)
-            power=2.641 if soft else 4.79
-            place(x,y,2.444,a,b,4.912,yaw,power,direction,.179,1.137,
-                  r.uniform(.896,1.092),level=1)
-            place(x+direction*.76,y+.498,rise-2.36,a*1.103,b,2.946,yaw+.16,power,
-                  direction,.26,1.18,r.uniform(.971,1.142),level=1)
-            for k in range(4):
-                z=.72+1.461*k+r.uniform(-.411,.427)
-                s=r.uniform(.449,1.194)
-                place(x+r.uniform(-1.246,1.238),y-b+.943,z,a*.69,1.867,s,
-                      yaw-.17,power,tilt,.031,1.171,r.uniform(.824,1.153),level=2,threshold=2)
+        from faults import veneer
+        veneer(m,name,base,width,seed)
     # Fragmented talus. Large foreground stones overlap the first ledge,
     # fines stay close to ground and wash into the roadside scree.
     for k in range(13):

@@ -86,6 +86,39 @@ def to_mat(slot, tint):
         m.roughness = tint.rough
     return m
 
+def fracture_frames(mesh,angle):
+    """Split the normals around folds where a tangent would collapse.
+
+    An acute chip on the end of a long face can have its smooth normal
+    parallel to that face. Mark its edges before computing the FBX basis.
+    This avoids changing the actual vertices or splitting a closed shell.
+    """
+    import numpy as np
+    assert len(mesh.loops)==3*len(mesh.polygons)
+    smooth=np.zeros(len(mesh.polygons),dtype=np.bool_)
+    mesh.polygons.foreach_get('use_smooth',smooth)
+    mesh.set_sharp_from_angle(angle=angle)
+    for _ in range(12):
+        mesh.polygons.foreach_set('use_smooth',smooth)
+        mesh.update()
+        mesh.calc_tangents(uvmap='Surface')
+        def values(points,field):
+            data=np.empty(3*len(points),dtype=np.float32)
+            points.foreach_get(field,data)
+            return data.reshape((-1,3))
+        n=values(mesh.loops,'normal')
+        t=values(mesh.loops,'tangent')
+        normal=values(mesh.polygons,'normal')
+        d=np.einsum('ijk,ik->ij',n.reshape((-1,3,3)),normal)
+        basis=np.einsum('ij,ij->i',t,t)
+        bad=(np.min(d,axis=1)<.16)|(np.min(basis.reshape((-1,3)),axis=1)<.99)
+        mesh.free_tangents()
+        if not bad.any(): return
+        if not smooth[bad].any(): break
+        smooth[bad]=False
+    raise ValueError('Unresolved folded joint on '+mesh.name)
+
+
 class Kit:
     def __init__(self, lod=0):
         self.lod = lod
@@ -93,6 +126,7 @@ class Kit:
         self.pose = Matrix.Identity(4)
         self.mirror = False
         self.sockets = {}
+        self.tangent_angle = None
 
     def socket(self, name, p):
         assert name not in self.sockets
@@ -273,6 +307,8 @@ class Kit:
         me.color_attributes['Tint'].data.foreach_set('color',col)
         for layer,values in (('Surface',uv0),('Finish',uv1),('EmissionAO',uv2)):
             me.uv_layers.new(name=layer,do_init=False).data.foreach_set('uv',values)
+        if self.tangent_angle is not None:
+            fracture_frames(me,self.tangent_angle)
         obj = bpy.data.objects.new(name,me)
         bpy.context.collection.objects.link(obj)
         return obj
@@ -291,13 +327,16 @@ class Kit:
         assert all(isfinite(k) for k in lo+hi)
         assert 5<tris<325000 and len(obj.material_slots)<=16,(key,tris)
         info = dict(name=key, slots=[s.name for s in obj.material_slots], tris=tris, low=lo, high=hi)
+        if self.tangent_angle is not None:
+            info['include_tangents']=True
         if self.sockets:
             info['sockets']=self.sockets
         print('KIT',key,tris,'tris',info['slots'])
         (root/(key+'.json')).write_text(json.dumps(info,indent=2))
         status = bpy.ops.export_scene.fbx(filepath=str(root/(key+'.fbx')),use_selection=True,
             axis_forward='-Y',axis_up='Z',add_leaf_bones=False,bake_anim=False,
-            mesh_smooth_type='FACE',colors_type='LINEAR',use_custom_props=False,use_triangles=True)
+            mesh_smooth_type='FACE',colors_type='LINEAR',use_custom_props=False,use_triangles=True,
+            use_tspace=self.tangent_angle is not None)
         assert status=={'FINISHED'}
         return obj
 

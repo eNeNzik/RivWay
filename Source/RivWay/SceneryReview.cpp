@@ -916,6 +916,57 @@ void FRivGame::InspectScenery(APadCar& Car)
             if(Best>=1.e19) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | %s"),*Label); End(); return; }
         }
     }
+    else if(Gallery==TEXT("Bluffs"))
+    {
+        // Select real hillside ledges rather than repeating the roadside
+        // mesh on a flat studio floor. Look back along the bedding plane
+        // and then along its toe, at the exact same world-space point.
+        if(Step>=8) { End(); return; }
+        const auto Id=Prefab(int(Prefab::SlateCut)+Step/2);
+        const bool Face=(Step%2)==0;
+        const FName Tag(ANSI_TO_TCHAR(Prefabs[int(Id)].name));
+        Label=(Face ? TEXT("Scarp_") : TEXT("Beds_"))+Tag.ToString();
+        if(Frame==0)
+        {
+            if(!Step) { Launch(Car,0); Run.bots={}; }
+            double Best=-1.e19;
+            for(TActorIterator<ARivPad> It(Car.GetWorld());It;++It)
+            {
+                TArray<UInstancedStaticMeshComponent*> Sets;
+                It->GetComponents(Sets);
+                for(auto* Set:Sets)
+                {
+                    if(!Set->ComponentHasTag(Tag)) continue;
+                    for(int I=0;I<Set->GetInstanceCount();++I)
+                    {
+                        FTransform T;
+                        if(!Set->GetInstanceTransform(I,T,true)) continue;
+                        const FVector Org=T.GetLocation()*.01;
+                        const FVector Along=T.GetUnitAxis(EAxis::X),Up=T.GetUnitAxis(EAxis::Y);
+                        const auto Size=T.GetScale3D();
+                        const Point P{Org.X,Org.Y},N{Up.X,Up.Y};
+                        const double Height=Org.Z+8.2*Size.Z-Ground(P+N*(Size.Y*2.5));
+                        if(Height<7.3 || Size.Z<1.753 || Nearest(P).distance<85.) continue;
+                        const double Sun=Point{.643,-.766}.dot(N);
+                        const double Grade=SampleGround(P).grade.dot(N);
+                        if(Grade<.76) continue;
+                        const double Score=Sun*12.+Height*.516+Grade*3.-FMath::Abs(Size.X-2.8)*4.;
+                        if(Score<=Best) continue;
+                        const FVector Target=Org+FVector(0,0,Size.Z*4.224)+Up*(1.515*Size.Y);
+                        FVector Eye=Target-Up*(Size.Y*(Face ? 27.3 : 5.911));
+                        Eye+=Along*(Size.X*(Face ? 9. : -10.1));
+                        Eye.Z+=Size.Z*(Face ? 7. : -1.22);
+                        if(Eye.Z<Ground({Eye.X,Eye.Y})+3.) continue;
+                        Best=Score;
+                        ShotEye=Eye*100.;
+                        ShotTarget=Target*100.;
+                    }
+                }
+            }
+            if(Best< -1.e16) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | no %s"),*Label); End(); return; }
+            ShotFov=Face ? 57. : 59.;
+        }
+    }
     else if(Gallery==TEXT("Nature"))
     {
         struct LandscapeShot { const TCHAR* Name; Point Map; int Side; FVector Eye,Target; double Lens; };
