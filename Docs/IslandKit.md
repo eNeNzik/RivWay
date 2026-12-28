@@ -146,6 +146,13 @@ $env:RIVWAY_TASK = 'Sites'
 
 Перевіряй зміни через `Tests/RunTests.cmd` і `-RivWayGallery=Sites -RenderOffscreen -unattended`. Дванадцять кадрів із гри зберігаються у `Saved/Screenshots/Gallery`. Цей режим не читає профіль та не відкриває лобі.
 
+### Фасади й кімнати
+
+1. Запусти `Tools/scenery/room_bake.py` у Blender з параметрами, як для `architecture.py`. Скрипт рендерить у Cycles дальній план і передні меблі окремо. Аргумент `-- Lobby` оновить вітальню готелю. `-- Pack` повторно складає дві карти з наявних кадрів у `Saved/Scenery/Rooms`.
+2. Запусти `architecture.py`, `districts.py` і `Tools/check_towns.py` у Blender. Перевірка звіряє розміри фасаду й координати проєкції кімнати для кожного вікна та всіх рівнів деталізації. Для двостулкових дверей задай спільний центр кімнати у `frontage.py`. Якщо змінюєш глибину або камеру в `rooms.py`, онови коефіцієнти в `facades.py`.
+3. Після [імпорту карт поверхонь](Materials.md) запусти `surfaces.py` із `RIVWAY_TASK=VerifyScans Rooms Cladding Window`. Для `import_world.py` окремо задай `Sites` і `Districts`.
+4. Переглянь галереї `-RivWayGallery=Architecture`, `Districts` і `Sites`. Кадри `StoreLeft`, `Store` й `StoreRight` показують одну вітрину з трьох точок.
+
 ### Піна навколо причалів і мостів
 
 - `Source/RivWay/WashAtlas.inl` визначає локальні сітки для 12 форм. Після зміни обрису корпуса чи скелі запусти `Tools/measure_world.py` у Blender, потім `python -I Tools/scenery/spray.py`. Цей скрипт використовує NumPy, SciPy та Pillow, перетинає трикутники з рівнем води й запікає відстані до лінії перетину в `T_Wash_ORM`. Імпортуй групи `Wash Water` через `surfaces.py`.

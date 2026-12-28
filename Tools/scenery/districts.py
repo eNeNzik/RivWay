@@ -7,20 +7,23 @@ from functools import partial
 from random import Random
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from kit import X,Y,Z,V,pi,sin,cos,TAU,export_variants,coat,shade
+from kit import X,Y,Z,V,pi,sin,cos,TAU,export_variants,coat,shade,civil
+import frontage as wall
+import roofing
+import village as detailer
 from architecture import (windows,entrance,cornice,rooftop,downpipe,trim,shutter,sconce,
                           truss,bollard,cabinet,graphite,iron,alloy,white,concrete,
                           seam,rubber,night,glass,orange,amber,green,ice,blue,cobalt,
                           led,red,tin,brick,timber)
 
-lime=coat(0xded6b9,.791)
-sand=coat(0xc79f74,.89)
-rust=coat(0x91452c,.73,.31)
-weather=coat(0x885338,.761)
+lime=wall.finish(wall.RENDER,coat(0xded6b9,.791))
+sand=wall.finish(wall.RENDER,coat(0xc79f74,.89))
+rust=civil(3,0x91452c,.73,.31)
+weather=wall.finish(wall.BOARD,coat(0x885338,.761))
 spruce=coat(0x41604d,.53,.09)
 slate=coat(0x404754,.583,.21)
 cherry=coat(0xb83827,.43,.038)
-stain=coat(0x57342a,.831)
+stain=civil(2,0x57342a,.831)
 saffron=coat(0xdf9b48,.62)
 marine=coat(0x658391,.645,.16)
 ceramic=coat(0xb24c29,.629)
@@ -102,24 +105,16 @@ def gable(m,w,d,base,rise,wall,roof,trim_mat=ivory,over=.57,spaced=.525):
             with m.local((a+b)*.5,pitch=slope):
                 width=(b-a).length+.089
                 depth=d+over*2
-                m.box((0,0,0),(width,depth,.234),roof)
+                roofing.slope(m,width,depth,roof,roof==ceramic,d>16 or (rise<1.81),spaced)
                 if m.lod<2:
                     for t in (-1,1):
                         m.box((.018,t*depth*.5,-.08),(width+.049,.104,.31),trim_mat,.014)
-                if m.lod==0:
-                    count=ceil(depth/spaced)
-                    for j in range(count):
-                        m.box((0,depth*((j+.5)/count-.5),.124),(width-.025,.045,.071),
-                              shade(roof,1.168))
-                    for j in range(1,ceil(width/.441)):
-                        m.box((width*(j/ceil(width/.441)-.5),0,.122),(.048,depth-.05,.024),
-                              shade(roof,.69))
             m.box((b.x-.04,0,b.z-.151),(.183,d+over*2+.04,.339),trim_mat)
             if m.lod<2:
-                m.cylinder((b.x+.154,0,b.z-.126),.113,d+2*over,tin,8,axis=Y)
+                roofing.trough(m,b.x+.154,d+2*over,b.z-.126)
                 m.tube([(w*.5+.16,-d*.5+.254,.037),(w*.5+.16,-d*.5+.254,b.z-1.022),
                         (b.x+.14,-d*.5+.254,b.z-.72),(b.x+.14,-d*.5+.254,b.z-.167)],.063,tin,7)
-    m.cylinder((0,0,base+rise+.222),.184,d+over*2+.116,shade(roof,.83),12,axis=Y)
+    roofing.crest(m,base+rise+.121,d+over*2,roof)
 
 def flue(m,x,y,z,h):
     m.box((x,y,z+h*.5),(1.007,.733,h),brick,.025)
@@ -166,15 +161,20 @@ RESIDENCES={
 def house(m,name):
     w,d,levels,rise,paint,roof,detail=RESIDENCES[name]
     inn=name=='AlpineInn'
+    m.room=wall.HOTEL if inn else wall.HOME
+    if name in ('LakeCottage','Farmhouse'):
+        paint=wall.finish(wall.BOARD,paint,horizontal=True)
     timbered=name=='TimberHouse' or inn
     hacienda=name=='DuneHouse'
     foundation(m,w+.41,d+.43,top=.251,mat=shade(concrete,.796))
     h=3.224
     height=h*levels+.246
+    detailer.cottage(m,w,d,height,inn)
     m.box((0,0,.241+h*levels*.5),(w,d,h*levels+.035),paint)
     gable(m,w,d,height,rise,paint,roof,detail if timbered else ivory,.741 if timbered else .523)
     if not hacienda:
         flue(m,w*.284,d*.328,height-1.211,rise+1.558)
+        if not m.lod: detailer.chimney(m,w*.284,d*.328,height+rise+.351)
     for face in range(4):
         width,depth=(w,d) if face%2==0 else (d,w)
         with m.local(yaw=face*pi/2):
@@ -201,13 +201,7 @@ def house(m,name):
                     u=(-1 if j==0 else 1)*width*.297 if front else width*((j+.5)/count-.5)
                     triplex(m,u,y,z+1.622,1.886 if front else 1.58,1.564,detail,not timbered)
                     if front and not m.lod and not inn:
-                        m.box((u,y-.293,z+.643),(1.918,.339,.276),detail,.035)
-                        for k in range(10):
-                            bud=coat((0xfa643e,0xedb437,0xf4eed1)[(k+i)%3],.711)
-                            m.ellipse((u-.857+.187*k,y-.317,z+.849+.063*sin(k*5)),
-                                      (.115,.133,.167),spruce,6,4)
-                            m.ellipse((u-.857+.187*k,y-.396,z+.952+.063*sin(k*5)),
-                                      (.072,.068,.074),bud,5,3)
+                        detailer.herb_box(m,u,y-.293,z+.643,detail)
                 if front and (i==0 or inn):
                     span=w-.41 if inn or name=='Farmhouse' else 4.31
                     porch(m,0,y,z,span,1.883,stain if timbered else graphite,roof,
@@ -234,7 +228,8 @@ def house(m,name):
 
 def farm_building(m,red_barn):
     w,d,h=(14.1,20.3,6.537) if red_barn else (18.734,13.23,4.616)
-    walls=cherry if red_barn else sage_metal
+    walls=wall.finish(wall.BOARD,cherry) if red_barn else wall.finish(wall.SHUTTER,sage_metal,horizontal=True)
+    m.room=wall.STORAGE
     beams=ivory if red_barn else graphite
     foundation(m,w+.379,d+.402)
     m.box((0,0,h/2),(w,d,h),walls)
@@ -356,7 +351,9 @@ def furniture(m,x,y,h=.719):
             m.box((0,-.267,.829),(.443,.044,.242),rust,.019,roll=.168)
 
 def shop(m,cafe=False):
+    m.room=wall.CAFE if cafe else wall.SHOP
     w,d,h=(15.19,10.68,4.13) if cafe else (21.21,14.51,5.199)
+    detailer.market(m,w,d,cafe)
     name='MORNING   TIDE' if cafe else 'SUNSET   MARKET'
     body=lime if cafe else brick
     color=jade if cafe else coral
@@ -406,6 +403,7 @@ def shop(m,cafe=False):
                     m.sign((width*.25,y-.196,2.208),'MT' if cafe else 'SM',1.063,ivory,width*.201, bold=True)
 
 def motel(m):
+    m.room=wall.HOTEL
     w,d=31.1,10.447
     sidewalk(m,w,d,3.27)
     m.box((0,0,3.3),(w,d,6.602),sand)
@@ -424,6 +422,7 @@ def motel(m):
                 with m.local(yaw=pi):
                     windows(m,0,y,1.468,2.816,1.716,3,ivory)
                 sconce(m,-.436,y,2.413)
+                if not m.lod: detailer.inn_numbers(m,-.437,y,1.314)
                 if not m.lod:
                     m.sign((-1.37,y-.231,1.836),str((j+1)*100+k+1),.234,white,.868,bold=True)
                 m.box((-2.417,y-.914,1.61),(.237,1.91,3.293),coral)
@@ -467,6 +466,8 @@ def tower(m,name):
     spire=name=='NorthSpire'
     deco=name=='CityHall'
     hotel=name=='TideHotel'
+    m.room=wall.HOTEL if hotel else wall.HOME if name=='BrickLoft' else wall.OFFICE
+    m.entry=wall.LOBBY
     h=3.254 if not tall else 3.728
     roof=4.331+h*stories
     sidewalk(m,w,d,4.56)
@@ -488,8 +489,8 @@ def tower(m,name):
                     if j==0:
                         for sign in (-1,1):
                             x=(width*.25+.843)*sign
-                            windows(m,x,y,2.076,width*.5-3.022,3.585,6,clad,True,.36)
-                            entrance(m,sign*.729,y,alloy)
+                            windows(m,x,y,2.076,width*.5-3.022,3.585,6,clad,True,.36,wall.LOBBY)
+                            entrance(m,sign*.729,y,alloy,pair=0.)
                             if m.lod<2:
                                 for k in range(3):
                                     bollard(m,(2.391+k*3.283)*sign,y-3.758,clad)
@@ -515,14 +516,16 @@ def tower(m,name):
                                 m.box((x,y-.351,(z0+z1)*.5),(.042,.04,z1-z0-.063),accent)
                     for i in range(low,high):
                         z=4.33+i*h
-                        m.box((0,y-.026,z+h*.567),(width-.738,.091,h*.776),shade(sea,1.+.121*sin(i*5.1)))
+                        m.box((0,y-.026,z+h*.567),(width-.738,.091,h*.776),shade(sea,.511))
                         m.box((0,y-.134,z+.389),(width-.173,.288,.259),clad if i%5==0 else graphite)
+                        wall.panes(m,0,y-.121,z+h*.567,width-.786,h*.762,count,
+                                   wall.OFFICE,sill=.395,dim=.647 if spire else .769)
                         if not m.lod:
-                            for k in range(count):
-                                value=(k*197+i*77+j*33)%109
-                                if value<49:
-                                    col=coat(0xc2a780,.21,.314,.116) if value<4 else shade(sea,1.24-.57*(value/49))
-                                    m.box(((k-(count-1)/2)*pitch,y-.103,z+h*.578),(pitch-.124,.087,h*.708),col)
+                            for k in range(count+1):
+                                x=(k-count/2)*pitch
+                                if not k%5: continue
+                                m.box((x,y-.185,z+h*.518),(.034,.023,h*.879),graphite)
+                                m.box((x,y-.201,z+h*.438),(.061,.011,.043),alloy)
                         if m.lod==2 and i%6!=0:
                             continue
                         m.box((0,y-.183,z+h*.762),(width-.643,.069,.081),alloy)
@@ -537,7 +540,7 @@ def tower(m,name):
                                 windows(m,x,y,z+h*.524,pitch*.661,h*.63,2,clad,True,.356)
                                 m.box((x,y-.237,z+h*.863),(pitch*.744,.466,.162),clad)
                             else:
-                                m.box((x,y-.085,z+h*.524),(pitch*.664,.171,h*.642),glass)
+                                wall.panes(m,x,y-.097,z+h*.524,pitch*.664,h*.642,2)
                             if hotel and i%3==1:
                                 m.box((x,y-.49,z+.167),(pitch*.907,1.061,.149),shade(lime,.85))
                                 rail(m,x,y-.963,z+.217,pitch*.894,bronze,.968)
@@ -546,9 +549,6 @@ def tower(m,name):
                                 m.box((u,y-.137,z+h*.5),(.371,.312,h-.071),clad)
                     if not m.lod:
                         downpipe(m,width*.474,y,roof)
-                        if name=='BrickLoft':
-                            for row in range(1,ceil((roof-4)/.23)):
-                                m.box((0,y-.009,4.13+row*.228),(width-.073,.024,.017),shade(brick,.566))
                     if j==1 and m.lod<2:
                         for i in range(stories):
                             z=4.489+i*h
@@ -556,6 +556,7 @@ def tower(m,name):
                             rail(m,0,y-1.364,z,4.24)
                             ladder(m,1.59,y-1.838,z-.213,z+h+.181)
     s=3.77 if spire else 0.
+    detailer.highrise(m,w,d,roof,s,tall)
     m.box((0,0,roof+1.36),(w*.475-s,d*.465-s,2.424),graphite)
     m.box((0,0,roof+2.64),(w*.495-s,d*.484-s,.274),clad)
     for sign in (-1,1):
@@ -600,7 +601,9 @@ def balustrade(m,radius,z,n,h=1.054):
         m.cylinder((radius*cos(angle),radius*sin(angle),z+h*.5),.049,h,iron,7)
 
 def lighthouse(m):
-    detail=32 if m.lod==0 else 22 if m.lod==1 else 13
+    detailer.light_tower(m)
+    m.room=wall.HOME
+    detail=72 if m.lod==0 else 28 if m.lod==1 else 16
     m.cylinder((0,0,-2.872),9.333,6.452,concrete,detail,bevel=.17)
     m.cylinder((0,0,.47),8.367,.424,shade(concrete,.84),detail,bevel=.116)
     steps=[(.573,5.355,concrete),(.769,5.517,ivory),(1.023,5.47,ivory),(1.249,5.037,concrete),
@@ -609,7 +612,8 @@ def lighthouse(m):
            (26.553,2.794,ivory),(26.855,2.829,iron),(27.233,3.352,ivory),
            (27.806,4.03,ivory),(28.137,4.38,graphite),(28.51,4.387,ivory)]
     for (a,ra,_),(b,rb,mat) in zip(steps,steps[1:]):
-        m.lathe((0,0,0),Z,[(a,ra),(b,rb)],mat,detail)
+        coatwork=wall.finish(wall.RENDER,mat) if b<27 else civil(3,mat.rgb,.51,.21)
+        m.lathe((0,0,0),Z,[(a,ra),(b,rb)],coatwork,detail)
     m.cylinder((0,0,28.489),4.394,.127,graphite,detail)
     balustrade(m,4.178,28.566,detail)
     m.cylinder((0,0,28.982),2.694,.972,white,detail)
@@ -648,6 +652,7 @@ def lighthouse(m):
 
 def reservoir(m):
     h=16.35
+    detailer.tank(m,h)
     m.cylinder((0,0,-2.074),8.266,4.818,concrete,24)
     for j in range(8):
         with m.local(yaw=j*pi/4):
@@ -674,6 +679,7 @@ def reservoir(m):
     ladder(m,0,-7.224,.399,h+1.277)
 
 def firewatch(m):
+    m.room=wall.OFFICE
     foundation(m,9.663,9.342)
     for side in range(4):
         with m.local(yaw=side*pi/2):
@@ -706,7 +712,9 @@ def firewatch(m):
     m.cylinder((0,0,22.174),.138,.271,red)
 
 def turbine(m):
-    n=32 if m.lod==0 else 16
+    detailer.mill(m)
+    m.room=wall.STORAGE
+    n=64 if m.lod==0 else 22 if m.lod==1 else 16
     m.cylinder((0,0,-2.773),5.626,6.22,concrete,n)
     m.lathe((0,0,0),Z,[(0,2.785),(1.752,2.472),(17.18,2.18),(39.49,1.711),(65,1.388)],
             ivory,n,True)
@@ -741,6 +749,7 @@ def rotor(m):
 
 def cargo(m,paint):
     x,y,z=12.19,2.437,2.597
+    paint=civil(3,paint.rgb,.596,.352)
     m.box((0,0,z/2),(x,y,z),paint,.04)
     for s in (-1,1):
         m.box((0,y*s*.5,z-.064),(x+.034,.119,.151),shade(paint,.742))
@@ -772,7 +781,7 @@ def path_tile(m,drive):
     # Length from -2 to +2. Placement stretches each lane between the last
     # stair and the shoulder, accounting for the local change in elevation.
     w=4.86 if drive else 1.853
-    body=coat(0x69635d,.853) if drive else concrete
+    body=wall.finish(wall.SCREED,coat(0x69635d,.853)) if drive else concrete
     m.box((0,0,-2.236),(w,4.,4.472),body)
     for s in (-1,1):
         m.box((s*w*.5,0,-.112),(.157,4.,.306),shade(body,1.187))
@@ -801,14 +810,14 @@ def planter(m):
     m.box((0,0,-1.518),(1.548,1.168,4.041),concrete,.078)
     m.box((0,0,.468),(1.646,1.234,.179),ivory,.044)
     m.box((0,0,.559),(1.442,1.061,.036),stain)
+    if not m.lod:
+        detailer.path_garden(m)
+        return
     r=Random(56)
-    for i in range(7 if m.lod else 19):
+    for i in range(7):
         p=V((r.uniform(-.61,.61),r.uniform(-.418,.418),.67))
         m.ellipse(p,(.239,.273,.348),shade(spruce,r.uniform(.883,1.614)),6,4)
-        if not m.lod:
-            for j in range(4):
-                d=V((r.uniform(-.14,.14),r.uniform(-.206,.206),r.uniform(.176,.395)))
-                m.ellipse(p+d,(.081,.079,.083),[saffron,cherry,ivory][(i+j)%3],5,3)
+
 
 def pallets(m):
     m.box((0,0,-1.854),(2.352,1.611,3.711),concrete)

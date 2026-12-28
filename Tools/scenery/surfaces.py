@@ -40,7 +40,7 @@ def import_textures(files):
             clip=.372 if p.stem=='T_Botany' else .296
             configure(t,never_stream=True,do_scale_mips_for_alpha_coverage=True,
                       alpha_coverage_thresholds=u.Vector4(0.,0.,0.,clip))
-        if p.stem=='T_Botany_N':
+        if p.stem in ('T_Botany_N','T_Recess','T_Furniture'):
             configure(t,never_stream=True)
         # Generated road sections are absent from the level streaming UV
         # table. Keep the repeating seal coat resident at the start line.
@@ -1262,6 +1262,16 @@ if 'Plants' in TASK or 'Wind' in TASK or 'GroundCover' in TASK:
     foliage('Leaves')
 if 'Textures' in TASK:
     import_textures(sorted([p for p in SOURCE.glob('T_*.png') if p.stem.endswith(('_N','_ORM'))]))
+if 'Rooms' in TASK:
+    import_textures([SOURCE/'T_Recess.png',SOURCE/'T_Furniture.png'])
+if 'Window' in TASK or 'Cladding' in TASK:
+    import sys
+    sys.path.insert(0,str(ROOT/'Tools'/'scenery'))
+    import facades
+    if 'Cladding' in TASK:
+        facades.cladding(globals())
+    if 'Window' in TASK:
+        facades.panes(globals())
 if 'Masonry' in TASK:
     masonry()
 if 'Landscape' in TASK:

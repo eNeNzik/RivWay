@@ -412,5 +412,189 @@
         "sha256": "31db270fb5f33732bd2099086c292f30d891485cb18505a0780f93812e608f24"
       }
     }
+  },
+  "Firebrick": {
+    "asset": "factory_brick",
+    "artist": "Rob Tuytel",
+    "metres": 1.5,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "factory_brick_diff_2k.jpg",
+        "bytes": 4155985,
+        "sha256": "6ff9f4696b75de41972a80d2d73a318bc131e84512e0f4b6b0903dd69312e8e3"
+      },
+      "N": {
+        "file": "factory_brick_nor_dx_2k.jpg",
+        "bytes": 4681466,
+        "sha256": "bd560ec207cd0aabdf9a41da8d1dd6ddc445f19c36037603b5e22ed02aad25f3"
+      },
+      "ORM": {
+        "file": "factory_brick_arm_2k.jpg",
+        "bytes": 4598747,
+        "sha256": "909b08c0fc72fa21848f54229940eca38405dcb41452920b7492b5224192760a"
+      }
+    }
+  },
+  "Plaster": {
+    "asset": "white_stucco",
+    "artist": "Amal Kumar",
+    "metres": 1.998,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "white_stucco_diff_2k.jpg",
+        "bytes": 2326889,
+        "sha256": "a1cf9063e72d82306c5f3330cfaa56ed75ee365dc6a6eb875cde125395dbe4ea"
+      },
+      "N": {
+        "file": "white_stucco_nor_dx_2k.jpg",
+        "bytes": 4000370,
+        "sha256": "c9d1990efef85d37dd0182968f445d73e75332af39718eb538229383c02ded94"
+      },
+      "ORM": {
+        "file": "white_stucco_arm_2k.jpg",
+        "bytes": 1390598,
+        "sha256": "15c6162bd93fc94b1fec078cabe595e44652b1b4d78d5932f8f143e3911b6bb1"
+      }
+    }
+  },
+  "CedarBoards": {
+    "asset": "japanese_cedar_planks",
+    "artist": "Charlotte Baglioni, Rico Cilliers",
+    "metres": 1.13,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "japanese_cedar_planks_diff_2k.jpg",
+        "bytes": 2812544,
+        "sha256": "92fd3742f4744e6262e8093c5dfb919a6bbabac48fe672734d4cba7bc5a4aea3"
+      },
+      "N": {
+        "file": "japanese_cedar_planks_nor_dx_2k.jpg",
+        "bytes": 3825900,
+        "sha256": "11abe34c634268f0d1cc499963e9e49dcfb4bcc939d5f6ad4ba9926de189bac4"
+      },
+      "ORM": {
+        "file": "japanese_cedar_planks_arm_2k.jpg",
+        "bytes": 2782361,
+        "sha256": "48b6a27493efc3b691ee4d3bbca74779f55480ca8a87626d5cf0f4ebd68119be"
+      }
+    }
+  },
+  "Precast": {
+    "asset": "concrete_slab_wall_02",
+    "artist": "Amal Kumar",
+    "metres": 2.102,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "concrete_slab_wall_02_diff_2k.jpg",
+        "bytes": 2424125,
+        "sha256": "2ee81d2e6e08888a7790ee7dc32460e26b68542c95b762aaf4a7f16030178268"
+      },
+      "N": {
+        "file": "concrete_slab_wall_02_nor_dx_2k.jpg",
+        "bytes": 2651785,
+        "sha256": "e0971aec0672d3410b9974c628a6d2fa648eb9c24cb96c1df37f414ac6c5c31b"
+      },
+      "ORM": {
+        "file": "concrete_slab_wall_02_arm_2k.jpg",
+        "bytes": 2291161,
+        "sha256": "f983fd0268412f94ba9366b8660b3d525ca5f3cf5e22ac256ef36dca289eaa57"
+      }
+    }
+  },
+  "Shutter": {
+    "asset": "painted_metal_shutter",
+    "artist": "Dario Barresi, Rico Cilliers, Charlotte Baglioni",
+    "metres": 2,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "painted_metal_shutter_diff_2k.jpg",
+        "bytes": 2474114,
+        "sha256": "0aa6835b7da52960dd371897f1777166210ca07386a2872eb162ab8398595997"
+      },
+      "N": {
+        "file": "painted_metal_shutter_nor_dx_2k.jpg",
+        "bytes": 3064129,
+        "sha256": "a4e352abd53f381ba729503f671972bfeb1ef84e05e6052cadd79aabcf112089"
+      },
+      "ORM": {
+        "file": "painted_metal_shutter_arm_2k.jpg",
+        "bytes": 2565660,
+        "sha256": "86f1b5e96df17d30114007b17ba272b7c8771fc212223257cb2621aa9ce39ce1"
+      }
+    }
+  },
+  "RoofSlate": {
+    "asset": "roof_slates_02",
+    "artist": "Rob Tuytel",
+    "metres": 3,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "roof_slates_02_diff_2k.jpg",
+        "bytes": 1838933,
+        "sha256": "5be7e739997e9f5560b07ee42f335d7ad70213359d48cbffc9c04ad129e9a2c4"
+      },
+      "N": {
+        "file": "roof_slates_02_nor_dx_2k.jpg",
+        "bytes": 2850394,
+        "sha256": "02485e197cc3874333c4866829ea166c5dd085d9314eb15ee7f83a806b732632"
+      },
+      "ORM": {
+        "file": "roof_slates_02_arm_2k.jpg",
+        "bytes": 788012,
+        "sha256": "2696f42f9d3d021ce32fa7999bbb0b1e33dab673a5df2a334214526d1d456193"
+      }
+    }
+  },
+  "Terracotta": {
+    "asset": "clay_roof_tiles_03",
+    "artist": "Amal Kumar",
+    "metres": 2.6,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "clay_roof_tiles_03_diff_2k.jpg",
+        "bytes": 3737900,
+        "sha256": "9b9543b06de984f8b55a986978e7bd5ae40964ac3c0c592710381e1c3ce8bf12"
+      },
+      "N": {
+        "file": "clay_roof_tiles_03_nor_dx_2k.jpg",
+        "bytes": 4056708,
+        "sha256": "e8888dfb2197d00a521591fcaefb97b6e365ba2bf1c68aa87b76098d7365a0a1"
+      },
+      "ORM": {
+        "file": "clay_roof_tiles_03_arm_2k.jpg",
+        "bytes": 2251616,
+        "sha256": "1736d9980306a7a9b857238252a94d3213a7bc763e925adb79d702d81446198d"
+      }
+    }
+  },
+  "Hangar": {
+    "asset": "hangar_concrete_floor",
+    "artist": "Dimitrios Savva",
+    "metres": 2,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "hangar_concrete_floor_diff_2k.jpg",
+        "bytes": 2559056,
+        "sha256": "8662d6f8f1c40277a507fa259cd79392346e598de68add790b4102170092e34d"
+      },
+      "N": {
+        "file": "hangar_concrete_floor_nor_dx_2k.jpg",
+        "bytes": 3097643,
+        "sha256": "ac7109f718c2b00d040a3a6528d5678cd02694a872065359d2ea910b932fa749"
+      },
+      "ORM": {
+        "file": "hangar_concrete_floor_arm_2k.jpg",
+        "bytes": 2994585,
+        "sha256": "a4912ae65c15d2f3a873e66b161bd5b5235cb3429eede8d3f4a4724513188bd1"
+      }
+    }
   }
 }

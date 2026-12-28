@@ -22,6 +22,14 @@
 | `Asphalt` | [Asphalt 04](https://polyhaven.com/a/asphalt_04) | Jenelle van Heerden, Sergej Majboroda | 2K | 4,04 |
 | `Apron` | [Brushed Concrete 04](https://polyhaven.com/a/brushed_concrete_04) | Amal Kumar | 2K | 2,001 |
 | `Pavers` | [Concrete Pavement 02](https://polyhaven.com/a/concrete_pavement_02) | Charlotte Baglioni | 2K | 1,8 |
+| `Firebrick` | [Factory Brick](https://polyhaven.com/a/factory_brick) | Rob Tuytel | 2K | 1,5 |
+| `Plaster` | [White Stucco](https://polyhaven.com/a/white_stucco) | Amal Kumar | 2K | 1,998 |
+| `CedarBoards` | [Japanese Cedar Planks](https://polyhaven.com/a/japanese_cedar_planks) | Charlotte Baglioni, Rico Cilliers | 2K | 1,13 |
+| `Precast` | [Concrete Slab Wall 02](https://polyhaven.com/a/concrete_slab_wall_02) | Amal Kumar | 2K | 2,102 |
+| `Shutter` | [Painted Metal Shutter](https://polyhaven.com/a/painted_metal_shutter) | Dario Barresi, Rico Cilliers, Charlotte Baglioni | 2K | 2 |
+| `RoofSlate` | [Roof Slates 02](https://polyhaven.com/a/roof_slates_02) | Rob Tuytel | 2K | 3 |
+| `Terracotta` | [Clay Roof Tiles 03](https://polyhaven.com/a/clay_roof_tiles_03) | Amal Kumar | 2K | 2,6 |
+| `Hangar` | [Hangar Concrete Floor](https://polyhaven.com/a/hangar_concrete_floor) | Dimitrios Savva | 2K | 2 |
 
 ## Матеріали ландшафту
 
@@ -36,6 +44,12 @@
 - `M_Bark` огортає стовбур уздовж осі гілки. У шві збігаються кінці повного оберту. Кора хвойних, платана, секвої та пальми дає чотири поверхні. У берези окремий шар світлої кори. Дерева одного виду мають різні зміщення текстури.
 - `M_Road` змішує старий асфальт із дрібним асфальтом автомагістралей. `lanes.py` додає заплатки, полірування в коліях і вологу. Під навісами станцій і на майданчиках перед боксами лежить шорсткий бетон зі швами й локальними плямами біля місць зупинки. Основа та фарба використовують спільну сітку дороги.
 - `M_Pavers` поєднує фактуру плитки зі швами тротуару. Усі три матеріали можна зібрати після імпорту сканів із `RIVWAY_TASK=Trunks Asphalt Hardscape`. Щоб оновити силуети й листя, скористайся [інструкцією для дерев](IslandKit.md).
+
+## Фасади й вікна
+
+- `M_Cladding` використовує вісім наборів поверхонь для цегли, штукатурки, дерева, бетону, ролет, сланцю, черепиці та листової сталі. Матеріал вибирається для кожної грані за альфа-каналом кольору вершини. Висота швів кладки прив’язана до локальних координат будівлі. Поворот або перенесення префаба зберігає стики.
+- `M_Window` обчислює точку, в якій промінь від камери зустріне стіну, підлогу чи стелю кімнати. Другий шар на глибині 2,05 м показує меблі. У русі змінюється взаємне положення предметів і дальньої стіни. Модель враховує відблиск на склі, пил, теплі й холодні джерела світла та положення жалюзі.
+- Дві карти 4096 × 4096 містять 16 кімнат, змодельованих у `rooms.py`. Прозорість меблів записана в альфа-каналі `T_Furniture`. У `T_Recess` збережена дальня частина кімнати. Це вид за склом, зайти всередину таких будинків не можна. [Порядок оновлення](IslandKit.md#фасади-й-кімнати) охоплює будівлі в місті, гараж, заправку й поліцейський пункт.
 
 ## Відтворення
 

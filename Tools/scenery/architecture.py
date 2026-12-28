@@ -7,13 +7,15 @@ import random
 import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from kit import (X,Y,Z,V,pi,sin,cos,TAU,export_variants,coat,shade)
+from kit import (X,Y,Z,V,pi,sin,cos,TAU,export_variants,coat,shade,civil)
+import frontage as wall
+import shop_details as fit
 
 graphite=coat(0x232933,.38,.52)
 iron=coat(0x434d53,.42,.72)
 alloy=coat(0xb6c0c2,.3,.74)
 white=coat(0xe3e5de,.43,.15)
-concrete=coat(0xa29988,.86,0,0,.96, tile=1.9)
+concrete=wall.finish(wall.PRECAST,coat(0xa29988,.86,0,0,.96))
 seam=coat(0x4e4e4a,.89,ao=.48)
 rubber=coat(0x15181a,.73,ao=.61)
 night=coat(0x0f1b20,.55,ao=.44)
@@ -27,44 +29,38 @@ cobalt=coat(0x378fff,.15,.25,1.65)
 led=coat(0xfff3d8,.17,.1,2.45)
 red=coat(0xec2d16,.18,.29,1.8)
 tin=coat(0x696e6c,.46,.4)
-brick=coat(0x914c35,.86)
-timber=coat(0x915f38,.79)
+brick=wall.finish(wall.BRICK,coat(0x914c35,.86))
+timber=wall.finish(wall.BOARD,coat(0x915f38,.79))
 
 def trim(m,x,y,z,w,h,colour,width=.08,d=.11):
     for s in (-1,1):
         m.box((x+s*(w-width)/2,y,z),(width,d,h),colour)
         m.box((x,y,z+s*(h-width)/2),(w,d,width),colour)
 
-def windows(m,x,y,z,w,h,n,frame=graphite,cross=True,light=0):
+def windows(m,x,y,z,w,h,n,frame=graphite,cross=True,light=0,room=None):
     step=w/n
-    if m.lod>=2:
-        m.box((x,y-.018,z),(w,.05,h),glass)
-        return
     m.box((x,y-.015,z),(w,.052,h),night)
-    for i in range(n):
-        u=x-w/2+(i+.5)*step
-        tint=shade(glass,.73+.46*(.5+.5*cos(i*4.1+x+z)))
-        if light and (int(x+i*5+z*17)%5==1):
-            tint=coat(0xac9c72,.23,.32,light)
-        m.box((u,y-.049,z),(step-.054,.023,h-.061),tint)
-        if not m.lod and w>3 and i%3!=1:
-            for j in range(4):
-                m.box((u,y-.067,z+h*(.42-j*.038)),(step-.064,.018,h*.022),
-                      shade(tint,1.28))
-        if i:
-            m.box((u-step/2,y-.085,z),(.063,.10,h),frame)
+    wall.panes(m,x,y-.064,z,w-.052,h-.059,n,room,dim=.951+light*.239)
+    if m.lod>=2:
+        if n>2:
+            m.box((x,y-.102,z+h*.206),(w,.063,.063),frame)
+        return
+    for i in range(1,n):
+        m.box((x-w/2+i*step,y-.085,z),(.063,.10,h),frame)
     trim(m,x,y-.08,z,w,h,frame,.083)
     if cross:
         m.box((x,y-.118,z+h*.206),(w,.064,.063),frame)
     m.box((x,y-.126,z-h/2-.056),(w+.16,.29,.116),shade(frame,1.2))
+    wall.gasket(m,x,y,z,w,h,n,frame)
 
-def entrance(m,x,y,mat=iron):
+def entrance(m,x,y,mat=iron,pair=None):
     m.box((x,y-.064,1.32),(1.42,.16,2.64),night)
     trim(m,x,y-.15,1.32,1.4,2.66,mat,.081,.09)
-    m.box((x,y-.115,1.30),(1.17,.045,2.42),glass)
+    wall.panes(m,x,y-.166,1.333,1.191,2.444,1,getattr(m,'entry',None),sill=.118,pair=pair)
     m.box((x,y-.183,.48),(1.29,.055,.64),mat)
     m.box((x,y-.225,1.08),(1.29,.059,.085),alloy)
     if not m.lod:
+        fit.closer(m,x,y)
         m.tube([(x-.48,y-.166,.91),(x-.48,y-.268,.97),(x-.48,y-.268,1.53),(x-.48,y-.166,1.58)],.018,alloy)
 
 def slab(m,w,d,front=0,base=-3,top=0,mat=concrete):
@@ -142,7 +138,7 @@ def bollard(m,x,y,accent=amber,permanent=False):
 def shutter(m,x,y,w,h,num,accent):
     centre=h/2+.033
     m.box((x,y,centre),(w+.24,.088,h+.16),night)
-    m.box((x,y-.049,centre),(w-.133,.05,h-.088),tin)
+    m.box((x,y-.049,centre),(w-.133,.05,h-.088),wall.finish(wall.SHUTTER,tin))
     if m.lod==2:
         return
     trim(m,x,y-.133,centre,w+.238,h+.238,graphite,.13,.19)
@@ -152,12 +148,13 @@ def shutter(m,x,y,w,h,num,accent):
     for side in (-1,1):
         m.box((x+side*(w*.5+.21),y-.101,h*.54),(.125,.236,h+.36),accent)
     if not m.lod:
+        fit.jambs(m,x,y,w,h,accent)
         for k in range(1,21):
             level=h*k/21
             m.box((x,y-.09,level),(w-.151,.047,.029),graphite)
             m.box((x,y-.109,level-.022),(w-.143,.046,.015),alloy)
         m.sign((x,y-.146,1.134),f'{num:02d}',.85,white,w*.67,bold=True)
-    windows(m,x,y-.135,h*.679,w-.29,.593,5,graphite,False)
+    windows(m,x,y-.135,h*.679,w-.29,.593,5,graphite,False,room=wall.BAY)
     for s in (-1,1):
         bollard(m,x+s*w*.47,y-.68)
 
@@ -232,11 +229,14 @@ def gantry(m,x,y,z,w,word,accent,symbol='slash'):
             m.box((cx+(i-1)*.326,y-.236,z),(.214,.072,.903),accent,pitch=.31)
 
 def workshop(m):
+    m.room=wall.BAY
+    m.entry=wall.OFFICE
     # A repurposed machine shed. Clerestory, service annex and separate
     # entrance stay legible from both directions on the highway.
     slab(m,27.2,21.5,base=-6.6)
+    fit.garage(m)
     with m.local((0,6.15,.03)):
-        m.box((2.85,6.59,3.08),(19.34,13.12,6.16),graphite)
+        m.box((2.85,6.59,3.08),(19.34,13.12,6.16),wall.finish(wall.SHUTTER,shade(tin,.741)))
         m.box((2.85,6.53,.575),(19.57,13.25,1.17),seam)
         m.box((2.85,6.53,5.7),(19.73,13.39,.42),orange)
         for j in range(3):
@@ -260,7 +260,7 @@ def workshop(m):
                     cabinet(m,3.895,-.13)
                     downpipe(m,-5.86,-.09,6.12)
         for s in (-1,1):
-            m.box((2.85,6.56+s*3.45,7.01),(20.38,7.38,.264),tin,.036,roll=-s*.293)
+            m.box((2.85,6.56+s*3.45,7.01),(20.38,7.38,.264),civil(0,0x646869,.48,.45),.036,roll=-s*.293)
             m.box((2.85,6.56+s*6.99,5.985),(20.43,.152,.223),iron)
             if not m.lod:
                 for j in range(30):
@@ -278,12 +278,7 @@ def workshop(m):
             downpipe(m,2.85+side*9.51,-.201,6.12)
         # The old brick office sits proud of the metalwork.
         m.box((-9.61,4.19,2.559),(5.776,11.82,5.118),brick)
-        if not m.lod:
-            for j in range(20):
-                m.box((-9.63,-1.721,.24*j+.161),(5.74,.032,.02),shade(brick,.57))
-                for k in range(9):
-                    m.box((-12.22+.594*k+.273*(j%2),-1.722,.24*j+.279),(.016,.031,.217),shade(brick,.61))
-        windows(m,-10.61,-1.766,2.09,3.017,2.062,3,iron,True,.34)
+        windows(m,-10.61,-1.766,2.09,3.017,2.062,3,iron,True,.34,wall.OFFICE)
         windows(m,-9.615,-1.75,4.133,5.055,.8,6,iron,False)
         entrance(m,-7.981,-1.75)
         cornice(m,-9.615,4.19,5.13,6.148,12.35,graphite,orange)
@@ -337,13 +332,16 @@ def mast(m,x,y,z):
 unit_for_dish=V((.09,-.91,.411)).normalized()
 
 def precinct(m):
+    m.room=wall.DISPATCH
+    m.entry=wall.LOBBY
+    fit.police(m)
     slab(m,32.2,22.32,base=-7.12)
     with m.local((0,6.,.033)):
         m.box((0,7.13,2.782),(28.24,14.26,5.56),shade(concrete,1.28))
         m.box((0,7.04,.42),(28.47,14.46,.824),iron)
         m.box((0,7.135,4.98),(28.47,14.61,.721),blue)
         m.box((-4.32,7.88,7.39),(19.572,12.623,4.38),iron)
-        m.box((-4.32,7.831,6.33),(19.91,12.87,1.562),white)
+        m.box((-4.32,7.831,6.33),(19.91,12.87,1.562),wall.finish(wall.RENDER,white))
         m.box((-4.396,7.448,9.27),(20.172,13.916,.348),white,.053)
         for i in range(2):
             shutter(m,4.205+i*6.265,-.171,5.081,4.016,2-i,blue)
@@ -351,8 +349,8 @@ def precinct(m):
         m.box((-2.122,1.22,3.135),(6.018,5.,6.336),graphite)
         windows(m,-9.553,0,2.617,7.744,2.84,7,iron,True,.27)
         windows(m,-4.322,1.441,8.105,18.78,2.002,18,graphite,False,.29)
-        entrance(m,-2.887,-1.398)
-        entrance(m,-1.367,-1.398)
+        entrance(m,-2.887,-1.398,pair=-2.127)
+        entrance(m,-1.367,-1.398,pair=-2.127)
         for s in (-1,1):
             x=-2.12+2.53*s
             m.box((x,-1.411,3.411),(.826,1.011,6.71),white,.04)
@@ -528,18 +526,22 @@ def pump_island(m,y):
 def fuel(m):
     # Local origin is exactly the pump trigger. The through lane extends
     # 8.181 metres between the inner faces of the raised pump islands.
+    m.room=wall.PARTS
+    m.entry=wall.SHOP
     slab(m,24.32,12.88,5.116,base=-8.,top=.112)
-    m.box((0,11.644,2.31),(20.258,9.794,4.412),graphite)
+    fit.service(m)
+    m.box((0,11.644,2.31),(20.258,9.794,4.412),wall.finish(wall.RENDER,shade(graphite,1.58)))
     cornice(m,0,11.647,4.562,20.988,10.437,white,ice)
     m.box((0,6.641,3.793),(20.544,.337,.72),green,.033)
-    entrance(m,-.838,6.664)
-    entrance(m,.738,6.664)
+    entrance(m,-.838,6.664,pair=-.05)
+    entrance(m,.738,6.664,pair=-.05)
     windows(m,0,6.675,3.061,3.117,.674,3,iron,False)
     for s in (-1,1):
-        windows(m,s*5.894,6.64,1.961,7.484,2.779,6,iron,False,.47)
+        rooms=(wall.BAY,wall.PARTS) if s<0 else (wall.PARTS,wall.STORAGE)
+        windows(m,s*5.894,6.64,1.961,7.484,2.779,6,iron,False,.47,rooms)
         downpipe(m,s*9.776,6.472,4.611)
         with m.local((s*10.137,11.674,0),s*pi/2):
-            windows(m,0,0,2.018,7.024,2.337,6,iron,True,.29)
+            windows(m,0,0,2.018,7.024,2.337,6,iron,True,.29,(wall.STORAGE,wall.BAY))
             cabinet(m,3.456,-.089)
         # Clearance under the lintel is 5 m. The divider and outside pumps
         # sit behind the service road edge lines on both sides of the bay.
@@ -583,10 +585,7 @@ def fuel(m):
         wheel_stack(m,9.31,5.858,3)
         wheel_stack(m,8.472,5.861,4)
         cabinet(m,-9.424,6.588)
-        for j in range(4):
-            m.box((j*4.5-6.75,1.655,6.113),(4.23,3.78,.098),glass,.018,roll=.051)
-            for k in range(9):
-                m.box((j*4.5-8.74+k*.495,1.655,6.177),(.022,3.78,.024),alloy,roll=.051)
+        fit.solar(m)
     with m.local((11.93,7.62,.098)):
         m.box((0,0,3.967),(.79,2.07,7.956),graphite,.092)
         m.box((0,0,7.496),(.838,2.884,3.026),green,.119)

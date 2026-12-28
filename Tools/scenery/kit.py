@@ -294,6 +294,9 @@ class Kit:
                 a,b = (pt[axes[0]]/mat.tile,pt[axes[1]]/mat.tile) if uv is None else uv[j]
                 if mat.slot=='Civil' and mat.treatment<0 and major!=2:
                     a,b=b,-a
+                if mat.slot=='Cladding':
+                    if mat.treatment<0 and major!=2: a,b=b,-a
+                    elif major!=2: b=-b
                 uv0.extend((a,1-b))
                 if mat.slot=='Paint':
                     # Livery coordinates in metres are independent of seams.
@@ -301,7 +304,9 @@ class Kit:
                 else:
                     uv1.extend((mat.rough,1-mat.metal))
                 uv2.extend((mat.glow,1-mat.ao))
-                alpha=abs(mat.treatment)/3 if mat.slot=='Civil' else weights[j] if weights is not None else 0.
+                if mat.slot=='Civil': alpha=abs(mat.treatment)/3
+                elif mat.slot=='Cladding': alpha=abs(mat.treatment)/7
+                else: alpha=weights[j] if weights is not None else 0.
                 col.extend((*rgb,alpha))
         me.color_attributes.new(name='Tint', type='FLOAT_COLOR', domain='CORNER')
         me.color_attributes['Tint'].data.foreach_set('color',col)

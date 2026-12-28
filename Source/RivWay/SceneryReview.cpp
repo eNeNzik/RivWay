@@ -729,6 +729,73 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         View(Socket.position,Stop.lane.Dir(),Stop.lane.Road().main(),Shot.Eye,Shot.Target,Shot.Lens);
     }
+    else if(Gallery==TEXT("Architecture"))
+    {
+        struct DetailShot { const TCHAR* Name; Prefab Model; FVector From, To; double Lens; };
+        using enum Prefab;
+        const DetailShot Frames[]={
+            {TEXT("Dispatch"),Precinct,{-8.91,1.21,2.09},{-9.78,6.1,2.541},76},
+            {TEXT("Teller"),Precinct,{-2.17,.1,1.63},{-2.11,5.,1.634},60},
+            {TEXT("Aerials"),Precinct,{-12.,-.44,15.9},{-6.,12.426,10.538},66},
+            {TEXT("WorkshopBooth"),Workshop,{-11.46,-.881,1.966},{-9.527,5.,2.316},70},
+            {TEXT("WorkshopHinge"),Workshop,{1.57,2.561,1.283},{3.792,5.81,.907},60},
+            {TEXT("Store"),Fuel,{-5.623,4.951,1.888},{-5.638,6.714,1.76},83},
+            {TEXT("StoreLeft"),Fuel,{-6.681,4.971,1.888},{-5.638,6.714,1.76},83},
+            {TEXT("StoreRight"),Fuel,{-4.744,4.982,1.888},{-5.638,6.714,1.76},83},
+            {TEXT("Canopy"),Fuel,{-8.824,7.01,10.79},{-.7,1.141,6.184},73},
+            {TEXT("HouseGlass"),Farmhouse,{-3.118,-7.31,4.826},{-3.421,-5.241,5.106},76},
+            {TEXT("Slates"),LakeCottage,{6.044,-4.218,7.304},{2.55,-2.189,5.06},72},
+            {TEXT("Pantile"),DuneHouse,{7.673,-5.467,6.472},{4.442,-1.822,4.04},69},
+            {TEXT("Daisies"),TimberHouse,{2.223,-6.61,1.714},{3.19,-4.34,1.174},54},
+            {TEXT("BarnCupola"),RedBarn,{5.17,-6.33,14.87},{0,0,12.57},56},
+            {TEXT("StreetCafe"),HarborCafe,{5.91,-11.8,1.55},{3.883,-5.,1.581},66},
+            {TEXT("Arcade"),Market,{-7.45,-10.78,1.671},{-5.95,-6.81,1.743},72},
+            {TEXT("Clerks"),GlassTower,{-.624,-17.8,18.729},{-.644,-9.3,17.816},64},
+            {TEXT("LoftWall"),BrickLoft,{-4.22,-14.5,8.13},{-2.547,-7.,8.911},62},
+            {TEXT("Lobby"),NorthSpire,{-2.612,-18.75,2.058},{-5.891,-10.,1.9},62},
+            {TEXT("Hotel"),TideHotel,{6.219,-18.553,10.33},{1.01,-9.18,11.346},60},
+            {TEXT("BuildingServices"),CityHall,{-10.181,-10.67,31.4},{1.59,1.931,23.05},62},
+            {TEXT("Reserve"),WaterTank,{5.921,-12.391,17.71},{-1.711,-5.645,16.769},68},
+            {TEXT("Millhouse"),WindTower,{9.73,9.874,70.914},{0,1.37,66.331},54}
+        };
+        if(Step>=int(std::size(Frames))) { End(); return; }
+        const auto& D=Frames[Step];
+        Label=D.Name;
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const Placement* Plot=nullptr;
+            auto Find=[&](const auto& Entries)
+            {
+                double Best=1.e30;
+                for(const auto& P:Entries)
+                {
+                    if(P.model!=D.Model) continue;
+                    const double Cost=std::abs(P.sz-1.)+.3*P.grade.length()+.000001*(P.position-CityHub).length();
+                    if(Cost<Best) { Best=Cost; Plot=&P; }
+                }
+            };
+            if(D.Model<=Fuel) Find(SiteSockets());
+            else Find(TownPlan::Settlements().Lots());
+            if(!Plot)
+            {
+                UE_LOG(LogTemp,Error,TEXT("RivWay gallery architecture FAIL | missing %s"),*Label);
+                End();
+                return;
+            }
+            auto Pose=[&](FVector V)
+            {
+                const Point Axis{std::cos(Plot->heading),std::sin(Plot->heading)};
+                const Point Offset=Axis*V.X+Axis.normal()*V.Y;
+                const Point P=Plot->position+Offset;
+                return FVector(P.x,P.y,Plot->height+V.Z*Plot->sz+Offset.dot(Plot->grade))*100.;
+            };
+            ShotEye=Pose(D.From);
+            ShotTarget=Pose(D.To);
+            ShotFov=D.Lens;
+        }
+    }
     else if(Gallery==TEXT("Districts"))
     {
         struct LandmarkShot { Prefab Model; double Height,Lens; };
