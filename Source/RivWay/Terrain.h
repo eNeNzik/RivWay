@@ -1,5 +1,6 @@
 #pragma once
 #include "RoadMap.h"
+#include "TerrainCells.h"
 
 namespace RivWay
 {
@@ -270,7 +271,7 @@ struct Catchment
 {
     static constexpr int left=-641,top=-641,width=1283,height=899;
     std::vector<double> bed;
-    std::vector<unsigned char> runoff;
+    std::vector<unsigned char> runoff,erosion;
 
     static int Index(int x,int y)
     {
@@ -284,6 +285,8 @@ struct Catchment
         std::vector<int> order;
         order.reserve(n/3);
         runoff.assign(n,0);
+        erosion.resize(n);
+        for(int i=0;i<n;++i) erosion[i]=static_cast<unsigned char>(erode[i]*255.f+.5f);
         for(int i=width+1;i<n-width-1;++i)
             if(erode[i]>.002f && i%width && i%width!=width-1)
                 order.push_back(i);
@@ -391,11 +394,159 @@ struct GroundPatch
     Point grade;
 };
 
+// Steep eroded areas need extra relief, while the graded road bed, lake
+// bottom and low fields keep the cheaper survey triangles. Resolution
+// and heights are shared by placement, tests and the rendered surface.
+namespace Relief
+{
+struct FineSquare
+{
+    Pattern shape;
+    float z[25]{};
+};
+
+class DetailSurvey
+{
+    std::vector<int> indices;
+    std::vector<FineSquare> patches;
+
+public:
+    static constexpr double Step=Grid*.25;
+    static constexpr int width=Catchment::width;
+    const FineSquare* Find(int i,int j) const
+    {
+        const int slot=Catchment::Index(i,j);
+        const int id=slot<0 ? -1 : indices[slot];
+        return id<0 ? nullptr : &patches[id];
+    }
+    DetailSurvey()
+    {
+        const auto& surface=SurveyedTerrain();
+        const auto& z=surface.bed;
+        const auto& weather=surface.erosion;
+        const auto size=surface.bed.size();
+        indices.assign(size,-1);
+        std::vector<unsigned char> levels(size,0);
+        int active=0;
+        for(int y=2;y<Catchment::height-3;++y) for(int x=2;x<width-3;++x)
+        {
+            const int i=y*width+x;
+            if(!weather[i] && !weather[i+1] && !weather[i+width] && !weather[i+width+1]) continue;
+            const double a=z[i],b=z[i+width],c=z[i+width+1],d=z[i+1];
+            if(std::min({a,b,c,d})<=SeaLevel+11.) continue;
+            auto sq=[](double k){return k*k;};
+            const double steep=std::max(sq(a-b)+sq(c-b),sq(a-d)+sq(c-d));
+            const bool ridge=std::abs(a+c-b-d)>Grid*.176;
+            if(steep<sq(Grid*.637) && !ridge) continue;
+            levels[i]=steep>sq(Grid*2.04) || (steep>sq(Grid*1.47) && ridge) ? 2 : 1;
+            ++active;
+        }
+        constexpr int neighbours[]={-1,width,1,-width};
+        // A coarse cell cannot face four steps on one edge. Give each
+        // transition a one-cell band and leave all protected cells alone.
+        for(int i=2*width;i<int(size)-2*width;++i)
+            if(levels[i]==2) for(int side:neighbours)
+                if(!levels[i+side]) levels[i]=1;
+        patches.reserve(active);
+
+        for(int j=2;j<Catchment::height-3;++j) for(int i=2;i<width-3;++i)
+        {
+            const int ix=j*width+i;
+            const int level=levels[ix];
+            if(!level) continue;
+            indices[ix]=int(patches.size());
+            auto& patch=patches.emplace_back();
+            patch.shape.level=level;
+            for(int k=0;k<4;++k)
+                if(levels[ix+neighbours[k]]>=level) patch.shape.split|=1<<k;
+            const int gx=Catchment::left+i,gy=Catchment::top+j;
+            // Evaluate a shared edge from the same two rows on either
+            // side of it. A patch cannot displace the corner of another.
+            auto sample=[&](int key) {
+                const int a=key%5,b=key/5;
+                const double u=a*.25,v=b*.25;
+                auto interp=[&](const auto& h) {
+                    return (1.-v)*((1.-u)*h[ix]+u*h[ix+1])+
+                              v*((1.-u)*h[ix+width]+u*h[ix+width+1]);
+                };
+                auto row=[&](int q) {
+                    return Section(z[q-1],z[q],z[q+1],z[q+2],u);
+                };
+                const double raw=interp(z);
+                const double mask=interp(weather)/255.;
+                if(mask<.003) return raw;
+                const double fit=Section(row(ix-width),row(ix),row(ix+width),row(ix+2*width),v);
+                const Point p{(gx*4+a)*Step,(gy*4+b)*Step};
+                const double cut=Noise(p*(1./18.34)+Point{4.421,-5.94});
+                const double fissure=Noise({p.x*.1048+p.y*.0271+cut*.329,p.y*.1146-p.x*.0291});
+                const double shale=std::sin(raw*.876+p.y*.097+p.x*.122+1.93*fissure);
+                const double crag=.52*cut+.87*(.361-std::abs(fissure))+
+                      .231*shale+.253*Seed(gx*4+a,gy*4+b);
+                const double sharp=Limit((fit-raw)*.841,-3.52,3.52);
+                return raw+mask*(sharp+crag*(.869+mask*1.018));
+            };
+            unsigned used=0;
+            patch.shape.Each([&](Face face){
+                for(int key:{face.a,face.b,face.c})
+                {
+                    if(used&(1u<<key)) continue;
+                    used|=1u<<key;
+                    patch.z[key]=float(sample(key));
+                }
+            });
+        }
+    }
+};
+inline const DetailSurvey& Detail()
+{
+    static const DetailSurvey data;
+    return data;
+}
+
+struct Cell
+{
+    int x,y;
+    const FineSquare* square;
+    Cell(int i,int j):x(i),y(j),square(Detail().Find(i,j)) {}
+    Pattern Shape() const { return square ? square->shape : Pattern{}; }
+    Point Origin() const { return {x*Grid,y*Grid}; }
+    Point Position(int k) const { return Origin()+Offset(k)*DetailSurvey::Step; }
+    double Height(int k) const
+    {
+        // Keep the original centimetre-accurate data at all survey pegs.
+        if(k==0 || k==4 || k==20 || k==24) return TerrainSample(x+k%5/4,y+k/20);
+        return square->z[k];
+    }
+    double Drainage(int key) const
+    {
+        const Point f=Offset(key)*.25;
+        return (1.-f.y)*((1.-f.x)*Runoff(x,y)+f.x*Runoff(x+1,y))+
+                f.y*((1.-f.x)*Runoff(x,y+1)+f.x*Runoff(x+1,y+1));
+    }
+    GroundPatch Surface(Face triangle,Point q) const
+    {
+        const auto a=Position(triangle.a);
+        const auto b=Position(triangle.b)-a,c=Position(triangle.c)-a;
+        const auto z=Height(triangle.a),u=Height(triangle.b)-z,v=Height(triangle.c)-z;
+        const double inv=1./(b.x*c.y-b.y*c.x);
+        const Point plane{(u*c.y-v*b.y)*inv,(v*b.x-u*c.x)*inv};
+        return {z+(q-a).dot(plane),plane};
+    }
+    GroundPatch Sample(Point p) const
+    {
+        auto q=(p-Origin())*(1./DetailSurvey::Step);
+        return Surface(Shape().Locate(q),p);
+    }
+};
+}
+
 // Intersect the actual triangle under each planting. A sloped bank must
 // carry its rocks and ground cover at the same angle as the rendered soil.
 inline GroundPatch SampleGround(Point p)
 {
     const int i=int(std::floor(p.x/Grid)),j=int(std::floor(p.y/Grid));
+    const Relief::Cell cell(i,j);
+    if(cell.square) return cell.Sample(p);
     const Point t=p-Point{i*Grid,j*Grid};
     const double z0=TerrainSample(i,j),z1=TerrainSample(i+1,j+1);
     const bool first=t.x>t.y;

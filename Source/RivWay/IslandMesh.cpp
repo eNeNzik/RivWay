@@ -544,53 +544,76 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             PublishWater();
             continue;
         }
-        // Shared indices replace the old six vertices per cell. The 16 m
-        // survey adds four times as many height samples while keeping the
-        // visible vertex buffers smaller than the original 32 m tiles.
+        // Survey pegs stay on the 16 m grid. A compact per-tile index
+        // cache shares all new samples at 8 m and 4 m, including corners
+        // with a more finely divided neighbour. Build normals from the
+        // same height function on either side of a streamed tile edge.
         auto& Soil=Sections.FindOrAdd(GroundKey);
-        const int Stride=N+1;
-        Soil.Positions.Reserve(Stride*Stride);
-        Soil.Normals.Reserve(Stride*Stride);
-        Soil.Coordinates.Reserve(Stride*Stride);
-        Soil.Tints.Reserve(Stride*Stride);
+        constexpr int Stride=4*N+1;
+        TArray<int32> Lattice;
+        Lattice.Init(INDEX_NONE,Stride*Stride);
+        Soil.Positions.Reserve((N+1)*(N+1));
+        Soil.Normals.Reserve((N+1)*(N+1));
+        Soil.Coordinates.Reserve((N+1)*(N+1));
+        Soil.Tints.Reserve((N+1)*(N+1));
         Soil.Indices.Reserve(6*N*N);
-        for(int J=0;J<=N;++J)
-        for(int I=0;I<=N;++I)
+        auto Vertex=[&](int I,int J,const Relief::Cell& Cell,int Site)
         {
-            const int K=(J+1)*Pitch+I+1;
-            const FVector P=Points[K];
-            const FVector V=((Points[K+1]-Points[K-1])^(Points[K+Pitch]-Points[K-Pitch])).GetSafeNormal();
-            const uint32 Tint=TerrainColor({P.X,P.Y},P.Z,V.Size2D());
-            Soil.Positions.Add(P*100);
-            Soil.Normals.Add(V);
-            const double Ridge=(Points[K+1].Z+Points[K-1].Z+Points[K+Pitch].Z+
-                                Points[K-Pitch].Z-4.*P.Z)/(4.*Grid);
-            const uint8 Visibility=uint8(255.-116.*Smooth((Ridge+.04)*1.52));
-            Soil.Coordinates.Emplace(Runoff(TX*N+I,TY*N+J),FMath::Clamp(Ridge,-1.,1.));
-            Soil.Tints.Emplace(Tint>>16,(Tint>>8)&255,Tint&255,Visibility);
-        }
-        auto Face=[&](int U,int V,int W)
-        {
-            const FVector A=Points[U],B=Points[V],C=Points[W];
-            Wet(0,A,B,C,SeaLevel,SeaLevel,SeaLevel);
-            if(FMath::Max3(A.Z,B.Z,C.Z)<SeaLevel) return;
-            const FVector Centre=(A+B+C)/3;
-            auto Index=[](int K) { return (K/Pitch-1)*Stride+(K%Pitch-1); };
-            Soil.Indices.Append({Index(U),Index(V),Index(W)});
-            if(LakeDistance({Centre.X,Centre.Y})<LakeRadius+120.)
-                Wet(1,A,B,C,LakeLevel,LakeLevel,LakeLevel);
-            if(RiverDistance({Centre.X,Centre.Y})<162)
+            const int U=Site%5,V=Site/5;
+            int32& Index=Lattice[(J*4+V)*Stride+I*4+U];
+            if(Index!=INDEX_NONE) return Index;
+            const Point P=Cell.Position(Site);
+            const double H=Cell.Height(Site);
+            const bool Peg=!(U%4 || V%4);
+            const int K=(J+1+V/4)*Pitch+(I+1+U/4);
+            double Spacing=Grid;
+            double North,South,East,West;
+            if(Peg)
             {
-                auto Flow=[](FVector V) { return Surface({V.X,V.Y},false)-14.; };
-                Wet(2,A,B,C,Flow(A),Flow(B),Flow(C));
+                North=Points[K+Pitch].Z; South=Points[K-Pitch].Z;
+                East=Points[K+1].Z; West=Points[K-1].Z;
             }
+            else
+            {
+                Spacing=Relief::DetailSurvey::Step;
+                North=Ground({P.x,P.y+Spacing}); South=Ground({P.x,P.y-Spacing});
+                East=Ground({P.x+Spacing,P.y}); West=Ground({P.x-Spacing,P.y});
+            }
+            const FVector Up=FVector(West-East,South-North,2.*Spacing).GetSafeNormal();
+            const double Ridge=(North+South+East+West-4.*H)/(4.*Spacing);
+            const uint8 Visibility=uint8(255.-116.*Smooth((Ridge+.04)*1.52));
+            const uint32 Tint=TerrainColor(P,H,Up.Size2D());
+            Index=Soil.Positions.Emplace(P.x*100.,P.y*100.,H*100.);
+            Soil.Normals.Add(Up);
+            Soil.Tints.Emplace(Tint>>16,(Tint>>8)&255,Tint&255,Visibility);
+            Soil.Coordinates.Emplace(Cell.Drainage(Site),FMath::Clamp(Ridge,-1.,1.));
+            return Index;
         };
-        for(int J=0;J<N;J++)
-        for(int I=0;I<N;I++)
+        for(int J=0;J<N;++J)
+        for(int I=0;I<N;++I)
         {
-            const int K=(J+1)*Pitch+I+1;
-            Face(K,K+Pitch,K+Pitch+1);
-            Face(K,K+Pitch+1,K+1);
+            const Relief::Cell Cell(TX*N+I,TY*N+J);
+            const auto Centre=Cell.Position(12);
+            const bool LakeBed=LakeDistance(Centre)<LakeRadius+136.;
+            const bool Stream=RiverDistance(Centre)<174.;
+            Cell.Shape().Each([&](Relief::Face Face)
+            {
+                const int A=Vertex(I,J,Cell,Face.a);
+                const int B=Vertex(I,J,Cell,Face.b);
+                const int C=Vertex(I,J,Cell,Face.c);
+                const FVector P=Soil.Positions[A]*.01,Q=Soil.Positions[B]*.01,R=Soil.Positions[C]*.01;
+                Wet(0,P,Q,R,SeaLevel,SeaLevel,SeaLevel);
+                if(FMath::Max3(P.Z,Q.Z,R.Z)<SeaLevel) return;
+                Soil.Indices.Append({A,B,C});
+                const Point Mid{(P.X+Q.X+R.X)/3.,(P.Y+Q.Y+R.Y)/3.};
+                if(LakeBed && LakeDistance(Mid)<LakeRadius+120.)
+                    Wet(1,P,Q,R,LakeLevel,LakeLevel,LakeLevel);
+                if(Stream && RiverDistance(Mid)<162.)
+                {
+                    auto Flow=[](FVector V) { return Surface({V.X,V.Y},false)-14.; };
+                    Wet(2,P,Q,R,Flow(P),Flow(Q),Flow(R));
+                }
+            });
         }
         if(Soil.Indices.IsEmpty()) Sections.Remove(GroundKey);
         PublishWater();

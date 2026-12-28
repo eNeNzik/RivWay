@@ -4,8 +4,85 @@
 #include <cstdio>
 using namespace RivWay;
 
+namespace
+{
+void CheckProfiles()
+{
+    using namespace Relief;
+    // Exercise every arrangement of fine and coarse neighbours. Test the
+    // barycentre of every fan triangle independently from point lookup.
+    for(int level=0;level<=2;++level) for(int split=0;split<16;++split)
+    {
+        const Pattern layout{level,split};
+        int area=0;
+        int edge[25][25]{};
+        layout.Each([&](Face f){
+            const auto a=Offset(f.a),b=Offset(f.b),c=Offset(f.c);
+            const double twice=(b-a).dot((c-a).normal());
+            assert(twice>0 && twice<=16.);
+            area+=int(twice);
+            const Face found=layout.Locate((a+b+c)*(1./3));
+            assert(found.a==f.a && found.b==f.b && found.c==f.c);
+            ++edge[f.a][f.b]; ++edge[f.b][f.c]; ++edge[f.c][f.a];
+        });
+        assert(area==32);
+        for(int i=0;i<25;++i) for(int j=0;j<25;++j)
+        {
+            if(!edge[i][j]) continue;
+            assert(edge[i][j]==1);
+            if(edge[j][i]) continue;
+            const auto a=Offset(i),b=Offset(j);
+            assert((a.x==b.x && (a.x==0 || a.x==4)) || (a.y==b.y && (a.y==0 || a.y==4)));
+        }
+    }
+    // Every sample on a border is used on both sides, even at the corner
+    // between four separate terrain components. No skirts or T-junctions.
+    int counts[3]{},edges=0,faces=0;
+    for(int j=-640;j<256;++j) for(int i=-640;i<640;++i)
+    {
+        const Cell a(i,j),east(i+1,j),north(i,j+1);
+        const auto fine=a.Shape();
+        ++counts[fine.level];
+        if(!a.square) continue;
+        auto divisions=[](Pattern shape,int side) {
+            return (1<<shape.level)>>(shape.level && !(shape.split&(1<<side)) ? 1 : 0);
+        };
+        for(int side=0;side<2;++side)
+        {
+            const auto& next=side ? north : east;
+            const int div=divisions(fine,side ? 1 : 2);
+            assert(div==divisions(next.Shape(),side ? 3 : 0));
+            for(int k=0;k<=4;k+=4/div)
+            {
+                const int first=side ? 20+k : 4+5*k,second=side ? k : 5*k;
+                assert((a.Position(first)-next.Position(second)).length()<1.e-7);
+                assert(std::abs(a.Height(first)-next.Height(second))<1.e-6);
+                assert(std::abs(a.Drainage(first)-next.Drainage(second))<1.e-7);
+                ++edges;
+            }
+        }
+        fine.Each([&](Face face){
+            const auto u=a.Position(face.a),v=a.Position(face.b),w=a.Position(face.c);
+            const double h1=a.Height(face.a),h2=a.Height(face.b),h3=a.Height(face.c);
+            const auto p=u*.39+v*.29+w*.32;
+            const GroundPatch sample=SampleGround(p);
+            assert(std::abs(sample.height-(h1*.39+h2*.29+h3*.32))<.00001);
+            assert(std::abs((v-u).dot(sample.grade)-(h2-h1))<1.e-6);
+            assert(std::abs((w-u).dot(sample.grade)-(h3-h1))<1.e-6);
+            assert(sample.height>SeaLevel+1. && std::isfinite(sample.grade.length()));
+            ++faces;
+        });
+    }
+    std::printf("Relief PASS: cells %d at 16 m, %d at 8 m, %d at 4 m, %d edge samples, %d faces\n",
+                counts[0],counts[1],counts[2],edges,faces);
+    std::fflush(stdout);
+    assert(counts[0]>counts[1] && counts[1]>110000 && counts[2]>14000);
+}
+}
+
 int main()
 {
+    CheckProfiles();
     // Each of the four sample positions shares the height and gradient of
     // its containing triangle. Cover both diagonals and all tile boundaries.
     int samples=0,rock=0,alpine=0,forest=0;
@@ -19,7 +96,10 @@ int main()
         {
             const Point test=p+Point{fx,fy}*Grid;
             const auto face=SampleGround(test);
-            assert(std::abs(face.height-h-face.grade.dot(test-p))<1.e-6);
+            const Relief::Cell cell(x,y);
+            const auto selected=cell.Shape().Locate(Point{fx,fy}*4.);
+            const int k=selected.a;
+            assert(std::abs(face.height-cell.Height(k)-face.grade.dot(test-cell.Position(k)))<1.e-6);
             assert(std::isfinite(face.grade.dot(face.grade)));
             if(face.height>SeaLevel)
             {
