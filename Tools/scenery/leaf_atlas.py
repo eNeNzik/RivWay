@@ -157,6 +157,29 @@ def conifer(idx,color):
         a=U(-pi+.22,-.19)
         line((stem(.956),delta(stem(.956),a,U(.063,.107))),U(.001,.005),pigment(color,U(.94,1.21)))
 
+def willow(color):
+    # A two to four metre hanging leader in the game. A mature leaf is
+    # about the length of a finger. Several sprays grow along the taper.
+    stem=arc((.482,.986),(.528,.037),U(-.053,.043),.0083,pigment((99,91,47),.957))
+    for j in range(29):
+        side=1 if j%2==0 else -1
+        t=.021+.863*j/28
+        origin=stem(t)
+        angle=-pi/2+side*U(.646,1.29)
+        length=U(.184,.428)*(.544+.53*sin(.571+t*pi))
+        length=min(length,(1.-t)*.628)
+        tip=delta(origin,angle,length)
+        q=arc(origin,tip,U(-.211,.124),.0042,pigment((119,127,52),.934))
+        for i in range(17):
+            f=(i+.425)/17
+            h=1 if i%2 else -1
+            a=-pi*.5+side*.316+h*U(.303,.893)
+            amount=U(.034,.063)*(1.-.193*t)
+            p=delta(q(f),a,amount*.116)
+            line((q(f),p),.00141,pigment((116,121,52),.867))
+            leaf(p,a,amount,U(.195,.291),pigment(color,U(.832,1.133)+.071*f))
+        leaf(tip,angle,.061,.216,color)
+
 def frond(idx,color):
     start=(.5,.98)
     bow=U(-.042,.031)
@@ -227,7 +250,19 @@ if __name__=='__main__':
         height=ImageDraw.Draw(plate)
         if i<4:
             conifer(i,color)
-        elif i in (8,9,10):
+        elif i==8:
+            # Preserve the random streams of all other botanical sheets.
+            # Only the willow cell changes when rebuilding the atlas.
+            frond(i,color)
+            tile=Image.new('RGBA',(S,S))
+            plate=Image.new('L',(S,S))
+            draw=ImageDraw.Draw(tile)
+            height=ImageDraw.Draw(plate)
+            previous=R.getstate(),TONE.getstate()
+            willow(color)
+            R.setstate(previous[0])
+            TONE.setstate(previous[1])
+        elif i in (9,10):
             frond(i,color)
         elif i in (12,13):
             grass(i,color)

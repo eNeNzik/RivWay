@@ -38,8 +38,10 @@ def import_textures(files):
             configure(t,srgb=True,compression_settings=u.TextureCompressionSettings.TC_DEFAULT)
         if p.stem in ('T_Botany','T_Crowns','T_Meadow'):
             clip=.372 if p.stem=='T_Botany' else .296
-            configure(t,do_scale_mips_for_alpha_coverage=True,
+            configure(t,never_stream=True,do_scale_mips_for_alpha_coverage=True,
                       alpha_coverage_thresholds=u.Vector4(0.,0.,0.,clip))
+        if p.stem=='T_Botany_N':
+            configure(t,never_stream=True)
         # Generated road sections are absent from the level streaming UV
         # table. Keep the repeating seal coat resident at the start line.
         if p.stem.startswith(('T_Cinder_', 'T_RoadWear_', 'T_Aggregate_', 'T_Wash_', 'T_Haven_')):
@@ -239,19 +241,26 @@ def hardscape():
         float damp=saturate(.833-St.y)*.21;
         return float3(shift,joint,damp);
     """,-611,x=-847,St=coords)
+    tile_uv=custom('Staggered sidewalk courses',"""
+        return float2(St.x*.59,St.y*.428);
+    """,-1754,2,x=-1826,St=coords)
+    blocks=sample('Haven_Pavers_Base',tile_uv,-1582)
+    base_n=sample('Haven_Pavers_N',tile_uv,-1938)
+    wear=sample('Haven_Pavers_ORM',tile_uv,-1318)
     output('BASE_COLOR',custom('Weathered limestone',"""
         float3 slab=lerp(float3(.217,.211,.199),float3(.305,.282,.246),G.x);
-        return slab*(.796+T.b*.427)*(1.-G.y*.58)*(1.-G.z);
-    """,-773,G=grout,T=grain))
-    output('AMBIENT_OCCLUSION',custom('Mortar','return T.r*(1.-G.y*.43);',-431,1,G=grout,T=grain))
-    output('ROUGHNESS',custom('Rain stains','return clamp(T.g+.076-.553*G.z,.39,.88);',
-                              -244,1,G=grout,T=grain))
+        slab=lerp(slab*.831,Stone*float3(1.142,1.132,1.133),.836);
+        return slab*(.796+T.b*.427)*(1.-G.y*.16)*(1.-G.z);
+    """,-773,G=grout,T=grain,Stone=blocks))
+    output('AMBIENT_OCCLUSION',custom('Mortar','return T.r*P.r*(1.-G.y*.13);',-431,1,G=grout,T=grain,P=wear))
+    output('ROUGHNESS',custom('Rain stains','return clamp(T.g*.39+.697*P.g-.553*G.z,.39,.897);',
+                              -244,1,G=grout,T=grain,P=wear))
     output('NORMAL',custom('Rounded paver edges',"""
         float2 q=frac(St)-.5;
         float2 falloff=1.-smoothstep(.0,.21,fwidth(St));
         float2 seam=sign(q)*smoothstep(.464,.499,abs(q))*.49*falloff;
-        return normalize(float3(Norm.xy*.972+seam,Norm.z));
-    """,273,St=coords,Norm=normal))
+        return normalize(float3(Norm.xy*.559+Bed.xy+seam*.163,Norm.z));
+    """,273,St=coords,Norm=normal,Bed=base_n))
     finish()
 
     material('Gravel',instanced=False)
@@ -334,24 +343,42 @@ def pavement(name,map_name,tile):
         marks=custom('Thermoplastic markings',lanes.MARKS,-1128,4,x=-659,
                      **props,Grit=orm,Coarse=detail,Cuts=cuts,Polish=stripe,Chip=chip)
         fittings=custom('Comb joints, cast drains and shoulder grooves',lanes.FIXINGS,1590,4,x=-556,**props)
+        coats=custom('Resurfacing, forecourt, stains and expansion cuts',lanes.COATS,
+                     -2317,4,x=-1347,UV=channels,Tag=meta,Track=stripe,Cuts=cuts,fracture=chip,Field=orm)
+        track=custom('Two metre course along the direction of travel',"""
+            float2 warp=sin(World.xy*.00118+World.yx*.00057)*.114;
+            return RoadUV*.5+warp;
+        """,-3952,2,x=-2357,RoadUV=channels,World=world)
+        worn=custom('Chip seal over four metres','return Track*.5;',-2793,2,x=-2020,Track=track)
+        bay=custom('Cast panels','return RoadUV*.5;',-4878,2,x=-2357,RoadUV=channels)
+        maps={suffix:{key:sample('Haven_'+name+'_'+suffix,st,-4901+j*956+i*311,x=-1636)
+              for j,(key,name,st) in enumerate((('Pad','Apron',bay),('Race','Racing',track),
+                                                ('Asphalt','Asphalt',worn)))}
+              for i,suffix in enumerate(('Base','N','ORM'))}
+        pores=custom('Worn road and concrete pores',"""
+            return lerp(lerp(Asphalt.rg,Race.rg,Dress.x),Pad.rg,Dress.y);
+        """,-2115,2,x=-825,Dress=coats,**maps['ORM'])
         output('BASE_COLOR',custom('Dry chips and worn tracks',lanes.STONE,-667,x=-187,C=tint,Grit=orm,
                Tar=detail,Track=stripe,Wet=water,Ink=marks,Cuts=cuts,Hardware=fittings,Wash=rain,Chip=chip,
-               Local=local,RoadUV=channels,Tag=meta))
+               Local=local,RoadUV=channels,Tag=meta,Dress=coats,**maps['Base']))
         output('NORMAL',custom('Joint creases, rubber and aggregate',lanes.BUMPS,521,x=-172,
-               RoadUV=channels,Micro=normal,Bond=bond,Gravel=chips,Cuts=cuts,Hardware=fittings,Wet=water,Ink=marks,Track=stripe))
+               RoadUV=channels,Micro=normal,Bond=bond,Gravel=chips,Cuts=cuts,Hardware=fittings,
+               Wet=water,Ink=marks,Track=stripe,Dress=coats,**maps['N']))
         output('ROUGHNESS',custom('Asphalt, tar and crushed glass',"""
             float pore=.193*(Grit.b-.466)+.099*(Tar.b-.466);
             float wet=Wet*(1.-smoothstep(.019,.148,pore));
             float rough=.257+.317*Grit.g+.161*Chip.g+pore-.358*wet-Track*.102-Cuts.g*.184;
+            rough+=.229*(Pores.g-.75)+.044*Dress.y-.169*Dress.z+.077*Dress.w;
             return clamp(lerp(rough,.431-.131*wet,saturate(Ink.a*.711+Hardware.b)),.227,.93);
-        """,-412,1,Grit=orm,Tar=detail,Track=stripe,Wet=water,Cuts=cuts,Hardware=fittings,Ink=marks,Chip=chip))
+        """,-412,1,Grit=orm,Tar=detail,Track=stripe,Wet=water,Cuts=cuts,Hardware=fittings,Ink=marks,
+            Chip=chip,Pores=pores,Dress=coats))
         output('SPECULAR',custom('Water film and beads',"""
             return lerp(.333,.581,Wet)+Ink.a*.064;
         """,-236,1,Wet=water,Ink=marks))
         output('METALLIC',custom('Cast iron','return Hardware.b*.571;',1276,1,Hardware=fittings))
         output('AMBIENT_OCCLUSION',custom('Open fissures and drain slots',"""
-            return saturate(Grit.r*(1.-.643*Cuts.r)*min(1.,.293+Hardware.r));
-        """,956,1,Hardware=fittings,Grit=orm,Cuts=cuts))
+            return saturate(Grit.r*Pores.r*(1.-.643*Cuts.r)*(1.-.483*Dress.w)*min(1.,.293+Hardware.r));
+        """,956,1,Hardware=fittings,Grit=orm,Cuts=cuts,Pores=pores,Dress=coats))
     else:
         # A smooth tangent frame from the same height samples as the tree
         # sockets. Project the mineral strata independently onto each face.
@@ -584,6 +611,7 @@ def foliage(name,sprays=False):
 
 def wood():
     material('Bark')
+    configure(mat,dithered_lod_transition=True)
     coordinates=uv(0,-1081)
     surface=uv(1,-119)
     props=uv(2,-483)
@@ -608,13 +636,42 @@ def wood():
     hair=sample('Grain_N',fine_uv,321)
     lichen=sample('Loam_ORM',coordinates,-399)
     variance=node('PerInstanceRandom',-1052,-1718)
+    axis=custom('Wrap along the actual branch',"""
+        // U is an integral number of turns. Keep it periodic at the
+        // seam regardless of how tall the tree grows or how it leans.
+        float2 shift=Phase*float2(2.339,5.933);
+        float rows=Kind.x>.379 && Kind.x<.525 ? 1.642 : Kind.x<.059 ? 1.528 : 1.903;
+        float u=ST.x+.017*sin(ST.y*6.871+1.257*Phase);
+        return float2(u,-ST.y*rows)+shift;
+    """,-3951,2,x=-2612,Kind=props,ST=coordinates,Phase=variance)
+    def wrap(suffix,y):
+        inputs={}
+        for i,name in enumerate(('Conifer','Platanus','Palm','Sequoia')):
+            inputs[name]=sample('Haven_'+name+'_'+suffix,axis,y+i*304,x=-2114)
+        return custom('Bark family '+suffix,"""
+            if(Kind.x<.055) return Conifer;
+            if(Kind.x<.341) return Platanus;
+            if(Kind.x<.548) return Palm;
+            return Sequoia;
+        """,y+371,x=-1313,Kind=props,**inputs)
+    pigment=wrap('Base',-4105)
+    knots=wrap('N',-2680)
+    texture=wrap('ORM',1313)
     output('BASE_COLOR',custom('Bole plates, sap and moss at the foot',"""
         float type=Props.x;
         float high=smoothstep(12.,172.,PointCm.z+147.*(Moss.b-.517));
         float bark=Rind.b-.463;
         float grain=Hair.b-.517;
         float relief=clamp(1.12+1.974*bark+1.33*grain,.184,2.1);
-        float3 heart=pow(saturate(Pigment),2.2)*relief;
+        float lum=dot(Grain,float3(.316,.496,.188));
+        float mid=type<.055?.095:type<.34?.067:type<.55?.075:.055;
+        float scale=type>.798?.12:type>.17 && type<.33?.243:.783;
+        float warmth=clamp((Grain.r-Grain.g)/mid,-.187,.497);
+        float mottling=clamp(lum/mid,.149,2.575);
+        float3 heart=pow(saturate(Pigment),2.2)*lerp(relief,relief*.416+mottling*.614,scale);
+        heart*=lerp(1.,float3(1.+.278*warmth,1.,1.-.29*warmth),scale);
+        float debris=smoothstep(.061,.135,Grain.g+.147*Grain.b-Grain.r*.59);
+        heart=lerp(heart,float3(.237,.259,.144),scale*.493*debris);
         if(type>.15 && type<.339)
         {
             heart=lerp(heart*.47,float3(.913,.84,.683),
@@ -629,18 +686,22 @@ def wood():
         float3 lichen=lerp(float3(.059,.076,.019),float3(.236,.236,.152),high);
         float3 value=lerp(heart*damp,lichen*relief,patches*(.711-.427*high));
         return value*(.862+.246*Variation);
-    """,-713,Rind=scales,Hair=grain,Moss=lichen,Pigment=vertex,Props=props,PointCm=height,Variation=variance))
+    """,-713,Rind=scales,Hair=grain,Moss=lichen,Pigment=vertex,Props=props,
+        PointCm=height,Variation=variance,Grain=pigment))
     output('NORMAL',custom('Split bark with younger growth across',"""
         float type=Props.x;
         float2 mainN=Ridge.xy;
         if(type>.16 && type<.55) mainN=mainN.yx*.737;
         float strength=type>.84?.66:type>.57?2.11:1.54;
-        return normalize(float3(mainN*strength+Fibre.xy*.793,Ridge.z));
-    """,352,Ridge=clefts,Fibre=hair,Props=props))
-    output('ROUGHNESS',custom('Bark sheen','return clamp(Rind.g*.796+FinishValue.x*.267-.021,.53,.974);',
-                              -293,1,Rind=scales,FinishValue=surface))
-    output('AMBIENT_OCCLUSION',custom('Trunk hollows','return saturate(Rind.r*Moss.r*Props.y);',
-                                      -89,1,Rind=scales,Moss=lichen,Props=props))
+        float amount=type>.837?.066:type>.157 && type<.362?.411:1.;
+        float2 grooves=Knots.xy*float2(1.21,-1.21);
+        return normalize(float3(mainN*strength*(1.-.628*amount)+Fibre.xy*.576+
+                                grooves*amount,Ridge.z));
+    """,352,Ridge=clefts,Fibre=hair,Props=props,Knots=knots))
+    output('ROUGHNESS',custom('Bark sheen','return clamp(Rind.g*.396+Gloss.g*.474+FinishValue.x*.171,.491,.974);',
+                              -293,1,Rind=scales,FinishValue=surface,Gloss=texture))
+    output('AMBIENT_OCCLUSION',custom('Trunk hollows','return saturate(Rind.r*Moss.r*Props.y*Pores.r);',
+                                      -89,1,Rind=scales,Moss=lichen,Props=props,Pores=texture))
     breeze(vertex)
     finish()
 
@@ -1193,8 +1254,9 @@ if 'Wind' in TASK:
     wind_cloth()
 if 'Crowns' in TASK or 'Wind' in TASK:
     foliage('Crown',True)
-if 'Plants' in TASK or 'Wind' in TASK:
+if 'Plants' in TASK or 'Wind' in TASK or 'Trunks' in TASK:
     wood()
+if 'Plants' in TASK or 'Wind' in TASK:
     foliage('Branches',True)
 if 'Plants' in TASK or 'Wind' in TASK or 'GroundCover' in TASK:
     foliage('Leaves')

@@ -281,11 +281,41 @@ tone*=1.-.62*smoothstep(.188,.357,Cuts.b-.50);
 return (.515*wheel+.584*track)*tone;
 """
 
+# Three coats of material meet at the service road. The wheel paths,
+# UV origin and forecourt corners are part of the drivable polygon.
+COATS=r"""
+int3 attr=(int3)round(255.*Tag.rgb);
+float2 pixel=max(fwidth(UV),.004);
+float2 p=abs(UV);
+float deck=((attr.z&4)!=0)?.78:.0;
+float fast=(attr.x==2 || attr.x==4)?.693:.171;
+float renew=saturate(fast+.174*Track+.978*Cuts.g-.621*Cuts.r+deck*.36);
+float fill=0.,drip=0.,seam=0.;
+if(attr.x==0)
+{
+    float2 box=attr.y==1?float2(5.081,12.217):float2(6.431,12.1);
+    float2 cover=saturate(.5+(box-p)/pixel);
+    fill=cover.x*cover.y;
+    // Four expansion cuts along the slab. Preserve the appearance of
+    // an uninterrupted flat floor when the joint is smaller than a pixel.
+    float2 gap=abs(frac(UV/3.+.5)-.5)*3.;
+    float2 w=saturate(.5+(.0095-gap)/pixel)-saturate(.5-(.0095+gap)/pixel);
+    seam=max(w.x,w.y)*fill;
+    float2 axis=attr.y==1?float2(.93,4.5):float2(2.654,5.4);
+    float2 delta=float2(p.x-axis.x,abs(p.y-axis.y));
+    float r=length(delta*float2(1.,.622));
+    float noise=fracture.b*.437+Field.b*.563;
+    drip=fill*(1.-smoothstep(.123,.756,r+.207-.58*noise));
+    drip*=saturate(.77+4.6*(noise-.512));
+}
+return float4(renew,fill,drip,seam);
+"""
+
 BUMPS=r"""
 // Convert the height of the rebates to a tangent-space slope via the
 // inverse local Jacobian, preserving the gradient through every bend.
 float2 da=ddx(RoadUV),db=ddy(RoadUV);
-float h=Hardware.y+.0011*Ink.a;
+float h=Hardware.y+.0011*Ink.a-.0047*Dress.w;
 float dx=ddx(h),dy=ddy(h);
 float area=da.x*db.y-db.x*da.y;
 float2 slope=float2(db.y*dx-da.y*dy,da.x*dy-db.x*dx);
@@ -294,7 +324,10 @@ float gloss=saturate(.543*Track+.812*Wet);
 float2 fine=Micro.xy*(.932-.347*gloss-.278*Ink.a);
 float pour=1.-smoothstep(.152,.481,Cuts.g);
 fine+=Gravel.xy*(.934-.532*gloss-.397*Ink.a)*lerp(.54,1.,pour);
-float2 wear=Bond.xy*(.94-.38*Wet);
+float2 layer=lerp(Asphalt.xy,Race.xy,Dress.x);
+layer=lerp(layer,Pad.xy,Dress.y);
+float2 wear=Bond.xy*(.94-.38*Wet)*(1.-.793*Dress.y);
+fine=fine*(.789-.267*Dress.y)+layer*(.854-.489*gloss)*(1.-.734*Ink.a);
 return normalize(float3((fine+wear)*(1.-.83*Hardware.b)-slope,1.));
 """
 
@@ -315,7 +348,17 @@ float scatter=(Grit.g-.75)*.252;
 float sealed=1.-.56*Cuts.r-.352*Cuts.g;
 float val=max(.052,aggregate+scatter-.182*Track+.706*(Cuts.b-.5))*max(.137,sealed);
 float3 film=lerp(float3(1.128,1.103,1.061),float3(.661,.703,.756),Wet);
-float3 stone=C*val*film;
+float3 luminance=float3(.312,.49,.198);
+float grade=clamp(dot(Asphalt,luminance)/.227,.319,2.2);
+float fineCut=clamp(dot(Race,luminance)/.0117,.181,2.879);
+float fleck=lerp(grade,fineCut,Dress.x);
+float3 stone=C*val*film*clamp(.329+.721*fleck,.389,2.971);
+float3 aggregateTone=lerp(Asphalt/.227,Race/.0117,Dress.x);
+stone=lerp(stone,stone*aggregateTone,.163);
+float3 full=Pad*float3(1.104,1.163,1.239)*film;
+full*=clamp(.968+fine*.88-.081*Track-.316*Cuts.r-.321*Cuts.g,.283,1.616);
+full*=1.-.31*Dress.z-.618*Dress.w;
+stone=lerp(stone,full,Dress.y);
 float3 metal=float3(.196,.184,.159)*clamp(.833+low, .32,1.1);
 float3 slab=lerp(stone,metal,Hardware.b*.83);
 float beads=.93+fine*.981+low*.568-.191*Wet;

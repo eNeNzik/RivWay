@@ -14,6 +14,14 @@
 | `Ochre` | [Cliff Side](https://polyhaven.com/a/cliff_side) | James Ray Cock, Jenelle van Heerden, Dario Barresi | 2K | 1,83 |
 | `DarkRock` | [Rock Face 04](https://polyhaven.com/a/rock_face_04) | Dimitrios Savva | 2K | 2 |
 | `Lichen` | [Lichen Rock](https://polyhaven.com/a/lichen_rock) | Rico Cilliers | 2K | 2 |
+| `Conifer` | [Pine Bark](https://polyhaven.com/a/pine_bark) | Dimitrios Savva | 2K | 2 |
+| `Platanus` | [Bark Platanus](https://polyhaven.com/a/bark_platanus) | Dimitrios Savva | 2K | 1,5 |
+| `Sequoia` | [Metasequoia Bark](https://polyhaven.com/a/metasequoia_bark) | Charlotte Baglioni | 2K | 1,94 |
+| `Palm` | [Palm Bark](https://polyhaven.com/a/palm_bark) | Charlotte Baglioni | 2K | 1,86 |
+| `Racing` | [Asphalt Track](https://polyhaven.com/a/asphalt_track) | Dimitrios Savva | 2K | 2 |
+| `Asphalt` | [Asphalt 04](https://polyhaven.com/a/asphalt_04) | Jenelle van Heerden, Sergej Majboroda | 2K | 4,04 |
+| `Apron` | [Brushed Concrete 04](https://polyhaven.com/a/brushed_concrete_04) | Amal Kumar | 2K | 2,001 |
+| `Pavers` | [Concrete Pavement 02](https://polyhaven.com/a/concrete_pavement_02) | Charlotte Baglioni | 2K | 1,8 |
 
 ## Матеріали ландшафту
 
@@ -22,6 +30,12 @@
 - `M_Land` поєднує поверхні відповідно до клімату, висоти, стоку, опуклості й ухилу. На вершині сніг залишається в заглибленнях, а з крутого схилу виступає порода.
 - `M_BankSoil` покриває укоси, насипи і ділянки біля порталів. Круті зрізи відкривають каміння, а на пологих ділянках тримається трава. Шар матеріалу не зміщує точки контакту з дорогою.
 - `M_Crag` враховує тип мінералу, лишайник, висоту над морем і відстань від води. Нахил породи та її колір закладені в геометрії. Дрібні включення мають спільний фізичний масштаб у різних префабах.
+
+## Дерева та дорожнє покриття
+
+- `M_Bark` огортає стовбур уздовж осі гілки. У шві збігаються кінці повного оберту. Кора хвойних, платана, секвої та пальми дає чотири поверхні. У берези окремий шар світлої кори. Дерева одного виду мають різні зміщення текстури.
+- `M_Road` змішує старий асфальт із дрібним асфальтом автомагістралей. `lanes.py` додає заплатки, полірування в коліях і вологу. Під навісами станцій і на майданчиках перед боксами лежить шорсткий бетон зі швами й локальними плямами біля місць зупинки. Основа та фарба використовують спільну сітку дороги.
+- `M_Pavers` поєднує фактуру плитки зі швами тротуару. Усі три матеріали можна зібрати після імпорту сканів із `RIVWAY_TASK=Trunks Asphalt Hardscape`. Щоб оновити силуети й листя, скористайся [інструкцією для дерев](IslandKit.md).
 
 ## Відтворення
 

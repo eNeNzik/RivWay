@@ -7,6 +7,7 @@ from random import Random
 from math import sqrt,pi,cos,sin
 from functools import partial
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+import arbor
 from kit import Kit, TAU, V, X, Y, Z, coat, shade, unit, export_variants
 
 # Kind, age/height, expected crown radius, trunk taper, first live whorl,
@@ -82,6 +83,7 @@ def ring_tube(m,points,radii,finish,n,knots=0.,buttress=False):
             waves=(sin(6*f-.039*length)*.051+sin(3*f)*.066+cos(f*11.3)*.045)
             flute=0.
             if buttress:
+                waves+=.024*sin(15*f-.489*length)+.016*cos(f*19+.624*length)+.021*sin(5*f+2.19*length)
                 flute=.227*max(.0,1.-length*.53)*max(0.,cos(8.*f))**2
             radius=s*(1.+waves*knots+flute)
             row.append(p+radius*(u*r+v*q))
@@ -107,6 +109,7 @@ def ring_tube(m,points,radii,finish,n,knots=0.,buttress=False):
             k=(j+1)%n
             a,b=(j,k) if end else (k,j)
             m.face((mid,arcs[end][a],arcs[end][b]),cap,uv=((.5,.5),cut(a),cut(b)))
+    return arcs
 
 
 class Tree:
@@ -123,7 +126,8 @@ class Tree:
         if self.kind in ('column','spire'): self.lean*=.449
         if name=='Redwood': self.lean*=.493
         self.pale=self.kind in ('birch','aspen')
-        style=.21 if self.pale else .43 if self.kind=='palm' else .66 if name=='Redwood' else 0.
+        style=(.21 if self.pale else .43 if self.kind=='palm' else .66 if name=='Redwood' else
+               .097 if self.cell>=4 else 0.)
         tone=BARK.get(name,0x655443)
         self.wood=coat(tone,.87,glow=style,slot='Bark',tile=1.62)
         self.twigs=coat(0x74604b,.783,glow=.92,slot='Bark',tile=.56)
@@ -144,16 +148,17 @@ class Tree:
         radius=self.r
         depth=-min(radius*2.12,1.03)/self.h
         dense=self.lod==0
-        n=(36 if self.r>.46 else 28,15,7)[self.lod]
-        count=(32,14,5)[self.lod]
+        n=(56 if self.r>.46 else 43,18,8)[self.lod]
+        count=(min(94,max(64,round(self.h*4.659))),18,6)[self.lod]
         levels=[depth,0.]+[.016+.984*(i/count)**1.27 for i in range(count+1)]
         def bark(i,j):
             t=levels[i]
             value=.931+.043*sin(j*7.138)+.023*cos(j*1.036+2.681*i)
             dark=(.777+.283*min(1.,max(0.,t)*14.))
             return shade(self.wood,value*dark)
-        ring_tube(m,[self.stem(t) for t in levels],[self.size(t) for t in levels],
-                  bark,n,.311 if self.kind=='palm' else 1.,True)
+        rings=ring_tube(m,[self.stem(t) for t in levels],[self.size(t) for t in levels],
+                        bark,n,.311 if self.kind=='palm' else 1.,True)
+        if dense: arbor.plates(self,rings,levels)
         if self.lod>=2: return
         # Structural roots flare below the collar. Each ends below ground.
         rand=Random(self.seed+9)
@@ -182,7 +187,9 @@ class Tree:
                 t=.019+(.898 if palm else .752)*(j+rand.uniform(-.18,.18))/count
                 a=rand.random()*TAU
                 steps=(18 if dense else 9) if palm else 6
-                reach=TAU if palm else rand.uniform(.339,1.522)
+                # Torn leaf bases form short interrupted arcs around the
+                # palm. Complete rings only occur on the older collars.
+                reach=(TAU if j%4==0 else TAU*(.56+.37*sin(j*2.973)**2)) if palm else rand.uniform(.339,1.522)
                 r=self.size(t)
                 points=[]
                 for k in range(steps+1):
@@ -191,7 +198,8 @@ class Tree:
                     d=axis(angle)
                     points.append(self.stem(t)+d*r*1.043+Z*(.012*sin(angle*2.91+j)+.004*cos(8*u)))
                 if palm:
-                    m.tube(points,.025 if dense else .021,shade(self.wood,.68),5 if dense else 3)
+                    m.tube(points,[.023*(.39+.61*sin(pi*k/steps)**.491) for k in range(steps+1)],
+                           shade(self.wood,.68+.129*cos(j*.83)),5 if dense else 3)
                 else:
                     w=rand.uniform(.006,.018)
                     m.tube(points,[w*(.21+.993*sin(pi*i/steps)) for i in range(steps+1)],
@@ -403,6 +411,8 @@ class Tree:
                             if column: flick=elbow+span*(d*.27+side*flank*.284+Z*.831)
                             self.spray(elbow,flick,span*.68,side+Z*(flank*.296),
                                        shade(leafy,.956),-span*.042,.134,.33,.98,steps=2)
+                            if index==fans-1 or (index==1 and j%3==0):
+                                arbor.spur(self,elbow,stop,self.seed+27397*i+137*j+13*flank+index)
                             if index==1 and ((17*i+j+flank)%23==0) and not column:
                                 self.cone(elbow,Z*(-1)+d*.279,pick)
                         else:
@@ -423,20 +433,18 @@ class Tree:
                        tint(self.hue,1.149),.014,.081,.227,.927,steps=2)
 
     def leaf(self,p,direction,width,pigment):
-        # A few terminal leaves break up the outline at vehicle distance.
-        # A folded blade has a raised midrib and a petiole in the same wood.
-        m=self.mesh
-        left=unit(direction.cross(Z))*width
-        end=p+direction+Z*.012
-        mid=p+direction*.57+Z*.023
-        a=p.lerp(mid,.362)
-        tinting=coat(pigment,.627,slot='Leaves',ao=.923)
-        for sign in (-1,1):
-            tip=end-Z*.003
-            outside=mid+left*sign-Z*.017
-            m.poly([p,a+left*.476*sign-Z*.01,outside,mid],shade(tinting,.982+.116*sign),
-                   Z,weights=(.53,.67,.87,.786))
-            m.poly([mid,outside,tip],shade(tinting,1.071+.106*sign),Z,weights=(.786,.87,.967))
+        # Opaque terminal leaves have actual folded margins and midribs.
+        left=unit(direction.cross(Z))
+        if self.kind in ('birch','aspen'): width*=.687
+        for i in range(3):
+            u=i*.29
+            base=p+direction*u
+            angle=(i-1)*.951
+            offset=direction*cos(angle)+left*(direction.length*sin(angle))
+            lateral=unit(offset.cross(Z))
+            arbor.blade(self.mesh,base,base+offset,lateral*(width*(.741+.18*i)),
+                        Z*(.0129+.003*i),pigment,.181,.663+.1*i,
+                        7 if self.kind=='oak' else 5 if self.kind=='maple' else 0)
 
     def deciduous(self):
         m,kind,h=self.mesh,self.kind,self.h
@@ -518,9 +526,11 @@ class Tree:
                             v=root+Z*rand.uniform(-3.981,-1.709)+up*rand.uniform(.357,1.07)
                             v.z=max(v.z,.262)
                             if not self.lod:
+                                if f in (0,3):
+                                    arbor.willow(self,root,v,up,normal,self.seed+10000*j+1000*j2+71*k+f)
                                 ring_tube(m,[distal,root+Z*.031,root.lerp(v,.421)+up*.264-Z*.032],
                                           [.0098,.0073,.0031],self.twigs,4)
-                            self.spray(root,v,rand.uniform(.632,1.269)*(1.23 if self.lod else 1.),
+                            self.spray(root,v,rand.uniform(.523,1.01)*(1.31 if self.lod else 1.),
                                        normal+up*rand.uniform(-.77,.711),growth,.331,.103,.361,.989,steps=5)
                     else:
                         for f in (-1,0,1):

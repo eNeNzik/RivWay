@@ -76,8 +76,13 @@ def install(api):
                  2.641*cos(v.zxy+cos(P*.091))+1.374*sin(P.yzx*.121+v);
     """,-3021,x=-3970,P=position)
     bed=custom('Gently dipping beds',"""
-        float3 v=P+1.031*sin(P.yzx*.19+P.zxy*.023);
-        return float3(v.xy,v.z+.146*v.x-.08*v.y)+.376*sin(P.zxy*.311);
+        // Layering remains continuous across the ridgeline. Vary the dip
+        // over several metres and rotate the two upright projections so
+        // the same bright crevice cannot trace a ladder up a mountainside.
+        float3 buckling=sin(P.yzx*.036+1.729*sin(P.zxy*.018+P*.013));
+        float3 shift=sin(P.zxy*.074+P*.039+1.44*buckling);
+        float3 v=P+5.271*buckling+1.641*shift+.694*sin(P.yzx*.19+P.zxy*.023);
+        return float3(v.x+.281*v.z,v.y-.414*v.z,v.z+.237*v.x-.163*v.y)+.372*sin(P.zxy*.31);
     """,-947,x=-3917,P=position)
     scree=custom('Pattern of fallen slabs',"""
         float2 v=float2(.859*P.x+.512*P.y,.859*P.y-.512*P.x);
@@ -127,7 +132,7 @@ def install(api):
         float cliff=Mix.x;
         float dry=Mix.w;
         float snowy=Mix.z;
-        float3 faults=P.yzx*float3(.061,.039,.103)+1.52*sin(P*.027);
+        float3 faults=P.yzx*float3(.061,.039,.103)+1.52*sin(P*.027)+2.13*Big;
         float braid=dot(sin(faults),float3(.851,.624,.427));
         float bedLine=.532*sin(dot(P,float3(.0286,-.0473,.2283))+
                    1.31*braid+.067*sin(.261*P.y)+1.713*Big.b)+.437*sin(braid+.04*P.z);
@@ -142,7 +147,8 @@ def install(api):
         float band=clamp(dot(Quartz,luma)/.273,.332,1.812);
         float altitude=smoothstep(550.,940.,P.z);
         float water=smoothstep(.119,.653,Flow.x+.793*Flow.y);
-        float flake=smoothstep(.23,.61,Quartz.r+Big.b+.094*bedLine);
+        float ridge=smoothstep(.19,.67,Big.r+Big.g+Quartz.r*.46+.128*bedLine);
+        float flake=smoothstep(.18,.642,Quartz.r*.598+Big.b+.143*ridge+.086*bedLine);
         float3 drySoil=lerp(float3(.146,.074,.037),float3(.37,.19,.091),grains*.637);
         float3 hillside=lerp(C,C*float3(1.073,1.035,.834),.51+.45*patchWave);
         float3 bedrock=lerp(hillside,hillside*.679+drySoil*.399,dry);
@@ -154,7 +160,7 @@ def install(api):
         float3 rock=lerp(gray,desert,dry);
         float3 clean=rock*lerp(float3(.927,.914,.863),float3(1.14,1.087,1.032),flake);
         rock=lerp(clean,C*.663+rock*.497,moss*.641*(1.-altitude)*(1.-dry));
-        rock*=clamp(.342+.731*lichen+.364*(band-1.)+.043*bedLine,.186,2.93);
+        rock*=clamp(.342+.731*lichen+.241*(band-1.)+.043*bedLine,.186,2.93);
         float3 outcrop=lerp(rock,bedrock*benches,.436*Mix.y);
         float3 material=lerp(bedrock,outcrop,saturate(cliff+.318*Mix.y));
         material*=clamp(1.-.286*water+.132*max(-Flow.y,0.)+.054*patchWave,.663,1.28);

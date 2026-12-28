@@ -228,5 +228,189 @@
         "sha256": "957b2195e9c9addbec23add8b05315d9e9e5b4ab301c2f1f0595db4f6bca982e"
       }
     }
+  },
+  "Conifer": {
+    "asset": "pine_bark",
+    "artist": "Dimitrios Savva",
+    "metres": 2,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "pine_bark_diff_2k.jpg",
+        "bytes": 3167561,
+        "sha256": "741f333ab9f8a0996d8a53905b5ac792fab77d7ccb8cac5fbaed8c99b9f6abd5"
+      },
+      "N": {
+        "file": "pine_bark_nor_dx_2k.jpg",
+        "bytes": 4526173,
+        "sha256": "fd470b8c5fb438aecb5af277f9c34e564076ad642a1484175798f833ad8ec970"
+      },
+      "ORM": {
+        "file": "pine_bark_arm_2k.jpg",
+        "bytes": 3084928,
+        "sha256": "34b678403ce3d069d590c407b2bef54ab5b0da1a55a8a7b64f420861b3986e2b"
+      }
+    }
+  },
+  "Platanus": {
+    "asset": "bark_platanus",
+    "artist": "Dimitrios Savva",
+    "metres": 1.5,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "bark_platanus_diff_2k.jpg",
+        "bytes": 3471181,
+        "sha256": "68b2a75c71674dce0a1139aa0602df7b7e6d26cc0b3286f6e1e6bf33965cfd17"
+      },
+      "N": {
+        "file": "bark_platanus_nor_dx_2k.jpg",
+        "bytes": 5043657,
+        "sha256": "b9e6b3f5740a80f88832429a167c6f1a2690b686802ffe0975cb5341888b6546"
+      },
+      "ORM": {
+        "file": "bark_platanus_arm_2k.jpg",
+        "bytes": 2416426,
+        "sha256": "a06c103da007483548a799788f8ca2bd2bc09c667401f1da12c6a2e5c03dcce1"
+      }
+    }
+  },
+  "Sequoia": {
+    "asset": "metasequoia_bark",
+    "artist": "Charlotte Baglioni",
+    "metres": 1.94,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "metasequoia_bark_diff_2k.jpg",
+        "bytes": 3320249,
+        "sha256": "e9c79aad6365591488fa231894d90af936df8be570eb8d1e03faf818c4c3cb2f"
+      },
+      "N": {
+        "file": "metasequoia_bark_nor_dx_2k.jpg",
+        "bytes": 4339113,
+        "sha256": "406be87a12c33436e48cc08cf5ffc774170bbffb642f0927c74ee84914357b79"
+      },
+      "ORM": {
+        "file": "metasequoia_bark_arm_2k.jpg",
+        "bytes": 2904756,
+        "sha256": "56819e6bc62c678b27e3049cfe9638cabfc8bcfc3e4762cc07b9947a6461679b"
+      }
+    }
+  },
+  "Palm": {
+    "asset": "palm_bark",
+    "artist": "Charlotte Baglioni",
+    "metres": 1.86,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "palm_bark_diff_2k.jpg",
+        "bytes": 2942835,
+        "sha256": "5be19ff60fef0cbddb4381e345a76fdeabcc184d643efbf55f0b34ec687cf480"
+      },
+      "N": {
+        "file": "palm_bark_nor_dx_2k.jpg",
+        "bytes": 5294313,
+        "sha256": "cb0e398ffd0eccbe4604351963d4174573828d0d63a20f52565a1c7f2452df9b"
+      },
+      "ORM": {
+        "file": "palm_bark_arm_2k.jpg",
+        "bytes": 2906081,
+        "sha256": "656708dc3a5c7c6551240252c116cda5d9be3e9a52ce08c5f34cc8e88a67e484"
+      }
+    }
+  },
+  "Racing": {
+    "asset": "asphalt_track",
+    "artist": "Dimitrios Savva",
+    "metres": 2,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "asphalt_track_diff_2k.jpg",
+        "bytes": 3779263,
+        "sha256": "742d1d79560bd661d5871afc857e981e25dcd563bfd24385cbd063ebcaeef06c"
+      },
+      "N": {
+        "file": "asphalt_track_nor_dx_2k.jpg",
+        "bytes": 3687631,
+        "sha256": "33e5f2d8af1e23653b7849cf3e45830cd36e81fb3614c9065c2708ea1ff846e2"
+      },
+      "ORM": {
+        "file": "asphalt_track_arm_2k.jpg",
+        "bytes": 2469962,
+        "sha256": "064f8469a0f9e2a9581551926f02eb760992a9b3e2a3890ec6f6ac00d582944a"
+      }
+    }
+  },
+  "Asphalt": {
+    "asset": "asphalt_04",
+    "artist": "Jenelle van Heerden, Sergej Majboroda",
+    "metres": 4.04,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "asphalt_04_diff_2k.jpg",
+        "bytes": 3999385,
+        "sha256": "e02ac16d23ea97008c2507cf58bfad7c18a3b5933b5bdea14f7f90f33a784976"
+      },
+      "N": {
+        "file": "asphalt_04_nor_dx_2k.jpg",
+        "bytes": 4577649,
+        "sha256": "2f93f842f2b346a8e3488b3674f5e1a271c898cf9341c044c164841b87060037"
+      },
+      "ORM": {
+        "file": "asphalt_04_arm_2k.jpg",
+        "bytes": 2548131,
+        "sha256": "c302965bb3c3efc151215a797b9996e941d68f1f167c514f15fb008bdcac2479"
+      }
+    }
+  },
+  "Apron": {
+    "asset": "brushed_concrete_04",
+    "artist": "Amal Kumar",
+    "metres": 2.001,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "brushed_concrete_04_diff_2k.jpg",
+        "bytes": 3496508,
+        "sha256": "1204e266aa9ae86e7cad055c240db76e7ae9c0caac6cdb0ff0bebd949078bc25"
+      },
+      "N": {
+        "file": "brushed_concrete_04_nor_dx_2k.jpg",
+        "bytes": 4282677,
+        "sha256": "f338f81f0489a5e27e1ff11e3de37f887349e9703dc93f9e34a3659c1ce2ec9a"
+      },
+      "ORM": {
+        "file": "brushed_concrete_04_arm_2k.jpg",
+        "bytes": 3399354,
+        "sha256": "905bd3b33ba127cebd3ecce81ce8af3bc61d9d2c38702489d0699bf84b2145b3"
+      }
+    }
+  },
+  "Pavers": {
+    "asset": "concrete_pavement_02",
+    "artist": "Charlotte Baglioni",
+    "metres": 1.8,
+    "resolution": "2k",
+    "files": {
+      "Base": {
+        "file": "concrete_pavement_02_diff_2k.jpg",
+        "bytes": 4215026,
+        "sha256": "a634f169ef1bb928585340f7feac69375b2bbbdfc0448e316dbaebe03bd5bf89"
+      },
+      "N": {
+        "file": "concrete_pavement_02_nor_dx_2k.jpg",
+        "bytes": 5427205,
+        "sha256": "aa081d7c56e72aa2d6290907ce92de45e0e188981e98672e24f372d6f5967319"
+      },
+      "ORM": {
+        "file": "concrete_pavement_02_arm_2k.jpg",
+        "bytes": 2717807,
+        "sha256": "31db270fb5f33732bd2099086c292f30d891485cb18505a0780f93812e608f24"
+      }
+    }
   }
 }
