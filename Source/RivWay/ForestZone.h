@@ -35,7 +35,7 @@ inline const Habitat& Zone(Point p,bool maritime=false)
         {BlueFescue,MoorGrass,HeatherGrass,BentGrass,GoldOats},{JuniperBush,RockRose,Sage,Fern},
         {Lupine,Yarrow,Fireweed},{Granite,Basalt,Shale,Quartz},{Talus,Gravel,Needles,Pinecones,Cairn}};
     static constexpr Habitat wildwood{
-        .93,1.,.19,{Redwood,Fir,Cedar,Spruce,Pine,Birch},
+        .93,1.,.19,{Redwood,Fir,Cedar,Spruce,Pine,Larch},
         {Sedge,HeatherGrass,Bracken,Clover,DitchGrass},{WoodFern,Fern,Hazel,Bramble},
         {Fireweed,Buttercup,Lupine},{MossStone,Shale,Granite,Basalt},{Needles,BranchPile,Pinecones,MossPatch,DryLeaves}};
     static constexpr Habitat badlands{
