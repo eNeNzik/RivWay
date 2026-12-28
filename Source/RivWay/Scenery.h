@@ -5,13 +5,25 @@
 #include "RoadFurniture.h"
 #include "VergeKit.h"
 #include "Harbour.h"
+#include "SiteGardens.h"
+#include "SiteFoundations.h"
 
 namespace RivWay
 {
 // These placements are independent of the foliage seed and density.
 template<class Emit> void BuildFixedIsland(Emit& emit)
 {
-    for(const auto& p:SiteSockets()) emit(p);
+    for(const auto& p:SiteSockets())
+    {
+        emit(p);
+        Foundations::Build(p,emit);
+        if(p.model==Prefab::Precinct)
+        {
+            auto glass=p;
+            glass.model=Prefab::CommandGlass;
+            emit(glass);
+        }
+    }
     Structures::Build(emit);
     VergeKit::Build(emit);
     for(const auto& p:Street::Components()) emit(p);
@@ -57,5 +69,6 @@ template<class Emit> void AssembleIsland(const LayoutSettings& layout,Emit emit)
 {
     BuildFixedIsland(emit);
     PlantIsland(layout,emit);
+    Gardens::Borders(layout,emit);
 }
 }

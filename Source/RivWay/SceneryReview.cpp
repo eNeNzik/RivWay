@@ -2,6 +2,7 @@
 #include "PadGameMode.h"
 #include "Scenery.h"
 #include "RivFrameMeter.h"
+#include "CrownReview.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
@@ -798,15 +799,59 @@ void FRivGame::InspectScenery(APadCar& Car)
             View(PhotoCar.Pos(),Lane.Dir(),Lane.Road().main(),{Shot.X,Shot.Y,Shot.H},{0,0,.659},47);
         }
     }
+    else if(Reel==TEXT("Foundations") || Reel==TEXT("Decks"))
+    {
+        if(Step>=int(SiteSockets().size())) { End(); return; }
+        const bool Below=Reel==TEXT("Foundations");
+        const auto& Site=SiteSockets()[Step];
+        const Foundations::Slab Dimensions(Site.model);
+        Label=FString::Printf(TEXT("%s%02d_%s"),Below ? TEXT("Base") : TEXT("Lot"),Step,
+                              ANSI_TO_TCHAR(Prefabs[int(Site.model)].name));
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const double Relief=Dimensions.Height(Site);
+            const double Mid=(Dimensions.front+Dimensions.back)*.5;
+            const auto Aim=Structures::At(Site,0.,Below ? Mid+5.:Mid,
+                Below ? -std::min(Relief*.317,13.) : 1.741);
+            double Best=1.e10;
+            for(double Side:{1.,-1.})
+            for(int K=0;K<7;++K)
+            {
+                const double Theta=Below ? .252+.217*K : -.64+.11*K;
+                const double Reach=Below ? 19.+Dimensions.half+.527*Relief : 17.+Dimensions.half;
+                const auto Corner=Structures::At(Site,Side*Dimensions.half,
+                    Below ? Dimensions.back : Dimensions.front,0.);
+                const auto Eye=Structures::At(Site,Side*std::cos(Theta)*Reach,Mid+std::sin(Theta)*Reach,0.);
+                const double Want=Below ? Aim.z+3.1 : Eye.z+4.52;
+                double H=std::max({Want,Ground(Eye.p)+2.2,SeaLevel+2.5});
+                for(int J=1;J<=8;++J)
+                {
+                    const double T=J/10.;
+                    const double Floor=Ground(Eye.p+(Aim.p-Eye.p)*T)+.88;
+                    if(Floor>Eye.z-2. || J<7)
+                        H=std::max(H,Aim.z+(Floor-Aim.z)/(1.-T));
+                }
+                const double Penalty=(H-Want)*1.3+std::abs(K-2.2)*.22-
+                                      .463*std::min(Corner.z-Ground(Corner.p),40.);
+                if(Penalty>=Best) continue;
+                Best=Penalty;
+                ShotEye=FVector(Eye.p.x,Eye.p.y,H)*100.;
+                ShotTarget=FVector(Aim.p.x,Aim.p.y,Aim.z)*100.;
+                ShotFov=Below ? 72. : 66.;
+            }
+        }
+    }
     else if(Reel==TEXT("Sites"))
     {
         struct StopShot { const TCHAR* Name; int Index; bool Cop; FVector Eye,Target; double Lens; };
         constexpr int Bay=GarageCount;
         const StopShot Shots[]={
             {TEXT("Workshop"),0,false,{-17,-15,4.1},{0,8,3.29},68},
-            {TEXT("Shutters"),0,false,{6.6,-3.7,1.48},{-2.9,6.9,2.62},74},
-            {TEXT("Precinct"),0,true,{-15,-17,4.17},{0,8,4.27},68},
-            {TEXT("PoliceApron"),2,true,{9.4,-6.31,2.08},{-2.62,6.34,3.44},74},
+            {TEXT("Shutters"),0,false,{.06,-5.721,2.864},{.0,6.33,3.892},63},
+            {TEXT("Precinct"),0,true,{-9,-6,2.741},{0,7.5,2.147},53},
+            {TEXT("PoliceApron"),2,true,{18.84,-13.31,4.57},{0,6.36,2.75},72},
             {TEXT("Repair"),Bay,false,{-24,-7.1,3.04},{0,3.9,3.25},64},
             {TEXT("Pumps"),Bay+20,false,{-6,-1,1.36},{.1,5.16,1.71},78},
             {TEXT("Dispenser"),Bay+20,false,{-4.148,2.295,1.782},{-3.432,4.543,1.641},57},
@@ -858,11 +903,11 @@ void FRivGame::InspectScenery(APadCar& Car)
         struct DetailShot { const TCHAR* Name; Prefab Model; FVector From, To; double Lens; };
         using enum Prefab;
         const DetailShot Frames[]={
-            {TEXT("Dispatch"),Precinct,{-8.91,1.21,2.09},{-9.78,6.1,2.541},76},
-            {TEXT("Teller"),Precinct,{-2.17,.1,1.63},{-2.11,5.,1.634},60},
-            {TEXT("Aerials"),Precinct,{-12.,-.44,15.9},{-6.,12.426,10.538},66},
-            {TEXT("WorkshopBooth"),Workshop,{-11.46,-.881,1.966},{-9.527,5.,2.316},70},
-            {TEXT("WorkshopHinge"),Workshop,{1.57,2.561,1.283},{3.792,5.81,.907},60},
+            {TEXT("Dispatch"),Precinct,{6.622,-6.319,2.371},{-.215,7.24,2.241},51},
+            {TEXT("Teller"),Precinct,{-8.436,1.495,1.683},{-4.546,5.567,1.831},63},
+            {TEXT("Aerials"),Precinct,{6.449,2.961,8.8},{2.076,7.799,3.945},61},
+            {TEXT("WorkshopBooth"),Workshop,{-9.,1.541,2.147},{-4.412,6.891,2.321},60},
+            {TEXT("WorkshopHinge"),Workshop,{.453,3.246,2.381},{-.5,5.91,1.597},59},
             {TEXT("Store"),Fuel,{-5.623,4.951,1.888},{-5.638,6.714,1.76},83},
             {TEXT("StoreLeft"),Fuel,{-6.681,4.971,1.888},{-5.638,6.714,1.76},83},
             {TEXT("StoreRight"),Fuel,{-4.744,4.982,1.888},{-5.638,6.714,1.76},83},
@@ -880,7 +925,19 @@ void FRivGame::InspectScenery(APadCar& Car)
             {TEXT("Hotel"),TideHotel,{6.219,-18.553,10.33},{1.01,-9.18,11.346},60},
             {TEXT("BuildingServices"),CityHall,{-10.181,-10.67,31.4},{1.59,1.931,23.05},62},
             {TEXT("Reserve"),WaterTank,{5.921,-12.391,17.71},{-1.711,-5.645,16.769},68},
-            {TEXT("Millhouse"),WindTower,{9.73,9.874,70.914},{0,1.37,66.331},54}
+            {TEXT("Millhouse"),WindTower,{9.73,9.874,70.914},{0,1.37,66.331},54},
+            {TEXT("Receiver"),Precinct,{-6.336,2.837,2.653},{-4.327,5.539,2.37},56},
+            {TEXT("Rubber"),Precinct,{-2.963,2.676,.732},{-3.464,4.713,.789},61},
+            {TEXT("Breakers"),Precinct,{8.759,8.516,1.964},{4.179,9.153,1.92},54},
+            {TEXT("Camp"),Precinct,{10.799,3.658,1.534},{8.46,12.01,1.446},61},
+            {TEXT("Rafters"),Workshop,{-1.471,2.606,5.478},{0,6.221,5.247},64},
+            {TEXT("ClayArch"),Workshop,{-8.532,4.863,8.64},{-4.019,9.,6.058},57},
+            {TEXT("Tyres"),Workshop,{-3.141,2.743,.889},{-4.536,5.611,1.162},62},
+            {TEXT("Brickwork"),Workshop,{-8.52,9.786,1.147},{-5.481,10.38,1.261},57},
+            {TEXT("BarnApproach"),Workshop,{13.694,-13.468,3.941},{-.226,9.777,3.387},53},
+            {TEXT("Apron"),Fuel,{-15.325,.097,1.98},{0,1.557,2.624},65},
+            {TEXT("Rates"),Fuel,{21.517,-.61,2.383},{11.911,7.658,4.518},59},
+            {TEXT("Fascia"),Fuel,{3.294,-13.125,3.758},{0,-5.787,5.593},57}
         };
         if(Step>=int(std::size(Frames))) { End(); return; }
         const auto& D=Frames[Step];
@@ -1229,6 +1286,23 @@ void FRivGame::InspectScenery(APadCar& Car)
             if(Best< -1.e16) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | no %s"),*Label); End(); return; }
             ShotFov=Face ? 57. : 59.;
         }
+    }
+    else if(Reel==TEXT("Crowns") || Reel==TEXT("Passing"))
+    {
+        if(Step>=RivCrownReview::Views) { End(); return; }
+        Label=FString::Printf(TEXT("%s%d_%02d"),*Reel,Run.profile.settings.graphics,Step);
+        if(!ReplayFrame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            if(!RivCrownReview::Plant(Car.GetWorld()))
+            {
+                UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | missing canopy specimens"));
+                End();
+                return;
+            }
+        }
+        RivCrownReview::Lens(Step,Frame,Hold,Reel==TEXT("Passing"),ShotEye,ShotTarget,ShotFov);
     }
     else if(Reel==TEXT("RoadViews") || Reel==TEXT("Quality"))
     {

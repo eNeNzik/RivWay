@@ -19,7 +19,7 @@ from roadframes import ASSETS as edge
 from civilworks import ASSETS as spans
 from geology import MODELS as debris
 from districts import RECIPES as town
-from architecture import SITES
+from architecture import SITES, PANES as service_glass
 from harbour import ASSETS as docks
 from boulevard import ASSETS as civic
 from rangeland import STOCK as rural
@@ -45,7 +45,7 @@ def audit():
     folder.mkdir(parents=True,exist_ok=True)
     only=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ()
     recipes={n:(partial(recipe,name=n),4) for n in TREES}
-    for group in (debris,edge,street,wayfinding,workgear,machine_glass,spans,SITES,town,docks,civic,rural):
+    for group in (debris,edge,street,wayfinding,workgear,machine_glass,spans,SITES,service_glass,town,docks,civic,rural):
         recipes.update(group)
     safety=set('WBeam BoreRail RailPost RailTie RailCap Median MedianCap Parapet BridgeFill '
                'SeaWall CoastFill FieldFence Bollards LimeWall SlateWall WorkStrip HazardStrip Fuel CrashDrum'.split())

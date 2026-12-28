@@ -34,6 +34,15 @@ def run():
             def check(layout):
                 nonlocal windows
                 generate(layout)
+                if name in SITES:
+                    # The apron is only 94 cm deep. Foundation panels
+                    # and footings are separate slope-fitted modules.
+                    low=min(v.z for v in layout.vertices)
+                    if name=='Workshop':
+                        # Wall creepers can extend below the slab lip.
+                        assert -2.17<low<=-.93,(name,low)
+                    else:
+                        assert -.96<low<=-.93,(name,low)
                 pages=set()
                 for face,(paint,_,uv,_) in zip(layout.faces,layout.data):
                     if paint.slot=='Cladding':
