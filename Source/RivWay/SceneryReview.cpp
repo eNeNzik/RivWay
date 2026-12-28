@@ -414,6 +414,52 @@ void FRivGame::InspectScenery(APadCar& Car)
         Label=FString::Printf(TEXT("Road%02d_%hs"),Step,Prefabs[int(P.model)].name);
         View(P.position,{std::cos(P.heading),std::sin(P.heading)},Main,D.Eye,D.Look,D.Lens);
     }
+    else if(Gallery==TEXT("Structures"))
+    {
+        using enum Prefab;
+        struct Detail { const TCHAR* Name; Prefab Model; Point Near; FVector Eye,Aim; double Lens; };
+        const Point Shore=MapPosition(363,191),Water=MapPosition(414,731);
+        const Detail Shots[]={
+            {TEXT("Shoe"),PierCap,Shore,{2.183,8.46,-3.16},{.37,6.29,-3.32},46.},
+            {TEXT("Web"),PierCap,Shore,{-8.512,8.9,-3.9},{-2.673,6.191,-2.182},59.},
+            {TEXT("Drain"),DeckEdge,Shore,{2.733,3.421,-2.317},{-.75,.28,-.874},64.},
+            {TEXT("PierLift"),PierSteps,Shore,{-4.879,7.145,-4.785},{.685,.137,-1.025},69.},
+            {TEXT("Scour"),TideMark,Shore,{-4.376,7.386,1.39},{0,0,1.111},67.},
+            {TEXT("WestSeat"),Abutment,MapPosition(334,191),{12.69,22.33,-2.239},{-1.112,6.974,-.429},52.},
+            {TEXT("Retaining"),SoilWall,MapPosition(499,191),{11.77,9.479,-1.192},{.195,0,-1.931},60.},
+            {TEXT("RiverCrossing"),PierCap,Water,{-43.29,41.112,-6.479},{-1.66,0,-6.114},68.},
+            {TEXT("Stack"),PierCap,CityHub+Point{65.77,17.21},{38.231,49.46,-19.17},{-21,0,-16.138},76.},
+            {TEXT("Truss"),MedianGirder,CityHub,{-8.831,2.201,-12.117},{7.228,0,-1.721},81.},
+            {TEXT("EastBend"),DeckEdge,CityHub+Point{242.,-139.},{-31.,42.,-9.118},{11.72,0,1.02},72.},
+            {TEXT("HighPier"),PierCap,Overpasses[0],{-32.175,27.317,-5.711},{6.328,0,-3.481},61.}
+        };
+        if(Step>=int(std::size(Shots))) { End(); return; }
+        const auto& D=Shots[Step];
+        Label=D.Name;
+        if(!Frame)
+        {
+            Launch(Car,0); Run.bots={};
+            double Best=1.e20;
+            Structures::Build([&](const Placement& P) {
+                if(P.model!=D.Model) return;
+                const Point F{std::cos(P.heading),std::sin(P.heading)};
+                const auto Pose=[&](FVector V) {
+                    const Point Spot=P.position+F*V.X+F.normal()*V.Y;
+                    return FVector(Spot.x,Spot.y,P.height+V.Z);
+                };
+                const auto Eye=Pose(D.Eye);
+                const double Quality=(P.position-D.Near).length()+
+                    (Eye.Z<Ground({Eye.X,Eye.Y})+.33 ? 700. : 0.)+
+                    FMath::Abs(1.-P.sx)*12.+(P.model==PierSteps ? FMath::Abs(Eye.Z-LakeLevel-7.)*8. : 0.);
+                if(Quality>=Best) return;
+                Best=Quality;
+                ShotEye=Eye*100.;
+                ShotTarget=Pose(D.Aim)*100.;
+                ShotFov=D.Lens;
+            });
+            if(Best>=1.e19) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | %s"),*Label); End(); return; }
+        }
+    }
     else if(Gallery==TEXT("Passages"))
     {
         if(!Frame) { Launch(Car,0); Run.bots={}; }

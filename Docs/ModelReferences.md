@@ -49,3 +49,7 @@
 ## Дорожні огорожі
 
 Розташування стійок, загнуті краї профілю, накладки, шайби та форма буфера спираються на схеми та знімки з [посібника FHWA з огляду W-подібних огорож](https://highways.dot.gov/safety/rwd/provide-safe-recovery/safetyedge/w-beam-guardrail-repair-guide-highway-and-street-0) і [креслення з’єднання секцій](https://highways.dot.gov/federal-lands/std-drawings/Std617-32.pdf). Розміри ігрових модулів узгоджено з поперечним профілем дороги RivWay. Власна геометрія метизів і покриттів міститься в `steelwork.py`, `roadframes.py` і `craft_maps.py`.
+
+## Мости
+
+Поперечні зв’язки, пластини, пояси балок і ребра жорсткості змодельовані за [ілюстраціями сталевих мостів FHWA](https://www.fhwa.dot.gov/bridge/Lrfd/fhwanhi04041_steel.pdf). Вигляд шаруватої опорної частини уточнено за [фото й схемами опор](https://highways.dot.gov/media/361#page=14). Кожна опора має дві незалежні вертикальні стійки. Розмір секцій підібрано під місцевий рельєф RivWay.

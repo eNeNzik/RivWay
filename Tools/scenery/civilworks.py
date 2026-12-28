@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from kit import X,Y,Z,V,pi,cos,sin,TAU,export_variants,coat,shade
-from math import sqrt,atan2
+from bridgeworks import BEAMS
 
 grout=coat(0x434847,.92)
 core=coat(0x97968e,.82,tile=2.4)
@@ -29,83 +29,6 @@ sand=coat(0xe4ae30,.53,.22)
 hazard=coat(0xfa7418,.43,.13,.11)
 white=coat(0xf1efdc,.41,.14,.21)
 green=coat(0x0d594a,.41,.24)
-
-def girder(m):
-    # Nominally one 12 m module. The adjustable bearings continue under
-    # both sides of the procedural road, including variable-width spans.
-    m.box((0,0,-1.48),(12.037,14.976,.406),core)
-    for s in (-1,1):
-        with m.local(scale=(1,s,1)):
-            m.box((0,7.491,-.81),(12.053,.122,1.481),chalk)
-            m.box((0,7.586,-.477),(12.047,.073,.144),truss)
-            m.box((0,7.52,-1.479),(12.083,.32,.175),flange)
-            for y in (2.367,6.227):
-                m.box((0,y,-2.286),(12.054,.178,1.621),truss)
-                m.box((0,y,-3.127),(12.054,.671,.155),flange)
-                if m.lod<2:
-                    for x in [-4.8,-2.4,0,2.4,4.8]:
-                        m.box((x,y,-2.362),(.085,.514,1.391),mast)
-            if m.lod<2:
-                for x in (-4.52,1.48):
-                    m.beam((x,2.24,-1.669),(x,6.11,-3.064),.122,.148,truss)
-                    m.beam((x,2.24,-3.064),(x,6.11,-1.669),.122,.148,mast)
-                m.cylinder((0,7.146,-1.936),.151,12.029,algae,10,X)
-                m.cylinder((0,6.842,-1.883),.066,12.017,oxide,8,X)
-                for x in (-3.39,3.39):
-                    m.box((x,7.12,-1.866),(.087,.547,.526),mast)
-                    m.box((x,7.515,-.961),(.271,.089,.39),core)
-            if not m.lod:
-                for x in (-5.863,5.863):
-                    m.box((x,6.341,-2.316),(.268,.048,1.223),iron)
-                    for i in range(6):
-                        for d in (-.069,.069):
-                            m.cylinder((x+d,6.391,-2.827+i*.213),.028,.062,alloy,6,Y)
-                    m.box((x,7.559,-.817),(.052,.048,1.354),grout)
-                    for h in (-.279,-.71,-1.29):
-                        m.cylinder((x+.086,7.58,h),.029,.043,alloy,6,Y)
-
-def crown(m):
-    # The cap and the vertical pier have independent sockets so the size of
-    # a bearing never depends on the distance to the river bed.
-    m.box((0,0,-4.276),(3.44,14.956,1.302),chalk,.122)
-    m.box((0,0,-4.976),(3.072,12.624,.478),core,.082)
-    m.box((0,0,-3.61),(3.694,15.026,.178),core,.074)
-    for s in (-1,1):
-        with m.local(scale=(1,s,1)):
-            m.beam((0,4.21,-6.713),(0,6.91,-4.539),2.917,1.017,core,.104)
-            m.box((0,7.412,-4.288),(2.892,.217,.571),truss,.047)
-            if m.lod>1: continue
-            for y in (2.367,6.227):
-                m.box((0,y,-3.333),(2.478,.837,.327),iron,.026)
-                m.box((0,y,-3.484),(2.548,1.044,.111),flange,.016)
-                if not m.lod:
-                    for i in (-1,1):
-                        for j in (-1,1):
-                            m.cylinder((i*1.121,y+j*.469,-3.387),.043,.141,alloy,6)
-            for i in (-1,1):
-                m.box((1.742*i,6.121,-4.33),(.116,1.712,.36),oxide)
-                m.box((1.819*i,6.121,-4.33),(.072,1.24,.223),sand)
-
-def column(m):
-    # Twenty-metre twin legs. The bottom is deliberately buried.
-    for s in (-1,1):
-        with m.local(scale=(1,s,1)):
-            m.box((0,4.106,-10.53),(2.667,2.048,21.06),core,.232)
-            m.box((0,4.106,-.783),(2.913,2.518,1.609),chalk,.15)
-            m.box((0,4.106,-17.681),(2.917,2.453,4.809),algae,.212)
-            m.box((0,4.106,-15.443),(2.936,2.469,.522),oxide,.14)
-            m.box((0,4.106,-19.336),(3.99,3.108,1.615),grout,.156)
-            if m.lod==2: continue
-            for sign in (-1,1):
-                m.box((sign*1.329,4.106,-8.013),(.061,1.311,13.921),grout)
-                m.box((sign*1.374,4.106,-8.013),(.042,1.142,13.781),shade(core,.887))
-            for j in range(1,8):
-                m.box((0,4.106,-j*1.881),(2.695,2.081,.077),shade(grout,1.21),.033)
-            if not m.lod:
-                for j in range(42):
-                    m.cylinder((0,5.268,-1.744-j*.304),.026,.741,iron,8,X)
-                for x in (-.344,.344):
-                    m.cylinder((x,5.254,-8.199),.047,13.782,iron,8)
 
 def pylon(m):
     # A pair of these fan towers carries the long mid-lake opening. Each
@@ -306,7 +229,7 @@ def fan(m):
                 m.box((x,0,.874),(.208,.291,1.136),iron)
                 m.cylinder((x,0,0),.69,.164,iron,20,X)
 
-ASSETS={'Girder':(girder,3),'PierCap':(crown,3),'PierLegs':(column,3),
+ASSETS={**BEAMS,
         'LunaPylon':(pylon,3),'TunnelGate':(portal,3),'TunnelRib':(lining,2),'TunnelFan':(fan,2)}
 if __name__=='__main__':
     export_variants('Structures',ASSETS,sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ())

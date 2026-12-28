@@ -76,12 +76,16 @@ int main()
             assert(std::abs(Surface(p.position,false)-p.height)<.01);
             assert(p.height-52.<Ground(p.position));
         }
-        else if(p.model==Prefab::PierLegs)
+        else if(p.model==Prefab::PierCap)
         {
-            assert(p.height-20.*p.sz<Ground(p.position));
             const auto road=Nearest(p.position);
             assert(road.segment->bridge());
-            assert(Nearest(p.position,road.segment->route).distance>=24);
+            assert(Structures::PierClear(*road.segment,p.position));
+        }
+        else if(p.model==Prefab::PierFoot)
+        {
+            assert(p.height<Ground(p.position));
+            assert(p.sx==1. && p.sy==1. && p.sz==1.);
         }
         else if(p.model==Prefab::Girder || p.model==Prefab::TunnelRib)
         {
@@ -135,7 +139,9 @@ int main()
     assert(counts[int(Prefab::LunaPylon)]==2);
     assert(counts[int(Prefab::TunnelGate)]==12);
     assert(counts[int(Prefab::TunnelFan)]>=15);
-    assert(counts[int(Prefab::PierCap)]==counts[int(Prefab::PierLegs)]);
+    assert(2*counts[int(Prefab::PierCap)]==counts[int(Prefab::PierHead)]);
+    assert(counts[int(Prefab::PierHead)]==counts[int(Prefab::PierFoot)]);
+    assert(counts[int(Prefab::PierLegs)]>counts[int(Prefab::PierHead)]);
     int spans=0,ribs=0;
     for(const auto& road:Roads()) { spans+=road.bridge(); ribs+=road.tunnel()!=0; }
     assert(counts[int(Prefab::Girder)]==spans && counts[int(Prefab::TunnelRib)]==ribs);

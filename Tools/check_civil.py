@@ -10,6 +10,7 @@ import json
 sys.path.insert(0,str(Path(__file__).resolve().parent/'scenery'))
 from kit import Kit,OUT,init,bpy
 from roadframes import ASSETS
+from bridgeworks import BEAMS
 
 def closed_press(key,source):
     # Both faces of the zinc sheet must meet their narrow returns.
@@ -55,6 +56,13 @@ def shape(group,name,recipe,level):
         projected=abs((b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y))
         if projected<1.e-12: zeros.append(tri.polygon_index)
     assert not zeros,(key,'zero area or singular UV',len(zeros),zeros[:12])
+    if name=='Girder':
+        assert abs(p[0]+6.09)<.091 and abs(p[1]+7.45)<.081 and q[2]<-1.1
+        assert p[2]<-3.2
+    if name=='PierCap': assert q[2]>-3.205 and p[2]<-5.12
+    if name=='PierLegs': assert p[2]<-4.201 and q[2]>0 and q[0]>1.36
+    if name=='PierHead': assert p[2]<-1.81 and q[2]>.65
+    if name=='DeckEdge': assert q[1]>.49 and q[2]<-.193
     if name=='WBeam':
         closed_press(key,source)
         assert abs(p[1]+.132)<.014 and .831<q[2]<.839
@@ -77,7 +85,7 @@ def run():
     selected=set(sys.argv[sys.argv.index('--')+1:]) if '--' in sys.argv else set()
     verified=set()
     count=total=0
-    for group,models in (('Edges',ASSETS),):
+    for group,models in (('Edges',ASSETS),('Structures',BEAMS)):
         for name,(generate,levels) in models.items():
             if group=='Edges' and levels>3: continue
             if selected and name not in selected: continue

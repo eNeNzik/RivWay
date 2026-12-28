@@ -44,18 +44,11 @@ template<class Emit> void BuildPad(Emit emit,bool wheelPhysics=true)
     };
     for(const auto& s:Roads())
     {
-        const Point centre=(s.a+s.b)*.5;
-        const bool viaduct=s.bridge() && (centre-CityHub).length()<650;
         upper=s.main();
         // Lines, arrows and shoulder paint are embedded in M_Road.
         for(int side:{-1,1})
         {
             SiteEdges(s,side,[&](Point a,Point b){
-                if(viaduct)
-                {
-                    beam(a,b,-1.55,.77,2.4,0xdedbd2);
-                    beam(a,b,-2.78,.85,.38,0x345263);
-                }
                 if(wheelPhysics) RoadsideContact::Spans(s,side,a,b,fixture);
             },[&](Point a,Point b) {
                 beam(a,b,.088,.27,.217,0x747270,true);

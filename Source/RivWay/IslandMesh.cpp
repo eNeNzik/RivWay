@@ -408,6 +408,16 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 continue;
             }
             const OuterSlope Slope(S,Side);
+            for(bool End:{false,true}) OuterSlope::EndCap(S,Side,End,[&](OuterSlope::Vertex W,
+                OuterSlope::Vertex X,OuterSlope::Vertex Y,OuterSlope::Vertex Z,Point Facing)
+            {
+                const auto At=[](OuterSlope::Vertex V){ return FVector(V.p.x,V.p.y,V.z); };
+                auto& Face=Sections.FindOrAdd(0x766f5c);
+                const auto P=At(W),Q=At(X),R=At(Y),T=At(Z);
+                const auto N=(R-P)^(Q-P);
+                if(N.X*Facing.x+N.Y*Facing.y>0) Face.Strip(P,Q,R,T);
+                else Face.Strip(P,T,R,Q);
+            });
             auto Position=[](OuterSlope::Vertex V) { return FVector(V.p.x,V.p.y,V.z); };
             for(int Row=1;Row<OuterSlope::Rows;++Row)
                 Ribbon(Soil,Position(Slope.left.v[Row-1]),Position(Slope.right.v[Row-1]),
