@@ -1,6 +1,7 @@
 #include "PadGameMode.h"
 #include "Graphics.h"
 #include "RivPlantedLand.h"
+#include "RivSurfaceTile.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "RenderUtils.h"
@@ -53,6 +54,13 @@ void ARivPad::SetGraphics(int Level)
     DisplayGroups->Level=Level;
     DisplayGroups->Land.Set(*this,Level,WindScale);
     DisplayGroups->IncludeStands();
+    // Per-component data shares one shader and one material across all
+    // instances. Include the road and terrain sections and new plant beds.
+    const float Bias=RivWay::Graphics::FarMipBias(Level);
+    TInlineComponentArray<UMeshComponent*> Sections(this);
+    for(auto* Tile:Sections)
+        if(Tile->IsA<URivSurfaceTile>() || Tile->IsA<UInstancedStaticMeshComponent>())
+            Tile->SetCustomPrimitiveDataFloat(RivWay::Graphics::FarMipSlot,Bias);
     int32 Unlimited=0,Count=0,Sources=0;
     for(const auto& Item:DisplayGroups->All)
     {

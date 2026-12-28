@@ -50,7 +50,8 @@ def import_textures(files):
         u.log('RIV TEXTURE '+p.stem)
 
 def material(name, instanced=True, two_sided=False):
-    global mat,connections
+    global mat,connections,distant_mix
+    distant_mix=None
     connections=set()
     full = DEST+'/M_'+name
     if assets.does_asset_exist(full):
@@ -88,6 +89,21 @@ def scalar(name,default,y):
 def colour(name,value,y):
     return node('VectorParameter',y=y,parameter_name=name,default_value=u.LinearColor(*value))
 
+# Keep signs, masked silhouettes, instance lookup atlases, glass, car
+# finishes and user interface textures out of the landscape mip policy.
+DISTANCE_MIPS={'M_Land','M_LandMargin','M_BankSoil','M_Sward','M_Crag','M_Stone','M_Road',
+               'M_Gravel','M_Pavers','M_Bark','M_Masonry','M_Cladding'}
+
+def far_mip():
+    global distant_mix
+    if distant_mix is None:
+        strength=configure(scalar('DistantMipBias',0.,-3809),
+                           use_custom_primitive_data=True,primitive_data_index=0)
+        distant_mix=custom('Far texture smoothing in metres',"""
+            return Amount*smoothstep(92.,415.,Depth*.01);
+        """,-3606,1,x=-1286,Amount=strength,Depth=node('PixelDepth',-1700,-3518))
+    return distant_mix
+
 def sample(short,coords,y,x=-920):
     texture = u.load_asset(DEST+'/T_'+short)
     assert texture,short
@@ -95,6 +111,9 @@ def sample(short,coords,y,x=-920):
     tex = node('TextureSample',x,y,texture=texture,sampler_type=getattr(u.MaterialSamplerType,'SAMPLERTYPE_'+mode))
     if short.startswith('Haven_'):
         configure(tex,sampler_source=u.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
+    if mat.get_name() in DISTANCE_MIPS:
+        configure(tex,mip_value_mode=u.TextureMipValueMode.TMVM_MIP_BIAS)
+        input_pin(far_mip(),tex,'MipBias')
     input_pin(coords,tex,'UVs')
     return tex
 
