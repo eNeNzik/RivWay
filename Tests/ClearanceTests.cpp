@@ -2,6 +2,8 @@
 // triangles against the swept height range over every triangle of asphalt,
 // shared junctions, service bays and drivable shoulders.
 #include "../Source/RivWay/Scenery.h"
+#include "../Source/RivWay/Wildland.h"
+#include "../Source/RivWay/Ridge.h"
 #include "../Source/RivWay/Pavement.h"
 #include "../Source/RivWay/PadLayout.h"
 #include <unordered_map>
@@ -426,7 +428,14 @@ int Inspect(unsigned seed,const std::array<Tree,int(Prefab::Count)>& models,bool
         }
     };
     if(fixed) BuildFixedIsland(check);
-    else PlantIsland({seed,1.},check);
+    else
+    {
+        PlantIsland({seed,1.},check);
+        Wildland::Plant({seed,1.},check);
+        Ridge::Mantles([&](const Understory::Plot& sheet,int,bool portal){
+            Ridge::Grow(sheet,portal,{seed,1.},check);
+        });
+    }
     for(int i=0;i<int(Prefab::Count);++i)
         if(issues[i]) std::printf("found %-14s %d\n",Prefabs[i].name,issues[i]);
     if(fixed) std::printf("fixed scenery");

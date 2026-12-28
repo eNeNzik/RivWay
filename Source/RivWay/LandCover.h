@@ -64,18 +64,24 @@ inline Type Biome(Point p,double z,double grade,double river,double lake)
         return grade<1.12 ? Reeds : Scree;
     if((p-CityHub).length()<591. || (x>699 && x<859 && y>664 && y<726))
         return Common;
-    const bool highland=x<502+24*std::cos(y/60)+7*n && y<482+18*std::sin(x/65);
+    const Ecology::Climate weather(p);
+    // Use the same windward slopes, breaks in the rain shadow and
+    // field layout as the land shader. At a boundary, locally mix
+    // families instead of switching a whole row at once.
+    const double phase=.476+.342*Relief::Noise(p*(1./37.)+Point{63.1,-92.1})+.13*n;
+    const bool highland=weather.peaks>phase;
     if(highland && z>1141+61*n && grade<1.46) return Snow;
-    if(!highland && y<416-31*std::cos(x/94) && x>488)
-        return x>970+30*std::sin(y/35) && grade<.81 ? Sand : Badlands;
-    if(grade>1.281+.236*n) return Scree;
+    if(!highland && weather.arid>phase && weather.garden<1.-phase)
+        return weather.dunes>1.-phase && grade<.81 ? Sand : Badlands;
+    if(grade>1.224+.236*n) return Scree;
     if(highland) return z>913+65*n || grade>.473 ? Alpine : Forest;
-    if(grade<.58 && x>981+32*std::cos(y/38) && y<789+16*n)
+    if(grade<.58 && weather.crops>phase)
     {
-        const int field=(int((x+y*.06)/43)*7+int((y-x*.03)/26)*3)%5;
+        const auto grid=Ecology::Furrows({x,y});
+        const int field=Ecology::Field(int(std::floor(grid.x/43.)),int(std::floor(grid.y/26.)));
         return field==1 || field==3 ? Barley : Orchard;
     }
-    return x<668+41*n || grade>.63 ? Forest : Meadow;
+    return weather.timber>phase || grade>.63 ? Forest : Meadow;
 }
 
 inline bool Garden(Point p,double margin)

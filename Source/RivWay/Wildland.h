@@ -1,0 +1,281 @@
+#pragma once
+#include "LandCover.h"
+
+namespace RivWay::Wildland
+{
+using Understory::Type;
+using Understory::Plot;
+
+// Between the small shoots on each terrain triangle and the main forest
+// there is a second scale of vegetation. Each parcel can grow one family
+// with a loose fringe. Small copses persist across quality changes.
+struct Patch
+{
+    Point centre;
+    Type habitat;
+    Scatter r;
+    double amount;
+    explicit Patch(const Plot& plot,const LayoutSettings& settings) :
+        centre(plot.Root(.5,.5).p),habitat(plot.type),
+        r(settings.seed+7217u,unsigned(centre.x+11000.)+unsigned(centre.y+11000.)*23741u),
+        amount(settings.density) {}
+
+    static bool Dry(Point p,double z,double water)
+    {
+        if(z<SeaLevel+water) return false;
+        if(z<LakeLevel+water && LakeDistance(p)<LakeRadius+120.) return false;
+        if(RiverDistance(p)<162. && z<Surface(p,false)-14.+water) return false;
+        return true;
+    }
+
+    static bool Space(Point p,double radius)
+    {
+        const auto lane=Nearest(p);
+        const auto& s=*lane.segment;
+        const double gap=lane.distance-lane.halfWidth-MarginAt(lane,p);
+        // Even the lowest branches and tilted boulders remain beyond the
+        // shoulder. Reserve the entire swept width of aprons and portals.
+        if(gap<radius+5.72 || Understory::Garden(p,radius+.3)) return false;
+        if(gap<radius+ServiceBay::Width+3. && (ServiceAt(s) || DrivewayAt(s))) return false;
+        if(lane.distance<radius+91. && s.tunnel()) return false;
+        if(lane.distance<radius+44.)
+            for(const auto& cut:TunnelHills())
+                if((p-cut.entrance).length()<radius+33. || (p-cut.exit).length()<radius+33.) return false;
+        if(lane.distance<radius+66. && s.kind==RoadKind::Pass && PassFace(lane.centre)>.06 &&
+            HillsideGradient(lane.centre).dot(p-lane.centre)>-.048*lane.distance) return false;
+        return true;
+    }
+
+    template<class Emit> bool Tree(Point p,Prefab model,double width,double height,Emit& emit)
+    {
+        const auto bed=SampleGround(p);
+        if(bed.grade.dot(bed.grade)>1.31 || bed.height>1073. || !Dry(p,bed.height,.793)) return false;
+        const double crown=Botany::Radius(model).leaves*width;
+        if(!Space(p,crown+.55)) return false;
+        // Keep trunks upright. Only the buried roots follow the grade.
+        emit(Placement{model,p,bed.height-.116-.166*bed.grade.length(),
+                       r.noise()*2.*Pi,{},width,width,height});
+        return true;
+    }
+
+    template<class Emit> bool Shrub(Point p,Prefab model,double scale,Emit& emit)
+    {
+        const auto bed=SampleGround(p);
+        if(bed.grade.dot(bed.grade)>1.98 || bed.height>1124. ||
+           !Dry(p,bed.height,.242) || !Space(p,2.88*scale)) return false;
+        Placement shrub{model,p,bed.height-.048*scale,r.noise()*2.*Pi,bed.grade*.64,
+                        scale,scale*r.between(.811,1.14),scale*r.between(.789,1.23)};
+        PlantScale(shrub);
+        emit(shrub);
+        return true;
+    }
+
+    template<class Emit> bool Block(Point p,Prefab model,double size,double yaw,Emit& emit)
+    {
+        const auto bed=SampleGround(p);
+        if(!Dry(p,bed.height,.066) || !Space(p,size*3.26+.61)) return false;
+        const double slope=bed.grade.length();
+        if(slope>6.1) return false;
+        // The buried centre pins the stone to the face even above a
+        // gorge. Align long axes across the fall line, never into it.
+        const double depth=size*r.between(.145,.381);
+        const double high=size*r.between(.654,1.428);
+        const double wide=size*r.between(.83,1.22);
+        const auto axis=slope>.52 ? bed.grade.heading()+Pi*.5+r.between(-.34,.34) : yaw;
+        emit(Placement{model,p,bed.height-depth,axis,bed.grade*r.between(.717,.982),
+                       wide,size*r.between(.613,1.048),high});
+        return true;
+    }
+
+    template<class Emit> void GrowTalus(Point p,double power,bool dry,bool pale,Emit& emit)
+    {
+        using enum Prefab;
+        const double yaw=r.noise()*Pi*2.;
+        const Point d{std::cos(yaw),std::sin(yaw)};
+        const auto kind=dry ? (pale ? r.choose({Sandstone,Limestone,Sandstone}) :
+                                   r.choose({Sandstone,RedRock,RedRock,RedRock})) :
+                        pale ? r.choose({Shale,Quartz,Granite,Limestone}) :
+                               r.choose({Granite,Basalt,Shale,MossStone});
+        const double size=power*r.between(.63,1.757);
+        const int n=1+int(r.noise()*2.76);
+        Block(p,kind,size,yaw,emit);
+        Point drift=d;
+        if(size>1.)
+        {
+            const auto fall=SampleGround(p).grade;
+            if(fall.dot(fall)>.119) drift=fall*(-1./fall.length());
+        }
+        for(int j=1;j<=n;++j)
+        {
+            const double s=size*r.between(.169,.744);
+            const Point q=p+drift*(size*(1.177+j*.789))+drift.normal()*r.between(-2.785,2.785);
+            if(s>.27 || j==1) Block(q,kind,s,yaw+r.between(-.76,.76),emit);
+        }
+    }
+
+    template<class Emit> void GrowGrove(Point p,const Botany::Habitat& zone,Emit& emit)
+    {
+        using enum Prefab;
+        const double moist=Relief::Noise(p*(1./82.));
+        const bool dense=habitat==Type::Forest;
+        const int count=1+int(r.noise()*(dense ? 3.83 : 2.19));
+        const double h=r.between(.547,1.077);
+        const auto dominant=r.choose(zone.trees);
+        const double angle=r.noise()*2.*Pi;
+        for(int i=0;i<count;++i)
+        {
+            const double a=angle+i*2.399963;
+            const auto q=p+Point{std::cos(a),std::sin(a)}*(std::sqrt(double(i))*r.between(4.1,7.8));
+            const auto species=i && r.noise()<.421 ? r.choose(zone.trees) : dominant;
+            const double falloff=i ? r.between(.481,.855) : 1.;
+            Tree(q,species,h*falloff,h*falloff*r.between(.931,1.216),emit);
+        }
+        if(moist<-.474) return;
+        const auto shrub=moist>.387 && dense ? WoodFern : r.choose(zone.shrubs);
+        const double scale=r.between(.711,1.134);
+        for(int j=0;j<(dense ? 3 : 2);++j)
+            Shrub(p+Point{r.between(-6.,6.),r.between(-4.,4.)},shrub,scale,emit);
+    }
+
+    template<class Emit> bool Farm(Point p,Emit& emit)
+    {
+        using enum Prefab;
+        const auto grid=Ecology::Furrows(Plan(p));
+        const double cross=std::remainder(grid.x,43.)*Scale;
+        const double along=std::remainder(grid.y,26.)*Scale;
+        const bool boundary=std::min(std::abs(cross),std::abs(along))<7.93;
+        const bool orchard=habitat==Type::Orchard;
+        // Shelter and hedgerows follow surveyed field boundaries. Fruit
+        // tree spacing follows the long axis of the local crop.
+        if(!boundary && (!orchard || std::abs(std::remainder(grid.y*Scale,43.))>5.9)) return false;
+        const bool east=std::abs(cross)>std::abs(along) || !boundary;
+        const Point dir=east ? Point{1.,.03} : Point{-.06,1.};
+        const double offset=boundary ? (east ? along : -cross) : std::remainder(grid.y*Scale,43.);
+        const Point q=p+dir.normal()*(r.between(-.381,.381)-offset);
+        if(SampleGround(q).grade.length()>.574) return false;
+        if(!boundary)
+        {
+            const auto model=Ecology::Field(int(grid.x/43.),int(grid.y/26.))==2 ? Beech : Oak;
+            const auto size=r.between(.279,.421);
+            for(int i=-1;i<=1;++i)
+                Tree(q+dir*(5.893*i),model,size,size*r.between(.71,.89),emit);
+        }
+        else
+        {
+            const auto hedge=r.choose({Hawthorn,Boxwood,Briar,Hazel});
+            if(r.noise()<.429)
+            {
+                const auto tree=r.choose({Cypress,Cypress,Aspen,Birch,Beech});
+                Tree(q,tree,r.between(.551,.883),r.between(.724,1.08),emit);
+            }
+            for(int i=0;i<6;++i)
+            {
+                const auto root=q+dir*(2.554*i-6.36)+dir.normal()*r.between(-.495,.495);
+                Shrub(root,i==4 && r.noise()<.52 ? Bramble : hedge,r.between(.784,1.172),emit);
+            }
+        }
+        return true;
+    }
+
+    template<class Emit> void Grow(Emit& emit)
+    {
+        using enum Prefab;
+        if(amount<=0.) return;
+        const Point p=centre+Point{r.between(-6.3,6.3),r.between(-6.3,6.3)};
+        const auto soil=SampleGround(p);
+        if(!Dry(p,soil.height,.064)) return;
+        const auto hill=soil.grade.length();
+        const bool sand=habitat==Type::Sand,desert=sand || habitat==Type::Badlands;
+        const bool coast=habitat==Type::Strand,water=habitat==Type::Reeds;
+        const bool snow=habitat==Type::Snow,high=habitat==Type::Alpine;
+        const bool loose=habitat==Type::Scree || hill>1.179;
+        const bool wood=habitat==Type::Forest,orchard=habitat==Type::Orchard;
+        const bool crop=orchard || habitat==Type::Barley;
+        const double shade=Relief::Noise(p*(1./101.)+Point{51.,-18.});
+        const double wet=Runoff(int(std::round(p.x/Grid)),int(std::round(p.y/Grid)));
+        if(crop && r.noise()<amount*.753 && Farm(p,emit)) return;
+
+        // The major objects in each biome follow the low-frequency beds.
+        // A low but nonzero baseline splits very large featureless areas.
+        const double sky=.63+.484*shade;
+        const double odds=snow ? .236 : loose ? .318 : sand ? .137 : desert ? .222 :
+                          coast ? .226 : water ? .341 : high ? .226 : wood ? .273 : crop ? .053 : .149;
+        double chance=odds*(.414+.739*sky+wet*.478);
+        const auto road=Nearest(p);
+        const double near=Smooth((140.-road.distance)/95.);
+        chance+=near*(crop ? .066 : .209)+near*Smooth((hill-.135)/.652)*.188;
+        // One independently jittered location per 64 m square is favoured.
+        // It has a chance to grow even in an otherwise dry wind shadow.
+        const int i=int(centre.x/Grid+640.),j=int(centre.y/Grid+640.);
+        const int favoured=std::min(15,int((Relief::Seed(i>>2,j>>2)+1.)*8.));
+        const bool fallback=favoured==((i&3)+4*(j&3));
+        if(r.noise()>=amount*(fallback ? .96 : chance*(.531+.391*near))) return;
+        if(road.distance<road.halfWidth+6.2) return;
+        if(snow || loose || (high && (hill>.759 || soil.height>1048.)))
+        {
+            const double power=snow ? 2.97 : desert ? 2.48 : 2.161;
+            GrowTalus(p,power,desert,high || snow || sand,emit);
+            if(snow || hill>1.427 || r.noise()<.38) return;
+            Shrub(p-(soil.grade*(3./std::max(.1,hill))),desert ? Sage : JuniperBush,1.09,emit);
+        }
+        else if(desert)
+        {
+            const double sun=Relief::Noise(p*(1./57.)+Point{-9.,8.});
+            if(hill>.465 || r.noise()<.484+.226*sun)
+            {
+                GrowTalus(p,(sand ? 1.283 : 1.684)+1.677*std::min(.94,hill),true,sand,emit);
+                if(r.noise()<.52) return;
+            }
+            if(sun>.128 && r.noise()<(sand ? .039 : .168))
+                Tree(p,sand ? Palm : Juniper,r.between(.47,.86),r.between(.497,.96),emit);
+            const auto thorn=r.choose({Yucca,Sage,Chamise,Manzanita,Yucca});
+            const int n=2+int(r.noise()*2.934);
+            for(int k=0;k<n;++k)
+            {
+                const Point at=p+Point{r.between(-4.51,4.51),r.between(-3.64,3.64)};
+                Shrub(at,k==1 ? Yucca : thorn,r.between(.747,1.19),emit);
+            }
+        }
+        else if(coast || water)
+        {
+            if(hill>.48 || r.noise()<(coast ? .63 : .295))
+                GrowTalus(p,r.between(.654,2.646),false,coast,emit);
+            else if(r.noise()<.723) GrowGrove(p,Botany::Zone(p,coast),emit);
+            else
+            {
+                Shrub(p,water ? WoodFern : Chamise,1.16,emit);
+                if(Space(p,4.1)) emit(Placement{water ? Reed : Driftwood,p,
+                    soil.height-.055,r.noise()*Pi,soil.grade});
+            }
+        }
+        else if(hill>.937 || (high && r.noise()<.55))
+            GrowTalus(p,r.between(.928,2.741),false,high,emit);
+        else
+        {
+            const auto& zone=Botany::Zone(p);
+            if(!crop && r.noise()<(wood ? .623 : high ? .551 : .249))
+                GrowGrove(p,zone,emit);
+            else
+            {
+                const auto plant=crop ? Hawthorn : r.choose(zone.shrubs);
+                const int size=1+int(r.noise()*(wood ? 4.114 : 2.95));
+                for(int k=0;k<size;++k)
+                {
+                    const auto q=p+Point{r.between(-3.54,3.54),r.between(-3.54,3.54)};
+                    Shrub(q,k==2 ? r.choose(zone.shrubs) : plant,r.between(.744,1.269),emit);
+                }
+                if(r.noise()<(wood ? .286 : .126))
+                    Block(p,wood ? MossStone : Limestone,r.between(.462,1.713),r.noise()*Pi,emit);
+            }
+        }
+    }
+};
+
+template<class Emit> void Plant(const LayoutSettings& settings,Emit emit)
+{
+    if(settings.density<=0.) return;
+    Understory::Hills([&](const Plot& tile) {
+        Patch(tile,settings).Grow(emit);
+    });
+}
+}
