@@ -12,6 +12,7 @@ from kit import Kit,OUT,init,bpy
 from roadframes import ASSETS
 from civilworks import ASSETS as STRUCTURES
 from wharf import WHARF
+from shipyard import VESSELS
 from landmarks import RUN,CENTRE,WIDTH,RISE
 
 def closed_press(key,source):
@@ -58,6 +59,18 @@ def shape(group,name,recipe,level):
         projected=abs((b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y))
         if projected<1.e-12: zeros.append(tri.polygon_index)
     assert not zeros,(key,'zero area or singular UV',len(zeros),zeros[:12])
+    if name in VESSELS:
+        hulls={'Skiff':(4.74,5.34,.69,.57,.993),
+               'Sloop':(12.4,13.07,15.,1.415,2.876),
+               'Trawler':(17.45,17.95,8.,1.317,2.876),
+               'Freighter':(102.9,106.,24.,5.78,16.)}
+        lo,hi,mast,depth,berth=hulls[name]
+        assert lo<q[0]-p[0]<hi and q[2]>mast and -depth<p[2]<0.,(name,p,q)
+        # Worst-case lateral displacement at maximum storm strength, even
+        # at a corner. Pitch about local Y preserves the lateral component.
+        slope=.04663*(1.16 if name=='Skiff' else 1.)
+        reach=max(abs(v.y)+slope*abs(v.z) for v in source.vertices)
+        assert reach+.019<berth,(key,reach,berth)
     if name=='FishingPier':
         for slot,pose in {'NetShed':[1588.,0.,137.1],'Berth':[1822.,-552.4,0.],'Skiff':[1237.,364.1,0.]}.items():
             assert max(abs(x-y) for x,y in zip(source.sockets[slot],pose))<.001
@@ -118,7 +131,7 @@ def run():
     selected=set(sys.argv[sys.argv.index('--')+1:]) if '--' in sys.argv else set()
     verified=set()
     count=total=0
-    for group,models in (('Edges',ASSETS),('Structures',STRUCTURES),('Harbour',WHARF)):
+    for group,models in (('Edges',ASSETS),('Structures',STRUCTURES),('Harbour',WHARF),('Harbour',VESSELS)):
         for name,(generate,levels) in models.items():
             if group=='Edges' and levels>3: continue
             if selected and name not in selected: continue

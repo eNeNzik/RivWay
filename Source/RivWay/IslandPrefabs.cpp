@@ -55,7 +55,8 @@ struct FSeaSwell
                 const FRotator Rock(Swell*std::cos(A)*.691,0.,Swell*std::cos(C)*1.619);
                 auto& Pose=B.Current[I];
                 Pose.SetLocation(P+FVector(0,0,Lift));
-                Pose.SetRotation(Rock.Quaternion()*Zero.GetRotation());
+                // Heel around the keel even when a berth faces due north.
+                Pose.SetRotation(Zero.GetRotation()*Rock.Quaternion());
             }
             Group->BatchUpdateInstancesTransforms(0,B.Current,B.Previous,false,true,false);
             Swap(B.Current,B.Previous);
