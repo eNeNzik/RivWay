@@ -119,9 +119,13 @@ template<class Emit> void Build(Emit& emit)
             const double za=Surface(a,s.main()),zb=Surface(b,s.main());
             const Point tilt=forward*((zb-za)*side/span);
             const double longScale=std::hypot(span,zb-za)*.1;
-            emit(Placement{model,centre,(za+zb)*.5,forward.heading(),tilt,longScale});
+            // Rotate around bumper height. Rotating around the root of
+            // the post shifts the terminal along a steep grade.
+            const auto shift=tilt*(.625/std::sqrt(1.+tilt.dot(tilt)));
+            emit(Placement{model,centre+shift,(za+zb)*.5+shift.dot(tilt),forward.heading(),tilt,longScale,
+                           1.,1.,centre,(za+zb)*.5});
             RailEnds(s,side,a,b,[&](Point tip,Point away) {
-                emit(Placement{Prefab::RailCap,tip,Surface(tip,s.main()),away.heading(),
+                emit(Placement{Prefab::RailCap,tip+shift,Surface(tip,s.main())+shift.dot(tilt),away.heading(),
                                tilt,1.,1.,1.,centre,(za+zb)*.5});
             });
         });

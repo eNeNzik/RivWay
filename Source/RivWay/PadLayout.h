@@ -1,6 +1,6 @@
 #pragma once
 #include "DriveModel.h"
-#include "RoadEdges.h"
+#include "Pavement.h"
 #include <initializer_list>
 
 // Dimensions in metres. Colours are sRGB. Primitive 0 box, 1 cylinder, 2 cone, 3 sphere.
@@ -22,7 +22,7 @@ template<class Emit> void BuildPad(Emit emit,bool wheelPhysics=true)
     // A sloping beam follows the same two end elevations as the road mesh.
     bool upper=false;
     auto beam=[&](Point a,Point b,double base,double width,double height,unsigned color,bool solid=false,bool collisionOnly=false){
-        const double za=Surface(a,upper),zb=Surface(b,upper),len=(b-a).length();
+        const double za=Pavement::Height(a,upper),zb=Pavement::Height(b,upper),len=(b-a).length();
         const Point mid=(a+b)*.5;
         Part part{mid.x,mid.y,base+(za+zb)*.5,std::hypot(len,zb-za)+(solid?.14:.035),width,height,
             color,0,(b-a).heading()*180/Pi,std::atan2(zb-za,len)*180/Pi};

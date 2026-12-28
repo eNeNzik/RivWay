@@ -256,7 +256,11 @@ template<class Emit> void Bank(const Segment& s,int side,Scatter& r,double densi
             (i+r.between(.11,.89))/tufts : r.noise();
         const double offset=cut ? r.between(bush ? 1.31 : .58,2.316) :
             bush ? r.between(1.74,2.76) : r.between(form.Natural() ? .541 : .92,2.81);
-        const Point p=start+(end-start)*t+n*offset;
+        // Fallen limbs and talus extend much farther than a grass stem.
+        // Their whole rotated footprint belongs beyond the tyre strip.
+        const double setback=type==Prefab::Talus ? 2.64 :
+            type==Prefab::Driftwood ? 2.21 : type==Prefab::Cairn ? 1.54 : 1.94;
+        const Point p=start+(end-start)*t+n*(i<0 ? std::max(setback,offset) : offset);
         const auto soil=BankSurface(s,side,p);
         const double z=soil.height-(i<0 ? .087 : bush ? .063 : .032);
         const double cross=soil.grade.dot(n);
@@ -285,7 +289,7 @@ template<class Emit> void Bank(const Segment& s,int side,Scatter& r,double densi
             for(int j=0;j<3;++j)
             {
                 const double width=r.between(1.15,2.441);
-                const Point q=centre+n*(3.38+width*.576)+s.dir*r.between(-5.,5.);
+                const Point q=centre+n*(4.08+width*1.173)+s.dir*r.between(-5.,5.);
                 const auto slate=r.noise()>.39 ? Prefab::Granite : Prefab::Shale;
                 emit(Placement{slate,q,z+.658+grade.dot(q-centre),angle+r.between(-.72,.72),
                                grade,width*1.036,width*.812,width*1.148});

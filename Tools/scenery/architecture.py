@@ -413,7 +413,7 @@ def pump(m,x,y,idx):
     for s in (-1,1):
         ledge=x+s*.693
         m.box((ledge,y-.364,1.65),(.166,.199,.635),graphite,.026)
-        m.box((ledge,y-.468,1.66),(.087,.16,.291),amber if s<0 else green,.027,pitch=s*.169)
+        m.box((ledge,y-.408,1.66),(.087,.112,.291),amber if s<0 else green,.027,pitch=s*.169)
         m.tube([(ledge,y-.417,1.527),(x+s*.965,y-.3,.856),(x+s*1.117,y-.255,.766),
                 (x+s*1.221,y-.142,.956),(x+s*1.061,y,2.126),(x+s*.821,y,2.241)],
                .033,rubber,8)
@@ -448,7 +448,9 @@ def fuel(m):
                 m.box((x,y,zz),(.792,.618,.085),ice)
             m.beam((x,y,4.11),(x,y-s*1.172,5.258),.176,.34,iron)
         for i in (-1,1):
-            with m.local((i*3.432,y,.132),0 if s>0 else pi):
+            # Recess the projecting nozzle within the kerb. The plinth
+            # defines the car-facing side up to the top of the dispenser.
+            with m.local((i*3.432,y+s*.052,.132),0 if s>0 else pi):
                 pump(m,0,0,(1 if s>0 else 3)+(i>0))
             for b in (-1,1):
                 bollard(m,i*3.432+b*1.51,y,green)

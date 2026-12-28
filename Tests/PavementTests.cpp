@@ -10,7 +10,7 @@ int main()
     const auto& triangles=Pavement::Mesh();
     int probes=0,holes=0,under=0,over=0,tilted=0,unseated=0,wrongDeck=0;
     double gap=0,grade=0,maxTravel=0,tolerance=0;
-    int count[4]{};
+    int count[5]{};
     for(const auto& s:Roads())
     {
         auto check=[&](Vertex a,Vertex b,Vertex c) {
@@ -31,6 +31,7 @@ int main()
         };
         Pavement::Deck(s,check);
         if(const auto* bay=ServiceAt(s)) Pavement::Apron(s,bay->side,check);
+        Pavement::Entrance(s,check);
         for(int side:{-1,1}) Pavement::Shoulder(s,side,check);
         for(double t:{.05,.37,.78,.94})
         {
@@ -64,14 +65,19 @@ int main()
         Pavement::Corner(j,[&](Vertex a,Vertex b,Vertex c) {
             const auto p=(a.p+b.p+c.p)*(1./3);
             const auto hit=triangles.Find(p,j.main);
+            ++probes;
             if(!hit) ++holes;
-            else if(hit.height+1.e-5<(a.z+b.z+c.z)/3) ++under;
+            else
+            {
+                ++count[int(hit.surface->kind)];
+                if(hit.height+1.e-5<(a.z+b.z+c.z)/3) ++under;
+            }
         });
     std::printf("Deck faces %zu probes %d holes %d below %d high %d wrong deck %d grade %.4f diff %.4f\n",
         triangles.faces.size(),probes,holes,under,over,wrongDeck,grade,gap);
-    std::printf("Asphalt %d service %d corners %d shoulder %d slopes %d worst tyre %.4f m bad %d travel %.4f\n",
-        count[0],count[1],count[2],count[3],tilted,tolerance,unseated,maxTravel);
-    if(holes || under || over || wrongDeck || unseated || !tilted || !count[1] || !count[3]) return 1;
+    std::printf("Asphalt %d service %d corners %d shoulder %d garage %d slopes %d worst tyre %.4f m bad %d travel %.4f\n",
+        count[0],count[1],count[2],count[3],count[4],tilted,tolerance,unseated,maxTravel);
+    if(holes || under || over || wrongDeck || unseated || !tilted || !count[1] || !count[3] || !count[4]) return 1;
     std::puts("Pavement PASS");
     return 0;
 }

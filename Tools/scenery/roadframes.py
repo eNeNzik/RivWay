@@ -393,4 +393,5 @@ ASSETS={
 }
 for rock in FACES:
     ASSETS[rock]=(lambda m,rock=rock:ledge(m,rock),2)
-export_variants('Edges',ASSETS,sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ())
+if __name__=='__main__':
+    export_variants('Edges',ASSETS,sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ())

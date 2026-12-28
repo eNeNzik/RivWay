@@ -141,7 +141,10 @@ def pylon(m):
                     m.tube([cable0.lerp(cable1,f/samples)-Z*(1.21*(end/152.)*
                             f/samples*(1.-f/samples)) for f in range(samples+1)],
                            (.109,.151,.203)[m.lod],wire,6 if not m.lod else 4)
-                    m.box((k*end,7.736,-.608),(2.219,1.974,1.614),truss,.14 if not m.lod else 0.)
+                    m.box((k*end,8.29,-.608),(2.219,1.536,1.614),truss,.14 if not m.lod else 0.)
+                    # The steel tie-in meets the web below the slab. Only
+                    # the stay saddle rises above the outside parapet.
+                    m.box((k*end,7.096,-.84),(1.865,2.067,.996),flange,.069 if not m.lod else 0.)
                     m.box((k*end,8.132,.197),(1.093,1.016,.798),chalk,.061 if not m.lod else 0.)
                     if m.lod>1: continue
                     link=(cable0-cable1).normalized()

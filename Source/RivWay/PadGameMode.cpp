@@ -480,6 +480,7 @@ bool CheckPavement(UWorld* World,AActor* Driver)
         for(double Side:{-3.65,0.,3.65}) Probe(S.a+(S.b-S.a)*.417+S.dir.normal()*Side,S.main());
         if(const auto* Bay=ServiceAt(S))
             Pavement::Apron(S,Bay->side,[&](auto A,auto B,auto C) { Probe((A.p+B.p+C.p)*(1./3),S.main()); });
+        Pavement::Entrance(S,[&](auto A,auto B,auto C) { Probe((A.p+B.p+C.p)*(1./3),S.main()); });
     }
     const bool OK=Samples>60000 && !Misses && !Errors;
     UE_LOG(LogTemp,Display,TEXT("RivWay tyre traces %s | samples=%d missing=%d outside=%d max error=%.3f cm"),

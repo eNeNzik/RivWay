@@ -124,7 +124,13 @@ static void Stations()
             const auto hit=Find(q,q+into*6.,into,spec,deck);
             assert(hit && hit.surface->kind==PartKind::Island);
             const auto length=Body::Outline(spec,.31).reach[0];
-            assert(std::abs((6.-hit.depth)+length-4.7275)<.001);
+            // Project the two actual curb corners onto the cross axis.
+            const auto g=Gradient(q,deck);
+            const double vertical=1./std::sqrt(1.+g.dot(g));
+            const double right=std::hypot(1.,g.dot(f))*vertical;
+            const double z=g.dot(into)>0 ? .31 : -.058;
+            const double face=4.7275*right-z*g.dot(into)*vertical;
+            assert(std::abs((6.-hit.depth)+length-face)<.001);
             const auto at=site.Fence((ServiceBay::Divider+4.2)*side);
             const auto drums=Find(at,at-f*(side*6.),f*(-side),spec,deck);
             assert(drums && drums.surface->kind==PartKind::Barrel);

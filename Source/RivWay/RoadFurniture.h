@@ -1,6 +1,7 @@
 #pragma once
 #include "IslandTowns.h"
 #include "PadLayout.h"
+#include "Pavement.h"
 #include <unordered_map>
 
 namespace RivWay::Street
@@ -89,7 +90,11 @@ struct Survey
         const auto& edge=EdgeOf(s,side);
         if(edge.kind==Margin::Kind::Cliff && (type==Prefab::LinePole || type==Prefab::ConeCluster)) return false;
         if(edge.kind==Margin::Kind::Walk && type==Prefab::ReflectorPost) return false;
-        if(edge.Natural() && !deck) offset=std::min(offset,type==Prefab::LinePole ? 2.6 : 1.27);
+        // Tourist boards straddle twin posts 2.40 m apart. On a steep
+        // slope move the site along the road before burying the uphill foot.
+        const bool guide=type>=Prefab::GuideLake && type<=Prefab::GuideTown;
+        if(edge.Natural() && guide && edge.Rise(t)>1.4) return false;
+        if(edge.Natural() && !deck) offset=std::min(offset,guide ? 2.78 : type==Prefab::LinePole ? 2.6 : 1.27);
         const double shoulder=edge.Run(t);
         const Point p=lane.At(s.startWidth+(s.endWidth-s.startWidth)*t+shoulder+offset);
         const auto road=Nearest(p);
@@ -131,7 +136,7 @@ struct Survey
         using enum Prefab;
         for(int side:{-1,1})
         {
-            const Point p=CityHub+Point{46.,SharedDeckHalf}*side;
+            const Point p=CityHub+Point{46.,SharedDeckHalf+.335}*side;
             Add({side<0 ? GantryWest : GantryEast,p,Surface(p,true),side<0 ? Pi : 0.},5.9);
         }
         for(bool patrol:{false,true}) for(const auto& site:Roadside(patrol))
@@ -361,7 +366,8 @@ struct Survey
             if(i%2==1 && !s.carriageway() && s.kind!=RoadKind::Circle && s.kind!=RoadKind::Ramp)
             {
                 const Point q=p+s.dir*(s.length*.384);
-                items.push_back({RoadStud,q,Surface(q,s.main())+.031,s.dir.heading(),Gradient(q,s.main())});
+                items.push_back({RoadStud,q,Pavement::Height(q,s.main())+.002,s.dir.heading(),
+                                 Pavement::Grade(q,s.main()),.95,.95,.49});
             }
             if(s.bridge() || s.tunnel()) continue;
             if(i%103==0) Stand(Facing(s,i%2 ? -1 : 1),Hotline,1.58,3.91);
@@ -374,8 +380,10 @@ struct Survey
         {
             const auto p=bay.Fence((ServiceBay::Divider-ServiceBay::DrumOffset)*side);
             const bool upper=Nearest(bay.origin).main();
-            items.push_back({CrashDrum,p,Surface(p,upper)+.025,
-                             (bay.forward*(-side)).heading(),Gradient(p,upper)});
+            // Keep the vertical axes of the barrels over their individual
+            // footprints. Their rubber feet extend into the cambered slab.
+            items.push_back({CrashDrum,p,Pavement::Height(p,upper),
+                             (bay.forward*(-side)).heading()});
         }
     }
 

@@ -86,14 +86,23 @@ void Spans(const Segment& s,int side,Point a,Point b,Emit emit)
     const auto f=(b-a)*(side/length),n=f.normal(),mid=(a+b)*.5;
     const auto size=CrossSection(verge.kind);
     const bool metal=verge.kind==Margin::Kind::Steel || verge.kind==Margin::Kind::Bore;
-    // The prefabs overlap by 4.6 cm at the ends of a ten-metre bay.
-    emit(Solid{mid+n*((size.front+size.back)*.5),f,length*.5046,
+    // Project the ends of each sloping plank or coping into plan. They
+    // rotate around 62.5 cm, at the height of a front bumper. Preserve the
+    // exposed end profiles rather than extruding a barrier into a junction.
+    const double dz=Surface(b,s.main())-Surface(a,s.main());
+    const double tilt=std::abs(dz)/std::hypot(length,dz);
+    const double reach=verge.kind==Margin::Kind::Timber ? .5073 :
+        verge.kind==Margin::Kind::Stone || verge.kind==Margin::Kind::Coast ? .5057 : metal ? .5046 : .5064;
+    const double range=metal ? .235 : verge.kind==Margin::Kind::Timber ? .41 : .546;
+    emit(Solid{mid+n*((size.front+size.back)*.5),f,length*reach+range*tilt,
                (size.back-size.front)*.5,size.height,s.main(),metal ? PartKind::Rail : PartKind::Wall});
     if(verge.kind==Margin::Kind::Coast)
         for(int j=-1;j<=1;++j)
             emit(Solid{mid+f*(length*.325*j),f,length*.02545,.316,.905,s.main(),PartKind::Wall});
     RailEnds(s,side,a,b,[&](Point p,Point inward) {
         emit(Solid{p-inward*.337,inward,.154,.221,.945,s.main(),PartKind::End});
+        // The folded steel housing continues behind the bright end plate.
+        emit(Solid{p+inward*.149,inward,.390,.156,.877,s.main(),PartKind::End});
     });
 }
 template<class Emit>
@@ -113,6 +122,20 @@ void Forecourt(const ServiceBay& bay,Emit emit)
 {
     const Point f=bay.forward,n=f.normal();
     const bool upper=Nearest(bay.origin).main();
+    // Same orthonormal X/Z frame as the actual facility. Sloping an
+    // entire island moves its plinth, dispenser and canopy post by
+    // different amounts. Resolve each at its own height in that frame.
+    const Point origin=bay.Pump(),grade=Gradient(origin,upper);
+    const double pitch=grade.dot(f),along=1./std::hypot(1.,pitch);
+    const auto up=grade*(-1./std::sqrt(1.+grade.dot(grade)));
+    const auto across=(n+grade.normal()*pitch)*(along/std::sqrt(1.+grade.dot(grade)));
+    auto frame=[&](double x,double y,double z) {
+        return origin+f*(x*along)+across*y+up*z;
+    };
+    auto box=[&](double x,double y,double z,double length,double width,double reach,double height,PartKind kind) {
+        emit(Solid{frame(x,y,z),f,length*along+std::abs(across.dot(f))*width+std::abs(up.dot(f))*reach,
+            width*across.dot(n)+std::abs(up.dot(n))*reach,height,upper,kind});
+    };
     const double run=ServiceBay::Divider-ServiceBay::Drums;
     // Real space between the end of the divider and the two approach
     // lines. A side-centred guard does not extend across either mouth.
@@ -121,20 +144,20 @@ void Forecourt(const ServiceBay& bay,Emit emit)
         emit(Solid{bay.Fence(i*ServiceBay::Divider/5.),f,.15,.255,1.10,upper,PartKind::Divider});
     for(int side:{-1,1})
     {
-        const double x=(ServiceBay::Divider-ServiceBay::DrumOffset)*side;
+        const double tip=(ServiceBay::Divider-ServiceBay::DrumOffset)*side;
         for(int j=-1;j<=1;++j)
-            emit(Solid{bay.Fence(x+.554*j),f,.267,.267,1.105,upper,PartKind::Barrel});
+            emit(Solid{bay.Fence(tip+.554*j),f,.267,.267,1.105,upper,PartKind::Barrel});
         // Local sockets of SM_Fuel. The canopy is five metres above
         // the through lane. Its footprint must never block that lane.
-        const auto p=bay.Pump()+n*(5.157*side);
-        emit(Solid{p,f,8.30,.4295,.31,upper,PartKind::Island});
+        const double y=5.157*side;
+        box(0,y,.126,8.30,.4295,.184,.31,PartKind::Island);
         for(int end:{-1,1})
         {
-            emit(Solid{p+f*(6.771*end),f,.37,.275,4.11,upper,PartKind::Column});
-            const auto pump=p+f*(3.432*end);
-            emit(Solid{pump,f,.81,.358,2.53,upper,PartKind::Pump});
+            box(6.771*end,y,1.02,.37,.275,.867,4.11,PartKind::Column);
+            const double x=3.432*end;
+            box(x,y,1.03,.81,.433,.85,2.53,PartKind::Pump);
             for(int k:{-1,1})
-                emit(Solid{pump+f*(1.51*k),f,.11,.11,1.06,upper,PartKind::Post});
+                emit(Solid{frame(x+1.51*k,y,.55),f,.11,.11,1.06,upper,PartKind::Post});
         }
     }
 }

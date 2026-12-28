@@ -239,6 +239,21 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         if(!Elevated)
         {
             Flush(true,Elevated);
+            const Driveway* LastPlot=nullptr;
+            for(const auto& S:Roads())
+            {
+                const auto* Lot=DrivewayAt(S);
+                if(!Lot) continue;
+                if(Lot!=LastPlot) { Flush(true,Elevated); LastPlot=Lot; }
+                Pavement::Entrance(S,[&](auto A,auto B,auto C)
+                {
+                    auto& Front=Sections.FindOrAdd(0x6b6b64);
+                    for(auto P:{A.p,B.p,C.p})
+                        Front.Coordinates.Add({Lot->Along(P),(P-Lot->front).dot(Lot->forward.normal())});
+                    Front.Paved(A,B,C);
+                });
+            }
+            Flush(true,Elevated);
             const ServiceBay* Previous=nullptr;
             for(const auto& S:Roads())
             {

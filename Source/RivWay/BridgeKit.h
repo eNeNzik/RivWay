@@ -67,6 +67,13 @@ template<class Emit> void Build(Emit emit)
             continue;
         }
         auto span=Span(Girder,s,0.);
+        // Tilt the fascia with the pavement's crossfall. A horizontal
+        // girder could stick through the downhill side by a quarter metre.
+        const auto cross=s.dir.normal();
+        const auto a0=Surface(s.edge(-1,false),s.main()),a1=Surface(s.edge(1,false),s.main());
+        const auto b0=Surface(s.edge(-1,true),s.main()),b1=Surface(s.edge(1,true),s.main());
+        const double grade=.25*((a1-a0)/s.startWidth+(b1-b0)/s.endWidth);
+        span.grade=span.grade+cross*grade;
         emit(span);
         const auto p=span.position;
         const bool lake=s.kind==RoadKind::LakeBridge;

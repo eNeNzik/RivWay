@@ -50,9 +50,14 @@ struct Driveway
     Point origin,forward;
     int side;
     double depth;
+    // World-space plane of the prefabricated slab. The running apron
+    // follows the road, then meets this plane in front of the wheel stop.
+    Point front{},grade{};
+    double height=0;
     static constexpr double Mouth=10.45,Flat=5.82;
     double Along(Point p) const { return (p-origin).dot(forward); }
     double Extra(double x) const { return depth*Smooth((Mouth-std::abs(x))/(Mouth-Flat)); }
+    double Floor(Point p) const { return height+(p-front).dot(grade); }
     double Clearance(Point p,const RoadHit& road,Point& normal) const
     {
         if(road.distance<.001 || (p-road.centre).dot(forward.normal())<0)
@@ -85,6 +90,9 @@ inline const Driveway* DrivewayAt(const Segment& segment)
                 const int side=road.dir.dot(line)<0 ? -1 : 1;
                 auto& lot=lots[n++];
                 lot={road.centre,road.dir*side,side,patrol ? 3.05 : 4.42};
+                lot.front=lot.origin+lot.forward.normal()*(road.halfWidth+1.06);
+                lot.grade=Gradient(lot.front,road.main());
+                lot.height=Surface(lot.front,road.main())-.025;
                 for(const auto& s:Roads())
                 {
                     if(road.segment->route!=s.route) continue;

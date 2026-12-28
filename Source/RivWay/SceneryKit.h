@@ -47,8 +47,13 @@ inline Placement SiteSocket(const RoadStop& site,bool police)
 {
     auto p=site.Centre();
     const auto f=site.bay ? site.bay->forward : site.lane.Dir();
-    if(!site.bay) p=p+f.normal()*(site.lane.Road().startWidth+.27);
     const auto model=site.bay ? Prefab::Fuel : police ? Prefab::Precinct : Prefab::Workshop;
+    if(!site.bay)
+    {
+        if(const auto* plot=DrivewayAt(site.lane.Road()))
+            return {model,plot->front,plot->height,plot->forward.heading(),plot->grade};
+        p=p+f.normal()*(site.lane.Road().startWidth+1.06);
+    }
     return {model,p,Surface(p,site.lane.Road().main())-.025,f.heading(),Gradient(p,site.lane.Road().main())};
 }
 inline const auto& SiteSockets()

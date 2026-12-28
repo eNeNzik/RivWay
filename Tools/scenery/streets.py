@@ -416,6 +416,7 @@ def delineator(m):
 
 def catseye(m):
     m.box((0,0,.022),(.187,.151,.066),alloy,.025)
+    m.box((0,0,.012),(.206,.162,.033),rubber,.012)
     for s in (-1,1):
         m.box((.088*s,0,.034),(.031,.126,.042),reflector if s<0 else red,.011,pitch=s*.216)
 
@@ -423,6 +424,7 @@ def crash(m):
     for x in (-.554,0.,.554):
         with m.local((x,0.,0.),scale=(.78,.744,1.05)):
             n=8 if m.lod else 16
+            m.cylinder((0,0,-.048),.323,.239,rubber,n)
             m.cylinder((0,0,.48),.321,.963,yellow,n)
             m.cylinder((0,0,.584),.325,.344,dark,n)
             for z in (.132,.324,.829):
@@ -576,4 +578,5 @@ for key,name,num in (
         ('Highway','North Highway','M1'),('Harbour','Harbour Dam','A4'),('Valley','Stone Valley','A7'),
         ('Forest','Old Forest',''),('Canyon','Red Canyon',''),('Town','Rivway City','A2')):
     ASSETS['Guide'+key]=(lambda m,name=name,num=num:guide(m,name,num),2)
-export_variants('Roadside',ASSETS,sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ())
+if __name__=='__main__':
+    export_variants('Roadside',ASSETS,sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ())

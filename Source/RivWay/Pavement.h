@@ -1,5 +1,5 @@
 #pragma once
-#include "RoadJunction.h"
+#include "RoadEdges.h"
 #include <cstdint>
 
 // Heights for the suspension, skid marks and lane paint. The road profile
@@ -7,7 +7,7 @@
 // All world and local coordinates here are in metres.
 namespace RivWay::Pavement
 {
-enum class Kind { Road,Apron,Join,Gravel };
+enum class Kind { Road,Apron,Join,Gravel,Entrance };
 struct Vertex { Point p; double z; };
 
 inline Vertex Node(Point p,bool upper,double bias=0.) { return {p,Surface(p,upper)+bias}; }
@@ -43,6 +43,50 @@ template<class Emit> void Corner(const Intersection::Seam& joint,Emit emit)
 {
     if(std::abs(Intersection::Turn(joint.a,joint.b,joint.hub))<.001) return;
     emit(Node(joint.a,joint.main),Node(joint.b,joint.main),Node(joint.hub,joint.main,-.017));
+}
+
+// Follow the same curve that defines the coloured wheel stop. At a
+// cambered driveway the first vertices must be interpolated on the long
+// edge of the road triangle. Re-evaluating the terrain opens a hairline.
+template<class Emit> void Entrance(const Segment& s,Emit emit)
+{
+    const auto* plot=DrivewayAt(s);
+    if(!plot) return;
+    const int side=plot->side;
+    const auto from=Node(s.edge(side,false),s.main()),to=Node(s.edge(side,true),s.main());
+    const auto along=to.p-from.p,across=plot->forward.normal();
+    auto row=[&](Point p)
+    {
+        const double distance=plot->Extra(plot->Along(p));
+        const auto start=p-across*distance;
+        const double t=Limit((start-from.p).dot(along)/along.dot(along),0.,1.);
+        const double road=from.z+(to.z-from.z)*t;
+        const double slope=plot->grade.dot(across);
+        const double join=Limit((plot->front-start).dot(across),.48,1.54);
+        const double correction=plot->Floor(start)+.023-road;
+        std::array<Vertex,3> v{};
+        for(int i=0;i<3;i++)
+        {
+            const double step=i==0 ? 0. : i==1 ? std::min(join,distance) : distance;
+            v[i]={start+across*step,road+slope*step+Smooth(step/join)*correction};
+        }
+        return v;
+    };
+    SiteEdges(s,side,[](Point,Point){},[&](Point p,Point q)
+    {
+        const auto a=row(p),b=row(q);
+        auto face=[&](Vertex x,Vertex y,Vertex z)
+        {
+            const double cross=Intersection::Turn(x.p,y.p,z.p);
+            if(cross<-.00000001) emit(x,y,z);
+            if(cross>.00000001) emit(x,z,y);
+        };
+        for(int j=0;j<2;++j)
+        {
+            face(a[j],a[j+1],b[j+1]);
+            face(a[j],b[j+1],b[j]);
+        }
+    });
 }
 
 template<class Emit> void Shoulder(const Segment& s,int side,Emit emit)
@@ -122,6 +166,7 @@ struct Index
             Deck(s,[&](Vertex a,Vertex b,Vertex c) { Add(a,b,c,s.main(),Kind::Road); });
             if(const auto* bay=ServiceAt(s))
                 Apron(s,bay->side,[&](Vertex a,Vertex b,Vertex c) { Add(a,b,c,s.main(),Kind::Apron); });
+            Entrance(s,[&](Vertex a,Vertex b,Vertex c) { Add(a,b,c,s.main(),Kind::Entrance); });
             if(!s.bridge()) for(int side:{-1,1})
                 Shoulder(s,side,[&](Vertex a,Vertex b,Vertex c) { Add(a,b,c,s.main(),Kind::Gravel); });
         }
