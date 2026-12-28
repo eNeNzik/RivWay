@@ -5,17 +5,40 @@
 #include "RoadFurniture.h"
 #include "VergeKit.h"
 #include "Harbour.h"
+#include "SiteGardens.h"
+#include "SiteFoundations.h"
 
 namespace RivWay
 {
 // These placements are independent of the foliage seed and density.
 template<class Emit> void BuildFixedIsland(Emit& emit)
 {
-    for(const auto& p:SiteSockets()) emit(p);
+    for(const auto& p:SiteSockets())
+    {
+        emit(p);
+        Foundations::Build(p,emit);
+        if(p.model==Prefab::Precinct)
+        {
+            auto glass=p;
+            glass.model=Prefab::CommandGlass;
+            emit(glass);
+        }
+    }
     Structures::Build(emit);
     VergeKit::Build(emit);
     for(const auto& p:Street::Components()) emit(p);
-    for(const auto& p:Wayside::Layout().parts) emit(p);
+    for(const auto& p:Wayside::Layout().parts)
+    {
+        emit(p);
+        if(p.model==Prefab::MobileCrane)
+        {
+            // Keep translucent panes off the opaque Nanite body. Reuse
+            // its placement including the terrain grade and clearing key.
+            auto glazing=p;
+            glazing.model=Prefab::CraneGlass;
+            emit(glazing);
+        }
+    }
     for(const auto& p:Rural::Layout().parts) emit(p);
     // Register both sizes of lantern with their actual parents. A clearing
     // can move or hide a complete structure, including its rotating lens.
@@ -46,5 +69,6 @@ template<class Emit> void AssembleIsland(const LayoutSettings& layout,Emit emit)
 {
     BuildFixedIsland(emit);
     PlantIsland(layout,emit);
+    Gardens::Borders(layout,emit);
 }
 }

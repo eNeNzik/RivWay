@@ -29,19 +29,22 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     void BuildSurface(class UMaterialInterface* Base);
     void BuildScenery();
-    void SetGraphics(int Level);
+    void SetGraphics(int Level,bool Optimize);
     void BuildSky(UStaticMesh* Dome);
     void BindWater();
     void BindYards(class UMaterialInstanceDynamic* Material);
-    void RegisterStudio(class UMaterialInstanceDynamic* Floor);
     void ReflectScene(float DeltaSeconds,const class APlayerController& Player);
 
 private:
     TWeakObjectPtr<class UTexture2D> YardAtlas;
+    bool bOptimizeRendering=false;
+    int32 ReflectionQuality=2;
     TSharedPtr<struct FRivPlanarViews> Planar;
     TSharedPtr<struct FRivDisplayGroups> DisplayGroups;
     TSharedPtr<struct FSeaSwell> Moorings;
     double ClimateTime=0;
+    RivWay::Point StreamPoint{};
+    bool bHadStreamPoint=false;
     TSharedPtr<struct FRivShaftSet> WindRotors,FarmRotors,JetFans,Beacons,Rotunda;
     TSharedPtr<struct FRivCityMovement> Commuters;
     double WindTime=0;

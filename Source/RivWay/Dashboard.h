@@ -100,7 +100,8 @@ inline Vec Polar(double R,double Degrees)
 enum Icon { Exit,Grid,List,Auto,Tech,Style,Tune,Law,Flag,Clock,Arrow,Service,Person,Lock,
             Speed,Motor,Handling,Disc,Armor,Bottle,Wave,Boost,Bolt,Signal,Mine,Shield,Spikes,Check,Star,Heat,Place,
             House,Pump,Twin,Flare,Chevron,Cog,Network,ControlsIcon,ReturnKey,TipDown,MarkerTip,MouseWheel,WayTurn,RankRing,Rim,
-            AwardMedal, ScorePlate, Speaker, DisplayIcon, BadgeCount };
+            AwardMedal, ScorePlate, Speaker, DisplayIcon,
+            SunShadow, TexelGrid, ReflectIcon, ScaleFrame, SampleIcon, LatencyIcon, FramesIcon, BadgeCount };
 int EventSymbol(int Id,bool Cop=false);
 inline FString LocationName(int Id,bool Cop)
 {

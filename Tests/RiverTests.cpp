@@ -1,4 +1,4 @@
-#include "../Source/RivWay/Waterline.h"
+#include "../Source/RivWay/WaterSight.h"
 #include <cassert>
 #include <cstdio>
 using namespace RivWay;
@@ -24,6 +24,49 @@ double WaterTriangle(Point p)
 
 int main()
 {
+    // Seeing water through a gap matters just as much as preventing a
+    // capture of a lake on the other side of a mountain.
+    const Shore::Sight eye{{0.,0.},{1.,0.},4.,.65};
+    const auto tide=[](Point,double){return 0.;};
+    const auto plain=[](Point p,double) { return p.x<104. ? 1. : -1.; };
+    const auto ridge=[&](Point p,double d) { return p.x>32. && p.x<78. ? 13. : plain(p,d); };
+    const auto inlet=[&](Point p,double d) { return p.y>.279*p.x ? plain(p,d) : ridge(p,d); };
+    assert(eye.Measure(1600.,plain,tide,true).Strength());
+    assert(!eye.Measure(1600.,ridge,tide,true).Strength());
+    assert(eye.Measure(1600.,inlet,tide,true).Strength());
+    auto rear=eye;
+    rear.forward={-1.,0.};
+    assert(!rear.Measure(1600.,plain,tide,true).Strength());
+    const Shore::Sight high{{0.,0.},{1.,0.},56.,.72};
+    assert(high.Measure(1600.,ridge,tide,true).Strength());
+    const auto sea=[](Point,double){return -12.;};
+    const auto miles=[](Point p,double){return p.x<2245. ? 1. : -1.;};
+    const auto deck=[](Point,double d){return d<44. ? 3.93 : -1.;};
+    const auto nearby=eye.Measure(3200.,sea,tide,true);
+    assert(nearby.Strength()==1. && nearby.area>.35 && nearby.tallest>.4);
+    assert(!eye.Measure(3200.,miles,tide,true).Strength());
+    // Terrain hides all but a sliver over a roadside parapet. The far
+    // horizon uses the water shader, while a broad panorama keeps the
+    // reflection at the same distance. Check the entire blend for steps.
+    const Shore::Footprint margin{.083,.363,232.},panorama{.37,.413,232.};
+    assert(margin.Strength()==0. && panorama.Strength()==1.);
+    double previousWeight=1.;
+    for(int d=0;d<1200;++d)
+    {
+        const Shore::Footprint water{.085,.3,double(d)};
+        const double k=water.Strength();
+        assert(k<=previousWeight && k>=0. && previousWeight-k<.02);
+        previousWeight=k;
+    }
+    assert(previousWeight==0.);
+    auto above=eye;
+    above.pitch=.724;
+    assert(!above.Measure(3200.,sea,tide,true).Strength());
+    assert(eye.Measure(3200.,deck,tide,true).area<nearby.area*.025);
+    auto down=eye;
+    down.pitch=-.37;
+    assert(down.Measure(1000.,sea,tide,true).area>nearby.area);
+    std::puts("Planar visibility PASS: open shore, ridge, inlet, reverse, pitch, hidden deck and distant sliver");
     double last=1.e6,minDepth=10000.,worst=0.,spill=0.;
     int count=0,outer=0,open=0,wet=0;
     double length=0.;

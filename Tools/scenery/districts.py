@@ -11,6 +11,7 @@ from kit import X,Y,Z,V,pi,sin,cos,TAU,export_variants,coat,shade,civil
 import frontage as wall
 import roofing
 import village as detailer
+import streetscape as street
 from architecture import (windows,entrance,cornice,rooftop,downpipe,trim,shutter,sconce,
                           truss,bollard,cabinet,graphite,iron,alloy,white,concrete,
                           seam,rubber,night,glass,orange,amber,green,ice,blue,cobalt,
@@ -29,7 +30,7 @@ marine=coat(0x658391,.645,.16)
 ceramic=coat(0xb24c29,.629)
 coral=coat(0xe75f39,.452,.164,.231)
 jade=coat(0x107375,.367,.358,.126)
-sea=coat(0x446177,.182,.64)
+sea=coat(0x446177,.387)
 ivory=coat(0xf8e9c7,.438,.135)
 bronze=coat(0x886945,.391,.591)
 
@@ -172,6 +173,7 @@ def house(m,name):
     detailer.cottage(m,w,d,height,inn)
     m.box((0,0,.241+h*levels*.5),(w,d,h*levels+.035),paint)
     gable(m,w,d,height,rise,paint,roof,detail if timbered else ivory,.741 if timbered else .523)
+    street.dwelling(m,name,w,d,height,rise,paint,roof,detail,rail)
     if not hacienda:
         flue(m,w*.284,d*.328,height-1.211,rise+1.558)
         if not m.lod: detailer.chimney(m,w*.284,d*.328,height+rise+.351)
@@ -199,6 +201,11 @@ def house(m,name):
                     count=max(2,int(width/3.4))
                 for j in range(count):
                     u=(-1 if j==0 else 1)*width*.297 if front else width*((j+.5)/count-.5)
+                    if ((name in ('LakeCottage','TimberHouse') and face==3 and j==count-1) or
+                        (name=='Farmhouse' and face==1 and j==1 and i==0)):
+                        with m.local((u,y-.035,z+.177)):
+                            street.projecting_window(m,2.526,2.541,ivory,paint,wall.HOME)
+                        continue
                     triplex(m,u,y,z+1.622,1.886 if front else 1.58,1.564,detail,not timbered)
                     if front and not m.lod and not inn:
                         detailer.herb_box(m,u,y-.293,z+.643,detail)
@@ -267,6 +274,7 @@ def farm_building(m,red_barn):
                 for k in range(5):
                     x=width*(k-2)*.188
                     windows(m,x,y-.067,h*.61,width*.125,h*.314,3,beams)
+    street.farm(m,w,d,h,red_barn)
     if red_barn:
         m.box((0,0,h+6.04),(2.53,2.73,1.878),white)
         for j in range(4):
@@ -358,6 +366,7 @@ def shop(m,cafe=False):
     body=lime if cafe else brick
     color=jade if cafe else coral
     sidewalk(m,w,d,4.073)
+    street.commercial(m,w,d,h,cafe,color)
     m.box((0,0,h/2),(w,d,h),body)
     m.box((0,0,.337),(w+.14,d+.14,.692),shade(color,.605))
     cornice(m,0,0,h,w+.51,d+.51,graphite,color)
@@ -406,6 +415,7 @@ def motel(m):
     m.room=wall.HOTEL
     w,d=31.1,10.447
     sidewalk(m,w,d,3.27)
+    street.motel(m,w,d,coral)
     m.box((0,0,3.3),(w,d,6.602),sand)
     cornice(m,0,-.93,6.664,w+.213,d+2.913,ivory,coral)
     rooftop(m,9.83,.113,6.853)
@@ -444,7 +454,7 @@ def motel(m):
             rail(m,0,7.326,3.26,1.919,ivory)
         for j in range(2):
             with m.local((side*w*.5,0,3.25*j),yaw=side*pi/2):
-                windows(m,2.184,0,1.48,3.711,1.781,5,ivory)
+                windows(m,1.388*side,0,1.48,2.482,1.781,4,ivory)
     for side in (-1,1):
         m.box((side*5.82,-5.76,7.24),(.156,.177,2.478),iron)
     m.box((0,-5.76,8.236),(13.729,.583,2.443),jade,.122)
@@ -471,6 +481,8 @@ def tower(m,name):
     h=3.254 if not tall else 3.728
     roof=4.331+h*stories
     sidewalk(m,w,d,4.56)
+    if not tall:
+        street.promenade(m,w,d,roof,name,clad,rail)
     cornice(m,0,0,4.231,w+.956,d+.96,clad,accent)
     m.box((0,0,2.084),(w,d,4.186),graphite)
     sections=[(0,stories,0)] if not spire else [(0,12,0),(12,18,1.812),(18,22,3.71)]
@@ -536,14 +548,23 @@ def tower(m,name):
                             m.box((0,y-.154,z+.076),(width+.253,.312,.183),clad)
                         for k in range(count):
                             x=pitch*(k-(count-1)/2)
+                            if (not hotel and not deco and j in (0,3) and k in (1,count-2)):
+                                with m.local((x,y-.069,z+.271)):
+                                    street.projecting_window(m,pitch*.887,h*.807,ivory,weather,wall.HOME)
+                                continue
                             if not m.lod:
                                 windows(m,x,y,z+h*.524,pitch*.661,h*.63,2,clad,True,.356)
                                 m.box((x,y-.237,z+h*.863),(pitch*.744,.466,.162),clad)
                             else:
                                 wall.panes(m,x,y-.097,z+h*.524,pitch*.664,h*.642,2)
-                            if hotel and i%3==1:
+                            if deco and i==stories-1:
+                                with m.local((x,y-.263,z+h*.68)):
+                                    street.fanlight(m,pitch*.699,.027,.119,.132,ivory,night)
+                            if hotel and (i%3==1 or ((k==1 or k==count-2) and j!=1)):
                                 m.box((x,y-.49,z+.167),(pitch*.907,1.061,.149),shade(lime,.85))
                                 rail(m,x,y-.963,z+.217,pitch*.894,bronze,.968)
+                                for edge in (-1,1):
+                                    rail(m,x+pitch*.447*edge,y-.522,z+.217,.877,bronze,.968,pi/2)
                             if deco or k==0:
                                 u=x-pitch*.5
                                 m.box((u,y-.137,z+h*.5),(.371,.312,h-.071),clad)
@@ -554,7 +575,8 @@ def tower(m,name):
                             z=4.489+i*h
                             m.box((0,y-.706,z),(4.275,1.469,.123),iron)
                             rail(m,0,y-1.364,z,4.24)
-                            ladder(m,1.59,y-1.838,z-.213,z+h+.181)
+                            if deco or hotel:
+                                ladder(m,1.59,y-1.838,z-.213,z+h+.181)
     s=3.77 if spire else 0.
     detailer.highrise(m,w,d,roof,s,tall)
     m.box((0,0,roof+1.36),(w*.475-s,d*.465-s,2.424),graphite)
@@ -577,9 +599,19 @@ def tower(m,name):
                 u=s*(k*2.61+4.796)
                 m.lathe((u,-d*.5-.867,0),Z,[(0,.557),(.411,.518),(.57,.346),
                         (3.517,.326),(3.709,.531),(4.149,.575)],ivory,16,True)
-        m.box((0,0,roof+4.828),(5.298,5.147,6.61),lime)
+        # Allow the clock to clear the pediment from the road and
+        # return both cornices all the way around the belfry.
+        m.box((0,0,roof+6.293),(5.298,5.147,9.54),lime)
+        for height in (5.687,10.669):
+            m.box((0,0,roof+height),(5.827,5.753,.271),ivory)
+            m.box((0,0,roof+height+.169),(5.914,5.828,.074),bronze)
         for j in range(4):
-            with m.local((0,0,roof+5.591),yaw=j*pi*.5):
+            with m.local((0,0,roof+8.243),yaw=j*pi*.5):
+                for u in (-2.297,2.297):
+                    m.box((u,-2.656,-.096),(.318,.392,4.63),ivory)
+                    m.box((u,-2.689,2.101),(.513,.549,.319),clad)
+                    if m.lod<2:
+                        m.box((u,-2.854,-.096),(.099,.126,3.824),street.stone)
                 m.cylinder((0,-2.649,0),1.714,.197,bronze,28,Y)
                 m.cylinder((0,-2.813,0),1.531,.157,ivory,28,Y)
                 if m.lod<2:
@@ -588,7 +620,9 @@ def tower(m,name):
                         m.box((1.352*cos(angle),-2.895,1.352*sin(angle)),(.22,.053,.087),graphite,pitch=-angle)
                     m.beam((0,-2.994,0),(.879,-2.994,.485),.039,.089,graphite)
                     m.beam((0,-2.994,0),(-.421,-2.994,.782),.04,.126,graphite)
-        m.lathe((0,0,roof+8.12),Z,[(0,4.375),(.42,4.21),(4.352,.087)],jade,4,True,smooth=False,phase=pi*.25)
+        m.cylinder((0,0,roof+15.743),.076,1.121,bronze,10)
+        m.ellipse((0,0,roof+16.313),(.219,.219,.25),bronze,10,6)
+        m.lathe((0,0,roof+11.05),Z,[(0,4.375),(.42,4.21),(4.352,.087)],jade,4,True,smooth=False,phase=pi*.25)
 
 
 def balustrade(m,radius,z,n,h=1.054):
@@ -795,6 +829,43 @@ def path_tile(m,drive):
                 m.box((0,(k-4)*.447,.003),(w-.18,.007,.009),seam)
                 m.box(((-.339 if k%2 else .339),(k-4)*.447-.218,.003),(.022,.441,.008),seam)
 
+def tread(m):
+    # 33 cm going, 17 cm rise. The back overlaps the inclined stone
+    # stringer. Only the front edge has a lip and non-slip grooves.
+    cast=wall.finish(wall.SCREED,coat(0xa29784,.839))
+    m.box((0,.002,-.109),(1.86,.337,.21),cast,.006)
+    m.box((0,-.012,-.023),(1.874,.358,.046),shade(cast,1.093),.005)
+    if m.lod<2:
+        m.box((0,-.178,-.054),(1.859,.011,.016),seam)
+        if not m.lod:
+            for j in range(3):
+                m.box((0,-.17+j*.017,.0016),(1.836,.008,.0033),rubber)
+            for s in (-1,1):
+                m.box((s*.757,-.11,.001),(.178,.023,.002),shade(cast,.727))
+
+
+def hand_post(m):
+    from steelwork import bolt
+    n=(18,10,6)[m.lod]
+    m.cylinder((0,0,.448),.029,.927,iron,n)
+    m.cylinder((0,0,.017),.083,.043,iron,n,Z,.005)
+    if m.lod<2:
+        m.lathe((0,0,0),Z,[(.034,.061),(.052,.046),(.162,.039),(.193,.046),
+               (.209,.042),(.224,.027)],iron,n,True)
+        for z in (.517,.912):
+            m.cylinder((0,0,z),.043,.074,iron,n,Z,.007)
+            m.cylinder((0,0,z-.043),.037,.014,alloy,n,Z,.002)
+    if not m.lod:
+        for j in range(4):
+            a=(j+.5)*pi/2
+            bolt(m,(.061*cos(a),.061*sin(a),.039),Z,.009,alloy)
+
+
+def hand_rail(m):
+    # The post heads hide the sockets. No internal end caps.
+    m.lathe((0,0,0),X,[(-.501,.025),(.501,.025)],iron,(16,9,6)[m.lod])
+
+
 def mailbox(m):
     m.box((0,0,-1.04),(.118,.122,4.348),timber)
     m.box((0,0,1.093),(.198,.616,.083),stain,.013)
@@ -838,6 +909,7 @@ RECIPES.update({'HarborCafe':(partial(shop,cafe=True),3),'Market':(shop,3),'Road
 RECIPES.update({name:(partial(tower,name=name),3) for name in TOWNS})
 RECIPES.update({'LightHouse':(lighthouse,3),'WaterTank':(reservoir,3),'Lookout':(firewatch,3),
                 'WindTower':(turbine,3),'WindBlade':(rotor,2),'Containers':(cargo_yard,3)})
+RECIPES.update({'StoneTread':(tread,3),'StairPost':(hand_post,3),'StairRail':(hand_rail,3)})
 RECIPES.update({'Walkway':(partial(path_tile,drive=False),2),'YardLane':(partial(path_tile,drive=True),2),
                 'LetterBox':(mailbox,2),'Planter':(planter,2),'Pallets':(pallets,2)})
 if __name__=='__main__':

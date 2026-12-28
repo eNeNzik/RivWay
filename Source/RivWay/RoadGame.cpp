@@ -163,8 +163,8 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayMenus"))) ReplayFrame=32*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayIsland"))) ReplayFrame=42*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayGraphicsPage"))) ReplayFrame=51*76;
-    if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayHandling"))) ReplayFrame=55*76;
-    if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayLossShots"))) ReplayFrame=65*76;
+    if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayHandling"))) ReplayFrame=62*76;
+    if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayLossShots"))) ReplayFrame=72*76;
     bInputCheck=FParse::Param(FCommandLine::Get(),TEXT("RivWayInputTest"));
     bCheck=bInputCheck || FParse::Param(FCommandLine::Get(),TEXT("RivWayGameTest"));
     bLobbyCheck=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
@@ -178,9 +178,7 @@ void FRivGame::Open(APadCar& Car,bool Capture)
         Storage=MakeShared<FProgressStore>();
         Storage->Open(*this,Car);
     }
-    int Detail=-1;
-    if(FParse::Value(FCommandLine::Get(),TEXT("RivWayGraphics="),Detail) && RivWay::Graphics::Valid(Detail))
-        Run.profile.settings.graphics=Detail;
+    OpenRendering();
     Visuals=MakeShared<FFleetView>();
     Visuals->Create(Car);
     const bool TestAudio=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayAudioTest"));
@@ -200,6 +198,7 @@ void FRivGame::Close(APadCar& Car)
     if(Solo) Restore(Car);
     if(Storage) Storage->Save(*this,Car,true);
     if(Visuals) Visuals->Destroy();
+    CloseRendering();
 }
 void FRivGame::Save(APadCar& Car)
 {
@@ -209,6 +208,15 @@ void FRivGame::ChangeOption(APadCar& Car,int Direction)
 {
     auto& Options=Run.profile.settings;
     SelectionAge=0;
+    if(bGraphicsPage)
+    {
+        if(Display.Change(Options.graphics,Row,Direction))
+        {
+            ApplyRendering();
+            StoreRendering();
+        }
+        return;
+    }
     switch(Row)
     {
         case 0: Options.language=Cycle(Options.language,Direction,3); RivText::Use(Options.language); break;
@@ -217,9 +225,18 @@ void FRivGame::ChangeOption(APadCar& Car,int Direction)
         case 3: Car.bShowFPS=!Car.bShowFPS; break;
         case 4: CameraMode=Cycle(CameraMode,Direction,4); Car.bHighView=CameraMode==1; break;
         case 5: Options.effects=FMath::Clamp(Options.effects+Direction,0,10); break;
-        case 6: Options.graphics=Cycle(Options.graphics,Direction,RivWay::Graphics::Count); break;
-        case 7: Options.tint=FMath::Clamp(Options.tint+Direction*5,0,100); break;
-        case 8: Navigate(PageId::Bindings); return;
+        case 6:
+            Display.SelectProfile(Options.graphics,Cycle(GraphicsMode(),Direction,RivWay::Graphics::ProfileCount));
+            ApplyRendering();
+            StoreRendering();
+            break;
+        case 7:
+            bOptimizeRendering=!bOptimizeRendering;
+            ApplyRendering();
+            StoreRendering();
+            return;
+        case 8: Options.tint=FMath::Clamp(Options.tint+Direction*5,0,100); break;
+        case 9: Navigate(PageId::Bindings); return;
         default: return;
     }
     Run.dirty=true;
@@ -371,6 +388,7 @@ void FRivGame::SelectDestination(int Id)
 }
 void FRivGame::Navigate(PageId Next)
 {
+    bGraphicsPage=false;
     Row=0;
     Choice=0;
     PageAge=SelectionAge=Slide=SlideStart=Repeat=DialogAge=0;
@@ -482,7 +500,7 @@ void FRivGame::Move(int Direction,int Vertical)
         case PageId::Garage: Home=Cycle(Home,Step,RivGarage::RowCount); break;
         case PageId::Bindings: Row=Cycle(Row,Step,Bindings.Num()); break;
         case PageId::Developer: Row=Cycle(Row,Step,RivWay::RecoveryRow+int(bDiagnostics)); break;
-        case PageId::Settings: Row=Cycle(Row,Step,OptionCount); break;
+        case PageId::Settings: Row=Cycle(Row,Step,bGraphicsPage ? RivWay::Graphics::OptionCount : OptionCount); break;
         case PageId::Friends:
             if(bBrowse && Friends.Num()) Choice=Cycle(Choice,Step,Friends.Num());
             else Row=Cycle(Row,Step,5);
@@ -783,7 +801,14 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
             Run.dirty=true;
             break;
         case PageId::Friends: OnlineAction(Car); break;
-        case PageId::Settings: ChangeOption(Car,Row==5 && Run.profile.settings.effects==10 ? -10 : 1); break;
+        case PageId::Settings:
+            if(!bGraphicsPage && Row==6)
+            {
+                Navigate(PageId::Settings);
+                bGraphicsPage=true;
+            }
+            else ChangeOption(Car,!bGraphicsPage && Row==5 && Run.profile.settings.effects==10 ? -10 : 1);
+            break;
         case PageId::Help: Back(Car); break;
         default: break;
     }
@@ -812,9 +837,13 @@ void FRivGame::Back(APadCar& Car)
             if(bBrowse) { bBrowse=false; return; }
             Navigate(ReturnTo);
             break;
-        case PageId::Bindings: Navigate(PageId::Settings); Row=8; break;
+        case PageId::Bindings: Navigate(PageId::Settings); Row=9; break;
         case PageId::Developer: Navigate(PageId::Road); break;
-        case PageId::Settings: case PageId::Help: Navigate(ReturnTo); break;
+        case PageId::Settings:
+            if(bGraphicsPage) { Navigate(PageId::Settings); Row=6; }
+            else Navigate(ReturnTo);
+            break;
+        case PageId::Help: Navigate(ReturnTo); break;
         default: Navigate(PageId::Garage); break;
     }
 }
@@ -980,7 +1009,8 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
         if(Page==PageId::Settings)
         {
             Row=Cursor;
-            ChangeOption(Car,Mouse.X<816 ? -1 : 1);
+            if(!bGraphicsPage && Row==6 && (Mouse.X<600 || FMath::Abs(Mouse.X-816)<108)) Enter(Car);
+            else ChangeOption(Car,Mouse.X<816 ? -1 : 1);
             return;
         }
         if(Page==PageId::Bindings) Row=Cursor;
@@ -1236,6 +1266,8 @@ void FRivGame::Showcase(APadCar& Car)
         TEXT("PursuitEN"),TEXT("ResultsRU"),TEXT("SettingsEN"),TEXT("ControlsRU"),
         TEXT("Coast"),TEXT("Island"),TEXT("NorthRepair"),TEXT("NorthGarage"),TEXT("PoliceMap"),TEXT("StationOnline"),TEXT("WreckLoss"),TEXT("ServiceLane"),TEXT("Repaired"),
         TEXT("GraphicsLow"),TEXT("GraphicsMedium"),TEXT("GraphicsHigh"),TEXT("GraphicsUltra"),
+        TEXT("OptimizeOn"),TEXT("OptimizeOff"),TEXT("OptimizeRU"),TEXT("GraphicsCustom"),
+        TEXT("GraphicsAdvanced"),TEXT("GraphicsAdvancedEN"),TEXT("GraphicsAdvancedRU"),
         TEXT("Bindings"),TEXT("DuplicateKey"),TEXT("Development"),TEXT("RoadCamera"),TEXT("Overhead"),
         TEXT("Orbit"),TEXT("Cockpit"),TEXT("Reacquired"),TEXT("EscapeBar"),TEXT("CrashPan"),TEXT("Arrest"),
         TEXT("Wreck"),TEXT("PursuitWreck")};
@@ -1382,14 +1414,14 @@ void FRivGame::Showcase(APadCar& Car)
                 Park(); Run.profile.police=false; Menu(HomeItem::Settings); NoteLife=0;
                 break;
             case 33: Menu(HomeItem::Online); Notify(RIV_TEXT("Список оновлено")); break;
-            case 48: case 66: case 67:
+            case 48: case 73: case 74:
                 Run.profile.police=false;
-                Launch(Car,Step==48 ? 1 : Step==66 ? 0 : 2);
-                if(Step!=66) Run.phase=RivWay::Phase::Running;
+                Launch(Car,Step==48 ? 1 : Step==73 ? 0 : 2);
+                if(Step!=73) Run.phase=RivWay::Phase::Running;
                 Run.elapsed=42; Run.unbanked=12800; Run.health=0;
                 Run.Tick(.016,Car.State); Run.Tick(RivWay::CrashShot::Duration,Car.State);
                 bCheckOK&=Run.result.busted && Run.result.lost==12800 && Run.health==0;
-                bCheckOK&=Run.notice==RivWay::Notice::Wrecked && Run.value==int(Step==67);
+                bCheckOK&=Run.notice==RivWay::Notice::Wrecked && Run.value==int(Step==74);
                 Navigate(PageId::Results);
                 break;
             case 34: NoteLife=0; Menu(HomeItem::Settings); ChangeOption(Car,1); Back(Car); Home=RivGarage::Index(HomeItem::Online); break;
@@ -1431,11 +1463,35 @@ void FRivGame::Showcase(APadCar& Car)
                 Menu(HomeItem::Online);
                 bCheckOK&=Page==PageId::Friends && Run.profile.police;
                 break;
+            case 58:
+                Move(0,-1);
+                ChangeOption(Car,1);
+                bCheckOK&=Row==6 && Display.custom;
+                Run.profile.settings.language=0;
+                RivText::Use(0);
+                break;
+            case 59: case 60: case 61:
+                if(Step==59) Enter(Car);
+                Row=Step==59 ? 0 : Step==60 ? 6 : 7;
+                Run.profile.settings.language=Step-59;
+                RivText::Use(Step-59);
+                bCheckOK&=Page==PageId::Settings && bGraphicsPage && Display.custom;
+                break;
+            case 55: case 56: case 57:
+                if(Step==55) Move(0,1);
+                if(bOptimizeRendering!=(Step!=56)) ChangeOption(Car,1);
+                Run.profile.settings.language=Step-55;
+                RivText::Use(Run.profile.settings.language);
+                bCheckOK&=Page==PageId::Settings && Row==7 && bOptimizeRendering==(Step!=56);
+                NoteLife=0;
+                break;
             case 51: case 52: case 53: case 54:
                 if(Step==51)
                 {
                     Park(); Run.profile.police=false; Menu(HomeItem::Settings);
-                    Row=6; Run.profile.settings.graphics=RivWay::Graphics::Low;
+                    Row=6;
+                    Display.SelectProfile(Run.profile.settings.graphics,RivWay::Graphics::Low);
+                    ApplyRendering();
                 }
                 else ChangeOption(Car,1);
                 Run.profile.settings.language=(Step-51)%3;
@@ -1443,29 +1499,29 @@ void FRivGame::Showcase(APadCar& Car)
                 bCheckOK&=Page==PageId::Settings && Row==6 && Run.profile.settings.graphics==Step-51;
                 NoteLife=0;
                 break;
-            case 55:
-                Run.profile.settings={}; Menu(HomeItem::Settings); Row=8; Enter(Car); Row=8; break;
-            case 56: AssignKey(EKeys::A); break;
-            case 57: Launch(Car,0); bDiagnostics=true; Navigate(PageId::Developer); break;
-            case 58: case 59: case 60: case 61:
+            case 62:
+                Run.profile.settings={}; Menu(HomeItem::Settings); Row=9; Enter(Car); Row=8; break;
+            case 63: AssignKey(EKeys::A); break;
+            case 64: Launch(Car,0); bDiagnostics=true; Navigate(PageId::Developer); break;
+            case 65: case 66: case 67: case 68:
                 Launch(Car,1);
                 Run.phase=RivWay::Phase::Running; Run.countdown=0;
                 Run.progress=Run.route.Gate(1)-94.;
                 Run.route.At(Run.progress).Place(Car.State,2.1);
-                CameraMode=Step-58; OrbitYaw=122; OrbitPitch=-7; Car.FollowMode=-1;
+                CameraMode=Step-65; OrbitYaw=122; OrbitPitch=-7; Car.FollowMode=-1;
                 break;
-            case 62: case 63:
+            case 69: case 70:
                 CameraMode=0; Launch(Car,2); Run.phase=RivWay::Phase::Running; Run.countdown=0;
-                if(Step==62) { Run.chaseBanner=.65; Run.reacquired=true; }
+                if(Step==69) { Run.chaseBanner=.65; Run.reacquired=true; }
                 else Run.escape=3.6;
                 break;
-            case 64:
+            case 71:
                 Car.State.speed=32; Car.State.contact=true; Car.State.railSpeed=68;
                 Car.State.railIncoming=Car.State.Direction()*68+Car.State.Direction().normal()*42;
                 Run.Tick(.01,Car.State); break;
-            case 65:
+            case 72:
                 Launch(Car,4); Run.phase=RivWay::Phase::Running; Run.unbanked=8000;
-                for(int I=0;I<1500 && Run.phase!=RivWay::Phase::Results;++I) Run.Tick(1./60,Car.State);
+                for(int I=0;I<1500 && Run.phase!=RivWay::Phase::Results;++I) Run.Tick(1./67,Car.State);
                 bCheckOK&=Run.result.busted; Navigate(PageId::Results); break;
             case 21:
                 Run.profile.police=true;
@@ -1489,7 +1545,7 @@ void FRivGame::Showcase(APadCar& Car)
     }
     if(Step==29) Run.escape=Frame/18.;
     if(Step==14) Run.Drive(Car.State,1./120,1,-.72,Frame<30,false,Run.profile.Specs().tune,Frame<30);
-    if(Step==15 || Step==64) Run.Tick(1./60,Car.State);
+    if(Step==15 || Step==71) Run.Tick(1./60,Car.State);
     if(Step==16) Run.Drive(Car.State,1./60,1,0,false,false,Run.profile.Specs().tune);
     if(Step==6 || Step==7 || Step==10 || Step==38)
     {
@@ -1503,7 +1559,7 @@ void FRivGame::Showcase(APadCar& Car)
         }
     }
     const bool PulseSample=Step==7 && (Frame==13 || Frame==30 || Frame==48);
-    const bool Transition=(Step>=65 && Step<=67 && (Frame==11 || Frame==22)) || ((Step==11 || Step==37) && (Frame==9 || Frame==17 || Frame==22)) ||
+    const bool Transition=(Step>=72 && Step<=74 && (Frame==11 || Frame==22)) || ((Step==11 || Step==37) && (Frame==9 || Frame==17 || Frame==22)) ||
         (Step==0 && (Frame==4 || Frame==21 || Frame==42)) ||
         (Step==1 && (Frame==7 || Frame==15)) || (Step==5 && (Frame==6 || Frame==22));
     if(Frame==69 || PulseSample || Transition)
@@ -1558,13 +1614,32 @@ void FRivGame::CheckGame(APadCar& Car)
         Enter(Car); ChangeOption(Car,-1); Move(0,1);
         Check(P.settings.effects==0 && Row==6,TEXT("audio-mute"));
         const int SavedLevel=P.settings.graphics;
-        for(int I=1;I<=RivWay::Graphics::Count;++I)
+        for(int I=1;I<=RivWay::Graphics::ProfileCount;++I)
         {
-            Enter(Car);
-            Check(P.settings.graphics==(SavedLevel+I)%RivWay::Graphics::Count,TEXT("graphics-level"));
+            ChangeOption(Car,1);
+            Check(GraphicsMode()==(SavedLevel+I)%RivWay::Graphics::ProfileCount,TEXT("graphics-level"));
         }
-        ChangeOption(Car,-1); ChangeOption(Car,1); Move(0,1);
-        Check(P.settings.graphics==SavedLevel && Row==7 && P.settings.tint==60,TEXT("tint-default"));
+        Enter(Car);
+        Check(bGraphicsPage && Row==0,TEXT("advanced-graphics"));
+        ChangeOption(Car,1);
+        Check(Display.custom && Picture().distance==(SavedLevel+1)%RivWay::Graphics::Count &&
+            P.settings.graphics==SavedLevel,TEXT("local-custom-graphics"));
+        Row=RivWay::Graphics::SceneScale;
+        ChangeOption(Car,-1);
+        Check(Picture().scale==1,TEXT("scene-scale"));
+        Back(Car);
+        Check(!bGraphicsPage && Row==6 && Page==PageId::Settings,TEXT("graphics-back"));
+        for(int I=0;I<RivWay::Graphics::ProfileCount && GraphicsMode()!=SavedLevel;++I) ChangeOption(Car,-1);
+        Check(Picture().scale==0,TEXT("preset-restore"));
+        Move(0,1);
+        const bool InitialGPU=bOptimizeRendering;
+        Check(Row==7,TEXT("optimization-row"));
+        ChangeOption(Car,-1);
+        Check(bOptimizeRendering!=InitialGPU && P.settings.graphics==SavedLevel,TEXT("optimization-off-on"));
+        Enter(Car);
+        Check(bOptimizeRendering==InitialGPU && !Storage,TEXT("optimization-restore"));
+        Move(0,1);
+        Check(P.settings.graphics==SavedLevel && Row==8 && P.settings.tint==60,TEXT("tint-default"));
         ChangeOption(Car,-1); Move(0,1); Enter(Car);
         Check(P.settings.tint==55 && Page==PageId::Bindings,TEXT("bindings-tab"));
         Row=8;

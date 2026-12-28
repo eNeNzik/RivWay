@@ -840,54 +840,86 @@ void Dash::Developer()
 
 void Dash::Settings()
 {
+    namespace Quality=RivWay::Graphics;
     if(!G.InGarage()) Fill(Fade(Ink,.29f));
-    ChromeFrame(RIV_TEXT("НАЛАШТУВАННЯ"));
+    const bool Advanced=G.bGraphicsPage;
+    const auto& Gpu=G.Display.gpu;
+    const auto Image=G.Picture();
+    const int Mode=G.GraphicsMode();
+    ChromeFrame(Advanced ? RIV_TEXT("ГРАФІКА") : RIV_TEXT("НАЛАШТУВАННЯ"));
     const auto& Prefs=P.settings;
-    const TCHAR* Labels[]={RIV_TEXT("Мова інтерфейсу"),RIV_TEXT("Спідометр"),RIV_TEXT("Глітч у меню й на карті"),
+    const TCHAR* General[]={RIV_TEXT("Мова інтерфейсу"),RIV_TEXT("Спідометр"),RIV_TEXT("Глітч у меню й на карті"),
         RIV_TEXT("Лічильник FPS"),RIV_TEXT("Камера"),RIV_TEXT("Гучність ефектів"),RIV_TEXT("Графіка"),
-        RIV_TEXT("Тонування скла"),RIV_TEXT("Призначення клавіш")};
+        RIV_TEXT("Оптимізація графіки"),RIV_TEXT("Тонування скла"),RIV_TEXT("Призначення клавіш")};
+    const TCHAR* Rendering[]={RIV_TEXT("Деталізація світу"),RIV_TEXT("Якість тіней"),RIV_TEXT("Фільтрація текстур"),
+        RIV_TEXT("Якість відбиттів на воді"),RIV_TEXT("Масштаб рендерингу"),RIV_TEXT("Згладжування"),
+        TEXT("NVIDIA Reflex"),TEXT("DLSS Frame Generation")};
     const TCHAR* Languages[]={RIV_TEXT("Українська"),TEXT("English"),RIV_TEXT("Русский")};
     const auto Toggle=[](bool Value) { return Value ? RIV_TEXT("Увімкнено") : RIV_TEXT("Вимкнено"); };
-    const FString Volume=FString::Printf(TEXT("%d%%"),Prefs.effects*10);
-    const FString Tint=FString::Printf(TEXT("%d%%"),Prefs.tint);
-    const TCHAR* Views[]={RIV_TEXT("За авто"),RIV_TEXT("Зверху"),RIV_TEXT("Вільна камера"),RIV_TEXT("Із салону")};
-    const TCHAR* Quality[]={RIV_TEXT("Низька"),RIV_TEXT("Середня"),RIV_TEXT("Висока"),RIV_TEXT("Ультра")};
+    const TCHAR* Presets[]={RIV_TEXT("Низька"),RIV_TEXT("Середня"),RIV_TEXT("Висока"),RIV_TEXT("Ультра"),RIV_TEXT("Власна")};
     const TCHAR* Details[]={RIV_TEXT("Стандартна дальність деталізації"),RIV_TEXT("Дальність деталізації  ×2"),
-        RIV_TEXT("Дальність деталізації  ×4"),RIV_TEXT("Повна деталізація без обмеження відстані")};
-    static_assert(UE_ARRAY_COUNT(Quality)==RivWay::Graphics::Count && UE_ARRAY_COUNT(Details)==RivWay::Graphics::Count);
-    const TCHAR* Values[]={Languages[Prefs.language],Prefs.miles ? TEXT("mph") : RIV_TEXT("км/год"),
-        Toggle(Prefs.glitch),Toggle(Player.bShowFPS),Views[G.CameraMode],*Volume,Quality[Prefs.graphics],*Tint,RIV_TEXT("Відкрити")};
-    constexpr int Icons[]={Person,Speed,Signal,Grid,Auto,Speaker,DisplayIcon,Auto,ControlsIcon};
-    Shade(132,125,1008,478,.36,58);
-    Badge(Cog,234,153,15,White,G.PageAge*12);
-    Text(RIV_TEXT("ГРАФІКА, ІНТЕРФЕЙС І ЗВУК"),262,153,20,White);
-    Line(209,173,1055,173,Fade(White,.4f));
-    static_assert(UE_ARRAY_COUNT(Labels)==FRivGame::OptionCount && UE_ARRAY_COUNT(Values)==FRivGame::OptionCount &&
-                  UE_ARRAY_COUNT(Icons)==FRivGame::OptionCount);
-    for(int I=0;I<FRivGame::OptionCount;++I)
+        RIV_TEXT("Дальність деталізації  ×4"),RIV_TEXT("Повна деталізація без обмеження відстані"),RIV_TEXT("Власні параметри цього ПК")};
+    const TCHAR* Reflections[]={RIV_TEXT("Вимкнено"),RIV_TEXT("Середня"),RIV_TEXT("Висока")};
+    const TCHAR* Smoothing[]={TEXT("TAA"),TEXT("TSR"),TEXT("DLSS Quality")};
+    const TCHAR* Latency[]={RIV_TEXT("Вимкнено"),RIV_TEXT("Увімкнено"),RIV_TEXT("Увімкнено + Boost")};
+    const TCHAR* Unavailable=RIV_TEXT("Недоступно");
+    const TCHAR* Explanations[]={Details[Image.distance],RIV_TEXT("Дальність і чіткість тіней"),
+        RIV_TEXT("Чіткість текстур під кутом"),RIV_TEXT("Деталізація й частота оновлення"),
+        RIV_TEXT("Інтерфейс завжди у повній роздільності"),
+        Gpu.dlss ? RIV_TEXT("DLSS доступний") : RIV_TEXT("DLSS потребує сумісного плагіна й GPU"),
+        Gpu.reflex ? RIV_TEXT("Зменшення затримки керування") : RIV_TEXT("Reflex недоступний на цьому ПК"),
+        Gpu.frames ? RIV_TEXT("Використовує NVIDIA Reflex") : RIV_TEXT("Потрібні сумісний GPU і Streamline")};
+    const TCHAR* Views[]={RIV_TEXT("За авто"),RIV_TEXT("Зверху"),RIV_TEXT("Вільна камера"),RIV_TEXT("Із салону")};
+    const FString Values[]={Languages[Prefs.language],Prefs.miles ? TEXT("mph") : RIV_TEXT("км/год"),
+        Toggle(Prefs.glitch),Toggle(Player.bShowFPS),Views[G.CameraMode],
+        FString::Printf(TEXT("%d%%"),Prefs.effects*10),Presets[Mode],Toggle(G.bOptimizeRendering),
+        FString::Printf(TEXT("%d%%"),Prefs.tint),RIV_TEXT("Відкрити")};
+    const FString Numbers[]={Presets[Image.distance],Presets[Image.shadows],
+        FString::Printf(TEXT("×%d"),Quality::FilterSamples[Image.filter]),Reflections[Image.water],
+        FString::Printf(TEXT("%.0f%%"),Image.Percent(Gpu)),Smoothing[Image.aa],
+        Gpu.reflex ? Latency[Image.reflex] : Unavailable,Gpu.frames ? Toggle(Image.frames!=0) : Unavailable};
+    constexpr int Icons[]={Person,Speed,Signal,Grid,Auto,Speaker,DisplayIcon,Tune,Auto,ControlsIcon};
+    constexpr int VideoIcons[]={DisplayIcon,SunShadow,TexelGrid,ReflectIcon,ScaleFrame,SampleIcon,LatencyIcon,FramesIcon};
+    static_assert(UE_ARRAY_COUNT(Presets)==Quality::ProfileCount && UE_ARRAY_COUNT(Details)==Quality::ProfileCount);
+    static_assert(UE_ARRAY_COUNT(General)==FRivGame::OptionCount && UE_ARRAY_COUNT(Values)==FRivGame::OptionCount &&
+                  UE_ARRAY_COUNT(Icons)==FRivGame::OptionCount && UE_ARRAY_COUNT(Rendering)==Quality::OptionCount && UE_ARRAY_COUNT(Numbers)==Quality::OptionCount &&
+                  UE_ARRAY_COUNT(VideoIcons)==Quality::OptionCount && UE_ARRAY_COUNT(Explanations)==Quality::OptionCount);
+    Shade(132,131,1008,462,.36,58);
+    Badge(Cog,234,178,15,White,G.PageAge*12);
+    Text(Advanced ? RIV_TEXT("ПАРАМЕТРИ ГРАФІКИ") : RIV_TEXT("ГРАФІКА, ІНТЕРФЕЙС І ЗВУК"),262,178,20,White);
+    if(Advanced) Text(Presets[Mode],1041,178,20,White,1,245);
+    Line(209,200,1055,200,Fade(White,.4f));
+    const int Rows=Advanced ? Quality::OptionCount : FRivGame::OptionCount;
+    for(int I=0;I<Rows;++I)
     {
         const bool Active=I==G.Row;
+        const bool Adjustable=!Advanced || Image.Enabled(I,Gpu);
         const double Ease=RivWay::Smooth((G.PageAge-.038*I)/.203);
-        const double Y=177+43*I,X=205-32*(1-Ease);
-        Hot(I,X,Y,864,42);
-        Selection(X,Y,855,42,Active,G.Cursor==I);
-        const Color Light=Fade(White,float(Ease*(Active ? 1 : .72)));
-        Badge(Icons[I],X+29,Y+22,12.5,Light);
-        Text(Labels[I],X+61,Y+22,Active ? 24 : 21,Light,0,416);
-        Text(Values[I],X+611,Y+22,22,Light,.5,226);
-        for(int Side:{-1,1})
+        const double Y=205+(Advanced ? 42 : 33)*I,X=205-32*(1-Ease);
+        Hot(I,X,Y,864,Advanced ? 40 : 32);
+        Selection(X,Y,855,Advanced ? 40 : 32,Active,G.Cursor==I);
+        const Color Light=Fade(White,float(Ease*(Active ? 1 : Adjustable ? .72 : .48)));
+        Badge(Advanced ? VideoIcons[I] : Icons[I],X+29,Y+20,12.5,Light);
+        Text(Advanced ? Rendering[I] : General[I],X+61,Y+20,Active ? 24 : 21,Light,0,416);
+        Text(Advanced ? Numbers[I] : Values[I],X+611,Y+20,22,Light,.5,226);
+        if(Adjustable) for(int Side:{-1,1})
         {
             const double Centre=X+611+Side*(143+3*Active*std::sin(G.Clock*5.7));
-            Badge(Chevron,Centre,Y+22,10,Light,Side<0 ? -90 : 90);
+            Badge(Chevron,Centre,Y+20,10,Light,Side<0 ? -90 : 90);
         }
-        if(I+1<FRivGame::OptionCount) Gradient(X+17,Y+42,807,1,Fade(White,.25f),Fade(White,0));
+        if(I+1<Rows) Gradient(X+17,Y+(Advanced ? 41 : 32),807,1,Fade(White,.25f),Fade(White,0));
     }
-    Text(RIV_TEXT("Зміни зберігаються автоматично"),228,581,17,Muted,0,360);
-    Text(Details[Prefs.graphics],1041,581,17,G.Row==6 ? White : Muted,1,435);
+    const bool Open=!Advanced && (G.Row==6 || G.Row==9);
+    Text(Open ? RIV_TEXT("Натисніть для детальних налаштувань") :
+        RIV_TEXT("Зміни зберігаються автоматично"),228,563,17,Muted,0,360);
+    const TCHAR* Hint=Advanced ? Explanations[G.Row] : G.Row==7 ? (G.bRTX ?
+        RIV_TEXT("RTX  ·  Геометрія, тіні та відбиття") : RIV_TEXT("Геометрія, тіні та відбиття")) : Details[Mode];
+    Text(Hint,1041,563,17,Advanced || G.Row>=6 ? White : Muted,1,435);
     Button(TEXT("Esc"),RIV_TEXT("Назад"),121,640);
     Button(TEXT("W  S"),RIV_TEXT("Вибір"),282,640);
     Button(TEXT("A  D"),RIV_TEXT("Змінити"),456,640);
-    Button(TEXT("Enter"),RIV_TEXT("Далі"),1161,640,true);
+    if(!Advanced || Image.Enabled(G.Row,Gpu))
+        Button(TEXT("Enter"),Open ? RIV_TEXT("Налаштувати") : RIV_TEXT("Далі"),1161,640,true);
 }
 
 void Dash::Friends()
@@ -1214,7 +1246,7 @@ void Dash::Paint()
 }
 void FRivGame::Draw(APadCar& Car,APadHud& Hud,UCanvas& Canvas)
 {
-    if(!Gallery.IsEmpty()) return;
+    if(!Gallery.IsEmpty() && !Gallery.StartsWith(TEXT("Traverse"))) return;
     if(!Visuals || !Visuals->Ready() || Canvas.SizeX<2 || Canvas.SizeY<2) return;
     RivHUD::Dash(*this,Car,Hud,Canvas).Paint();
 }

@@ -1,5 +1,9 @@
 #include "PadGameMode.h"
 #include "Terrain.h"
+#include "HorizonMesh.h"
+#include "RivHorizon.h"
+#include "Components/StaticMeshComponent.h"
+#include "Misc/App.h"
 #include "Breakers.h"
 #include "TunnelGeometry.h"
 #include "OuterSlope.h"
@@ -205,9 +209,9 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     auto* Rock=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Stone.M_Stone"));
     TMap<uint32,UMaterialInstanceDynamic*> Paint;
     TMap<uint32,FIslandSection> Sections;
-    auto Flush=[&](bool Asphalt=false,bool Elevated=false)
+    auto Flush=[&](bool Asphalt=false,bool Elevated=false) -> URivSurfaceTile*
     {
-        if(!Sections.Num()) return;
+        if(!Sections.Num()) return nullptr;
         auto* Tile=NewObject<URivSurfaceTile>(this);
         Tile->CreationMethod=EComponentCreationMethod::UserConstructionScript;
         Tile->SetupAttachment(GetRootComponent());
@@ -253,6 +257,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         }
         Tile->RegisterComponent();
         Sections.Reset();
+        return Tile;
     };
 
     // The tyre traces use exactly the same sloped triangles that are rendered.
@@ -274,11 +279,26 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             ++Count;
             auto& Road=Sections.FindOrAdd(0x414950);
             const auto& Lines=RoadPaint::Survey()[&S-Roads().data()];
-            Pavement::Deck(S,[&](auto A,auto B,auto C){ Road.Paved(A,B,C); });
             const Point Direction=S.sharedDeck() ? Point{1,0} : S.dir;
             const auto A=Lines.At(S,-1,false),B=Lines.At(S,1,false);
             const auto C=Lines.At(S,1,true),D=Lines.At(S,-1,true);
-            for(const auto& V:{A,B,C,A,C,D}) Road.Ink(V,Direction);
+            auto Interpolate=[](RoadPaint::Ink Start,const RoadPaint::Ink& End,double T) {
+                if(T<=0.) return Start;
+                if(T>=1.) return End;
+                Start.uv=Start.uv*(1.-T)+End.uv*T;
+                Start.widths=Start.widths*(1.-T)+End.widths*T;
+                Start.shoulders=Start.shoulders*(1.-T)+End.shoulders*T;
+                Start.local=Start.local*(1.-T)+End.local*T;
+                return Start;
+            };
+            Pavement::Bend(S).Panels([&](auto L,auto R,auto U,auto V,double T0,double T1)
+            {
+                Road.Paved(L,R,U);
+                Road.Paved(L,U,V);
+                const auto M0=Interpolate(A,D,T0),M1=Interpolate(B,C,T0);
+                const auto N0=Interpolate(A,D,T1),N1=Interpolate(B,C,T1);
+                for(const auto& Mark:{M0,M1,N1,M0,N1,N0}) Road.Ink(Mark,Direction);
+            });
         }
         Flush(true,Elevated);
         for(const auto& Joint:Intersection::Layout().links)
@@ -389,9 +409,34 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 }
             };
             const FVector V0=Left(0),V1=Right(0),V3=Left(3.5),V2=Right(3.5);
+            // Use the native field or sand palette where loose gravel
+            // washes out. Both faces of a joint share the same storm
+            // deposits, blending into the planted bank at the far edge.
+            auto Dust=[&](double Width,Point P) {
+                const double Loam=.791+.121*Relief::Noise(P*(1./18.7));
+                return 1.-Loam*Smooth((Width-3.31)/6.72);
+            };
+            const double DustA=MarginData.Loose() ? Dust(MarginData.start,A) : .262;
+            const double DustB=MarginData.Loose() ? Dust(MarginData.end,B) : .262;
             if(MarginData.Loose())
             {
-                Pavement::Shoulder(S,Side,[&](auto L,auto M,auto R)
+                if(DustA<1. || DustB<1.)
+                {
+                    auto& SurfaceMesh=Sections.FindOrAdd(BankKey|0xffffff);
+                    auto Soil=[&](const Pavement::Vertex& V) {
+                        const Point Rim=B-A;
+                        const double T=Limit((V.p-A).dot(Rim)/Rim.dot(Rim),0.,1.);
+                        const double DustRatio=(V.p-A-Rim*T).length()<.0001 ?
+                            DustA*(1.-T)+DustB*T : 1.;
+                        return SurfaceMesh.Knot({V.p.x,V.p.y,V.z},DustRatio,1.);
+                    };
+                    Pavement::Shoulder(S,Side,[&](auto L,auto M,auto R)
+                    {
+                        const int32 I=Soil(L),J=Soil(M),K=Soil(R);
+                        SurfaceMesh.Face(I,J,K,1);
+                    });
+                }
+                else Pavement::Shoulder(S,Side,[&](auto L,auto M,auto R)
                 {
                     Sections.FindOrAdd(GravelKey).Paved(L,M,R);
                 });
@@ -424,8 +469,32 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 End.Strip(V0,KerbA,OuterA,V3);
                 End.Strip(V2,OuterB,KerbB,V1);
             }
+            if(const auto* Gate=TownPlan::Settlements().Access(S,Side))
+            {
+                const Threshold Ramp(*Gate,S,Side);
+                Sections.FindOrAdd(PaverKey);
+                auto& Cheek=Sections.FindOrAdd(0x97958b);
+                auto& Path=Sections.FindChecked(PaverKey);
+                const double Across=Gate->innerWidth>1. ? 6. : 3.;
+                auto PointAt=[&](int J,int K)
+                {
+                    const auto& P=Ramp.rows[J][K];
+                    return FVector(P.p.x,P.p.y,P.z);
+                };
+                const FVector Under(0.,0.,1.45);
+                for(int J=0;J<Threshold::Bands;++J)
+                {
+                    const auto L=PointAt(J,0),R=PointAt(J,1);
+                    const auto L1=PointAt(J+1,0),R1=PointAt(J+1,1);
+                    const double U=J,V=J+1;
+                    Path.Coordinates.Append({{0,U},{0,V},{Across,V},{0,U},{Across,V},{Across,U}});
+                    Path.Strip(L,L1,R1,R);
+                    Cheek.Strip(L,L-Under,L1-Under,L1);
+                    Cheek.Strip(R,R1,R1-Under,R-Under);
+                    if(!J) Cheek.Strip(L,R,R-Under,L-Under);
+                }
+            }
             auto& Fill=Sections.FindOrAdd(BankKey|0xffffff);
-            const double Dust=MarginData.Loose() ? 1. : .262;
             int32 Crest[BankStrip::Maximum+1]{};
             int32 Spans=1;
             if(MarginData.Raised() && MarginData.kind!=Margin::Kind::Walk)
@@ -441,7 +510,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                     for(int I=0;I<=BankStrip::Steps;++I)
                     {
                         const auto& Node=Line.row[I];
-                        const double GravelMix=Dust*(1.-Smooth(BankStrip::Widths[I]/(1.17+Drift)));
+                        const double GravelMix=FMath::Lerp(DustA,DustB,double(J)/Spans)*
+                            (1.-Smooth(BankStrip::Widths[I]/(1.17+Drift)));
                         const int32 Index=Fill.Knot({Node.p.x,Node.p.y,Node.z},GravelMix,1.);
                         if(I>0 && J>0)
                         {
@@ -460,8 +530,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 Crest[1]=Fill.Knot(V2,0.,1.);
                 if(MarginData.kind!=Margin::Kind::Walk)
                 {
-                    const auto L=Fill.Knot(V0,Dust,1.);
-                    const auto R=Fill.Knot(V1,Dust,1.);
+                    const auto L=Fill.Knot(V0,DustA,1.);
+                    const auto R=Fill.Knot(V1,DustB,1.);
                     Fill.Face(L,Crest[0],Crest[1],Side);
                     Fill.Face(L,Crest[1],R,Side);
                 }
@@ -505,8 +575,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     // Bake signed depth at each corner of the same triangles used for
     // the bed. No camera-space depth estimate, including at steep shores.
     auto* SurfaceMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Water.M_Water"));
-    UMaterialInstanceDynamic* Bodies[3]{};
-    constexpr int N=64;
+    UMaterialInstanceDynamic* WaterMaterials[3]{};
+    constexpr int N=Horizon::Cells;
     FIslandSection Water[3];
     // Project each LOD 0 waterline through its own socket frame. Most
     // triangles see open water. A second projection covers the small
@@ -571,12 +641,12 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Tile->ComponentTags.Add(Body==0 ? FName(TEXT("Ocean")) : Body==1 ? FName(TEXT("Lake")) : FName(TEXT("River")));
             Tile->CreateMeshSection(0,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,
                 Mesh.Widths,Mesh.Shoulders,{},{},{},false);
-            if(!Bodies[Body])
+            if(!WaterMaterials[Body])
             {
-                Bodies[Body]=UMaterialInstanceDynamic::Create(SurfaceMat ? SurfaceMat : Base,this);
-                Bodies[Body]->SetScalarParameterValue(TEXT("Body"),float(Body));
+                WaterMaterials[Body]=UMaterialInstanceDynamic::Create(SurfaceMat ? SurfaceMat : Base,this);
+                WaterMaterials[Body]->SetScalarParameterValue(TEXT("Body"),float(Body));
             }
-            Tile->SetMaterial(0,Bodies[Body]);
+            Tile->SetMaterial(0,WaterMaterials[Body]);
             Tile->RegisterComponent();
             Mesh=FIslandSection{};
         }
@@ -599,9 +669,35 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     Shelf(-52000.,-5*Extent,-5*Extent,2*Extent);
     Shelf(5*Extent,-5*Extent,52000.,2*Extent);
     PublishWater();
+    // Coarse neighbouring patches share a single material and primitive.
+    // Only create a parent when coalescing actual triangles saves work.
+    const bool Hierarchy=FApp::CanEverRender() && GetWorld() && GetWorld()->IsGameWorld() &&
+                         !FParse::Param(FCommandLine::Get(),TEXT("RivWayNoTerrainHLOD"));
+    FIslandSection ParentMesh;
+    TArray<URivSurfaceTile*> MemberTiles;
+    int32 SourceTriangles=0,Proxies=0,Members=0,FullFaces=0,ProxyFaces=0;
+    auto PublishParent=[&]()
+    {
+        if(Horizon::Economical(MemberTiles.Num(),SourceTriangles,ParentMesh.Indices.Num()/3))
+        {
+            if(auto* Parent=RivHorizonMesh(*this,Paint.FindChecked(GroundKey),ParentMesh.Positions,
+                                          ParentMesh.Indices,ParentMesh.Normals,ParentMesh.Coordinates,ParentMesh.Tints))
+            {
+                for(auto* Child:MemberTiles) Child->SetLODParentPrimitive(Parent);
+                ++Proxies;
+                Members+=MemberTiles.Num();
+                FullFaces+=SourceTriangles;
+                ProxyFaces+=ParentMesh.Indices.Num()/3;
+            }
+        }
+        SourceTriangles=0;
+        ParentMesh=FIslandSection{};
+        MemberTiles.Reset();
+    };
     for(int TY=-10;TY<=3;TY++)
     for(int TX=-10;TX<=9;TX++)
     {
+        if(TX%2==0) PublishParent();
         bool OpenSea=true;
         for(int J=-1;OpenSea && J<=N+1;++J)
         for(int I=-1;I<=N+1;++I)
@@ -622,7 +718,9 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         // with a more finely divided neighbour. Build normals from the
         // same height function on either side of a streamed tile edge.
         auto& Soil=Sections.FindOrAdd(GroundKey);
-        constexpr int Stride=4*N+1;
+        constexpr int Stride=Horizon::Pitch;
+        TArray<Horizon::Span> Spans;
+        Spans.SetNum(N*N);
         TArray<int32> Lattice;
         Lattice.Init(INDEX_NONE,Stride*Stride);
         Soil.Positions.Reserve((N+1)*(N+1));
@@ -651,6 +749,9 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             const auto Centre=Cell.Position(12);
             const bool LakeBed=LakeDistance(Centre)<LakeRadius+136.;
             const bool Stream=RiverDistance(Centre)<174.;
+            auto& Span=Spans[J*N+I];
+            Span.begin=Soil.Indices.Num();
+            Span.keep=LakeBed || Stream;
             Cell.Shape().Each([&](Relief::Face Face)
             {
                 const int A=Vertex(I,J,Cell,Face.a);
@@ -658,6 +759,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 const int C=Vertex(I,J,Cell,Face.c);
                 const FVector P=Soil.Positions[A]*.01,Q=Soil.Positions[B]*.01,R=Soil.Positions[C]*.01;
                 Wet(0,P,Q,R,SeaLevel,SeaLevel,SeaLevel);
+                if(FMath::Min3(P.Z,Q.Z,R.Z)<SeaLevel+1.2) Span.keep=true;
                 const bool Seabed=FMath::Max3(P.Z,Q.Z,R.Z)<SeaLevel;
                 if(!Seabed) Soil.Indices.Append({A,B,C});
                 else if(!Stream) return;
@@ -675,9 +777,36 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                         Wet(2,P,Q,R,FA,FB,FC);
                 }
             });
+            Span.end=Soil.Indices.Num();
+        }
+        const bool Merge=Hierarchy && !Soil.Indices.IsEmpty();
+        if(Merge)
+        {
+            TArray<int32> Compact;
+            Compact.Init(INDEX_NONE,Soil.Positions.Num());
+            auto Retain=[&](int Original)
+            {
+                int32& Index=Compact[Original];
+                if(Index==INDEX_NONE)
+                {
+                    Index=ParentMesh.Positions.Add(Soil.Positions[Original]);
+                    ParentMesh.Normals.Add(Soil.Normals[Original]);
+                    ParentMesh.Coordinates.Add(Soil.Coordinates[Original]);
+                    ParentMesh.Tints.Add(Soil.Tints[Original]);
+                }
+                return Index;
+            };
+            Horizon::Reduce(Lattice.GetData(),Spans.GetData(),Soil.Indices.GetData(),
+                [&](int Id){ return Soil.Positions[Id].Z*.01; },
+                [&](int A,int B,int C){ ParentMesh.Indices.Append({Retain(A),Retain(B),Retain(C)}); });
+            SourceTriangles+=Soil.Indices.Num()/3;
         }
         if(Soil.Indices.IsEmpty()) Sections.Remove(GroundKey);
         PublishWater();
-        Flush();
+        auto* Child=Flush();
+        if(Merge && Child) MemberTiles.Add(Child);
     }
+    PublishParent();
+    UE_LOG(LogTemp,Display,TEXT("RivWay terrain HLOD | parents=%d children=%d source=%d distant=%d"),
+           Proxies,Members,FullFaces,ProxyFaces);
 }

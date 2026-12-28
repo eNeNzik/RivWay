@@ -35,7 +35,7 @@ inline const Habitat& Zone(Point p,bool maritime=false)
         {BlueFescue,MoorGrass,HeatherGrass,BentGrass,GoldOats},{JuniperBush,RockRose,Sage,Fern},
         {Lupine,Yarrow,Fireweed},{Granite,Basalt,Shale,Quartz},{Talus,Gravel,Needles,Pinecones,Cairn}};
     static constexpr Habitat wildwood{
-        .93,1.,.19,{Redwood,Fir,Cedar,Spruce,Pine,Birch},
+        .93,1.,.19,{Redwood,Fir,Cedar,Spruce,Pine,Larch},
         {Sedge,HeatherGrass,Bracken,Clover,DitchGrass},{WoodFern,Fern,Hazel,Bramble},
         {Fireweed,Buttercup,Lupine},{MossStone,Shale,Granite,Basalt},{Needles,BranchPile,Pinecones,MossPatch,DryLeaves}};
     static constexpr Habitat badlands{
@@ -64,7 +64,7 @@ inline const Habitat& Zone(Point p,bool maritime=false)
         {Daisy,Cornflower,Cosmos},{MossStone,Basalt,Quartz,Shale},{DryLeaves,Gravel,BranchPile,MossPatch,Needles}};
     const auto [x,y]=Plan(p);
     if(LakeDistance(p)<LakeRadius+172 || RiverDistance(p)<144) return waterline;
-    if((p-CityHub).length()<693 || (x>699 && x<859 && y>664 && y<726)) return park;
+    if((TownPlan::BridgeQuarter && (p-CityHub).length()<693) || (x>699 && x<859 && y>664 && y<726)) return park;
     if(x<510+21*std::cos(y/60) && y<482+18*std::sin(x/65)) return highland;
     if(y<416-31*std::cos(x/94) && x>488) return badlands;
     if(maritime) return seaboard;

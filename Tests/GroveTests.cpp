@@ -27,10 +27,11 @@ struct Forest
     void Put(const Placement& v)
     {
         using enum Prefab;
-        if(v.model<Fir || v.model>Palm || v.sz*Botany::Radius(v.model).height<3.6) return;
+        if(v.model<Fir || v.model>Palm) return;
         const auto p=v.position;
         if(!Belt(p)) return;
         if(v.model>Cypress) { ++hardwood; return; }
+        if(v.sz*Botany::Radius(v.model).height<3.6) return;
         const auto crown=Botany::Radius(v.model).leaves*v.sx;
         const auto road=Nearest(p);
         if(!road.segment->tunnel())
@@ -97,6 +98,7 @@ int main(int argc,char** argv)
         Ridge::Grow(p,portal,settings,record);
     });
     std::printf("Forest %u ordinary %d, full %d trees, broadleaf %d\n",seed,base,forest.total,forest.hardwood);
+    assert(forest.hardwood==0);
     Region all,alpine,lowland,steep,roadside,water;
     Understory::Hills([&](const Understory::Plot& plot) {
         const auto mid=plot.Root(.5,.5);

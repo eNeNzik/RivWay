@@ -9,7 +9,8 @@ from kit import export_variants
 from bridgeworks import BEAMS
 from landmarks import LANDMARKS
 from bores import TUNNELS
+from plot_support import UNITS
 
-ASSETS={**BEAMS,**LANDMARKS,**TUNNELS}
+ASSETS={**BEAMS,**LANDMARKS,**TUNNELS,**UNITS}
 if __name__=='__main__':
     export_variants('Structures',ASSETS,sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ())

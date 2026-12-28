@@ -152,7 +152,7 @@ template<class Emit> void Build(Emit& emit)
     {
         const auto& form=EdgeOf(s,side);
         if(Wayside::Layout().Replaced(s,side)) continue;
-        RoadEdges(s,side,[&](Point a,Point b)
+        BarrierEdges(s,side,[&](Point a,Point b)
         {
             const double span=(b-a).length();
             if(span<.025) return;
@@ -166,12 +166,18 @@ template<class Emit> void Build(Emit& emit)
             if(span<FullPanelSpan && model==Prefab::Parapet) model=Prefab::BridgeFill;
             if(span<FullPanelSpan && model==Prefab::SeaWall) model=Prefab::CoastFill;
             const auto forward=(b-a)*(side/span);
-            const double za=Surface(a,s.main()),zb=Surface(b,s.main());
+            const double za=BorderHeight(s,side,a),zb=BorderHeight(s,side,b);
             const Point tilt=forward*((zb-za)*side/span);
             const double longScale=std::hypot(span,zb-za)*.1;
             // Rotate around bumper height. Rotating around the root of
             // the post shifts the terminal along a steep grade.
             const auto shift=tilt*(.625/std::sqrt(1.+tilt.dot(tilt)));
+            if(const auto* gate=TownPlan::Settlements().Access(s,side); gate && gate->Split(a,b))
+            {
+                emit(Placement{gate->model,centre+shift,(za+zb)*.5+shift.dot(tilt),forward.heading(),
+                               tilt,std::hypot(1.,(zb-za)/span),1.,1.,centre,(za+zb)*.5});
+                return;
+            }
             bool capA=false,capB=false;
             RailEnds(s,side,a,b,[&](Point tip,Point away) {
                 (away.dot(forward)>0 ? capA : capB)=true;

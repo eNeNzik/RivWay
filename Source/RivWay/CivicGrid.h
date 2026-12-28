@@ -111,6 +111,7 @@ public:
 
     Plan()
     {
+        if constexpr(!TownPlan::BridgeQuarter) return;
         auto pier=[&](const Placement& p)
         {
             if(p.model==Prefab::PierFoot && (p.position-CityHub).length()<618.)

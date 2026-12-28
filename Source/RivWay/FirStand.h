@@ -9,6 +9,28 @@ inline bool Belt(Point p)
     return c.peaks>.49 || (c.timber>.478 && c.arid<.48);
 }
 
+// Families can straddle the biome edge. Resolve the climate at the actual
+// stem (including waterline trees and seedlings), before using the crown
+// radius for road clearances. Avoid consuming any extra scatter samples.
+inline Prefab Species(Point p,Prefab choice)
+{
+    using enum Prefab;
+    if(choice<=Cypress || choice>Palm) return choice;
+    const Ecology::Climate c(p);
+    if(c.peaks<=.08 && (c.timber<=.083 || c.arid>=.916)) return choice;
+    switch(choice)
+    {
+        case Oak: return Pine;
+        case Birch: return Larch;
+        case Maple: return Spruce;
+        case Aspen: return Fir;
+        case Beech: return c.peaks>.21 ? Spruce : Redwood;
+        case Willow: return Cedar;
+        case Alder: return Juniper;
+        default: return Pine;
+    }
+}
+
 // A 16 m parcel has four candidate trees in staggered loose rows. The
 // widest spacing is reserved for mature specimens on every setting.
 // Extra saplings and intermediate trees are part of the high ground cover.

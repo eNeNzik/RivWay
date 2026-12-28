@@ -73,7 +73,7 @@ struct Driveway
         return (road.halfWidth+Extra(x)-road.distance)*scale;
     }
 };
-inline const Driveway* DrivewayAt(const Segment& segment)
+inline const auto& DistrictLots()
 {
     struct Lots
     {
@@ -103,6 +103,10 @@ inline const Driveway* DrivewayAt(const Segment& segment)
         }
     };
     static const Lots all;
-    return all.index[&segment-Roads().data()];
+    return all;
+}
+inline const Driveway* DrivewayAt(const Segment& segment)
+{
+    return DistrictLots().index[&segment-Roads().data()];
 }
 }

@@ -1,5 +1,5 @@
 #pragma once
-#include "RoadMap.h"
+#include "TownZones.h"
 #include "TerrainCells.h"
 
 namespace RivWay
@@ -230,9 +230,14 @@ inline double TerrainVertex(Point p,double* displacement=nullptr,double* margin=
     const double grade=.55+mountain*1.031+canyon*.98+.21*forest;
     const double shaped=Relief::Rise(distance,grade*(1.+.379*flutes),
         relief*std::max(.24,.807+.411*flutes));
-    // Keep the plaza under the interchange level.
-    const double outsideTown=Smooth(((p-CityHub).length()-562)/351);
-    const double raised=shaped*outsideTown;
+    // Recover dunes between the ramps, while leaving the surveyed motorway
+    // deck elevations, shoulders and the approaches to each pier undisturbed.
+    const double hubRange=(p-CityHub).length();
+    const double outsideTown=TownPlan::BridgeQuarter ? Smooth((hubRange-562)/351) : 1.;
+    const double ripple=!TownPlan::BridgeQuarter && hubRange<925. && hit.distance>21. ?
+        Smooth((925.-hubRange)/352.)*Smooth((hit.distance-21.)/46.)*
+        (1.64*Relief::Noise(p*(1./79.))+.65*Relief::Noise(p*(1./39.)+Point{74,-25})) : 0.;
+    const double raised=shaped*outsideTown+ripple;
     double amplitude=Smooth((raised-4)/111.)*(3.1+mountain*9.34+canyon*6.67+forest*2.43);
     double z=base-(hit.segment->kind==RoadKind::Pass ? 3.8 : 2.3)+raised;
     // Open the valley below each traverse, keeping a rock face above it.
@@ -461,7 +466,7 @@ inline const Relief::Catchment& SurveyedTerrain()
                 z+=amount*talus;
             }
             const double room=(p.margin+q.margin+r.margin+s.margin)*.25;
-            const double district=Smooth(((Point{i*Grid,j*Grid}-CityHub).length()-515.)/112.);
+            const double district=TownPlan::BridgeQuarter ? Smooth(((Point{i*Grid,j*Grid}-CityHub).length()-515.)/112.) : 1.;
             freedom.push_back(float(Smooth((room-9.)/29.)*district*Smooth((z-SeaLevel+20.)/4.)));
             land.bed.push_back(z);
             erode.push_back(float(Smooth((amount-.32)/4.53)*Smooth((z-SeaLevel-15.)/41.)));
@@ -678,7 +683,7 @@ struct Climate
         dunes=Band(x-970.-30.*std::sin(y/35.)+5.7*grain,23.);
         timber=Band(668.+22.*grain-x,25.);
         crops=Band(x-981.-32.*std::cos(y/38.)+2.7*grain,16.)*Band(789.+9.*grain-y,12.);
-        garden=Band(456.-(p-CityHub).length()+31.*grain,79.);
+        garden=TownPlan::BridgeQuarter ? Band(456.-(p-CityHub).length()+31.*grain,79.) : 0.;
     }
 };
 

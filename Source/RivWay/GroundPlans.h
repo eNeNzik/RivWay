@@ -1,5 +1,6 @@
 #pragma once
 #include "Rural.h"
+#include "SiteFoundations.h"
 
 namespace RivWay::GroundPlans
 {
@@ -45,6 +46,19 @@ struct Ground
             for(int i=std::max(0,Cell(a.p.x-x));i<=std::min(Width-1,Cell(a.p.x+x));++i)
                 bins[j*Width+i].push_back(int(pads.size()));
         pads.push_back(a);
+    }
+
+    // Coarse grass clumps and shrub crowns are independent of the
+    // GPU ground-cover shader. Use the same oriented masks for them.
+    // Put() already spreads each pad 1.61 m beyond its feather.
+    bool Covers(Point p,double radius) const
+    {
+        const double extra=std::max(0.,radius-1.61);
+        for(int j=std::max(0,Cell(p.y-extra));j<=std::min(Height-1,Cell(p.y+extra));++j)
+            for(int i=std::max(0,Cell(p.x-extra));i<=std::min(Width-1,Cell(p.x+extra));++i)
+                for(int index:bins[j*Width+i])
+                    if(pads[index].Distance(p)<radius) return true;
+        return false;
     }
 
     bool Near(Point p,double x,double y) const
@@ -150,11 +164,30 @@ struct Ground
 
     Ground()
     {
+        // An exact oriented planting mask lets grass reach the masonry.
+        // The larger, axis-aligned scatter exclusion is for bushes and
+        // trees, whose crowns must clear the building by several metres.
+        for(const auto& plot:SiteSockets())
+        {
+            const Foundations::Slab slab(plot.model);
+            const auto dir=Wayside::Head(plot);
+            const double front=plot.model==Prefab::Fuel ? -5.31 : -.47;
+            const double back=slab.back+.21;
+            Put({plot.position+dir.normal()*((front+back)*.5),dir,slab.half+.22,
+                 (back-front)*.5,.652,0.});
+        }
         for(const auto& part:Wayside::Layout().parts) Add(part);
         AddFields();
         const auto& towns=TownPlan::Settlements();
         for(const auto& part:towns.Lots()) Add(part);
         for(const auto& part:towns.Details()) Add(part);
+        for(const auto& gate:towns.Entrances())
+        {
+            const Point mid=(gate.lip+gate.toe)*.5;
+            const auto out=gate.across.normal();
+            const double skew=std::abs(gate.axis.dot(out))*gate.width;
+            Put({mid,gate.across,gate.width+.037,(gate.toe-mid).dot(out)+skew+.025,.522,0.});
+        }
     }
 
     // Directory addresses are two exactly representable half integers.

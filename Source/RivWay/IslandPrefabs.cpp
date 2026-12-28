@@ -53,7 +53,7 @@ UInstancedStaticMeshComponent* RivScenery::Place(ARivPad& Pad,RivWay::Prefab Mod
         Group->SetWorldPositionOffsetDisableDistance(Model==Prefab::WindCone ? 51800 : 43500);
         Group->SetBoundsScale(Model<Prefab::BentGrass ? 1.054f : 1.136f);
     }
-    else if(Model>=Prefab::Granite && Model<=Prefab::MossPatch)
+    else if((Model>=Prefab::Granite && Model<=Prefab::MossPatch) || Model==Prefab::Workshop)
         Group->SetEvaluateWorldPositionOffset(false);
     Group->SetCullDistances(Info.range*85,Info.range*100);
     Group->SetCastShadow(Info.shadow);
@@ -246,7 +246,8 @@ void ARivPad::BuildScenery()
         // with the physical road graph, just like garages and pumps.
         const bool Safety=(P.model>=Prefab::WBeam && P.model<=Prefab::SlateWall) ||
                           P.model==Prefab::CrashDrum || P.model==Prefab::WorkStrip || P.model==Prefab::HazardStrip;
-        if(P.model>Prefab::Fuel && !Safety)
+        const bool Structure=P.model>=Prefab::CutStone && P.model<=Prefab::WindBrace;
+        if(P.model>Prefab::Fuel && P.model!=Prefab::CommandGlass && !Structure && !Safety)
         {
             const FVector Anchor=FVector(P.anchor.x,P.anchor.y,P.base)*100;
             for(const auto& Box:Clearings)
@@ -267,6 +268,34 @@ void ARivPad::BuildScenery()
         {
             ++Missing;
             continue;
+        }
+        if(Model==Prefab::Workshop || Model==Prefab::Fuel)
+        {
+            // One short-range source for the entire canopy and one under
+            // the porch sconce. No shadow pass or fog injection per lamp.
+            const bool Barn=Model==Prefab::Workshop;
+            for(const auto& Site:Batch)
+            {
+                auto* Light=NewObject<URectLightComponent>(this);
+                Light->CreationMethod=EComponentCreationMethod::UserConstructionScript;
+                Light->SetupAttachment(GetRootComponent());
+                Light->SetMobility(EComponentMobility::Movable);
+                const FVector Origin=Barn ? FVector(0.,550.,442.) : FVector(0.,0.,494.);
+                Light->SetRelativeLocation(Site.TransformPosition(Origin));
+                const FRotator Facing=Barn ? FRotator(-58.,90.,0.) : FRotator(-90.,90.,0.);
+                Light->SetRelativeRotation(Site.TransformRotation(Facing.Quaternion()));
+                Light->SetLightColor(Barn ? FLinearColor(1.f,.416f,.138f) : FLinearColor(.906f,1.f,.898f));
+                Light->SetIntensityUnits(ELightUnits::Candelas);
+                Light->SetIntensity(Barn ? 4.25f : 71.f);
+                Light->SetSourceWidth(Barn ? 38.f : 1467.f);
+                Light->SetSourceHeight(Barn ? 28.f : 573.f);
+                Light->SetAttenuationRadius(Barn ? 443.f : 979.f);
+                Light->SetCastShadows(false);
+                Light->SetVolumetricScatteringIntensity(0.f);
+                Light->SetMaxDrawDistance(Barn ? 22200.f : 31000.f);
+                Light->SetMaxDistanceFadeRange(Barn ? 6900.f : 10100.f);
+                Light->RegisterComponent();
+            }
         }
         if(Model==Prefab::TunnelRib || Model==Prefab::TunnelWideRib)
         {

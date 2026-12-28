@@ -154,9 +154,12 @@ void Cover()
         Impression(c,street.axis.heading(),d,5.6,11.,true);
         Impression(c,street.axis.heading(),d,3.46,-26.,true);
     }
-    Impression(CityHub,0.,17.86,17.86,12.);
-    Impression(CityHub,0.,15.84,15.84,-28.);
-    Impression(CityHub,0.,9.83,9.83,26.);
+    if constexpr(TownPlan::BridgeQuarter)
+    {
+        Impression(CityHub,0.,17.86,17.86,12.);
+        Impression(CityHub,0.,15.84,15.84,-28.);
+        Impression(CityHub,0.,9.83,9.83,26.);
+    }
     for(const auto& p:Civic::District().parts)
     {
         if(p.model==Prefab::CivicPodium) Impression(p.position,p.heading,19.5,19.5,9.,true);

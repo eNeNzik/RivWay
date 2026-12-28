@@ -3,13 +3,16 @@ RIVWAY_TASK contains space-separated groups to regenerate. To update a
 shader only, omit Textures. All material sources are here, including HLSL.
 """
 from pathlib import Path
-import os
+import os,sys
 import unreal as u
 
 ROOT = Path(os.environ.get('RIVWAY_ASSETS',Path(__file__).resolve().parents[2]))
 SOURCE = ROOT / 'Saved/Scenery/Textures'
 TASK = os.environ.get('RIVWAY_TASK', 'Textures Masonry Terrain').split()
+sys.path.insert(0,str(ROOT/'Tools'/'scenery'))
+import texture_plan
 DEST = '/Game/World/Surfaces'
+TILES='Conventional' not in TASK
 lib = u.MaterialEditingLibrary
 tools = u.AssetToolsHelpers.get_asset_tools()
 assets = u.EditorAssetLibrary
@@ -20,6 +23,51 @@ def configure(obj, **kwargs):
         obj.set_editor_property(key,value)
     return obj
 
+def surface_texture(t,verify=False):
+    key=t.get_name()
+    assert key.startswith('T_'),key
+    short=key[2:]
+    plan=texture_plan.plan(short,TILES)
+    settings=dict(never_stream=False,virtual_texture_streaming=plan.virtual,
+                  srgb=plan.sampler=='COLOR',compression_no_alpha=not plan.alpha,
+                  compression_settings=getattr(u.TextureCompressionSettings,plan.compression),
+                  mip_gen_settings=u.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE,
+                  lod_group=u.TextureGroup.TEXTUREGROUP_WORLD_NORMAL_MAP if plan.sampler=='NORMAL'
+                            else u.TextureGroup.TEXTUREGROUP_WORLD)
+    if short in ('Botany','Crowns','Meadow'):
+        clip=.372 if short=='Botany' else .296
+        settings.update(do_scale_mips_for_alpha_coverage=True,
+                        alpha_coverage_thresholds=u.Vector4(0.,0.,0.,clip))
+    if not verify:
+        configure(t,**settings)
+        assert assets.save_loaded_asset(t,False)
+    for name,value in settings.items():
+        if name=='alpha_coverage_thresholds':
+            continue
+        current=t.get_editor_property(name)
+        assert current==value,(key,name,value,current)
+    width=t.blueprint_get_size_x()
+    height=t.blueprint_get_size_y()
+    assert width>0 and height>0 and width&(width-1)==0 and height&(height-1)==0,key
+    u.log(f'RIV TEXTURE {key} {width}x{height} {plan.format} vt={int(plan.virtual)}')
+    return plan
+
+def texture_pass(verify):
+    from collections import Counter
+    counts=Counter()
+    paths=[p for p in assets.list_assets(DEST,recursive=False) if p.split('/')[-1].startswith('T_')]
+    assert paths
+    for i,name in enumerate(sorted(paths)):
+        t=assets.load_asset(name)
+        spec=surface_texture(t,verify)
+        counts[spec.format]+=1
+        counts['virtual' if spec.virtual else 'regular']+=1
+        del t
+        if i%8==7:
+            u.SystemLibrary.collect_garbage()
+    assert all(counts[k]>0 for k in ('BC4','DXT1','BC5','BC7')),counts
+    u.log('RIVWAY WORLD TEXTURE PASS '+str(dict(counts)))
+
 def import_textures(files):
     assert files
     tasks = [configure(u.AssetImportTask(),filename=str(p),destination_name=p.stem,
@@ -29,28 +77,12 @@ def import_textures(files):
     for p in files:
         t = u.load_asset(DEST+'/'+p.stem)
         assert t,p
-        if p.stem.endswith('_N'):
-            configure(t,srgb=False,compression_settings=u.TextureCompressionSettings.TC_NORMALMAP,
-                      lod_group=u.TextureGroup.TEXTUREGROUP_WORLD_NORMAL_MAP)
-        elif p.stem.endswith('_ORM'):
-            configure(t,srgb=False,compression_settings=u.TextureCompressionSettings.TC_MASKS)
-        else:
-            configure(t,srgb=True,compression_settings=u.TextureCompressionSettings.TC_DEFAULT)
-        if p.stem in ('T_Botany','T_Crowns','T_Meadow'):
-            clip=.372 if p.stem=='T_Botany' else .296
-            configure(t,never_stream=True,do_scale_mips_for_alpha_coverage=True,
-                      alpha_coverage_thresholds=u.Vector4(0.,0.,0.,clip))
-        if p.stem in ('T_Botany_N','T_Recess','T_Furniture'):
-            configure(t,never_stream=True)
-        # Generated road sections are absent from the level streaming UV
-        # table. Keep the repeating seal coat resident at the start line.
-        if p.stem.startswith(('T_Cinder_', 'T_RoadWear_', 'T_Aggregate_', 'T_Wash_', 'T_Haven_')):
-            configure(t,never_stream=True)
-        assert assets.save_loaded_asset(t,False)
-        u.log('RIV TEXTURE '+p.stem)
+        surface_texture(t)
 
 def material(name, instanced=True, two_sided=False):
-    global mat
+    global mat,connections,distant_mix
+    distant_mix=None
+    connections=set()
     full = DEST+'/M_'+name
     if assets.does_asset_exist(full):
         mat = u.load_asset(full)
@@ -61,6 +93,8 @@ def material(name, instanced=True, two_sided=False):
     if instanced:
         lib.set_base_material_usage(mat,u.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
         lib.set_base_material_usage(mat,u.MaterialUsage.MATUSAGE_NANITE)
+        if name in ('Bark','Branches','Leaves') and u.SystemLibrary.get_console_variable_int_value('r.Nanite.AllowVoxels'):
+            lib.set_base_material_usage(mat,u.MaterialUsage.MATUSAGE_VOXELS)
     return mat
 
 def node(kind,x=-1500,y=0,**props):
@@ -87,22 +121,104 @@ def scalar(name,default,y):
 def colour(name,value,y):
     return node('VectorParameter',y=y,parameter_name=name,default_value=u.LinearColor(*value))
 
+# Keep signs, masked silhouettes, instance lookup atlases, glass, car
+# finishes and user interface textures out of the landscape mip policy.
+DISTANCE_MIPS={'M_Land','M_LandMargin','M_BankSoil','M_Sward','M_Crag','M_Stone','M_Road',
+               'M_Gravel','M_Pavers','M_Bark','M_Masonry','M_Cladding'}
+
+def far_mip():
+    global distant_mix
+    if distant_mix is None:
+        strength=configure(scalar('DistantMipBias',0.,-3809),
+                           use_custom_primitive_data=True,primitive_data_index=0)
+        distant_mix=custom('Far texture smoothing in metres',"""
+            return Amount*smoothstep(92.,415.,Depth*.01);
+        """,-3606,1,x=-1286,Amount=strength,Depth=node('PixelDepth',-1700,-3518))
+    return distant_mix
+
 def sample(short,coords,y,x=-920):
     texture = u.load_asset(DEST+'/T_'+short)
     assert texture,short
-    mode = 'NORMAL' if short.endswith('_N') else 'MASKS' if short.endswith('_ORM') else 'COLOR'
+    plan=texture_plan.plan(short,TILES)
+    actual=texture.get_editor_property('virtual_texture_streaming')
+    mode=('VIRTUAL_' if actual else '')+plan.sampler
     tex = node('TextureSample',x,y,texture=texture,sampler_type=getattr(u.MaterialSamplerType,'SAMPLERTYPE_'+mode))
     if short.startswith('Haven_'):
         configure(tex,sampler_source=u.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
+    # The last atlas mips represent several unrelated species in a single
+    # pixel. Keep the final isolated silhouette (8 samples per axis for
+    # whole trees, 4 for small sprays). Do not bias larger projections.
+    if short in ('Botany','Botany_N','Crowns'):
+        configure(tex,mip_value_mode=u.TextureMipValueMode.TMVM_MIP_BIAS)
+        footprint='float2(32.,64.)' if short=='Crowns' else 'float2(16.,16.)'
+        lower=custom('Separate neighbouring foliage cells',"""
+            float2 uv=AtlasUV*"""+footprint+""";
+            float2 x=ddx(uv), y=ddy(uv);
+            return -.5*log2(max(1.,max(dot(x,x),dot(y,y))));
+        """,y+105,1,x=-1325,AtlasUV=coords)
+        input_pin(lower,tex,'MipBias')
+    if mat.get_name() in DISTANCE_MIPS:
+        configure(tex,mip_value_mode=u.TextureMipValueMode.TMVM_MIP_BIAS)
+        input_pin(far_mip(),tex,'MipBias')
     input_pin(coords,tex,'UVs')
     return tex
 
 def output(prop,source,pin=''):
+    # Metalness and specular are independent inputs in the UE lighting
+    # model. Do not let the default dielectric highlight leak back onto
+    # painted markings, soil, concrete, foliage or rubber.
+    if prop=='METALLIC':
+        assert not pin
+        source=custom('Bare metal or metallic paint',
+            'return Value*smoothstep(.29,.35,Value);',-510,1,x=-205,Value=source)
+        output('SPECULAR',custom('Metal edge light',
+            'return .5*step(.01,Metal);',-319,1,x=-47,Metal=source))
     assert lib.connect_material_property(source,pin,getattr(mp,'MP_'+prop)),prop
+    connections.add(prop)
 
 def finish():
+    if 'SPECULAR' not in connections and mat.get_editor_property('shading_model')!=u.MaterialShadingModel.MSM_UNLIT:
+        output('SPECULAR',node('Constant',-281,-111,r=0.))
     assert assets.save_loaded_asset(mat,False)
     u.log('RIV MATERIAL '+mat.get_name())
+
+def thatch():
+    # UV0 is in metres in either the circular end plate or unwrapped
+    # side, so fibres stay aligned when a bale is placed on a slope.
+    material('Thatch')
+    vertex=node('VertexColor',-1540,-341)
+    coords=uv(0,-134)
+    plane=uv(2,134)
+    grain=custom('Wound straw and stalk fragments',"""
+        float2 p=UV;
+        float r=length(p);
+        float a=atan2(p.y,p.x+.00001);
+        float2 dir=p/max(r,.001);
+        float disk=step(.5,Face.x);
+        float w=lerp(p.x,r,disk);
+        float t=lerp(p.y,a*.215,disk);
+        float pix=max(.0002,length(fwidth(p)));
+        float fine=1.-smoothstep(.0014,.009,pix);
+        float coarse=1.-smoothstep(.009,.049,pix);
+        float2 q=p*float2(31.32,47.28);
+        float ripples=sin(q.x+.28*sin(q.y))+sin(q.y*1.75-.13*cos(q.x*2.11));
+        float wrap=6.2831853*w*19.-a*disk+1.19*ripples+.85*sin(q.x*.73+q.y);
+        float furrow=pow(.5+.5*cos(wrap),2.869);
+        float width=w+(.0026+.0019*disk)*ripples;
+        float phase=width*1397.+7.8*sin(8.*t+13.*w)+1.72*sin(47.*t+231.*w);
+        float chip=width*2047.+3.53*sin(37.12*t-97.*w);
+        float sliver=.5*sin(phase)+.23*cos(chip)+.27*sin(3.13*phase-21.*t);
+        float groove=coarse*(.263*furrow*disk+.071*ripples);
+        float relief=(.097+.074*disk)*fine*sliver+.093*coarse*disk*sin(wrap);
+        float2 n=lerp(float2(1.,0.),dir,disk)*relief;
+        return float3(n,1.03+fine*.287*sliver-groove);
+    """,-124,3,x=-935,UV=coords,Face=plane)
+    output('BASE_COLOR',custom('Golden stems and cut ends',
+        'return pow(saturate(Tint),2.2)*Fields.z;',-322,Tint=vertex,Fields=grain))
+    output('ROUGHNESS',node('Constant',-374,-88,r=.93))
+    output('NORMAL',custom('Ridges in straw',
+        'return normalize(float3(Fields.xy,1.));',206,Fields=grain))
+    finish()
 
 def masonry():
     material('Masonry')
@@ -126,7 +242,7 @@ def masonry():
         float fres=pow(1-saturate(dot(EyeVec,Nrm)),4);
         float3 r=reflect(-EyeVec,Nrm);
         float3 bounce=float3(.35,.55,.74)*(.13+smoothstep(-.3,.2,r.z)*.23+fres*.52);
-        return Glow.x*Tint+pow(1-Props.x,4.)*bounce;
+        return Glow.x*Tint+smoothstep(.29,.35,Props.y)*pow(1-Props.x,4.)*bounce;
     """,105,Glow=emissive,Tint=base,Props=finishmap,
                   EyeVec=node('CameraVectorWS',-1240,280),Nrm=node('PixelNormalWS',-1240,405)))
     output('NORMAL',custom('Grain strength','return normalize(float3(Micro.xy*P.x*1.65,Micro.z));',
@@ -205,7 +321,7 @@ def civil():
         float edge=pow(1.-saturate(dot(EyeVec,Nrm)),3.6);
         float blue=pow(saturate(1.-P.x),2.9);
         float3 sky=float3(.36,.52,.68)*(.076+.264*edge)*blue;
-        return Tint*Light.x+sky;
+        return Tint*Light.x+sky*smoothstep(.29,.35,P.y);
     """,7,Tint=pigment,Light=light,P=props,
         EyeVec=node('CameraVectorWS',-1080,551),Nrm=node('PixelNormalWS',-1080,721)))
     output('NORMAL',custom('Spangles, pinholes, rings and oxide',
@@ -229,10 +345,10 @@ def enamel_sign():
                               -370,1,P=properties,MapIn=orm))
     output('AMBIENT_OCCLUSION',custom('Porosity','return saturate(MapIn.r*AO.y);',
                                       -165,1,MapIn=orm,AO=intensity))
-    output('EMISSIVE_COLOR',custom('Directional retroreflection',"""
+    output('EMISSIVE_COLOR',custom('Sign legibility near the vehicle',"""
         float incidence=pow(saturate(dot(EyeVec,Nrm)),2.6);
         float fromCar=1.-smoothstep(4700.,16000.,length(Camera-Position));
-        return Tint*ReturnPower.x*(.26+2.19*incidence*fromCar);
+        return Tint*ReturnPower.x*(.61+.12*incidence*fromCar);
     """,97,Tint=tint,ReturnPower=intensity,EyeVec=node('CameraVectorWS',-1140,209),
                Nrm=node('PixelNormalWS',-1140,319),Camera=node('CameraPositionWS',-1140,457),
                Position=node('WorldPosition',-1140,591)))
@@ -392,14 +508,11 @@ def pavement(name,map_name,tile):
         output('ROUGHNESS',custom('Asphalt, tar and crushed glass',"""
             float pore=.193*(Grit.b-.466)+.099*(Tar.b-.466);
             float wet=Wet*(1.-smoothstep(.019,.148,pore));
-            float rough=.257+.317*Grit.g+.161*Chip.g+pore-.358*wet-Track*.102-Cuts.g*.184;
+            float rough=.51+.317*Grit.g+.161*Chip.g+pore-.127*wet-Track*.042-Cuts.g*.067+Ink.a*.046;
             rough+=.229*(Pores.g-.75)+.044*Dress.y-.169*Dress.z+.077*Dress.w;
-            return clamp(lerp(rough,.431-.131*wet,saturate(Ink.a*.711+Hardware.b)),.227,.93);
+            return clamp(lerp(max(rough,.711),.431-.081*wet,Hardware.b),.32,.958);
         """,-412,1,Grit=orm,Tar=detail,Track=stripe,Wet=water,Cuts=cuts,Hardware=fittings,Ink=marks,
             Chip=chip,Pores=pores,Dress=coats))
-        output('SPECULAR',custom('Water film and beads',"""
-            return lerp(.333,.581,Wet)+Ink.a*.064;
-        """,-236,1,Wet=water,Ink=marks))
         output('METALLIC',custom('Cast iron','return Hardware.b*.571;',1276,1,Hardware=fittings))
         output('AMBIENT_OCCLUSION',custom('Open fissures and drain slots',"""
             return saturate(Grit.r*Pores.r*(1.-.643*Cuts.r)*(1.-.483*Dress.w)*min(1.,.293+Hardware.r));
@@ -505,6 +618,12 @@ def breeze(vertex):
     # high silhouette and the far crown. Local Z is independent of elevation,
     # scale and island origin. A vertex on the root plane never translates.
     output('WORLD_POSITION_OFFSET',custom('Coastal wind, rooted flex and leaf flutter',"""
+        // Nanite's fixed voxel raster does not move its occupancy cells.
+        // Moving their previous position in the base pass alone writes
+        // spurious motion vectors. Keep wind on the actual leaf triangles.
+        #if defined(NANITE_SHADING_PASS_FORCE_VOXELS)
+            return float3(0.,0.,0.);
+        #else
         float z=max(LocalPoint.z,0.);
         float2 loc=Position.xy*.01;
         float2 wind=float2(.95106,.30902);
@@ -532,6 +651,7 @@ def breeze(vertex):
         float2 xy=sway+tendril;
         float dz=-.43*dot(xy,xy)/max(9.,z)+.443*flex*close*rustle;
         return float3(xy,dz)*distanceFade*WindStrength;
+        #endif
     """,852,Position=node('WorldPosition',-1530,496),
                    LocalPoint=node('PreSkinnedPosition',-1530,663),Flex=(vertex,'A'),
                    TimeSec=node('Time',-1530,810),Camera=node('CameraPositionWS',-1530,948),
@@ -568,7 +688,36 @@ def foliage(name,sprays=False):
         configure(mat,blend_mode=u.BlendMode.BLEND_MASKED,opacity_mask_clip_value=.372 if name=='Branches' else .296)
         atlas={'Crown':'Crowns','Meadow':'Meadow','Branches':'Botany'}[name]
         sprig=sample(atlas,coordinates,-528)
-        output('OPACITY_MASK',sprig,'A')
+        if name=='Branches':
+            # At 1-2 texels per twig the four conifer cells average
+            # 0.19-0.34, below the shared clip value. Retain the narrow
+            # tapered centre of a shoot as needles merge. A transparent
+            # texel stays transparent, even at the base of a branch.
+            output('OPACITY_MASK',custom('Fine needle coverage',"""
+                float2 p=frac(UV*4.);
+                float span=abs(p.x*2.-1.);
+                float r=.24+1.36*p.y*(1.-p.y)+.09*p.y;
+                float needle=(1.-step(.25,UV.y))*saturate((r-span)*4.4+.48);
+                float support=needle*smoothstep(.022,.16,p.y)*(1.-smoothstep(.87,1.,p.y));
+                float footprint=max(length(ddx(UV)),length(ddy(UV)))*4.;
+                float fade=smoothstep(.052,.32,footprint);
+                float2 q=(p-float2(.5,.509))*float2(2.68,2.24);
+                float blade=step(.25,UV.y)*fade*saturate(1.36-dot(q,q));
+                return saturate(Alpha*(1.+1.77*support+.938*blade));
+            """,-214,1,Alpha=(sprig,'A'),UV=coordinates))
+        elif name=='Crown':
+            # Slender palm blades are the last cell in each half of this
+            # atlas. Preserve their cutouts as the fronds approach one
+            # texel. Never fill a transparent pixel or boost other species.
+            output('OPACITY_MASK',custom('Distant palm fronds',"""
+                float2 cell=UV*float2(4.,8.);
+                float palm=step(3.,cell.x)*step(3.,fmod(cell.y,4.));
+                float footprint=max(length(ddx(cell)),length(ddy(cell)));
+                float lift=smoothstep(.021,.053,footprint);
+                return saturate(Alpha*(1.+.27*lift*palm));
+            """,-214,1,Alpha=(sprig,'A'),UV=coordinates))
+        else:
+            output('OPACITY_MASK',sprig,'A')
         point=node('VertexInterpolator',-1640,-1526)
         input_pin(node('PreSkinnedPosition',-1991,-1517),point,'')
         tint=custom('Tints across the crown',"""
@@ -637,10 +786,8 @@ def foliage(name,sprays=False):
     """,-281,1,Flex=(vertex,'A'),Variation=node('PerInstanceRandom',-1304,-247)))
     output('AMBIENT_OCCLUSION',custom('Dense leaf bases','return saturate(Ambient.y);',
                                       -180,1,Ambient=uv(2,-125)))
-    output('EMISSIVE_COLOR',custom('Leaf edges',"""
-        float f=pow(1.-saturate(abs(dot(Nrm,Look))),3.);
-        return Pigment*(.033+.081*f);
-    """,58,Pigment=tint,Look=node('CameraVectorWS',-1020,227),Nrm=node('PixelNormalWS',-1010,38)))
+    output('EMISSIVE_COLOR',custom('Diffuse light through the shoot',
+        'return Pigment*.036;',58,Pigment=tint))
     breeze(vertex)
     finish()
 
@@ -885,7 +1032,7 @@ def crag():
     output('ROUGHNESS',custom('Polished crystals and damp rock',"""
         float quartz=1.-smoothstep(.022,.083,abs(Kind.x-.168));
         float rough=Grain.g*.683+Beds.g*.317-.223*quartz+.067*Life.x;
-        return clamp(lerp(lerp(rough,Pores.y,.579),.223,Life.y),.181,.946);
+        return clamp(lerp(lerp(rough,Pores.y,.579),.679,Life.y),.618,.946);
     """,-615,1,Grain=grain,Beds=bed,Kind=props,Life=organic,Pores=pores))
     output('NORMAL',custom('Project chipped lips along surface',"""
         float3 n=normalize(N);
@@ -903,8 +1050,7 @@ def crag():
     finish()
 
 def studio():
-    # Directional wet edge highlights keep the equipment behind the car
-    # legible at the same exposure as the backlit glazing.
+    # Painted steel can catch the key light. Uncoated objects stay matte.
     material('Studio',False,True)
     configure(mat,shading_model=u.MaterialShadingModel.MSM_UNLIT)
     st=uv(0,-414)
@@ -918,7 +1064,7 @@ def studio():
         float3 r=reflect(-V,Nrm);
         float rim=pow(1.-saturate(abs(dot(Nrm,V))),3.);
         float window=pow(saturate(dot(r,normalize(float3(-.69,.31,.21)))),11.);
-        float sheen=pow(1.-Props.x,1.7)*(rim*.28+window*.63);
+        float sheen=smoothstep(.29,.35,Props.y)*pow(1.-Props.x,1.7)*(rim*.28+window*.63);
         float pool=.59+.41*cos(loc.x*1.51+.48*loc.y);
         float l=.082+.105*saturate(dot(Nrm,normalize(float3(-.17,-.19,1.))));
         float groundAO=.213+.787*smoothstep(.025,.721,loc.z);
@@ -942,6 +1088,9 @@ def coach():
     to_eye=node('CameraVectorWS',-1413,387)
     position=node('WorldPosition',-1541,854)
     granules=sample('Grain_ORM',st,-922)
+    axis=custom('Diagonal carbon courses','return float2(ST.x+ST.y,ST.x-ST.y)*17.25;',
+                -1543,2,x=-1402,ST=st)
+    weave=sample('Twill',axis,-1399)
     pattern=custom('Filtered twill and honeycomb',"""
         if(Select.x< -1.5) {
             float2 uv=ST*41.;
@@ -956,14 +1105,10 @@ def coach():
             return lerp(.066+1.37*band,.447,dist);
         }
         if(Select.x<-.5) {
-            float2 v=float2(ST.x+ST.y,ST.x-ST.y)*69.;
-            float wave=cos(6.28318*v.x)*cos(6.28318*v.y);
-            float over=frac((floor(v.x)+2*floor(v.y))*.25)<.5?1.:-1.;
-            float sheen=.228*over+.153*wave;
-            return 1.+sheen*(1.-saturate(length(fwidth(v))-.18));
+            return .5+Carbon.r;
         }
         return 1.+(Grain.b-.48)*saturate(P.x*1.4-.31)*.48;
-    """,-1022,1,x=-691,Select=ao,ST=st,P=props,Grain=granules)
+    """,-1022,1,x=-691,Select=ao,ST=st,P=props,Grain=granules,Carbon=weave)
     base=custom('Body hardware and upholstery',"""
         return pow(saturate(Pigment),2.2)*Pattern;
     """,-736,Pigment=node('VertexColor',-1530,-1307),Pattern=pattern)
@@ -981,14 +1126,14 @@ def coach():
         float rim=pow(1.-saturate(abs(dot(Nrm,EyeVec))),4.);
         float3 light=Tint*max(0.,Aux.x);
         float3 sheen=lerp(.017,Tint,P.y);
-        float polish=pow(1.-P.x,2.);
+        float polish=smoothstep(.29,.35,P.y)*pow(1.-P.x,2.);
         if(Pos.z<140000.) {
             float3 sky=float3(.51,.687,.897)*smoothstep(-.19,.28,r.z);
             float3 spec=sky*(sheen*.38+rim*.214)*polish;
             return light+Aux.y*(spec+Tint*.023);
         }
-        // Long softbox reflections reveal tyre contours, spokes, seams
-        // and the piano black finish of the instrument surrounds.
+        // The overhead softboxes are reflected by alloy rims, trim and
+        // metal controls. Rubber and upholstery keep diffuse lighting.
         float3 q=Pos*.01-float3(0,0,1500);
         float3 dist=(sign(r)*float3(14.,12.,9.)-q)*sign(r)/max(.0001,abs(r));
         float3 hit=q+r*max(0.,min(dist.x,min(dist.y,dist.z)));
@@ -1005,48 +1150,25 @@ def coach():
 
 def glazing():
     material('Glazing',instanced=False,two_sided=True)
+    lib.set_base_material_usage(mat,u.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
     configure(mat,blend_mode=u.BlendMode.BLEND_TRANSLUCENT,
               shading_model=u.MaterialShadingModel.MSM_UNLIT)
     normal=node('PixelNormalWS',-1408,-281)
     eye=node('CameraVectorWS',-1431,-123)
-    pos=node('WorldPosition',-1463,32)
     layer=uv(2,275)
     flecks=sample('Grain_ORM',uv(0,412),455)
-    angle=custom('Dielectric reflectivity',"""
+    angle=custom('Optical path through the tinted pane',"""
         float c=saturate(abs(dot(Nrm,V)));
-        return .039+.961*pow(1.-c,5.);
+        return .081+.919*pow(1.-c,2.32);
     """,-345,1,x=-912,Nrm=normal,V=eye)
     output('OPACITY',custom('Tint and anti-glare coating',"""
-        return min(.92,.011+.319*Kind.y+Fres*(.28+.59*Kind.y));
+        return min(.897,.044+.363*Kind.y+Fres*(.23+.32*Kind.y));
     """,84,1,Fres=angle,Kind=layer))
-    output('EMISSIVE_COLOR',custom('Reflection on bent automotive glass',"""
-        float3 r=reflect(-V,Nrm);
-        float3 refl=lerp(float3(.049,.063,.083),float3(.454,.662,.86),smoothstep(-.129,.27,r.z));
-        if(Pos.z>140000.) {
-            float3 p=Pos*.01-float3(0,0,1500);
-            float3 d=(sign(r)*float3(14.,12.,9.)-p)*sign(r)/max(.0001,abs(r));
-            float3 q=p+r*max(0.,min(d.x,min(d.y,d.z)));
-            float u=lerp(q.x,q.y,step(d.x,d.y));
-            float windows=smoothstep(1.936,2.098,q.z)*(1.-smoothstep(4.412,4.633,q.z));
-            windows*=.14+.86*smoothstep(.014,.068,abs(frac(u*.94)-.5));
-            windows*=.59+.41*smoothstep(.035,.124,abs(frac(q.z*1.84)-.5));
-            float panel=(1.-smoothstep(.52,.76,abs(abs(q.y)-3.5)))*smoothstep(8.88,8.98,q.z);
-            panel*=smoothstep(.018,.07,abs(frac(q.x*.3)-.5));
-            float3 key=normalize(float3(-.951,-.143,.679));
-            float hot=smoothstep(.86,.997,dot(key,r));
-            float dirt=saturate(.43+2.28*(Speck.b-.492));
-            float sheet=smoothstep(.127,.249,r.z)*(1.-smoothstep(.58,.84,r.z));
-            float sun=pow(saturate(.881*(-r.x)+.341*r.y+.26*r.z),6.);
-            refl=(windows*(.429+.61*sun)+hot*1.86+sun*sheet*1.644)
-                    *float3(1.,.719,.442)*(.667+.713*dirt)+.043;
-            refl+=panel*float3(.823,.921,1.)+.294*sheet*float3(.42,.531,.648);
-        } else {
-            float mask=sin(r.x*56.+r.y*121.)*.036+sin(r.x*28.-r.y*68.)*.059;
-            float band=smoothstep(.009,.068,r.z+mask)*(1.-smoothstep(.13,.31,r.z+mask));
-            refl*=1.-.52*band;
-        }
-        return float3(.011,.024,.037)*Kind.y+refl*(.28+.861*Fres)*(.492+.633*Kind.y);
-    """,-183,Fres=angle,Pos=pos,Nrm=normal,V=eye,Kind=layer,Speck=flecks))
+    output('EMISSIVE_COLOR',custom('Blue smoke dye and dust',"""
+        float dirt=saturate(.42+1.71*(Speck.b-.462));
+        float3 tint=lerp(float3(.037,.066,.094),float3(.009,.021,.033),Depth);
+        return tint*(.594+.279*Kind.y+.167*dirt);
+    """,-183,Depth=angle,Kind=layer,Speck=flecks))
     finish()
 
 def cloudscape():
@@ -1210,6 +1332,22 @@ def waterways():
     """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection,P=world,O=point,N=plane,Around=contact))
     finish()
 
+if 'TreeVoxels' in TASK or 'VerifyTreeVoxels' in TASK:
+    assert u.SystemLibrary.get_console_variable_int_value('r.Nanite.AllowVoxels')
+    for tree_material in ('Bark','Branches','Leaves'):
+        target=assets.load_asset(DEST+'/M_'+tree_material)
+        usage=u.MaterialUsage.MATUSAGE_VOXELS
+        if not lib.has_material_usage(target,usage):
+            assert 'VerifyTreeVoxels' not in TASK,tree_material
+            lib.set_base_material_usage(target,usage)
+            assert assets.save_loaded_asset(target,False)
+        assert lib.has_material_usage(target,usage)
+    u.log('RIVWAY TREE VOXELS PASS')
+
+if 'Packing' in TASK or 'Twill' in TASK or 'Cars' in TASK and not assets.does_asset_exist(DEST+'/T_Twill'):
+    import_textures([SOURCE/'T_Twill.png'])
+if 'Packing' in TASK or 'VerifyPacking' in TASK:
+    texture_pass('VerifyPacking' in TASK)
 if 'Scans' in TASK:
     import json
     catalog=json.loads((ROOT/'Tools/scenery/polyhaven.json').read_text(encoding='utf8'))
@@ -1219,7 +1357,7 @@ if 'Scans' in TASK:
 if 'VerifyScans' in TASK:
     import json
     catalog=json.loads((ROOT/'Tools/scenery/polyhaven.json').read_text(encoding='utf8'))
-    channels={'Base':'TC_DEFAULT','N':'TC_NORMALMAP','ORM':'TC_MASKS'}
+    channels={'Base':'TC_BC7','N':'TC_NORMALMAP','ORM':'TC_MASKS'}
     for key,info in catalog.items():
         size=int(info['resolution'][:-1])*1024
         assert set(info['files'])==set(channels)
@@ -1240,11 +1378,6 @@ if 'Signs' in TASK:
     enamel_sign()
 if 'SealCoat' in TASK:
     import_textures([SOURCE/'T_Cinder_N.png',SOURCE/'T_Cinder_ORM.png'])
-    for name in ('T_Aggregate_N','T_Aggregate_ORM','T_RoadWear_N','T_RoadWear_ORM'):
-        key=DEST+'/'+name
-        if assets.does_asset_exist(key):
-            field=configure(u.load_asset(key),never_stream=True)
-            assert assets.save_loaded_asset(field,False)
 if 'RoadWear' in TASK:
     import_textures([SOURCE/'T_RoadWear_N.png',SOURCE/'T_RoadWear_ORM.png'])
 if 'Erosion' in TASK:
@@ -1289,8 +1422,9 @@ if 'Studio' in TASK:
     studio()
 if 'Glass' in TASK:
     glazing()
-if 'Cars' in TASK:
+if 'Cars' in TASK or 'Cabin' in TASK:
     coach()
+if 'Cars' in TASK:
     glazing()
 
 if 'Strata' in TASK:
@@ -1319,11 +1453,11 @@ if 'Meadow' in TASK or 'Wind' in TASK:
     foliage('Meadow',True)
 if 'Wind' in TASK:
     wind_cloth()
-if 'Crowns' in TASK or 'Wind' in TASK:
+if 'Crowns' in TASK or 'Wind' in TASK or 'CrownCoverage' in TASK:
     foliage('Crown',True)
 if 'Plants' in TASK or 'Wind' in TASK or 'Trunks' in TASK:
     wood()
-if 'Plants' in TASK or 'Wind' in TASK:
+if 'Plants' in TASK or 'Wind' in TASK or 'BranchCoverage' in TASK:
     foliage('Branches',True)
 if 'Plants' in TASK or 'Wind' in TASK or 'GroundCover' in TASK:
     foliage('Leaves')
@@ -1341,6 +1475,8 @@ if 'Window' in TASK or 'Cladding' in TASK:
         facades.panes(globals())
 if 'Signals' in TASK:
     signals()
+if 'Thatch' in TASK:
+    thatch()
 if 'Masonry' in TASK:
     masonry()
 if 'LandMargin' in TASK or 'Terrain' in TASK:

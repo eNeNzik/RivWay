@@ -142,15 +142,9 @@ def panes(api):
                  Pair=layers,Colour=tint,UV=st,Key=key)
     light=custom('Venetian slats and daylight through glass',"""
         float c=saturate(dot(View,N));
-        float3 ray=reflect(-View,N);
-        float horizon=smoothstep(-.162,.231,ray.z);
-        float sky=saturate(.639+.26*ray.x+.119*ray.y);
-        float angle=atan2(ray.y,ray.x);
-        float street=sin(26.*angle)+.483*sin(71.*angle)+.214*sin(113.*angle);
-        float urban=(1.-smoothstep(.052,.123,ray.z+street*.044))*.636;
-        float3 env=lerp(float3(.071,.084,.092),float3(.54,.726,.92)*sky,horizon);
-        env*=1.-urban;
-        float fres=.083+.734*pow(1.-c,4.57);
+        // Looking obliquely through a tinted pane darkens the room.
+        // Its contents and the slats remain visible, even at midday.
+        float transmittance=.57+.31*c;
         float2 q=UV-Tan.xy/max(.214,Tan.z)*float2(Room.y/Room.x,1.)*.0481;
         float blind=1.-smoothstep(Cell.w-.001,Cell.w+.005,q.y);
         blind*=step(.0001,Cell.w);
@@ -161,13 +155,11 @@ def panes(api):
         float3 blinds=float3(.346,.369,.383)*(.411+rib*.514);
         float grime=saturate(.137+(Dust.g-.46)*.133+(.5-Dust.r)*.311);
         float3 inside=lerp(Scene,blinds,blind*slat);
-        float3 veil=env*(.118+fres)+float3(.009,.014,.023)*(1.-fres);
-        return (1.-grime)*inside*(1.-fres)+veil;
+        return (1.-grime)*inside*transmittance+float3(.014,.024,.034);
     """,-454,x=-144,Scene=room,N=normal,View=eye,Tan=tangent,Cell=kind,UV=st,Room=dims,Dust=deposits)
     output('EMISSIVE_COLOR',light)
     output('BASE_COLOR',custom('Glass dye','return pow(saturate(Tint),2.2)*.012;',-202,Tint=tint))
-    output('SPECULAR',custom('Coating','return .514;',-12,1,C=tint))
     output('ROUGHNESS',custom('Wind streaks',
-        'return clamp(.114+(.991-P.r)*.23+(P.g-.414)*.077,.096,.36);',
+        'return clamp( .669+(.991-P.r)*.149+(P.g-.414)*.057,.593,.871);',
         192,1,P=deposits))
     api['finish']()

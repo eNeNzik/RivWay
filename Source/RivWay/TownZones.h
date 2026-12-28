@@ -3,6 +3,10 @@
 
 namespace RivWay::TownPlan
 {
+// This island uses a dry valley at the high interchange. Keep the modular
+// lower town available to map authors without reserving any land for it.
+inline constexpr bool BridgeQuarter=false;
+
 enum class Kind { City,Port,Town,Peak,Vineyard,Valley,Desert,Fields };
 struct Area
 {
@@ -47,7 +51,8 @@ inline const Area* Neighbourhood(Point point)
     for(const auto& area:Districts)
     {
         const auto d=p-area.centre;
-        if(d.x*d.x/(area.width*area.width)+d.y*d.y/(area.depth*area.depth)<1.) return &area;
+        if(d.x*d.x/(area.width*area.width)+d.y*d.y/(area.depth*area.depth)<1.)
+            return !BridgeQuarter && area.kind==Kind::City ? nullptr : &area;
     }
     return nullptr;
 }

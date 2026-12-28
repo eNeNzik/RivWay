@@ -61,8 +61,17 @@ def post(m,h,d=.059,x=.097,y=0.,foot=0.):
     n=6 if m.lod else 10
     m.cylinder((x,y,(h-.573+foot)*.5),d,h+.573-foot,zinc,n)
     m.cylinder((x,y,foot+.049),d*1.85,.295,iron,n)
-    if m.lod: return
+    if m.lod!=0: return
     m.cylinder((x,y,h+.018),d+.007,.044,iron,n)
+    # Clamp bands, installation plate and the guide collar just above
+    # the ground anchor. A cap closes the bore of each galvanised pole.
+    if h>1.8:
+        m.box((x-d-.005,y,foot+.779),(.036,d*1.434,.158),flange,.007)
+        m.box((x-d-.027,y,foot+.769),(.009,d*1.126,.078),white)
+        for t in (-1,1):
+            m.cylinder((x,y,foot+.778+t*.083),d+.004,.014,strap,n)
+            m.box((x+d,y,foot+.778+t*.083),(.023,.037,.03),tin)
+    m.lathe((x,y,h+.035),Z,[(0,d+.009),(.031,d*.873),(.056,.008)],zinc,10,True)
     m.cylinder((x,y,foot-.057),d+.109,.219,concrete,8)
     for k in range(4):
         with m.local((x,y,foot),yaw=k*pi/2):
@@ -95,6 +104,9 @@ def plate(m,h,outline,color,side=1,thickness=.044):
     m.poly([(side*thickness*.5,u,h+v) for u,v in outline],tin,X*side)
     m.poly([(-side*thickness*.5,u,h+v) for u,v in outline],color,-X*side)
     if not m.lod:
+        # Folded edge returns, chrome clamp rivets and mounting washers.
+        m.sheet([[(side*x,u*.961,h+v*.961) for u,v in outline] for x in (.016,.043)],
+                flange,ring=True,smooth=False)
         rim=[(side*thickness*.5,u*.991,h+v*.991) for u,v in outline]
         m.tube(rim+rim[:1],.011,zinc,7)
         for s in (-1.,1.):
@@ -216,9 +228,13 @@ def hazard(m,kind):
                          (.194*sign,.094),(.318*sign,.263)],.088,dark,3)
         stroke(m,h,[(0,-.447),(0,.412)],.031,dark,5)
     elif kind=='Animals':
-        draw([(-.371,.184),(-.222,.2),(-.162,.089),(.019,.064),(.283,.104),(.359,.046),
-              (.226,-.068),(.326,-.232),(.273,-.263),(.087,-.089),(-.11,-.112),
-              (-.281,-.237),(-.338,-.181),(-.194,-.04)])
+        draw([(-.322,.182),(-.247,.264),(-.194,.214),(-.221,.181),(-.168,.107),(-.116,.075),
+              (-.015,.061),(.181,.108),(.268,.094),(.343,.15),(.365,.105),(.309,.039),
+              (.285,-.013),(.273,-.062),(.364,-.143),(.396,-.188),(.371,-.208),(.293,-.154),
+              (.166,-.093),(.204,-.172),(.311,-.267),(.266,-.284),(.131,-.204),(.08,-.095),
+              (-.052,-.086),(-.11,-.099),(-.172,-.159),(-.23,-.277),(-.282,-.24),
+              (-.214,-.107),(-.145,-.039),(-.268,-.068),(-.343,-.119),(-.389,-.085),
+              (-.252,.006),(-.204,.012)])
         draw([(-.297,.124),(-.477,.166),(-.41,.24),(-.262,.233)])
         for dx in (0.,.082):
             stroke(m,h,[(-.31+dx,.173),(-.243+dx,.314),(-.302+dx,.406)],.031,dark,4)
@@ -262,6 +278,15 @@ def service(m,kind):
             graphic(m,h+.267,[((.342 if i%2==0 else .139)*sin(i*pi/5),
                                 (.342 if i%2==0 else .139)*cos(i*pi/5)) for i in range(10)],white,1)
         title='POLICE'
+    if not m.lod:
+        for s in (-1,1):
+            for t in (-1,1):
+                m.cylinder((-.086,s*.665,h+.929*t),.022,.054,alloy,8,X)
+                m.cylinder((-.117,s*.665,h+.929*t),.014,.015,flange,6,X)
+            m.box((.057,s*.668,h),(.068,.051,1.954),zinc)
+            m.tube([(.047,.553*s,h+1.015),(.041,.553*s,h+1.17),(-.323,.553*s,h+1.143)],.018,iron)
+        m.box((-.318,0,h+1.143),(.144,1.284,.078),iron,.021)
+        m.box((-.301,0,h+1.099),(.092,1.19,.023),cream)
     letter(m,h-.721,title,.207,white,1.334,depth=-.089)
 
 def guide(m,name,route):
@@ -279,13 +304,23 @@ def guide(m,name,route):
         for s in (-1.,1.):
             for t in (-1.,1.):
                 m.cylinder((-.094,s*2.16,2.946+t*.692),.023,.031,zinc,7,X)
+        for s in (-1,1):
+            x=.142
+            y=1.201*s
+            m.box((x+.123,y,1.145),(.086,.141,.263),strap,.012)
+            m.box((x+.172,y,1.174),(.019,.103,.064),reflector)
+            for j in range(3):
+                m.cylinder((x,y,1.015+j*.117),.094,.035,flange,14)
+            for z in (2.343,2.734,3.146,3.535):
+                m.cylinder((-.092,s*2.203,z),.015,.018,tin,7,X)
+            for i in range(6):
+                m.box((.113,s*(.154+i*.364),2.973),(.048,.041,1.361),tin)
         m.tube([(.104,-1.401,3.611),(.161,0,3.467),(.142,1.401,3.611)],.021,wire)
     for z in (2.408,3.54):
         m.box((.102,0,z),(.133,4.593,.126),zinc)
     letter(m,3.246,name,.448,white,4.194,depth=-.104)
     if route:
-        m.box((-.106,1.523,2.596),(.053,.691,.467),blue,.054)
-        letter(m,2.592,route,.237,white,.642,1.523,-.146)
+        route_shield(m,-.079,1.603,2.58,route,blue,.655)
     with m.local((-.067,0,0)):
         graphic(m,2.578,[(-.061,-.257),(.061,-.257),(.061,.007),(.227,.007),
                         (0,.276),(-.227,.007),(-.061,.007)],white)
@@ -300,7 +335,80 @@ def guide(m,name,route):
             for j in range(9):
                 m.box((-.496,x+.087*j-.353,3.981),(.184,.037,.033),flange)
 
+def route_shield(m,x,y,z,route,face,width=1.):
+    # Enamel escutcheon. Numbers stay as curves at every distance.
+    with m.local((x,y,z),scale=(1.,width,width)):
+        outline=[(-.679,.264),(-.478,.433),(-.276,.424),(0,.356),(.276,.424),(.478,.433),
+                 (.679,.264),(.636,-.119),(.498,-.322),(.24,-.443),(0,-.51),
+                 (-.24,-.443),(-.498,-.322),(-.636,-.119)]
+        graphic(m,0,outline,white)
+        graphic(m,0,[(u*.901,v*.862) for u,v in outline],face,1)
+        letter(m,-.014,route,.394,white,.898,depth=-.051)
+
+def gantry_detail(m):
+    # Open bar grating with toe plates and a rear service ladder.
+    for s in (-1,1):
+        m.box((s*.642,-12.59,10.498),(.041,25.387,.224),zinc)
+    if m.lod>=2:return
+    for i in range(10):
+        m.box(((i-4.5)*.126,-12.672,10.401),(.033,25.414,.059),flange)
+    for i in range(6):
+        y=-2.3-i*4.331
+        m.box((.731,y,9.188),(.502,.533,.766),tin,.034)
+        m.box((1.017,y,9.192),(.075,.495,.732),flange)
+        m.tube([(.932,y,9.427),(.922,y-.618,9.566),(.923,y-1.677,9.483),
+                (.917,y-2.483,9.534),(.917,y-3.477,9.479),(.917,y-4.352,9.419)],.034,wire)
+        if not m.lod:
+            m.box((1.069,y,9.314),(.043,.128,.066),alloy)
+            for h in range(3):
+                m.box((1.052,y,8.933+h*.069),(.042,.389,.023),strap)
+    for i in range(6):
+        z=4.336+i*1.167
+        m.tube([(.728*cos(k*pi/14),.421+.68*sin(k*pi/14),z) for k in range(15)],.034,zinc,7)
+    for k in range(1,6):
+        m.box((.728*cos(k*pi/6),.421+.68*sin(k*pi/6),7.24),(.066,.053,5.85),flange)
+    if m.lod:return
+    for i in range(116):
+        m.box((0,-.219*i,10.41),(1.263,.038,.053),tin)
+    for i in range(26):
+        for s in (-1,1):
+            x=s*.713
+            for z in (9.548,10.59):
+                m.box((x,-i,z),(.316,.247,.336),flange,.028)
+                for dy in (-.066,.066):
+                    m.cylinder((x+s*.161,-i+dy,z),.039,.062,alloy,6,X)
+    for x in (-.714,.714):
+        m.cylinder((x,.063,1.442),.421,.108,flange,19)
+        for i in range(8):
+            m.cylinder((x+.359*cos(i*pi/4),.063+.359*sin(i*pi/4),1.533),.04,.168,tin,6)
+
+def board_detail(m,y,exit_lane,east):
+    if exit_lane:
+        tray(m,(-1.017,y+2.239,10.167),(.193,2.881,.938),white,.106)
+        tray(m,(-1.124,y+2.239,10.167),(.076,2.739,.827),green,.077)
+        letter(m,10.156,'EXIT   12' if east else 'EXIT   11',.36,white,2.458,y+2.239,-1.193)
+        for s in (-1,1): m.box((-.828,y+2.24+s*.799,9.861),(.261,.122,1.741),iron)
+    if m.lod>=2:return
+    for z in (6.653,7.556,8.557,9.52):
+        m.box((-.79,y,z),(.186,7.349,.091),flange)
+        for s in (-1,1):
+            m.cylinder((-1.181,y+s*3.479,z),.033,.034,alloy,7,X)
+    for i in range(15):
+        m.box((-.844,y+(i-7)*.486,8.069),(.092,.062,3.137),zinc)
+    if m.lod:return
+    for s in (-1,1):
+        k=y+s*2.119
+        m.tube([(-.702,k,9.736),(-.632,k-.16,8.661),(-.652,k-.168,6.551),
+                (-.834,k-.136,6.426),(-2.17,k-.079,6.074),(-2.32,k,6.114)],.031,wire)
+        for r in range(12):
+            v=k+(r-5.5)*.137
+            m.box((-2.302,v,6.091),(.257,.037,.091),tin)
+            m.box((-2.301,v,6.438),(.227,.101,.044),lamp,.01)
+        for z in (6.933,7.063,8.513,8.673,9.413,9.574):
+            m.cylinder((-.588,k,z),.046,.089,alloy,7,X)
+
 def gantry(m,east):
+    gantry_detail(m)
     # Origin is on the right edge of the divided viaduct.
     m.box((0,0,.694),(.922,.871,1.648),concrete,.08)
     m.box((0,0,1.497),(.857,.812,.143),iron,.029)
@@ -322,12 +430,13 @@ def gantry(m,east):
     for dx in (-.562,.562):
         m.cylinder((dx,-12.545,11.368),.049,25.263,flange,8,Y)
     destinations=(('EAST','COAST') if east else ('WEST','CANYON'))
-    for i,(name,color,num) in enumerate((('CITY LOOP',green,'A2'),(destinations[0],blue,'M1'),(destinations[1],blue,'M1'))):
+    for i,(name,color,num) in enumerate((('BYPASS',green,'A2'),(destinations[0],blue,'M1'),(destinations[1],blue,'M1'))):
         y=-(i+.5)*8.561
-        m.box((-.966,y,8.068),(.224,7.451,3.385),white,.132)
-        m.box((-1.113,y,8.068),(.093,7.293,3.241),color,.061)
+        tray(m,(-.966,y,8.068),(.224,7.451,3.385),white,.233)
+        tray(m,(-1.113,y,8.068),(.093,7.293,3.241),color,.161)
+        board_detail(m,y,i==0,east)
         letter(m,8.803,name,.719,white,6.78,y,-1.217)
-        letter(m,7.276,num,.464,white,1.34,y-2.279,-1.217)
+        route_shield(m,-1.166,y-2.251,7.399,num,blue if i==0 else sign(0x144577),1.358)
         with m.local((-1.172,y,7.383),roll=-.61 if i==0 else 0.):
             graphic(m,0,[(-.15,-.629),(.15,-.629),(.15,.019),(.534,.019),(0,.667),(-.534,.019),(-.15,.019)],white)
         for s in (-1,1):
@@ -628,7 +737,7 @@ for k in ('Fuel','Depot','Police'):
 for key,name,num in (
         ('Lake','Lake Luna',''),('Cape','West Cape','A1'),('Pass','Snake Pass','R6'),
         ('Highway','North Highway','M1'),('Harbour','Harbour Dam','A4'),('Valley','Stone Valley','A7'),
-        ('Forest','Old Forest',''),('Canyon','Red Canyon',''),('Town','Rivway City','A2')):
+        ('Forest','Old Forest',''),('Canyon','Red Canyon',''),('Town','Dry Valley','A2')):
     ASSETS['Guide'+key]=(lambda m,name=name,num=num:guide(m,name,num),2)
 if __name__=='__main__':
     export_variants('Roadside',ASSETS,sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ())

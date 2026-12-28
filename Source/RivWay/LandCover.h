@@ -1,5 +1,6 @@
 #pragma once
 #include "IslandPlants.h"
+#include "Pavement.h"
 
 namespace RivWay::Understory
 {
@@ -62,7 +63,7 @@ inline Type Biome(Point p,double z,double grade,double river,double lake)
     if(z<SeaLevel+7.+n*4.) return Strand;
     if((lake<175. && z<LakeLevel+16.) || river<136.)
         return grade<1.12 ? Reeds : Scree;
-    if((p-CityHub).length()<591. || (x>699 && x<859 && y>664 && y<726))
+    if((TownPlan::BridgeQuarter && (p-CityHub).length()<591.) || (x>699 && x<859 && y>664 && y<726))
         return Common;
     const Ecology::Climate weather(p);
     // Use the same windward slopes, breaks in the rain shadow and
@@ -90,12 +91,11 @@ inline bool Garden(Point p,double margin)
         ((p-CityHub).length()<690. && Civic::District().Occupied(p,margin));
 }
 
-// Civic pavement and drive-through service bays have their own surface.
-// Smaller yards, fence posts and front walks use the exact per-root mask
-// shared with the soil material instead of clearing a 4 m lattice square.
+// Chip away civic paving at the survey level. Buildings, service bays and
+// sidewalks have exact per-root footprints in the soil atlas.
 inline bool Paved(Point p,double margin)
 {
-    return WithinSite(p,margin) || ((p-CityHub).length()<690. && Civic::District().Occupied(p,margin));
+    return (p-CityHub).length()<690. && Civic::District().Occupied(p,margin);
 }
 
 inline double Room(Point p,double z,bool wet,bool lake,bool built)
@@ -176,6 +176,47 @@ template<class Emit> void Shoulders(Emit&& emit)
                 return;
             }
         };
+        if(form.Run(.5)>4.7 && std::min(form.start,form.end)>2.6)
+        {
+            // Use the same diagonal as the two drivable triangles. A
+            // square subdivision permits irregular patches on their inner
+            // edges without changing the support plane of a single root.
+            Plot plane;
+            plane.nx=plane.ny=1;
+            for(int end=0;end<2;++end)
+            {
+                const auto a=Pavement::Node(BayEdge(s,side,end!=0),s.main());
+                const auto b=Pavement::Node(MarginEdge(s,side,end!=0),s.main(),form.Bed(end,0.));
+                plane.v[plane.Id(end,0)]={a.p,a.z,1.};
+                plane.v[plane.Id(end,1)]={b.p,b.z,1.};
+            }
+            Plot apron;
+            constexpr int cells=6;
+            apron.nx=apron.ny=cells;
+            const Ecology::Climate weather(mid);
+            const bool sparse=weather.arid>.52;
+            apron.type=form.Run(.5)>9. ? (sparse ? Type::Sand : Type::Meadow) :
+                                         (sparse ? Type::Gravel : Type::Verge);
+            for(int xk=0;xk<=cells;++xk)
+            {
+                const double t=double(xk)/cells;
+                const auto rim=plane.Root(t,0.);
+                for(int yk=0;yk<=cells;++yk)
+                {
+                    auto q=plane.Root(t,double(yk)/cells);
+                    const double distance=(q.p-rim.p).length();
+                    const double patch=Relief::Noise(q.p*(1./3.2)+Point{4.3,51.2});
+                    const double coarse=Relief::Noise(q.p*(1./11.8));
+                    const double depth=Smooth((distance-.61)/1.56);
+                    const double opening=Smooth((distance-1.4)/6.);
+                    const double growth=Limit(.556+.23*opening+.376*patch+.167*coarse,.27,1.);
+                    const double room=yk ? BankRoom(s,q.p,q.z,close) : .035;
+                    q.weight=.035+(room-.035)*growth*depth;
+                    apron.v[apron.Id(xk,yk)]=q;
+                }
+            }
+            sow(apron);
+        }
         if(form.kind!=Margin::Kind::Walk && !ServiceAt(s) && !DrivewayAt(s))
         {
             const BankStrip strip(s,side);

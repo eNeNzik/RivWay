@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "IslandGuide.h"
+#include "RenderSetup.h"
 #include "Instruments.h"
 #include "DriveLobby.h"
 #include "InputCoreTypes.h"
@@ -49,7 +50,7 @@ namespace RivGarage
 
 struct FRivGame
 {
-    static constexpr int OptionCount=9;
+    static constexpr int OptionCount=10;
     int CameraMode=0;
     double OrbitYaw=0,OrbitPitch=0,OrbitZoom=8;
     bool bWorldPaused=false,bLights=false;
@@ -64,7 +65,17 @@ struct FRivGame
     void ReadCamera(APadCar& Car,APlayerController* PC);
     void ReturnGarage(APadCar& Car);
     void ChangeBalance(APadCar& Car,int Direction,bool Reset=false);
+    // Device preference only. It must not follow a driver to another PC.
+    bool bOptimizeRendering=false,bRTX=false;
+    bool bGraphicsPage=false;
+    RivWay::Graphics::Setup Display;
     RivWay::RoadSession Run;
+    int GraphicsMode() const { return Display.Mode(Run.profile.settings.graphics); }
+    RivWay::Graphics::Options Picture() const { return Display.Active(Run.profile.settings.graphics); }
+    void OpenRendering();
+    void ApplyRendering();
+    void StoreRendering();
+    void CloseRendering();
     TSharedPtr<FFleetView> Visuals;
     TSharedPtr<FRivAudio> Audio;
     TSharedPtr<FRivSymbols> Symbols;

@@ -27,6 +27,12 @@ def materials(mesh,verify):
             assert lib.has_material_usage(mat,usage)
             assert assets.save_loaded_asset(mat,False)
             u.log('RIVWAY VIRTUAL MATERIAL '+mat.get_name())
+        if mat.get_name() in ('M_Bark','M_Branches','M_Leaves') and u.SystemLibrary.get_console_variable_int_value('r.Nanite.AllowVoxels'):
+            if not lib.has_material_usage(mat,u.MaterialUsage.MATUSAGE_VOXELS):
+                assert not verify,mat.get_path_name()
+                lib.set_base_material_usage(mat,u.MaterialUsage.MATUSAGE_VOXELS)
+                assert lib.has_material_usage(mat,u.MaterialUsage.MATUSAGE_VOXELS)
+                assert assets.save_loaded_asset(mat,False)
         checked.add(mat.get_path_name())
 
 
@@ -35,13 +41,18 @@ def preserve(mesh,group,verify=False):
         return
     materials(mesh,verify)
     settings=editor.get_nanite_settings(mesh)
-    vegetation=group in ('Trees','Ground','Cover')
+    shape=u.NaniteShapePreservation.NONE
+    if group in ('Trees','Ground','Cover'):
+        shape=u.NaniteShapePreservation.PRESERVE_AREA
+    if group=='Trees' and u.SystemLibrary.get_console_variable_int_value('r.Nanite.AllowVoxels'):
+        # Unlike a ground tuft, a distant crown has several layers of
+        # disconnected leaves. Select by volume when Nanite supports it.
+        shape=u.NaniteShapePreservation.VOXELIZE
     # Retain each imported LOD, including the complete level 0 used near
     # the camera on raster-only hardware. No budget reduction at import.
     wanted=dict(enabled=True,explicit_tangents=True,
                 position_precision=4,normal_precision=10,tangent_precision=10,
-                shape_preservation=(u.NaniteShapePreservation.PRESERVE_AREA if vegetation
-                                    else u.NaniteShapePreservation.NONE),
+                shape_preservation=shape,
                 keep_percent_triangles=1.,trim_relative_error=0.,
                 generate_fallback=u.NaniteGenerateFallback.ENABLED,
                 fallback_target=u.NaniteFallbackTarget.PERCENT_TRIANGLES,
@@ -80,6 +91,10 @@ def main():
             if not verify:
                 assert assets.save_loaded_asset(mesh,False)
             total+=1
+            if group=='Trees' and not verify:
+                # Release large per-species builders before working on the next crown.
+                del mesh
+                u.SystemLibrary.collect_garbage()
         u.log('RIVWAY VIRTUAL GROUP '+group+' '+str(len(files)))
         u.SystemLibrary.collect_garbage()
     u.log(f'RIVWAY VIRTUAL MESH PASS {total} packages and {len(checked)} materials')

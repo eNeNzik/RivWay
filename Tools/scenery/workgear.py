@@ -6,6 +6,7 @@ from pathlib import Path
 from random import Random
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+import cabins
 from kit import X,Y,Z,V,pi,sin,cos,TAU,export_variants,coat,civil,shade
 from streets import (iron,flange,wire,strap,zinc,alloy,tin,copper,rubber,
                      cream,amber,lamp,white,dark,yellow,orange,blue,green,
@@ -298,7 +299,7 @@ def lighthouse(m,p,r):
             for z in (.095,.117,.14,.163,.186,.209):
                 m.cylinder((0,0,z),r*(1.082-z*.52),.009,safety,n)
 
-def glazed_cab(m,length,width,h,caption):
+def glazed_cab(m,length,width,h,caption,panes=False):
     # Continuous curved windshield with a swept brow. The operator's pod
     # has forward-raked glass and an overhead skylight for viewing the load.
     pod=width<2.
@@ -309,26 +310,45 @@ def glazed_cab(m,length,width,h,caption):
     shift=.159 if pod else -.174
     def ring(z,offset=0.,nose=0.,inset=0.):
         return cab_outline(m,-a+offset*.2+inset,a+offset+nose-inset,half-inset,z)
+    if panes:
+        # Two pieces of automotive glass with compound corners and a
+        # different tint over the doors. Local rings match the steelwork.
+        k=(6,3,1)[m.lod]+1
+        def profile(t):
+            row=ring(lo+.003+(hi-lo+.02)*t,shift*t)
+            return row[-k:]+row[:k]
+        m.sheet([profile(0.),profile(.33),profile(.7),profile(1.)],cabins.front,smooth=True)
+        for signum in (-1.,1.):
+            def side_pane(t):
+                z=lo+.003+(hi-lo+.02)*t
+                return [(a+shift*t-min(.267,half*.28),signum*half,z),
+                        (-a+.137+.2*shift*t,signum*half,z)]
+            m.sheet([side_pane(0.),side_pane(1.)],cabins.smoke,Y*signum)
+        if pod:
+            m.box((.089,0,h+.066),(1.043,width-.251,.022),cabins.smoke)
+        return
+    cabins.cabin(m,length,width,h,pod)
     # Painted sill, stepped rubber seal, laminated window, frame and roof.
     m.sheet([ring(.012,inset=.07),ring(.069),ring(lo-.061),ring(lo-.013,inset=.026)],
             lambda i,j:(black,plant,safety)[i],ring=True,smooth=True,cap=True)
-    m.sheet([ring(lo-.028,inset=.022),ring(lo+.018),ring(hi-.011,shift),ring(hi+.034,shift,.017)],
-            soles,ring=True,smooth=True,cap=True)
-    # Gradient in the pane tint, with an opaque dark frit on the perimeter.
-    for k in range(1 if m.lod else 4):
-        va,vb=k/(1 if m.lod else 4),(k+1)/(1 if m.lod else 4)
-        # Only the leading face wraps the two rounded corners.
-        def front(t):
-            row=ring(lo+.043+(hi-lo-.083)*t,shift*t,inset=-.019)
-            cut=(6,3,1)[m.lod]+1
-            return row[-cut:]+row[:cut]
-        m.sheet([front(va),front(vb)],shade(wetglass,.861+.369*va),smooth=True)
+    m.sheet([ring(lo-.028,inset=.022),ring(lo+.018)],soles,ring=True,smooth=True,cap=True)
+    m.sheet([ring(hi-.011,shift),ring(hi+.034,shift,.017)],soles,ring=True,smooth=True,cap=True)
+    m.box((-a+.047+shift*.101,0,(lo+hi)*.5),(.111,width-.126,hi-lo+.029),safety,
+          pitch=shift*.2/(hi-lo))
+    m.box((-a-.026+shift*.106,0,(lo+hi)*.5),(.056,width*.675,hi-lo-.196),black,
+          pitch=shift*.2/(hi-lo))
+    if not m.lod:
+        for i in range(6):
+            m.box((-a-.074+shift*.128,0,lo+.257+.122*i),(.102,width*.631,.059),iron,pitch=-.286)
+    for t in (.004,1.):
+        border=ring(lo+t*(hi-lo),shift*t,inset=-.006)
+        m.tube(border+border[:1],.026,rubber,7)
     m.sheet([ring(hi+.013,shift,.031,-.031),ring(h-.067,shift,.136,-.041),
              ring(h+.022,shift,.061,.023),ring(h+.044,shift,-.037,.079)],
             lambda i,j:(black,plant,safety)[i],ring=True,smooth=True,cap=True)
     if pod:
         m.box((.089,0,h+.046),(1.14,width-.194,.04),soles,.018)
-        m.box((.089,0,h+.074),(1.043,width-.251,.038),wetglass,.024)
+        m.box((.089,0,h+.063),(1.043,width-.251,.015),wetglass)
         for k in range(6):
             m.box((-.396+.191*k,0,h+.116),(.031,width-.172,.048),tin)
     else:
@@ -348,11 +368,6 @@ def glazed_cab(m,length,width,h,caption):
                 u=shift if x==x1 else shift*.2
                 m.beam((x,half+.006,lo-.032),(x+u,half+.006,hi+.033),.074,.087,
                        plant if x==x0 else iron,.018)
-            def sidepane(t):
-                z=lo+.053+(hi-lo-.109)*t
-                return [(x1+shift*t,half+.021,z),(x0+.2*shift*t,half+.021,z)]
-            m.sheet([sidepane(0.),sidepane(.41),sidepane(1.)],
-                    lambda i,j:shade(wetglass,1.067 if i else .861),Y)
             m.box((-.021,half,lo*.513),(length-.34,.044,lo*.867),black,.019)
             m.box((-.021,half+.023,lo*.514),(length-.374,.041,lo*.792),safety,.024)
             m.box((x0+.157,half+.067,lo*.616),(.179,.071,.064),iron,.011)
@@ -499,6 +514,12 @@ def truck_detail(m):
             m.tube([(-1.964,y,2.998),(-.439,y,3.459),(-.109,y,3.468),
                     (.191,y,3.21),(.264,y,2.592)],.031,wire,7)
             m.cylinder((-.334,y,3.461),.049,.117,alloy,8,X)
+
+def cab_panes(m):
+    with m.local((4.759,0,1.721)):
+        glazed_cab(m,1.981,2.684,1.693,'',True)
+    with m.local((1.219,-.671,2.63)):
+        glazed_cab(m,1.769,1.336,1.917,'',True)
 
 def lift(m):
     """Four axle, road-going telescopic crane on four outriggers.
@@ -773,5 +794,10 @@ ASSETS.update({
     'PipeStore':(partial(stores,culvert=True),3),'WorkCabin':(cabin,3)
 })
 
+PANES={'CraneGlass':(cab_panes,3)}
+
 if __name__=='__main__':
-    export_variants('Roadside',ASSETS,sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ())
+    selection=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ()
+    export_variants('Roadside',ASSETS,selection)
+    if not selection or 'CraneGlass' in selection or 'MobileCrane' in selection:
+        export_variants('Panes',PANES)

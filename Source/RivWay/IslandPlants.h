@@ -1,6 +1,7 @@
 #pragma once
 #include "Rural.h"
 #include "PlantBed.h"
+#include "GroundPlans.h"
 
 namespace RivWay
 {
@@ -141,7 +142,7 @@ template<class Emit> void Woodland(Point p,const Habitat& zone,Scatter& r,Emit& 
     const double slope=bed.grade.length();
     if(slope>(far ? 1.33 : 1.12) || bed.height<SeaLevel+1.2 || bed.height>1085 ||
        (far && lane.distance<61)) return;
-    const auto species=r.choose(zone.trees);
+    const auto species=FirStand::Species(p,r.choose(zone.trees));
     const double width=r.between(.751,1.164)*(far ? 1.24 : 1.);
     const double h=width*r.between(.843,1.183);
     const double yaw=r.noise()*2*Pi;
@@ -401,6 +402,8 @@ template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& output)
             p.model>=Prefab::Granite && p.model<=Prefab::BasaltCut ? p.sx*2.6 :
             p.model>=Prefab::BentGrass && p.model<=Prefab::Fireweed ? CrownSpread(p.model)*p.sx : .23*p.sx;
         if((p.model<=Prefab::Palm || room>2.4) && Wayside::Layout().high.Blocked(p.position,room)) return;
+        if(p.model>=Prefab::BentGrass && p.model<=Prefab::Fireweed &&
+           GroundPlans::Map().Covers(p.position,CrownSpread(p.model)*std::max(p.sx,p.sy))) return;
         if(!Wayside::Occupied(p.position,room) && !Rural::Occupied(p.position,room)) output(p);
     };
     Outcrops(layout.seed,emit);
@@ -418,7 +421,7 @@ template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& output)
         const auto road=Nearest(p);
         if(road.distance<road.halfWidth+6.2) continue;
         const double reach=road.distance-road.halfWidth-MarginAt(road,p)-.42;
-        const auto type=r.choose({Prefab::Cypress,Prefab::Cypress,Prefab::Palm,Prefab::Birch,Prefab::Aspen});
+        const auto type=FirStand::Species(p,r.choose({Prefab::Cypress,Prefab::Cypress,Prefab::Palm,Prefab::Birch,Prefab::Aspen}));
         const auto shape=Radius(type);
         const double crown=std::min({reach,r.between(2.72,3.31),shape.leaves*r.between(.773,1.12)});
         if(crown<1.56) continue;

@@ -20,7 +20,7 @@ namespace TownPlan
 inline bool CentralLot(Point p)
 {
     const auto d=p-CityHub;
-    return d.dot(d)<518.*518. && std::abs(std::remainder(d.x,59.))<.001 &&
+    return BridgeQuarter && d.dot(d)<518.*518. && std::abs(std::remainder(d.x,59.))<.001 &&
         std::abs(std::remainder(d.y,58.))<.001;
 }
 
@@ -42,6 +42,24 @@ inline Prefab Building(Kind zone,Scatter& r)
     return Farmhouse;
 }
 
+// The mouth lies on the true mitred edge of the road. The house and
+// its path need not be square to the segment at a bend. Interpolate
+// between the two axes instead of stretching a plank across a joint.
+struct Frontage
+{
+    Prefab model;
+    Point lip,axis,toe,across;
+    double width,innerWidth,height;
+    int link;
+    bool Split(Point a,Point b) const
+    {
+        return std::abs((lip-(a+b)*.5).dot(axis))<.001 &&
+               std::abs((a-b).length()-2.*width)<.001;
+    }
+    Point Left() const { return lip-axis*width; }
+    Point Right() const { return lip+axis*width; }
+};
+
 // Store a footprint in every 64 m cell it touches. Overlap queries are
 // also used by the plant layer, so groves don't grow inside a building.
 class Town
@@ -56,6 +74,12 @@ class Town
     std::vector<Placement> homes,furnishings;
     struct FrontPath { Point start,end; double radius; };
     std::vector<FrontPath> walks;
+    std::vector<Frontage> entries;
+    std::vector<int> byEdge=std::vector<int>(Roads().size()*2,-1);
+    static int Edge(const Segment& s,int side)
+    {
+        return 2*int(&s-Roads().data())+int(side>0);
+    }
 
     static Bin Cell(Point p)
     {
@@ -144,10 +168,43 @@ class Town
         if(street.distance-street.halfWidth<3.54 || street.distance-street.halfWidth>5.) return;
         const double top=site.height-drop*site.sz;
         const double toe=std::max(Ground(b)+.031,Surface(b,hit.main())-1.189);
-        const double slope=(top-toe)/length;
-        if(std::abs(slope)>.47) return;
+        if(std::abs(top-toe)>.47*length) return;
+        const auto& segment=*street.segment;
+        if(ServiceAt(segment) || DrivewayAt(segment) || segment.bridge() || segment.tunnel()) return;
+        const int sideOfRoad=segment.dir.dot(along)>0 ? 1 : -1;
+        const int slot=Edge(segment,sideOfRoad);
+        if(byEdge[slot]>=0) return;
+        const auto left=segment.edge(sideOfRoad,false);
+        const auto right=segment.edge(sideOfRoad,true);
+        const auto delta=right-left;
+        const double span=delta.length();
+        const auto axis=delta*(sideOfRoad/span);
+        const double run=delta.dot(along);
+        if(std::abs(run)<.91*span) return;
+        const double fraction=(b-left).dot(along)/run;
+        const bool yard=width>3.;
+        const double extentOfGate=yard ? 2.711 : 1.241;
+        if(std::min(fraction,1.-fraction)*span<extentOfGate+.61) return;
+        const auto gate=left+delta*fraction;
+        const Prefab model=site.model==RedBarn ? StockGate : yard ? YardBarrier :
+            (site.model==HarborCafe || site.model==AlpineInn || site.model==Market ||
+             site.model==BrickLoft || site.model==TideHotel) ? LodgeGate : GardenGate;
+        // Meet the roadbed before the fill drops away. A paved street
+        // carries its sidewalk under the lip of the gate.
+        const bool paved=BuiltUp((segment.a+segment.b)*.5);
+        const double threshold=paved ? .245 : -.292;
+        const double inside=yard ? 2.435 : .932;
+        double apron=toe;
+        for(double sign:{-1.,0.,1.})
+        {
+            const auto base=b+along*(sign*inside);
+            apron=std::max({apron,Ground(base)+.045,Surface(base,segment.main())+threshold});
+        }
+        byEdge[slot]=int(entries.size());
+        entries.push_back({model,gate,axis,b,along,extentOfGate,inside,apron,slot});
+        const double slope=(top-apron)/length;
         const auto centre=(a+b)*.5;
-        const double h=(top+toe)*.5;
+        const double h=(top+apron)*.5;
         const auto material=width>3. ? YardLane : Walkway;
         furnishings.push_back({material,centre,h,site.heading,in*slope,1.,length*std::hypot(1.,slope)*.25,1.,site.position,site.height});
         if(length>4.72)
@@ -159,20 +216,27 @@ class Town
                 if(side<0 && prop!=Planter) continue;
                 const double t=home ? .19 : .75;
                 const auto q=b+in*(t*length)+along*(side*(width*.5+(home ? .486 : 1.609)));
-                const double floor=std::max(Ground(q),toe+(top-toe)*t);
+                const double floor=std::max(Ground(q),apron+(top-apron)*t);
                 furnishings.push_back({prop,q,floor,site.heading,{},1.,1.,1.,site.position,site.height});
             }
         }
         // Index the path separately. Use its actual segment, not a bounding
         // circle which would clear a large empty patch around a long walk.
         const double half=width*.5+1.63;
-        const Point extent{std::abs(a.x-b.x)*.5+half,std::abs(a.y-b.y)*.5+half};
-        const Bin min=Cell(centre-extent),max=Cell(centre+extent);
+        const Point extent{std::abs(a.x-gate.x)*.5+half,std::abs(a.y-gate.y)*.5+half};
+        const Point middle=(a+gate)*.5;
+        const Bin min=Cell(middle-extent),max=Cell(middle+extent);
         for(int j=min.y;j<=max.y;++j) for(int i=min.x;i<=max.x;++i)
             bins[j*Width+i].push_back(-1-int(walks.size()));
-        walks.push_back({a,b,half});
+        walks.push_back({a,gate,half});
     }
 public:
+    const std::vector<Frontage>& Entrances() const { return entries; }
+    const Frontage* Access(const Segment& s,int side) const
+    {
+        const int i=byEdge[Edge(s,side)];
+        return i<0 ? nullptr : &entries[i];
+    }
     const std::vector<Placement>& Details() const { return furnishings; }
     const std::vector<Placement>& Lots() const { return homes; }
     bool Occupied(Point p,double clearance) const
@@ -207,7 +271,7 @@ public:
         Landmark(LightHouse,{1399,766},Pi-.1);
         Landmark(LightHouse,{159,169},Pi+.19);
         Landmark(CityHall,{769,719},Pi);
-        Landmark(CityHall,{1098,182},Pi);
+        if(BridgeQuarter) Landmark(CityHall,{1098,182},Pi);
         Landmark(WaterTank,{800,738},.11);
         Landmark(TideHotel,{826,712},-.27);
         Landmark(Lookout,{324,365},.81);
@@ -215,7 +279,7 @@ public:
         for(int i=0;i<6;++i) Landmark(WindTower,{1291.+8*i,668.-6*i},-1.203);
         // The high blocks face a shared orthogonal grid. Leave the flyover
         // and ramps open all the way through the inner district.
-        for(int y=-10;y<=10;++y) for(int x=-11;x<=11;++x)
+        if constexpr(BridgeQuarter) for(int y=-10;y<=10;++y) for(int x=-11;x<=11;++x)
         {
             Scatter r(229u,(y+12)*25+x+12);
             const Point p=CityHub+Point{x*59.,y*58.};
@@ -262,9 +326,57 @@ inline const Town& Settlements()
 }
 }
 
+// A flight follows the measured fall. Keep a wide rolling strip next
+// to a narrow stair on the steeper barn and loading-yard ramps.
+template<class Emit> void ApproachSteps(const Placement& p,Emit& emit)
+{
+    using enum Prefab;
+    const bool yard=p.model==YardLane;
+    if(!yard && p.model!=Walkway) return;
+    const Point x{std::cos(p.heading),std::sin(p.heading)};
+    const auto y=x.normal();
+    const double slope=p.grade.dot(y);
+    if(std::abs(slope)<(yard ? .271 : .183)) return;
+    const double length=p.sy*4./std::hypot(1.,slope);
+    const int count=std::max(2,int(std::ceil(length*std::abs(slope)/.177)));
+    const double depth=length/count,rise=std::abs(slope)*depth;
+    const double heading=slope>0. ? p.heading : p.heading+Pi;
+    const double w=yard ? .597 : 1.;
+    auto at=[&](int k) { return p.position+x*(yard ? -1.796 : 0.)+y*((k+.5)*depth-length*.5); };
+    auto top=[&](int k) { return p.height+((k+.5)*depth-length*.5)*slope+rise*.5+.027; };
+    for(int i=0;i<count;++i)
+        emit(Placement{StoneTread,at(i),top(i),heading,{},w,depth/.33,rise/.17,p.anchor,p.base});
+    // Place the base of each upright on a tread, then join the sockets.
+    const int bays=std::min(count-1,std::max(1,int(std::ceil((length-depth)/1.54))));
+    for(int side:{-1,1})
+    {
+        if(yard && side>0) continue;
+        const auto shift=x*((.923*w-.093)*side);
+        int prior=0;
+        for(int j=0;j<=bays;++j)
+        {
+            const int i=(j*(count-1)+bays/2)/bays;
+            emit(Placement{StairPost,at(i)+shift,top(i),p.heading,{},1.,1.,1.,p.anchor,p.base});
+            if(j)
+            {
+                const auto midpoint=(at(i)+at(prior))*.5+shift;
+                const double span=std::hypot(depth,rise)*(i-prior);
+                for(double height:{.517,.912})
+                    emit(Placement{StairRail,midpoint,(top(i)+top(prior))*.5+height,y.heading(),
+                                   p.grade,span,1.,1.,p.anchor,p.base});
+            }
+            prior=i;
+        }
+    }
+}
+
 template<class Emit> void BuildTowns(Emit& emit)
 {
-    for(const auto& p:TownPlan::Settlements().Details()) emit(p);
+    for(const auto& p:TownPlan::Settlements().Details())
+    {
+        emit(p);
+        ApproachSteps(p,emit);
+    }
     for(const auto& p:TownPlan::Settlements().Lots())
     {
         emit(p);

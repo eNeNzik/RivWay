@@ -12,12 +12,61 @@ struct Vertex { Point p; double z; };
 
 inline Vertex Node(Point p,bool upper,double bias=0.) { return {p,Surface(p,upper)+bias}; }
 
+// Control the painted outer edge with the road's true entry and exit
+// tangents. Subdivide only on broad, protected shoulders. Straight runs,
+// merges, station mouths and bridge abutments keep their exact corners.
+struct Bend
+{
+    const Segment& road;
+    int side=0;
+    int steps=1;
+    explicit Bend(const Segment& s) : road(s)
+    {
+        const int i=int(&s-Roads().data());
+        for(int direction:{-1,1})
+        {
+            const double k=Margin::Curvature(s,direction);
+            if(k<.0027 || !CurvingBeam(i,direction)) continue;
+            const auto& edge=EdgeOf(s,direction);
+            if(std::min(edge.start,edge.end)<1.15) continue;
+            side=direction;
+            steps=std::clamp(int(std::ceil(std::sqrt(k/.0021)*s.length*.144)),2,9);
+        }
+    }
+    Vertex Stripe(int sign,double t) const
+    {
+        const auto a=road.edge(sign,false),b=road.edge(sign,true);
+        if(t<=0.) return Node(a,road.main());
+        if(t>=1.) return Node(b,road.main());
+        auto p=a+(b-a)*t;
+        if(sign==side)
+        {
+            const double left=-road.leftJoin.dot(road.dir);
+            const double right=road.rightJoin.dot(road.dir);
+            const double u=t*(1.-t)*(left*(1.-t)+right*t);
+            p=p+road.dir.normal()*((b-a).dot(road.dir)*u);
+        }
+        return {p,Surface(a,road.main())*(1.-t)+Surface(b,road.main())*t};
+    }
+    template<class Emit> void Panels(Emit emit) const
+    {
+        auto a=Stripe(-1,0.),b=Stripe(1,0.);
+        for(int i=1;i<=steps;++i)
+        {
+            const double t=double(i)/steps;
+            const auto c=Stripe(1,t),d=Stripe(-1,t);
+            emit(a,b,c,d,double(i-1)/steps,t);
+            a=d;
+            b=c;
+        }
+    }
+};
 template<class Emit> void Deck(const Segment& s,Emit emit)
 {
-    const auto a=Node(s.edge(-1,false),s.main()),b=Node(s.edge(1,false),s.main());
-    const auto c=Node(s.edge(1,true),s.main()),d=Node(s.edge(-1,true),s.main());
-    emit(a,b,c);
-    emit(a,c,d);
+    Bend(s).Panels([&](Vertex a,Vertex b,Vertex c,Vertex d,double,double){
+        emit(a,b,c);
+        emit(a,c,d);
+    });
 }
 
 template<class Emit> void Apron(const Segment& s,int side,Emit emit)
@@ -93,18 +142,30 @@ template<class Emit> void Shoulder(const Segment& s,int side,Emit emit)
 {
     const auto& rim=EdgeOf(s,side);
     if(!rim.Loose()) return;
-    const auto a=Node(BayEdge(s,side,false),s.main()),b=Node(BayEdge(s,side,true),s.main());
-    const auto c=Node(MarginEdge(s,side,true),s.main(),rim.end>0 ? rim.Bed(1,0) : 0.);
-    const auto d=Node(MarginEdge(s,side,false),s.main(),rim.start>0 ? rim.Bed(0,0) : 0.);
-    if(side>0)
+    const Bend curve(s);
+    const int pieces=curve.side==side ? curve.steps : 1;
+    auto a=Node(BayEdge(s,side,false),s.main());
+    const auto first=Node(MarginEdge(s,side,false),s.main(),rim.start>0 ? rim.Bed(0,0) : 0.);
+    const auto last=Node(MarginEdge(s,side,true),s.main(),rim.end>0 ? rim.Bed(1,0) : 0.);
+    auto d=first;
+    for(int i=1;i<=pieces;++i)
     {
-        if(rim.start>0) emit(a,d,c);
-        if(rim.end>0) emit(a,c,b);
-    }
-    else
-    {
-        if(rim.start>0) emit(a,c,d);
-        if(rim.end>0) emit(a,b,c);
+        const double t=double(i)/pieces;
+        const auto b=i==pieces ? Node(BayEdge(s,side,true),s.main()) : curve.Stripe(side,t);
+        const auto c=i==pieces ? last :
+            Vertex{first.p+(last.p-first.p)*t,first.z+(last.z-first.z)*t};
+        if(side>0)
+        {
+            if(rim.start>0) emit(a,d,c);
+            if(rim.end>0) emit(a,c,b);
+        }
+        else
+        {
+            if(rim.start>0) emit(a,c,d);
+            if(rim.end>0) emit(a,b,c);
+        }
+        a=b;
+        d=c;
     }
 }
 

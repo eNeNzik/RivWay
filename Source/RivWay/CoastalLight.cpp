@@ -1,5 +1,6 @@
 #include "PadGameMode.h"
 #include "Terrain.h"
+#include "WaterSight.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 #include "Components/DirectionalLightComponent.h"
@@ -20,8 +21,7 @@ FLinearColor Channel(const FVector& V)
 }
 constexpr int MirrorWidth=768,MirrorHeight=480;
 constexpr double MirrorRatio=double(MirrorWidth)/MirrorHeight;
-constexpr double WorkshopZ=150000.;
-enum EPlane { OceanPlane, LakePlane, StudioPlane, RiverPlane, NoPlane };
+enum EPlane { OceanPlane, LakePlane, RiverPlane, NoPlane };
 }
 
 void ARivPad::BuildSky(UStaticMesh* Shape)
@@ -44,9 +44,8 @@ void ARivPad::BuildSky(UStaticMesh* Shape)
     Sky->RegisterComponent();
 }
 
-// One clipped HDR view, reused across the island. All reflective geometry
-// opts out of scene captures, including the studio floor itself. The dynamic
-// materials and capture target are owned by registered components.
+// One clipped HDR view reused by the sea, lake and river. Water surfaces
+// opt out of captures. The workshop floor needs only diffuse lighting.
 struct FRivPlanarViews
 {
     TWeakObjectPtr<UMaterialInstanceDynamic> Surface[NoPlane];
@@ -57,12 +56,54 @@ struct FRivPlanarViews
     FVector LastDir=FVector::ZeroVector;
     bool bDisabled=FParse::Param(FCommandLine::Get(),TEXT("RivWayNoMirrors")) || !FApp::CanEverRender();
     bool bSeen[NoPlane]{};
+    bool bMeasure=FParse::Param(FCommandLine::Get(),TEXT("RivWayPlaneLog"));
+    bool bEconomy=false;
+    double Area=0.,Strength=0.,LastStrength=-1.,ProbeAspect=0.,NearestWater=0.;
+    double LastFov=-1.,CheckIn=0.;
+    FVector ProbeEye=FVector::ZeroVector,ProbeDir=FVector::ZeroVector;
+    EPlane Checked=NoPlane;
+    double ProbeFov=-1.;
+
+    bool Exposed(EPlane Body,const FVector& Eye,const FVector& Look,double Fov,double Aspect,float Dt,RivWay::Point Bend)
+    {
+        if(Body==NoPlane) return false;
+        if(!bEconomy || FMath::Abs(Look.Z)>.61)
+        {
+            NearestWater=0.;
+            Strength=Area=1.;
+            Checked=NoPlane;
+            return true;
+        }
+        CheckIn-=Dt;
+        const double ProbeRadius=NearestWater>193. ? 950. : NearestWater>81. ? 580. : 384.;
+        if(Body==Checked && FMath::Abs(Aspect-ProbeAspect)<.005 && (Eye-ProbeEye).SizeSquared()<ProbeRadius*ProbeRadius && Look.Dot(ProbeDir)>.9988 &&
+           FMath::Abs(Fov-ProbeFov)<1. && (CheckIn>0. ||
+           ((Eye-ProbeEye).SizeSquared()<.5 && Look.Dot(ProbeDir)>.999999))) return Strength>0.;
+        const auto Unit=Look.GetSafeNormal2D();
+        const double Half=FMath::DegreesToRadians(Fov*.5);
+        const RivWay::Shore::Sight View{{Eye.X*.01,Eye.Y*.01},{Unit.X,Unit.Y},Eye.Z*.01,
+                                          Half,FMath::Asin(Look.Z),FMath::Atan(FMath::Tan(Half)/Aspect)};
+        using RivWay::Shore::Water;
+        const Water Kind=Body==OceanPlane ? Water::Sea : Body==LakePlane ? Water::Reservoir : Water::Stream;
+        const auto WaterPixels=View.Project(Kind,Bend);
+        Area=WaterPixels.area;
+        NearestWater=WaterPixels.nearest;
+        Strength=WaterPixels.Strength();
+        if(bMeasure)
+            UE_LOG(LogTemp,Display,TEXT("RivWay reflection survey surface=%d area=%.5f slit=%.5f distance=%.1f weight=%.3f"),
+                   int(Body),Area,WaterPixels.tallest,WaterPixels.nearest,Strength);
+        ProbeAspect=Aspect;
+        ProbeEye=Eye;
+        ProbeDir=Look;
+        ProbeFov=Fov;
+        Checked=Body;
+        CheckIn=.109;
+        return Strength>0.;
+    }
 
     EPlane Select(const FVector& Eye,const FVector& Ahead,RivWay::Point& Bend) const
     {
         using namespace RivWay;
-        if(std::abs(Eye.Z-WorkshopZ)<910 && FMath::Abs(Eye.X)<1450 && FMath::Abs(Eye.Y)<1250)
-            return StudioPlane;
         if(Eye.Z>125000 || Ahead.Z>.82) return NoPlane;
         const Point P{Eye.X*.01,Eye.Y*.01};
         const Point Look{Ahead.X,Ahead.Y};
@@ -91,12 +132,19 @@ struct FRivPlanarViews
         C->bEnableClipPlane=true;
         C->ClipPlaneNormal=FVector::UpVector;
         C->CaptureSource=SCS_SceneColorHDRNoAlpha;
-        C->ShowFlags.SetScreenSpaceReflections(false);
-        C->ShowFlags.SetDynamicShadows(false);
-        C->ShowFlags.SetMotionBlur(false);
-        C->ShowFlags.SetVolumetricFog(false);
-        C->ShowFlags.SetLightShafts(false);
-        C->ShowFlags.SetTemporalAA(false);
+        // Registering a capture copies its archetype flags. Store the
+        // exclusions on the component so registration cannot undo them.
+        TArray<FEngineShowFlagsSetting> Flags;
+        for(const TCHAR* Flag:{TEXT("ScreenSpaceReflections"),TEXT("DynamicShadows"),
+                               TEXT("MotionBlur"),TEXT("VolumetricFog"),TEXT("LightShafts"),
+                               TEXT("TemporalAA"),TEXT("ContactShadows"),TEXT("AmbientOcclusion")})
+        {
+            auto& Setting=Flags.AddDefaulted_GetRef();
+            Setting.ShowFlagName=Flag;
+            Setting.Enabled=false;
+        }
+        C->SetShowFlagSettings(Flags);
+        C->bAlwaysPersistRenderingState=bEconomy;
         auto* Target=NewObject<UTextureRenderTarget2D>(C,NAME_None,RF_Transient);
         Target->ClearColor=FLinearColor::Black;
         Target->InitCustomFormat(MirrorWidth,MirrorHeight,PF_FloatRGBA,true);
@@ -107,30 +155,57 @@ struct FRivPlanarViews
         return C;
     }
 
-    void Update(ARivPad& Owner,const APlayerController& PC,float Dt)
+    void Update(ARivPad& Owner,const APlayerController& PC,float Dt,bool Optimize,int32 Quality)
     {
         if(bDisabled || !PC.PlayerCameraManager) return;
         FVector Eye;
         FRotator View;
         PC.GetPlayerViewPoint(Eye,View);
         const FVector Look=View.Vector();
+        const double Fov=PC.PlayerCameraManager->GetFOVAngle();
+        const bool Reconfigure=bEconomy!=Optimize;
+        if(Reconfigure)
+        {
+            bEconomy=Optimize;
+            Checked=NoPlane;
+            if(auto* C=Lens.Get()) C->bAlwaysPersistRenderingState=Optimize;
+        }
         RivWay::Point Bend;
-        auto Plane=Select(Eye,Look,Bend);
+        auto Plane=Quality>0 ? Select(Eye,Look,Bend) : NoPlane;
         if(Plane!=NoPlane && !Surface[Plane].IsValid()) Plane=NoPlane;
-        const bool Changed=Active!=Plane;
+        int32 W=0,H=0;
+        PC.GetViewportSize(W,H);
+        const double Aspect=W>0 && H>0 ? double(W)/H : 16./9.;
+        if(!Exposed(Plane,Eye,Look,Fov,Aspect,Dt,Bend)) Plane=NoPlane;
+        const bool Changed=Active!=Plane || Reconfigure;
         if(Changed && Active!=NoPlane && Surface[Active].IsValid())
             Surface[Active]->SetScalarParameterValue(TEXT("PlaneActive"),0.f);
         Active=Plane;
         if(Plane==NoPlane) return;
 
+        if(!Changed && FMath::Abs(Strength-LastStrength)>.005)
+        {
+            Surface[Plane]->SetScalarParameterValue(TEXT("PlaneActive"),float(Strength));
+            LastStrength=Strength;
+        }
         Elapsed+=Dt;
-        const bool Studio=Plane==StudioPlane;
-        const double Cadence=Studio ? 1./30. : 1./18.;
-        if(!Changed && Elapsed<Cadence && Look.Dot(LastDir)>.997 && (Eye-LastEye).SizeSquared()<275.*275.) return;
+        // Reprojection uses the last captured camera. The water shader
+        // keeps rippling between captures even with a perfectly still car.
+        const double Moved=(Eye-LastEye).SizeSquared();
+        const double Heading=Look.Dot(LastDir);
+        const bool Still=Moved<16.*16. && Heading>.99996;
+        // The reflected view is reprojected between updates. A metre of
+        // parallel travel at 150 m moves the image much less than on a pier.
+        const double Far=Optimize ? RivWay::Smooth((NearestWater-38.)/104.) : 0.;
+        const double Limit=368.+Far*690.;
+        const double Cadence=Optimize && Still ? .34 :
+            (Quality==1 ? 1./9. : Optimize ? 1./12. : 1./18.)*(1.+Far);
+        if(!Changed && Elapsed<Cadence && Heading>.997 && Moved<Limit*Limit && FMath::Abs(Fov-LastFov)<1.5) return;
+        LastFov=Fov;
         Elapsed=Changed ? 0. : FMath::Clamp(Elapsed-Cadence,0.,Cadence*.66);
         LastEye=Eye;
         LastDir=Look;
-        FVector Point(0,0,Studio ? WorkshopZ : 100.*(Plane==LakePlane ? RivWay::LakeLevel : RivWay::SeaLevel));
+        FVector Point(0,0,100.*(Plane==LakePlane ? RivWay::LakeLevel : RivWay::SeaLevel));
         FVector Normal=FVector::UpVector;
         if(Plane==RiverPlane)
         {
@@ -143,14 +218,11 @@ struct FRivPlanarViews
             Normal=FVector(-G.x,-G.y,1.).GetSafeNormal();
         }
         auto* C=Camera(Owner);
-        int32 W=0,H=0;
-        PC.GetViewportSize(W,H);
-        const double Margin=W>0 ? FMath::Max(1.,MirrorRatio*H/W) : 1.;
-        const double Half=FMath::DegreesToRadians(double(PC.PlayerCameraManager->GetFOVAngle())*.5);
+        const double Margin=FMath::Max(1.,MirrorRatio/Aspect);
+        const double Half=FMath::DegreesToRadians(Fov*.5);
         const double Tangent=FMath::Clamp(FMath::Tan(Half)*Margin*1.13,.15,7.);
         C->FOVAngle=float(FMath::RadiansToDegrees(2.*FMath::Atan(Tangent)));
-        C->LODDistanceFactor=Studio ? 1.f : 1.65f;
-        C->MaxViewDistanceOverride=Studio ? 4700.f : -1.f;
+        C->LODDistanceFactor=Quality==1 ? 3.1f : Optimize ? (Area<.06 ? 3.45f : 2.65f) : 1.65f;
         C->ClipPlaneBase=Point-Normal*.6;
         C->ClipPlaneNormal=Normal;
         Eye-=2.*(Eye-Point).Dot(Normal)*Normal;
@@ -171,23 +243,19 @@ struct FRivPlanarViews
         if(Changed)
         {
             Mat->SetTextureParameterValue(TEXT("PlaneView"),C->TextureTarget);
-            Mat->SetScalarParameterValue(TEXT("PlaneActive"),1.f);
+            Mat->SetScalarParameterValue(TEXT("PlaneActive"),float(Strength));
+            LastStrength=Strength;
         }
         if(!bSeen[Plane])
         {
             UE_LOG(LogTemp,Display,TEXT("RivWay planar | surface=%s target=%dx%d"),
-                Studio ? TEXT("studio") : Plane==LakePlane ? TEXT("lake") :
+                Plane==LakePlane ? TEXT("lake") :
                 Plane==RiverPlane ? TEXT("river") : TEXT("ocean"),MirrorWidth,MirrorHeight);
             bSeen[Plane]=true;
         }
     }
 };
 
-void ARivPad::RegisterStudio(UMaterialInstanceDynamic* Floor)
-{
-    if(!Planar) Planar=MakeShared<FRivPlanarViews>();
-    Planar->Surface[StudioPlane]=Floor;
-}
 void ARivPad::BindWater()
 {
     if(!Planar) Planar=MakeShared<FRivPlanarViews>();
@@ -203,5 +271,5 @@ void ARivPad::BindWater()
 }
 void ARivPad::ReflectScene(float DeltaSeconds,const APlayerController& Player)
 {
-    if(Planar) Planar->Update(*this,Player,DeltaSeconds);
+    if(Planar) Planar->Update(*this,Player,DeltaSeconds,bOptimizeRendering,ReflectionQuality);
 }

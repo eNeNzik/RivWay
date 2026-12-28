@@ -51,6 +51,7 @@ struct Patch
     {
         const auto bed=SampleGround(p);
         if(bed.grade.dot(bed.grade)>1.31 || bed.height>1073. || !Dry(p,bed.height,.793)) return false;
+        model=FirStand::Species(p,model);
         const double crown=Botany::Radius(model).leaves*width;
         if(!Space(p,crown+.55) || Wayside::Layout().high.Blocked(p,crown+.55)) return false;
         // Keep trunks upright. Only the buried roots follow the grade.

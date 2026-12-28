@@ -275,7 +275,22 @@ def clouds():
         OUT/'T_Sky_ORM.png',compress_level=3)
     print('Cloud cover',round(float(cover.mean()),3))
 
+def twill():
+    # One linear coverage channel shared by the carbon panels. Each tile
+    # closes after four courses, so the first and last repeats share a
+    # thread. The mip chain converges to the mean under minification.
+    n=256
+    x=(np.arange(n,dtype=np.float32)[None,:]+.5)*4/n
+    y=x.T
+    over=np.where((np.floor(x)+2*np.floor(y))%4<2,1.,-1.)
+    warp=np.cos(2*np.pi*x)*np.cos(2*np.pi*y)
+    fibre=np.cos(2*np.pi*8*np.where(over>0,x,y))
+    weight=.5+.228*over+.153*warp+.025*fibre
+    assert abs(weight.mean()-.5)<.001 and weight.min()>0 and weight.max()<1
+    Image.fromarray(np.rint(weight*255).astype('uint8')).save(OUT/'T_Twill.png')
+    print('RIVWAY WEAVE PASS',n,round(float(weight.mean()),3))
+
 if __name__=='__main__':
-    for recipe in (grit,road,cinder,bark,outcrop,soil,strata,water,erosion,clouds):
+    for recipe in (grit,road,cinder,bark,outcrop,soil,strata,water,erosion,clouds,twill):
         if len(sys.argv)==1 or recipe.__name__ in sys.argv:
             recipe()

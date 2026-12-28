@@ -67,7 +67,6 @@ def plant(api):
         float leaf=lerp(.861,.581,smoothstep(.01,.532,Shape.x)*(.39+Flex*.61));
         return lerp(leaf,clamp(Chips.g,.522,.927),smoothstep(.77,.974,Shape.y));
     """,-756,1,Chips=chips,Shape=shape,Flex=flex))
-    output('SPECULAR',api['scalar']('Specular',.188,-577))
     output('AMBIENT_OCCLUSION',custom('Darken the base',"""
         return lerp(.637,1.,smoothstep(-.014,.184,Shape.x))*
                lerp(1.,Chips.r,smoothstep(.77,.974,Shape.y)*.56);

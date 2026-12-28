@@ -163,6 +163,10 @@ int main()
             assert(!plan.InRange(101*(1<<level),100));
         }
         assert(Graphics::GroundCover(level)==(level>=2));
+        const float bias=Graphics::FarMipBias(level);
+        assert(bias>=0.f && bias<1.f);
+        assert((bias==0.f)==(level==Graphics::Ultra));
+        if(level) assert(bias<Graphics::FarMipBias(level-1));
     }
     std::puts("Graphics PASS: 4 levels, v10 local and packed migration, corrupt selection rejected");
     static_assert(EventCount==116);

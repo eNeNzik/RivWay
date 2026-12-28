@@ -101,7 +101,8 @@ template<class Emit> void Grow(const Plot& plot,bool portal,const LayoutSettings
         else if(!j && !portal && tilt<.672 && r.noise()<habitat.canopy*.971)
         {
             const double size=r.between(.416,.828);
-            emit(Placement{r.choose(habitat.trees),bed.p,bed.z-.15,angle,{},size,size,size*r.between(.93,1.18)});
+            const auto tree=FirStand::Species(bed.p,r.choose(habitat.trees));
+            emit(Placement{tree,bed.p,bed.z-.15,angle,{},size,size,size*r.between(.93,1.18)});
         }
         else
         {

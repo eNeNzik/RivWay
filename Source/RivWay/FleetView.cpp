@@ -19,7 +19,6 @@
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -122,12 +121,12 @@ class FRivMesh
     bool Police=false,Braking=false;
     FString Text;
     using Mat=UMaterialInstanceDynamic;
-    Mat* Material(uint32 Color,float Gloss,float Emission=0,float Metal=.2f,int Badge=0)
+    Mat* Material(uint32 Color,float Gloss,float Emission=0,float Metal=0.f,int Badge=0)
     {
         auto* D=Mat::Create(Library.Finish.Get(),Actor);
         D->SetVectorParameterValue(TEXT("Color"),RGB(Color));
         D->SetVectorParameterValue(TEXT("Finish"),FLinearColor(Gloss,Emission,float(Studio)));
-        D->SetScalarParameterValue(TEXT("Metallic"),Metal);
+        D->SetScalarParameterValue(TEXT("Metallic"),Metal>=.29f ? Metal : 0.f);
         D->SetScalarParameterValue(TEXT("Roughness"),.80f-.62f*Gloss);
         D->SetScalarParameterValue(TEXT("Badge"),float(Badge));
         return D;
@@ -265,12 +264,12 @@ public:
         return Shell->GetComponentTransform().TransformPosition(
             Driver.Head->GetRelativeLocation()+FVector(11,0,15*Driver.Head->GetRelativeScale3D().Z));
     }
-    void Apply(UWorld* W,int Id,const RivWay::Setup& Options,bool Law,bool Room,int Number=0)
+    void Apply(UWorld* W,int Id,const RivWay::Setup& Options,bool Law,bool Room,int Quality,int Number=0)
     {
         const int Mode=Room ? (Law ? 2 : 1) : 0;
         const FString Tag=Number ? FString::Printf(TEXT("%s %03d"),Law ? TEXT("PD") : TEXT("RW"),
             (119+Number*183+Id*37)%1000) : FString(ANSI_TO_TCHAR(Options.plate.data()));
-        if(Last==Id && Detail==Library.Detail && Paint==Options.paint && Rims==Options.rims && Stripe==Options.stripe &&
+        if(Last==Id && Detail==Quality && Paint==Options.paint && Rims==Options.rims && Stripe==Options.stripe &&
            Studio==Mode && Police==Law && Text==Tag)
         {
             if(Actor->IsHidden()) Actor->SetActorHiddenInGame(false);
@@ -278,7 +277,7 @@ public:
         }
         Destroy();
         Actor=Rig(W);
-        Detail=Library.Detail;
+        Detail=Quality;
         Studio=Mode;
         Last=Id;
         Paint=Options.paint;
@@ -466,7 +465,6 @@ void FFleetView::Create(APadCar& Player)
     Hangar->SetActorLocation(StudioOrigin);
     auto* Workshop=LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_Workshop")));
     Walls=UMaterialInstanceDynamic::Create(Workshop,Hangar);
-    Floor=UMaterialInstanceDynamic::Create(Workshop,Hangar);
     if(!ensure(Ready())) return;
     auto Plane=[&](FVector Centre,FVector Size)
     {
@@ -475,10 +473,7 @@ void FFleetView::Create(APadCar& Player)
         B->SetCastShadow(true);
         return B;
     };
-    auto* Slab=Plane(FVector(0,0,-6),FVector(2820,2420,12));
-    Slab->SetMaterial(0,Floor);
-    Slab->SetHiddenInSceneCapture(true);
-    for(TActorIterator<ARivPad> Pad(W);Pad;++Pad) Pad->RegisterStudio(Floor);
+    Plane(FVector(0,0,-6),FVector(2820,2420,12));
     Plane(FVector(0,0,906),FVector(2820,2420,12));
     for(int Sign:{-1,1})
     {
@@ -530,7 +525,7 @@ void FFleetView::Create(APadCar& Player)
 bool FFleetView::Skidding() const { return Tyres && Tyres->HasTracks(); }
 bool FFleetView::Ready() const
 {
-    if(!Tyres || !TerrainMap || !Finish || !Box || !Jet || !Showroom || !Walls || !Floor || Cars.Num()!=KitCount || Thumbs.Num()!=RivWay::CarCount) return false;
+    if(!Tyres || !TerrainMap || !Finish || !Box || !Jet || !Showroom || !Walls || Cars.Num()!=KitCount || Thumbs.Num()!=RivWay::CarCount) return false;
     for(const auto& Mesh:Cars) if(!Mesh) return false;
     for(const auto& Image:Thumbs) if(!Image) return false;
     if(!CabinGlass) return false;
@@ -572,7 +567,6 @@ void FFleetView::Destroy()
     Hangar=nullptr;
     Camera=nullptr;
     Walls=nullptr;
-    Floor=nullptr;
 }
 void FFleetView::Studio(APadCar& Player,const FRivGame& Game,double Dt)
 {
@@ -822,8 +816,10 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     if(!Camera) return;
     const auto& S=Game.Run;
     CheckFraming(Player,Game);
-    Detail=S.profile.settings.graphics;
     Tint=S.profile.settings.tint;
+    const int Detail=Game.Picture().distance;
+    const int OtherDetail=RivWay::Graphics::TrafficDetail(Detail,Game.bOptimizeRendering);
+    const auto Cabin=RivWay::Graphics::Select(OtherDetail);
     const auto Distances=RivWay::Graphics::Select(Detail);
     const bool Room=Game.InGarage();
     const bool Police=S.profile.police;
@@ -834,11 +830,10 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         Hangar->SetActorHiddenInGame(!Room);
         const auto Tone=Police ? FLinearColor(.31f,.56f,.99f) : FLinearColor(1,.625f,.31f);
         Walls->SetVectorParameterValue(TEXT("Tone"),Tone);
-        Floor->SetVectorParameterValue(TEXT("Tone"),Tone);
     }
     auto* World=Player.GetWorld();
     const bool Emergency=S.suspects || S.RacePolice() || S.Kind()==RivWay::Event::Response || S.pursuit;
-    Models[0]->Apply(World,Game.Model(),Game.Look(),Police,Room);
+    Models[0]->Apply(World,Game.Model(),Game.Look(),Police,Room,Detail);
     const bool Impact=!Room && S.crash.Active();
     const bool Busted=Game.Page==ERivPage::Results && S.result.busted && S.health>0;
     const bool Cockpit=!Room && !Busted && !Impact && Game.CameraMode==3 && !Game.bLookBack &&
@@ -885,16 +880,16 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         RivWay::Setup Look;
         Look.paint=B.paint;
         if(B.role==RivWay::Role::Racer) Look.rims=B.model%4;
-        Graphic.Apply(World,B.model,Look,B.Cop(),false,I+1);
+        Graphic.Apply(World,B.model,Look,B.Cop(),false,OtherDetail,I+1);
         Graphic.Pose(B.body,RoadTransform(B.body),Time+.19*I,!B.Wreck() && (B.Responding() || (B.Cop() && Emergency)),B.active && B.boosting,
-                     Distances.InRange(Distance,51.));
+                     Cabin.InRange(Distance,51.));
     }
     auto& Peer=*Models.Last();
     const auto* Other=Player.Lobby ? Player.Lobby->Other() : nullptr;
     if(!Room && Other)
     {
         const auto& Friend=Player.Lobby->Style();
-        Peer.Apply(World,Friend.model,Friend.Look(),Police,false,RivWay::BotCount+1);
+        Peer.Apply(World,Friend.model,Friend.Look(),Police,false,OtherDetail,RivWay::BotCount+1);
         Peer.Pose(*Other,RoadTransform(*Other),Time,Emergency,Player.Lobby->FriendBoost());
     }
     else Peer.Hide();

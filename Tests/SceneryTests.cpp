@@ -15,8 +15,10 @@ int main()
     }
     std::array<int,int(Prefab::Count)> counts{};
     std::vector<Placement> beacons;
+    int borders=0,slopes=0,stacks=0,shoes=0;
     int total=0,wood=0,flower=0,herb=0,bush=0,outer=0;
     double smallest=1e8;
+    double depthNeeded[3]={},buried[3]={};
     AssembleIsland({},[&](const Placement& p)
     {
         assert(p.model<Prefab::Count && p.sx>0 && p.sy>0 && p.sz>0);
@@ -47,6 +49,71 @@ int main()
             const bool bay=p.model==Prefab::Fuel;
             const auto hit=Nearest(p.position);
             assert(!hit.segment->tunnel() && !hit.segment->bridge());
+            const bool shed=p.model==Prefab::Workshop;
+            const double half=bay ? 12.16 : shed ? 13.6 : 16.1;
+            const double depth=bay ? 12.88 : shed ? 21.5 : 22.32;
+            for(int a=-16;a<=16;++a)
+            for(int b=0;b<=23;++b)
+            {
+                const auto pt=Structures::At(p,half*(a/16.),(bay ? 5.116 : 0.)+depth*(b/23.),0.);
+                const double drop=pt.z-Ground(pt.p);
+                depthNeeded[int(p.model)]=std::max(depthNeeded[int(p.model)],drop);
+                buried[int(p.model)]=std::max(buried[int(p.model)],-drop);
+            }
+            const Foundations::Slab frame(p.model);
+            const double headroom=frame.Height(p);
+            int walls=0,beams=0;
+            std::vector<Placement> posts;
+            auto verifySubstructure=[&](const Placement& part) {
+                assert((part.anchor-p.position).length()<.00001);
+                assert(part.sx>0. && part.sy>0. && part.sz>0.);
+                if(part.model==Prefab::CutStone)
+                {
+                    ++walls;
+                    assert(part.height<=p.height+p.grade.dot(part.position-p.position)-.767);
+                }
+                if(part.model==Prefab::ServiceBeam)
+                {
+                    ++beams;
+                    assert(part.sx<1.033 && part.sx>.399);
+                }
+                if(part.model==Prefab::ServicePile)
+                {
+                    assert(part.grade.length()<1.e-6 && part.sz<=1.);
+                    posts.push_back(part);
+                }
+                if(part.model!=Prefab::BasePlate) return;
+                ++shoes;
+                assert(part.height<Ground(part.position));
+                for(int i=-1;i<=1;++i) for(int j=-1;j<=1;++j)
+                    assert(part.height-.743<Ground(part.position+Point{.976*i,.976*j}));
+            };
+            Foundations::Build(p,verifySubstructure);
+            if(headroom>5.45)
+            {
+                ++slopes;
+                assert(!walls && beams && !posts.empty());
+                for(size_t i=0;i<posts.size();)
+                {
+                    const auto& top=posts[i];
+                    double foot=top.height;
+                    ++stacks;
+                    const double slab=p.height+p.grade.dot(top.position-p.position);
+                    assert(slab-foot>.967 && slab-foot<1.22);
+                    while(i<posts.size() && (top.position-posts[i].position).length()<.001)
+                    {
+                        assert(std::abs(posts[i].height-foot)<.001);
+                        foot-=4.*posts[i].sz;
+                        ++i;
+                    }
+                    assert(foot<Ground(top.position)+.333);
+                }
+            }
+            else
+            {
+                assert(!beams && posts.empty());
+                if(headroom>1.33) assert(walls>0);
+            }
             if(bay)
             {
                 const auto* stop=ServiceAt(*hit.segment);
@@ -134,7 +201,29 @@ int main()
         {
             const auto road=Nearest(p.position);
             assert(road.distance>road.halfWidth+MarginAt(road,p.position)+.37);
-            assert(!WithinSite(p.position,1));
+            if(WithinSite(p.position,1))
+            {
+                // Gardens are rooted on the sloping slab. No free-standing
+                // wilderness plants or shrubs are allowed on service bays.
+                bool fitted=false;
+                for(const auto& site:SiteSockets())
+                {
+                    if(site.model!=Prefab::Workshop || (p.anchor-site.position).length()>1.e-6) continue;
+                    const auto a=Structures::At(site,0,0,Gardens::Soil);
+                    const auto u=Structures::At(site,1,0,Gardens::Soil);
+                    const auto v=Structures::At(site,0,1,Gardens::Soil);
+                    const Point d=p.position-a.p;
+                    const double z=p.height-a.z;
+                    assert(std::abs(site.grade.dot(d)-z)<1.e-6);
+                    const double x=d.dot(u.p-a.p)+z*(u.z-a.z);
+                    const double y=d.dot(v.p-a.p)+z*(v.z-a.z);
+                    assert(Gardens::Room(x,y)+1.e-6>=Botany::CrownSpread(p.model)*p.sx);
+                    fitted=true;
+                }
+                assert(fitted);
+                ++borders;
+                return;
+            }
             if(p.model==Prefab::Poppy) assert(.443*p.sz<.45);
             if(p.model==Prefab::Clover) assert(.183*p.sz<.18);
             if(p.model==Prefab::Spirea) assert(2.90*p.sx<2.2 && 1.709*p.sz<1.83);
@@ -178,7 +267,9 @@ int main()
     for(int i=int(Prefab::LakeCottage);i<=int(Prefab::Pallets);++i)
     {
         std::printf("%s %d ",Prefabs[i].name,counts[i]);
-        assert(counts[i]>0);
+        if(!TownPlan::BridgeQuarter && (Prefab(i)==Prefab::GlassTower || Prefab(i)==Prefab::NorthSpire))
+            assert(counts[i]==0);
+        else assert(counts[i]>0);
     }
     for(const auto& p:town.Details())
     {
@@ -207,6 +298,14 @@ int main()
         wild+=p.model>=Prefab::Fir && p.model<=Prefab::Fireweed;
     });
     assert(!wild);
+    assert(borders>3400);
+    assert(slopes && stacks>=shoes && shoes>0);
+    std::printf("Open platforms: %d, columns %d, buried footings %d\n",slopes,stacks,shoes);
+    for(int k=0;k<3;++k)
+        std::printf("Site foundations %s, required %.3f m, raised ground %.3f m\n",
+            Prefabs[k].name,depthNeeded[k],buried[k]);
+    assert(counts[int(Prefab::CommandGlass)]==GarageCount);
+    std::printf("Garage borders: %d rooted clumps\n",borders);
     assert(counts[int(Prefab::Workshop)]==GarageCount && counts[int(Prefab::Precinct)]==GarageCount);
     assert(counts[int(Prefab::Fuel)]==StationCount && smallest>390);
     std::printf("Scenery PASS: %d placements, %d models, %zu service plots, spacing %.1f m\n",

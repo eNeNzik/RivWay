@@ -50,8 +50,7 @@ private:
     TSharedPtr<class FTyreEffects> Tyres;
     TArray<class UStaticMeshComponent*> Debris;
     UMaterialInstanceDynamic* Walls=nullptr;
-    UMaterialInstanceDynamic* Floor=nullptr;
     bool bStudio=false, bPolice=false;
-    int Detail=RivWay::Graphics::Low,Tint=60;
+    int Tint=60;
     double Angle=-.82, Radius=720, Elevation=147, Focus=67, Pan=54, Fov=44;
 };

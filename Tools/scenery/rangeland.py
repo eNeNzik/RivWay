@@ -223,17 +223,43 @@ def pear(m):
                           (.189,width*.481),(.205,.016)],shade(colour,1.+.064*k),n,True,.347,True,side)
             foot=p+a*.166
             if not m.lod:
+                # Locate areoles on the actual elliptical pad. Give each a
+                # corky collar, short radial spines and a longer main thorn.
+                rng=Random(1777+j*471+k*817)
                 for i in range(28):
-                    t=(i/28.-.5)*.302
-                    x=sin(i*ANGLE)*width*.661
-                    fade=sqrt(max(0.,1.-x*x/width**2-t*t/.046))
+                    t=(i/28.-.5)*.281
+                    # The profile is linear between the bands of the pad.
+                    half=width*((.698+(t+.129)*.302/.143) if t<.014 else
+                                1.-(t-.014)*.127/.107 if t<=.121 else
+                                .873-(t-.121)*.392/.068)
+                    x=sin(i*ANGLE)*half*.811
+                    fade=sqrt(max(0.,1.-x*x/(half*half)))
                     for sign in (-1,1):
-                        u=p+side*x+a*t+rad*(width*.294*fade*sign)
-                        spine(m,u,unit(rad*sign+a*.39),.028,herb(0xe6bf79))
+                        u=p+side*x+a*t+rad*(half*.347*fade*sign)
+                        nrm=unit(rad*sign+side*(x/half)*.39+a*t*.86)
+                        m.cylinder(u,.0063,.0058,herb(0xb8a763),7,nrm)
+                        for v in (-1,0,1):
+                            aim=unit(nrm+a*rng.uniform(.079,.525)+side*v*.63)
+                            spine(m,u,aim,.027 if v==0 else .016,herb(0xe6bf79))
             if k>1 and r.random()>.217:
                 for s in (1,-1):
-                    q=p+a*.168+side*s*.064
-                    if m.lod<2: seed(m,q,q+Z*.093,.038,herb(0xad3b48),.035,6)
+                    q=p+a*.152+side*s*.054
+                    di=unit(a+Z+side*s*.511)
+                    if m.lod<2:
+                        dye=herb(0xc93b4f if s<0 else 0xaa3845)
+                        m.lathe(q,di,[(-.005,.012),(.021,.027),(.053,.035),(.079,.032),(.094,.025),
+                                      (.097,.019),(.087,.015)],dye,steps(m,12,7,4),True)
+                        m.cylinder(q+di*.091,.016,.005,herb(0x642827),9,di)
+                        if m.lod:continue
+                        u=unit(di.cross(rad))
+                        v=di.cross(u)
+                        for b in range(19):
+                            out=u*cos(b*ANGLE)+v*sin(b*ANGLE)
+                            item=q+di*(.042+.017*(b%3))+out*.034
+                            spine(m,item,unit(out+di*.72),.0087,herb(0xebbe73))
+                        for b in range(8):
+                            out=u*cos(b*pi*.25)+v*sin(b*pi*.25)
+                            seed(m,q+di*.089+out*.016,q+di*.108+out*.021,.0059,herb(0xd38457),0.,5)
 
 def brush(m):
     r=Random(3841)
@@ -258,74 +284,83 @@ def brush(m):
                 seed(m,foot,end,.014,herb(0xde522b),.315,5 if not m.lod else 3)
 
 def bale(m):
-    """Stubble ends and a coiled core under coir binding bands."""
+    """A pressed, coiled roll. Fibres follow the cut face and wrap."""
     r=Random(46229)
-    straw=coat(0xc69b56,.917,tile=.28)
-    bind=coat(0x806843,.796,tile=.18)
+    straw=coat(0xd0a465,.937,slot='Thatch')
+    chaff=coat(0xc89d4e,.918,tile=.28)
+    bind=coat(0x987848,.796,tile=.18)
     o=Z*.734
-    cols=steps(m,86,36,16,10)
+    cols=steps(m,104,44,20,12)
     def radial(a): return Y*cos(a)+Z*sin(a)
+    def radius(a,t):
+        return .742+.008*sin(a*9.+3.12*t)+.011*cos(a*5.+1.6*t)+.007*sin(27*a-1.2*t)
     skin=[]
-    width=steps(m,18,9,3,2)
+    width=steps(m,16,8,3,2)
     for j in range(width+1):
         t=j/width
         row=[]
         for i in range(cols):
             a=i*TAU/cols
-            dist=.748+.017*sin(a*13.13)+.019*sin(a*4.733+t*2.871)+r.uniform(-.016,.011)
+            dist=radius(a,t)+r.uniform(-.005,.005)
             x=t*1.426-.713
             if j==0 or j==width:
-                dist-=.026
-                x+=r.uniform(-.029,.029)
+                dist-=.018
+                x+=r.uniform(-.01,.009)
             row.append(o+X*x+radial(a)*dist)
         skin.append(row)
-    m.sheet(skin,lambda i,j:shade(straw,r.uniform(.77,1.164)),ring=True,smooth=True)
+    # Split only along the underside seam. Every surface has continuous UVs.
+    for i in range(cols):
+        j=(i+1)%cols
+        rows=[[line[i],line[j]] for line in skin]
+        m.sheet(rows,lambda a,b:shade(straw,r.uniform(.915,1.044)),
+                uvs=[[(pt.x,.74*TAU*(i+k)/cols) for k,pt in enumerate(line)] for line in rows])
     for side in (-1,1):
         centre=o+X*(.713*side)
         end=skin[0 if side<0 else -1]
-        rings=steps(m,25,9,3,1)
+        rings=steps(m,24,9,3,1)
+        def uv(pt):
+            return (pt.y,pt.z-.734)
+        cut=straw._replace(glow=1.)
         for j in range(1,rings+1):
             s=j/rings
-            rim=[centre.lerp(pt,s) for pt in end] if j==rings else [
-                centre.lerp(pt,s)+X*side*(.019*sin(i*.418+j*.61)+.018*sin(j*2.788))
-                for i,pt in enumerate(end)]
-            if j==1: m.poly(rim,shade(straw,.76),X*side)
+            rim=[centre.lerp(pt,s)+X*side*(1.-s)*(.005*sin(i*.418+j*.61)+.003*sin(j*2.788))
+                 for i,pt in enumerate(end)]
+            if j==1:
+                m.poly(rim,shade(cut,.849),X*side,uv=[uv(pt) for pt in rim])
             else:
-                m.sheet((previous,rim),lambda a,b:shade(straw,r.uniform(.76,1.077)),out=X*side,ring=True)
+                m.sheet((previous,rim),lambda a,b:shade(cut,r.uniform(.92,1.06)),
+                        out=X*side,ring=True,uvs=[[uv(pt) for pt in row] for row in (previous,rim)])
             previous=rim
-        if m.lod>=2: continue
-        spiral=steps(m,1536,284,0)
-        old=None
-        for j in range(spiral):
-            t=j/spiral
-            v=radial(t*TAU*17.)
-            p=centre+v*(.022+.664*t)+X*(.029*side)
-            pair=(p,p+v*.008)
-            if old: m.poly((old[0],old[1],pair[1],pair[0]),shade(straw,.617),X*side)
-            old=pair
     for i in range(4):
-        centre=o+X*(-.566+i*.374)
+        along=-.566+i*.374
+        centre=o+X*along
         if m.lod<2:
-            m.torus(centre,X,.765,.0063,bind,cols,steps(m,6,3,3))
+            cord=[centre+radial(a)*(radius(a,.5+along/1.426)+.007)
+                  for a in [k*TAU/cols for k in range(cols+1)]]
+            m.tube(cord,.0069,bind,steps(m,6,3,3),False)
         else:
-            m.lathe(centre,X,[(-.014,.776),(.014,.776)],bind,cols)
-    for i in range(steps(m,3371,437,0)):
+            m.lathe(centre,X,[(-.014,.762),(.014,.762)],bind,cols)
+    for i in range(steps(m,5293,788,0)):
         a=r.uniform(0.,TAU)
         normal=radial(a)
         edge=normal.cross(X)
-        s=r.uniform(.031,.189)
-        tint=shade(straw,r.uniform(.637,1.274))
-        if i%3:
-            foot=o+normal*.72+X*r.uniform(-.719,.719)
-            tip=foot+normal*r.uniform(.039,.093)+edge*s
+        s=r.uniform(.024,.133)
+        tint=shade(chaff,r.uniform(.737,1.221))
+        if i%2:
+            u=r.uniform(-.714,.714)
+            foot=o+normal*(radius(a,.5+u/1.426)-.013)+X*u
+            tip=foot+normal*r.uniform(.019,.052)+edge*s+X*r.uniform(-.047,.047)
             vector=X
+            facing=normal
         else:
             side=r.choice((-1,1))
-            foot=o+X*(side*.697)+normal*r.uniform(.014,.691)
+            foot=o+X*(side*.694)+normal*sqrt(r.random())*.708
             vector=normal
-            tip=foot+edge*s+X*(side*r.uniform(.027,.091))
-        d=vector*(.0041 if not m.lod else .01)
-        m.poly((foot-d,foot+d,tip+d*.031,tip-d*.29),tint)
+            tip=foot+edge*s+X*(side*r.uniform(.023,.049))
+            facing=X*side
+        v=vector*r.uniform(.0017,.0039)
+        mid=foot.lerp(tip,.5)+facing*.016
+        m.sheet(((foot-v,foot+v),(mid-v,mid+v),(tip-v*.2,tip+v*.14)),tint,out=facing)
 
 def stone_course(m):
     r=Random(8535)
@@ -350,6 +385,67 @@ def stone_course(m):
             s=r.uniform(.058,.194)
             ellipsoid(m,p,(s,s*.79,s*.71),mineral(r.choice(palette),MOSS,.894),4411+i,
                       steps(m,4,2,1),3.972,r.uniform(-.7,.7))
+
+def grape_leaf(m,start,end,lateral,tint,weight):
+    # Five lobes emerge from a puckered stem end. Serrations shorten
+    # towards each sinus. One shared fan keeps the silhouette continuous.
+    forward=end-start
+    length=forward.length
+    mid=unit(forward)
+    across=unit(lateral)
+    normal=unit(mid.cross(across))
+    if normal.z<0.: normal=-normal
+    hub=start+mid*length*.154
+    def pt(u,v,t):
+        x=u*t
+        y=v*t
+        bow=.159*sin(x*2.619)+.113*abs(y)+.034*sin(15.*y+x*9.)*t*t
+        return hub+length*(mid*x+across*y+normal*bow)
+    chain=[(-.152,.029),(-.185,.158),(-.076,.268),(-.019,.391),(.063,.548),(.208,.427),
+           (.215,.291),(.304,.402),(.482,.459),(.574,.489),(.562,.352),(.527,.172),
+           (.654,.206),(.763,.109),(.848,0.)]
+    chain+=[(u,-v) for u,v in reversed(chain[:-1])]
+    if not m.lod:
+        margin=[]
+        for a,b in zip(chain,chain[1:]):
+            margin.extend([a,((a[0]+b[0])*.461,(a[1]+b[1])*.463)])
+        chain=margin+[chain[-1]]
+    else:
+        chain=chain[::2]
+    def vertex(u,v,t):
+        return ((.5+v*.882*t,.19+u*.94*t),weight+(.477-weight)*t)
+    rib=shade(tint,1.131)
+    finish=tint._replace(metal=1.,glow=.343)
+    parts=(.45,1.) if not m.lod else (1.,)
+    o=m.points([hub])[0]
+    previous=None
+    for t in parts:
+        ring=m.points([pt(x,y,t) for x,y in chain])
+        data=[vertex(u,v,t) for u,v in chain]
+        for i in range(len(chain)):
+            nxt=(i+1)%len(chain)
+            ids=[ring[i],ring[nxt]]
+            uv=[data[i][0],data[nxt][0]]
+            flex=[data[i][1],data[nxt][1]]
+            if not previous:
+                ids.append(o);uv.append((.5,.19));flex.append(weight)
+            else:
+                ids.extend([previous[nxt],previous[i]])
+                uv.extend([details[nxt][0],details[i][0]])
+                flex.extend([details[nxt][1],details[i][1]])
+            tone=(.894+.051*cos(4.1*i)) if t<1. else 1.+.047*sin(1.732*i)
+            m.face(ids,shade(finish,tone),normal,True,uv,weights=flex)
+        previous=ring
+        details=data
+    if not m.lod:
+        for x,y in ((.811,0.),(.517,.447),(.517,-.447),(.079,.487),(.079,-.487)):
+            w=across*length*.008
+            p=hub+normal*.0007
+            q=pt(x,y,.45)+normal*.0011
+            r=pt(x,y,.889)+normal*.0007
+            m.poly([p-w,p+w,q+w*.53,q-w*.53],rib,normal,weights=(weight,weight,weight+.09,weight+.09))
+            m.poly([q-w*.53,q+w*.53,r],rib,normal,weights=(weight+.09,weight+.09,.425))
+    stalk(m,[start,hub],.0027,herb(0x849039),weight,weight)
 
 def trellis(m):
     """The vine's primary arms follow the wire. New shoots fold around it."""
@@ -392,8 +488,7 @@ def trellis(m):
                     tip=anchor+d*size+Z*size*r.uniform(-.656,.683)
                     tint=herb(r.choice((0x526636,0x6e7c33,0x708731,0x87923a,0x788c42)))
                     if m.lod<2:
-                        blade(m,anchor,tip,size*.436,Z.cross(d),tint,Z*.062,flex=.477,
-                              base=.167*f,twist=.46,shape='leaf',n=5 if not m.lod else 2)
+                        grape_leaf(m,anchor,tip,Z.cross(d),tint,.167*f)
                     else:
                         side=Z.cross(d)*size*.431
                         m.poly((anchor,anchor.lerp(tip,.4)-side,tip,anchor.lerp(tip,.441)+side),

@@ -119,6 +119,28 @@ inline const char* BadgePath(int Id)
 <rect x="5.5" y="8.5" width="37" height="24" rx="1.4" fill="black"/>
 <path d="M8 30L17.6 18L23 25L30.5 14.4L40 30ZM21 35H27V40H34V43.5H14V40H21Z"/>
 <circle cx="14" cy="14.5" r="3.1"/>)svg";
+        case SunShadow: return R"svg(
+<circle cx="24" cy="24" r="12" fill="none" stroke="white" stroke-width="3.5"/>
+<path d="M24 12A12 12 0 0 0 24 36Z"/>
+<path d="M24 2V7M24 41V46M2 24H7M41 24H46M8.5 8.5L12 12M36 36L39.5 39.5M8.5 39.5L12 36M36 12L39.5 8.5" stroke="white" stroke-width="3.4" stroke-linecap="round"/>)svg";
+        case TexelGrid: return R"svg(
+<path d="M10 7H38L45 41H3Z" fill="none" stroke="white" stroke-width="3.4" stroke-linejoin="round"/>
+<path d="M10 7H19.3L18.7 15H8.4ZM28.7 7H38L39.6 15H29.3ZM18.7 15H29.3L30.1 26H17.9ZM6 26H17.9L17 41H3ZM30.1 26H42L45 41H31Z"/>)svg";
+        case ReflectIcon: return R"svg(
+<path d="M3 23L15 9L23 18L32 5L45 23Z"/>
+<path d="M7 28H41L37 32H11ZM14 36H34L30 40H18ZM22 44H26L24 46Z"/>)svg";
+        case ScaleFrame: return R"svg(
+<path d="M4 18V6H16M32 6H44V18M44 30V42H32M16 42H4V30" fill="none" stroke="white" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M15 31L33 13M23 13H33V23M25 35H14V24" fill="none" stroke="white" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>)svg";
+        case SampleIcon: return R"svg(
+<path d="M4 33H14V23H24V13H34V4" fill="none" stroke="white" stroke-linejoin="round" stroke-width="3.5"/>
+<path d="M9 44L44 9" stroke="white" stroke-width="4" stroke-linecap="round"/>)svg";
+        case LatencyIcon: return R"svg(
+<path d="M4 16H15M1 24H11M6 32H15M16 9A19 19 0 1 1 16 39" stroke="white" fill="none" stroke-width="3.4" stroke-linecap="round"/>
+<path d="M28 11L17 27H25L22 38L36 21H27L31 11Z"/>)svg";
+        case FramesIcon: return R"svg(
+<g fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.3"><path d="M34 9V5H3V28H7M40 15V11H9V34H13"/><rect x="15" y="17" width="30" height="24" rx="2"/></g>
+<path d="M26 22L37 29L26 36Z"/>)svg";
         case Speaker: return R"svg(
 <path d="M3 16H12L24 6V42L12 32H3Z"/>
 <path fill="none" stroke="white" stroke-width="3.5" stroke-linecap="round"

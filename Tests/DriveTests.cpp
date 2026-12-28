@@ -1,5 +1,6 @@
 #include "../Source/RivWay/PadLayout.h"
 #include "../Source/RivWay/DrivePair.h"
+#include "../Source/RivWay/TunnelGeometry.h"
 #include <cassert>
 #include <cstdio>
 using namespace RivWay;
@@ -180,17 +181,38 @@ int main()
     assert(Nearest(MapPosition(104.5,488)).segment->tunnel()==6);
     assert(TunnelHills().size()==6);
     for(int i=1;i<=6;++i) assert(tunnels[i]>200);
+    int riverBanks=0;
     for(const auto& hill:TunnelHills())
     {
         const auto mid=(hill.entrance+hill.exit)*.5;
         assert(TunnelRelief(mid)>80);
+        // Ground is the valley floor. The actual roof over the road is
+        // generated separately, including where the river cuts the ridge.
+        const auto& bore=*Nearest(mid).segment;
+        assert(bore.tunnel());
+        const auto crown=Bores::SurveyRing(bore,false,false,Bores::Slices/2);
+        assert(crown.outer.z>crown.inner.z+60.);
         const auto axis=hill.exit-hill.entrance;
         for(double side:{-1.,1.})
         {
-            const auto slope=mid+axis.normal()*(side*125/axis.length());
+            const auto outward=axis.normal()*(side/axis.length());
+            auto slope=mid+outward*125.;
+            assert(TunnelRelief(slope)>40.);
+            if(RiverDistance(slope)<65.)
+            {
+                // One transect crosses the channel. Check both its bed
+                // and the dry bank 75 m farther along the same transect.
+                assert(bore.tunnel()==1);
+                const double depth=RiverLevel(slope)-Ground(slope);
+                assert(depth>1. && depth<18.);
+                slope=mid+outward*200.;
+                assert(RiverDistance(slope)>100. && Ground(slope)>RiverLevel(slope));
+                ++riverBanks;
+            }
             assert(Ground(slope)>Elevation(slope)+10);
         }
     }
+    assert(riverBanks==1);
     for(auto p:Overpasses)
     {
         const auto deck=DrivingRoad(p,true), under=DrivingRoad(p,false);

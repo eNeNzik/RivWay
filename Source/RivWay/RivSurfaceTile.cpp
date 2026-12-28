@@ -1,8 +1,40 @@
 #include "RivSurfaceTile.h"
+#include "RivHorizon.h"
 #include "Engine/World.h"
+#include "Engine/Texture2D.h"
+#include "Engine/TextureStreamingTypes.h"
 #include "EngineUtils.h"
 #include "IO/IoHash.h"
 #include "PadGameMode.h"
+
+void URivSurfaceTile::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& Level,
+    TArray<FStreamingRenderAssetPrimitiveInfo>& Out) const
+{
+    const int32 Begin=Out.Num();
+    Super::GetStreamingRenderAssetInfo(Level,Out);
+    // Procedural geometry has no precomputed UV table. Its default factor
+    // stretches a single tile over a whole district. Use the longest repeat
+    // of each projection including the rotated layers in uplands.py.
+    for(int32 I=Begin;I<Out.Num();++I)
+    {
+        auto& Item=Out[I];
+        const UTexture2D* Texture=Cast<UTexture2D>(Item.RenderAsset.Get());
+        if(!Texture || Item.TexelFactor<=0.f || Texture->IsCurrentlyVirtualTextured()) continue;
+        const FString Key=Texture->GetName();
+        if(!Key.StartsWith(TEXT("T_"))) continue;
+        float Metres=0.f;
+        if(Key.StartsWith(TEXT("T_Haven_")))
+        {
+            Metres=Key.Contains(TEXT("_BrokenRock_")) ? RivLandUV::MaxRepeatMetres : Key.Contains(TEXT("_Hillside_")) ? 64.f :
+                Key.Contains(TEXT("_Marble_")) ? 22.f : Key.Contains(TEXT("_Clifftop_")) ? 84.f : 6.f;
+        }
+        else if(Key.StartsWith(TEXT("T_Loam_"))) Metres=RivLandUV::MaxRepeatMetres;
+        else if(Key.StartsWith(TEXT("T_RoadWear_"))) Metres=36.f;
+        else if(Key.StartsWith(TEXT("T_Aggregate_")) || Key.StartsWith(TEXT("T_Cinder_"))) Metres=32.f;
+        else if(Key.StartsWith(TEXT("T_Grain_"))) Metres=5.f;
+        if(Metres>0.f) Item.TexelFactor=RivLandUV::Density(Metres)*float(GetComponentTransform().GetMaximumAxisScale());
+    }
+}
 
 void URivSurfaceTile::GetMeshId(FString& OutMeshId)
 {

@@ -65,30 +65,25 @@ def verify(mesh, file):
         assert index==i, (child,index)
         sections.append(json.loads(child.with_suffix('.json').read_text())['slots'])
     if group!='Trial':
-        materials=list(mesh.get_editor_property('static_materials'))
-        slots=[str(m.material_slot_name) for m in materials]
-        if slots!=list(dict.fromkeys(s for row in sections for s in row)):
-            # A reimport can retain material names from an older generation
-            # of any prefab. Rebuild the table in the verified FBX order.
-            slots=list(dict.fromkeys(s for row in sections for s in row))
-            materials=[settings(u.StaticMaterial(),material_interface=u.load_asset(surface(n)),
-                       material_slot_name=n) for n in slots]
-            settings(mesh,static_materials=materials)
-        # A custom far LOD can use a different renderer (notably a crown
-        # cutout). Unreal may reuse the trunk slot when importing that LOD.
-        for slot in dict.fromkeys(s for row in sections for s in row):
-            path=surface(slot)
-            assert asset.does_asset_exist(path),path
-            mat=u.load_asset(path)
-            if slot not in slots:
-                materials.append(settings(u.StaticMaterial(),material_interface=mat,
-                                          material_slot_name=slot))
-                slots.append(slot)
-                settings(mesh,static_materials=materials)
-        for i,slot in enumerate(slots):
-            path=surface(slot)
-            if asset.does_asset_exist(path):
-                mesh.set_material(i,u.load_asset(path))
+        # Importing each LOD can leave a stale slot, particularly on the
+        # first reimport after an artist has changed the material layout.
+        # Set the complete table once. Per-slot edits repeatedly trigger
+        # Nanite cluster generation on already-imported large meshes.
+        slots=list(dict.fromkeys(s for row in sections for s in row))
+        desired=[]
+        for name in slots:
+            path=surface(name)
+            material=u.load_asset(path)
+            assert material,path
+            desired.append((name,material))
+        def assigned():
+            return [(str(slot.material_slot_name),slot.material_interface)
+                    for slot in mesh.get_editor_property('static_materials')]
+        if assigned()!=desired:
+            table=[settings(u.StaticMaterial(),material_interface=mat,material_slot_name=name)
+                   for name,mat in desired]
+            settings(mesh,static_materials=table)
+        assert assigned()==desired,(file,assigned(),desired)
         for level,row in enumerate(sections):
             assert editor.get_lod_count(mesh)>level and mesh.get_num_sections(level)==len(row), (file,level,row)
             for j,slot in enumerate(row):
