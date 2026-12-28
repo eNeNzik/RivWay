@@ -137,6 +137,7 @@ int main()
         }
     });
     assert(counts[int(Prefab::LunaPylon)]==2);
+    assert(counts[int(Prefab::StayDamper)]==96 && counts[int(Prefab::SkyArch)]==1);
     assert(counts[int(Prefab::TunnelGate)]==12);
     assert(counts[int(Prefab::TunnelFan)]>=15);
     assert(2*counts[int(Prefab::PierCap)]==counts[int(Prefab::PierHead)]);

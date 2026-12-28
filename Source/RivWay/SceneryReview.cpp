@@ -460,6 +460,35 @@ void FRivGame::InspectScenery(APadCar& Car)
             if(Best>=1.e19) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | %s"),*Label); End(); return; }
         }
     }
+    else if(Gallery==TEXT("Landmarks"))
+    {
+        if(!Frame) { Launch(Car,0); Run.bots={}; }
+        const auto Tower=Structures::Pylons[0];
+        auto LakeShot=[&](const TCHAR* Name,FVector Eye,FVector Aim,double Lens) {
+            Label=Name; View(Tower,{1,0},false,Eye,Aim,Lens);
+        };
+        auto Flyover=[&](const TCHAR* Name,FVector Eye,FVector Aim,double Lens) {
+            Label=Name; View(CityHub,{1,0},true,Eye,Aim,Lens);
+        };
+        switch(Step)
+        {
+        case 0: LakeShot(TEXT("Sleeve"),{151.15,6.2,2.297},{150.46,8.24,1.299},47); break;
+        case 1: LakeShot(TEXT("Toe"),{156.10,11.764,2.32},{150.11,8.28,.36},61); break;
+        case 2: LakeShot(TEXT("Gallery"),{15.7,22.171,16.55},{.107,12.899,9.91},66); break;
+        case 3: LakeShot(TEXT("Crown"),{-16.361,16.571,76.843},{.71,7.191,73.9},64); break;
+        case 4: LakeShot(TEXT("Telltale"),{12.712,16.89,-16.273},{5.39,13.73,-15.889},71); break;
+        case 5: LakeShot(TEXT("Portal"),{26.171,-3.634,2.39},{1.23,1.488,16.9},72); break;
+        case 6: Flyover(TEXT("ArcRoad"),{-151.,12.516,2.711},{-9.7,11.24,11.1},58); break;
+        case 7: Flyover(TEXT("ArcSpan"),{-135.,158.014,34.938},{-4.184,6.167,3.331},70); break;
+        case 8: Flyover(TEXT("ArcCross"),{21.011,-5.52,5.663},{-26.42,6.316,22.111},72); break;
+        case 9: Flyover(TEXT("ArcEdge"),{64.84,33.849,2.74},{65.113,27.894,-.387},66); break;
+        case 10: Flyover(TEXT("ArcSeat"),{73.991,37.117,-9.616},{64.615,23.128,-3.828},68); break;
+        case 11: Flyover(TEXT("ArcWire"),{-33.962,25.642,2.613},{-32.257,28.031,1.214},76); break;
+        case 12: Flyover(TEXT("ArcMast"),{-69.511,24.521,1.925},{-6.122,23.611,3.711},72); break;
+        case 13: Flyover(TEXT("ArcHanger"),{75.631,-113.744,71.796},{4.29,19.683,-1.735},63); break;
+        default: End(); return;
+        }
+    }
     else if(Gallery==TEXT("Passages"))
     {
         if(!Frame) { Launch(Car,0); Run.bots={}; }

@@ -33,6 +33,58 @@ inline Socket At(const Placement& deck,double x,double y,double z)
     return {deck.position+offset-g*(vertical*z*deck.sz),deck.height+g.dot(offset)+vertical*z*deck.sz};
 }
 
+struct FanCable
+{
+    double x,y,z,headX,headY,headZ,sag;
+};
+inline constexpr FanCable Fan[]={
+#define RIV_STAY(...) {__VA_ARGS__},
+#define RIV_ARCH(...)
+#include "LandmarkProfiles.inl"
+#undef RIV_STAY
+#undef RIV_ARCH
+};
+struct ArchFrame { double support,centre,rib,rise; };
+#define RIV_STAY(...)
+#define RIV_ARCH(...) inline constexpr ArchFrame Arch{__VA_ARGS__};
+#include "LandmarkProfiles.inl"
+#undef RIV_STAY
+#undef RIV_ARCH
+
+template<class Emit> void Landmarks(Emit& emit)
+{
+    for(auto p:Pylons)
+    {
+        const auto road=Nearest(p);
+        if(road.segment->kind!=RoadKind::LakeBridge || road.distance>=.5) continue;
+        const Placement tower{Prefab::LunaPylon,road.centre,Surface(road.centre,false),road.dir.heading()};
+        emit(tower);
+        for(double along:{-1.,1.}) for(double side:{-1.,1.}) for(const auto& cable:Fan)
+        {
+            const auto toe=At(tower,cable.x*along,cable.y*side,cable.z);
+            const auto head=At(tower,cable.headX*along,cable.headY*side,cable.headZ);
+            const double run=(head.p-toe.p).length();
+            const auto direction=(head.p-toe.p)*(1./run);
+            // Tangent of the sagging cable, evaluated at its bottom socket.
+            const auto grade=direction*((head.z-toe.z-cable.sag)/run);
+            emit(Placement{Prefab::StayDamper,toe.p,toe.z,direction.heading(),grade,
+                           1.,1.,1.,tower.position,tower.height});
+        }
+    }
+    // Moving or removing the upper crossing in the road editor must not
+    // leave a freestanding arch. Require all four seats and a level deck.
+    const double z=Surface(CityHub,true);
+    for(double x:{-Arch.support,Arch.support}) for(double y:{-Arch.centre,Arch.centre})
+    {
+        const auto p=CityHub+Point{x,y};
+        const auto road=Nearest(p,-1,false,1);
+        if(!(road.segment && road.segment->sharedDeck()) ||
+           ((road.segment->a+road.segment->b)*.5-p).length()>.001 ||
+           std::abs(Surface(p,true)-z)>.001) return;
+    }
+    emit(Placement{Prefab::SkyArch,CityHub,z,0.});
+}
+
 inline Placement Survey(const Segment& s)
 {
     auto span=Span(Prefab::Girder,s,0.);
@@ -138,12 +190,7 @@ template<class Emit> void EndSeat(const Segment& s,bool end,Emit& emit)
 template<class Emit> void Build(Emit emit)
 {
     using enum Prefab;
-    for(auto p:Pylons)
-    {
-        const auto road=Nearest(p);
-        if(road.segment->kind==RoadKind::LakeBridge && road.distance<.5)
-            emit(Placement{LunaPylon,road.centre,Surface(road.centre,false),road.dir.heading()});
-    }
+    Landmarks(emit);
     const auto& roads=Roads();
     int last=-1;
     double piles=0.,vents=0.;

@@ -11,6 +11,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent/'scenery'))
 from kit import Kit,OUT,init,bpy
 from roadframes import ASSETS
 from bridgeworks import BEAMS
+from landmarks import LANDMARKS,RUN,CENTRE,WIDTH,RISE
 
 def closed_press(key,source):
     # Both faces of the zinc sheet must meet their narrow returns.
@@ -56,6 +57,15 @@ def shape(group,name,recipe,level):
         projected=abs((b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y))
         if projected<1.e-12: zeros.append(tri.polygon_index)
     assert not zeros,(key,'zero area or singular UV',len(zeros),zeros[:12])
+    if name=='SkyArch':
+        assert p[0]<-RUN and q[0]>RUN and p[1]<-WIDTH and q[1]>WIDTH
+        assert q[2]>RISE and p[2]<-5.
+        assert len(source.sockets)==4 and all(abs(abs(x)-100*RUN)<.003 and
+                abs(abs(y)-100*CENTRE)<.003 and z==0 for x,y,z in source.sockets.values())
+    if name=='LunaPylon':
+        assert p[2]<-52. and q[2]>81. and q[0]>152. and p[0]<-152.
+    if name=='StayDamper':
+        assert p[0]<0 and 3.88<q[0]<3.95 and -.426<p[1]<-.31 and q[1]<.427
     if name=='Girder':
         assert abs(p[0]+6.09)<.091 and abs(p[1]+7.45)<.081 and q[2]<-1.1
         assert p[2]<-3.2
@@ -85,7 +95,7 @@ def run():
     selected=set(sys.argv[sys.argv.index('--')+1:]) if '--' in sys.argv else set()
     verified=set()
     count=total=0
-    for group,models in (('Edges',ASSETS),('Structures',BEAMS)):
+    for group,models in (('Edges',ASSETS),('Structures',{**BEAMS,**LANDMARKS})):
         for name,(generate,levels) in models.items():
             if group=='Edges' and levels>3: continue
             if selected and name not in selected: continue

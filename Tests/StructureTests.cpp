@@ -22,6 +22,44 @@ const Placement& Match(const Group& group,Point p)
     assert((best->position-p).length()<.0001);
     return *best;
 }
+void Crossings(const Parts& parts)
+{
+    const auto& dampers=parts[int(StayDamper)];
+    const auto& towers=parts[int(LunaPylon)];
+    assert(towers.size()==2 && dampers.size()==96);
+    double worst=0.;
+    for(const auto& tower:towers) for(double s:{-1.,1.}) for(double k:{-1.,1.})
+        for(const auto& stay:Fan)
+        {
+            const auto base=At(tower,k*stay.x,s*stay.y,stay.z);
+            const auto high=At(tower,k*stay.headX,s*stay.headY,stay.headZ);
+            const auto& part=Match(dampers,base.p);
+            assert(part.sx==1. && part.sy==1. && part.sz==1.);
+            assert((part.anchor-tower.position).length()<.0001 && part.base==tower.height);
+            for(int i=0;i<=32;++i)
+            {
+                const auto end=At(part,i*.121,0,0);
+                const double t=(end.p-base.p).length()/(high.p-base.p).length();
+                const auto centre=base.p+(high.p-base.p)*t;
+                const double z=base.z+t*(high.z-base.z)-stay.sag*t*(1.-t);
+                const double delta=std::hypot((end.p-centre).length(),end.z-z);
+                worst=std::max(delta,worst);
+                assert(delta<.003);
+                const auto axis=Nearest(end.p);
+                assert(axis.segment->kind==RoadKind::LakeBridge && axis.distance>axis.halfWidth+.70);
+            }
+        }
+    const auto& arch=parts[int(SkyArch)];
+    assert(arch.size()==1);
+    for(double x:{-Arch.support,Arch.support}) for(double y:{-Arch.centre,Arch.centre})
+    {
+        const auto seat=At(arch.front(),x,y,0.);
+        const auto& support=Match(parts[int(PierCap)],seat.p);
+        assert(std::abs(support.height-seat.z)<.00001 && seat.z-Surface(seat.p,false)>34.);
+        assert(Arch.rib-SharedDeckHalf>2.);
+    }
+    std::printf("Landmarks %zu inclined stays, worst sheath offset %.5fm, 4 arch seats\n",dampers.size(),worst);
+}
 void Measure(const Parts& parts)
 {
     const auto& decks=parts[int(Girder)];
@@ -169,5 +207,6 @@ int main()
     std::setvbuf(stdout,nullptr,_IONBF,0);
     Parts parts;
     Structures::Build([&](const Placement& p){ parts[int(p.model)].push_back(p); });
+    Crossings(parts);
     Measure(parts);
 }

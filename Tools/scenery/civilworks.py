@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from kit import X,Y,Z,V,pi,cos,sin,TAU,export_variants,coat,shade
 from bridgeworks import BEAMS
+from landmarks import LANDMARKS
 
 grout=coat(0x434847,.92)
 core=coat(0x97968e,.82,tile=2.4)
@@ -29,79 +30,6 @@ sand=coat(0xe4ae30,.53,.22)
 hazard=coat(0xfa7418,.43,.13,.11)
 white=coat(0xf1efdc,.41,.14,.21)
 green=coat(0x0d594a,.41,.24)
-
-def pylon(m):
-    # A pair of these fan towers carries the long mid-lake opening. Each
-    # stay runs to an outrigger beyond the travel envelope of the road.
-    for s in (-1,1):
-        with m.local(scale=(1,s,1)):
-            m.box((0,9.921,-33.32),(12.44,7.81,38.78),algae,.74)
-            m.box((0,9.921,-18.892),(14.931,9.712,3.623),chalk,.512)
-            m.box((0,9.921,-18.427),(15.017,9.781,.642),truss,.221)
-            for i in range(7):
-                m.box((-5.71+i*1.931,14.76,-18.901),(.771,.592,2.373),black,.101)
-            m.box((0,10.796,-8.283),(6.175,4.714,18.522),core,.408)
-            m.beam((0,10.796,-.101),(0,11.579,24.628),5.28,4.38,chalk,.29)
-            m.beam((0,11.579,24.422),(0,8.515,79.331),4.55,3.83,chalk,.251)
-            m.box((0,8.567,79.39),(4.779,4.098,1.717),truss,.264)
-            m.cylinder((0,8.574,80.557),.338,1.073,oxide,12)
-            m.cylinder((0,8.574,81.327),.376,.493,ruby,12)
-            m.box((0,10.983,4.671),(5.544,4.578,1.223),truss,.176)
-            m.box((0,10.999,4.944),(5.626,4.598,.216),copper)
-            for k in (-1,1):
-                if m.lod<2:
-                    m.beam((k*2.681,10.823,.638),(k*2.681,11.594,24.619),.096,1.916,truss,.041)
-                    m.beam((k*2.29,11.594,24.627),(k*2.29,8.508,79.312),.117,1.281,truss,.019)
-                    m.box((k*2.516,11.41,18.576),(.65,1.54,1.47),mast,.066)
-                for j in range(12):
-                    high=75.-2.727*j
-                    end=152.-j*11.383
-                    cable0=V((k*2.216,8.552+(79.-high)*.056,high))
-                    cable1=V((k*end,8.122,.562))
-                    # A shallow catenary, with heavier zinc sheaths where
-                    # the wire meets the saddle and the lower socket.
-                    samples=2 if m.lod==2 else 4 if m.lod else 10
-                    m.tube([cable0.lerp(cable1,f/samples)-Z*(1.21*(end/152.)*
-                            f/samples*(1.-f/samples)) for f in range(samples+1)],
-                           (.109,.151,.203)[m.lod],wire,6 if not m.lod else 4)
-                    m.box((k*end,8.29,-.608),(2.219,1.536,1.614),truss,.14 if not m.lod else 0.)
-                    # The steel tie-in meets the web below the slab. Only
-                    # the stay saddle rises above the outside parapet.
-                    m.box((k*end,7.096,-.84),(1.865,2.067,.996),flange,.069 if not m.lod else 0.)
-                    m.box((k*end,8.132,.197),(1.093,1.016,.798),chalk,.061 if not m.lod else 0.)
-                    if m.lod>1: continue
-                    link=(cable0-cable1).normalized()
-                    m.tube([cable1,cable1+link*3.317],.175,truss,8)
-                    m.tube([cable0,cable0-link*1.223],.212,flange,8)
-                    if not m.lod:
-                        for a,b in ((.12,.26),(.89,.218),(2.9,.203),(3.25,.199)):
-                            m.cylinder(cable1+link*a,b,.243,alloy,8,link,.023)
-                        m.box((k*end,8.719,.311),(.487,.08,.287),lamp)
-            if m.lod<2:
-                # Service balconies and triangular brackets on the wet side.
-                m.box((0,13.251,10.786),(5.875,3.178,.388),iron)
-                for x in (-2.42,2.42):
-                    m.beam((x,12.886,8.516),(x,14.682,10.68),.243,.257,iron)
-                    for y in (13.279,14.689):
-                        m.box((x,y,11.554),(.12,.11,1.394),mast)
-                    for z in (11.32,12.156):
-                        m.box((x,13.886,z),(.082,1.834,.093),alloy)
-                for i in range(7):
-                    m.box((-1.828+i*.611,14.686,11.615),(.104,.121,1.284),mast)
-                for z in (11.32,12.156):
-                    m.box((0,14.688,z),(4.977,.092,.077),alloy)
-    for z,l,w,d,mat in [(21.,4.951,23.,2.936,chalk),(20.67,5.112,23.,.634,truss),
-                        (77.,4.11,18.,2.11,chalk),(76.17,4.272,18.,.373,copper),
-                        (-3.482,6.63,22.79,3.219,core),(-14.153,5.43,18.819,2.816,core)]:
-        m.box((0,0,z),(l,w,d),mat,.147)
-    if m.lod<2:
-        for k in (-1,1):
-            m.beam((0,k*6.34,22.16),(0,k*10.383,29.258),3.581,1.537,core,.132)
-            m.beam((0,k*6.77,19.79),(0,k*10.807,14.487),3.81,1.314,core,.076)
-            m.sign((2.588*k,0,21.418),'LAKE  LUNA',.925,iron,10.84,yaw=k*pi/2,bold=True)
-            for y in (-4.7,4.7):
-                m.box((k*2.611,y,20.328),(.166,.721,.152),lamp)
-    m.socket('Deck',(0,0,0))
 
 def arch(m,offset,radius,depth,width,mat):
     # Extruded elliptic arch. All spring points are in the road frame.
@@ -229,7 +157,7 @@ def fan(m):
                 m.box((x,0,.874),(.208,.291,1.136),iron)
                 m.cylinder((x,0,0),.69,.164,iron,20,X)
 
-ASSETS={**BEAMS,
-        'LunaPylon':(pylon,3),'TunnelGate':(portal,3),'TunnelRib':(lining,2),'TunnelFan':(fan,2)}
+ASSETS={**BEAMS,**LANDMARKS,
+        'TunnelGate':(portal,3),'TunnelRib':(lining,2),'TunnelFan':(fan,2)}
 if __name__=='__main__':
     export_variants('Structures',ASSETS,sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ())
