@@ -62,7 +62,7 @@ inline Type Biome(Point p,double z,double grade,double river,double lake)
     if(z<SeaLevel+7.+n*4.) return Strand;
     if((lake<175. && z<LakeLevel+16.) || river<136.)
         return grade<1.12 ? Reeds : Scree;
-    if((p-CityHub).length()<591. || (x>699 && x<859 && y>664 && y<726))
+    if((TownPlan::BridgeQuarter && (p-CityHub).length()<591.) || (x>699 && x<859 && y>664 && y<726))
         return Common;
     const Ecology::Climate weather(p);
     // Use the same windward slopes, breaks in the rain shadow and

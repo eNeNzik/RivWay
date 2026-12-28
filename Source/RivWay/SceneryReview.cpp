@@ -832,22 +832,15 @@ void FRivGame::InspectScenery(APadCar& Car)
     {
         struct CivicShot { const TCHAR* Name; FVector Eye, Target; double Fov; };
         const CivicShot Shots[]={
-            {TEXT("Crossing"),{-50,-37,34},{18,9,3.},68},
-            {TEXT("Circle"),{-21.7,-9.614,2.021},{0,0,6.228},66},
-            {TEXT("Spin"),{-21.7,-9.614,2.021},{0,0,6.228},66},
-            {TEXT("NorthAvenue"),{.211,-116.1,3.1},{2.,-1.,5.3},61},
-            {TEXT("Canalside"),{133.2,-44.14,2.61},{111.,-37.77,2.231},73},
-            {TEXT("Commons"),{66.67,164.73,2.097},{65.04,173.71,1.608},73},
-            {TEXT("Court"),{103.38,59.239,4.11},{120.,65.477,1.113},75},
-            {TEXT("FreeThrow"),{127.271,63.62,2.31},{130.84,65.,3.217},69},
-            {TEXT("Promenade"),{125.37,85.413,2.47},{113.27,106.88,3.98},71},
-            {TEXT("Centre"),{-145.82,144.62,11.76},{-122.,147.61,7.41},73},
-            {TEXT("Boulevard"),{-63.82,84.27,2.18},{-23.88,86.51,4.08},66},
+            {TEXT("FromWest"),{-667.,-7.,24.},{143.,0,51.},68},
+            {TEXT("FromEast"),{675.,9.,24.},{-156.,0,51.},68},
+            {TEXT("FromNorth"),{9.,-610.,19.},{5.,40,22.},68},
+            {TEXT("FromSouth"),{-9.,602.,19.},{-4.,-11,23.},68},
             {TEXT("Underpass"),{-102.3,2.7,11.522},{44.,.783,4.51},71},
             {TEXT("Interchange"),{-83.328,-126.117,75.861},{179.41,10.587,9.11},83},
             {TEXT("Stacked"),{-2.5,-237.,72.291},{-122.1,6.,18.},78},
-            {TEXT("Terraces"),{-167.,43.138,13.519},{-173.,-156.,1.5},78},
-            {TEXT("Cityscape"),{344.8,-255.2,172.35},{-21.,68.,0},68}
+            {TEXT("WestRamp"),{-328.,-7.,49.},{-91.,-145.,17.},78},
+            {TEXT("DryBasin"),{344.8,-255.2,172.35},{-21.,68.,0},68}
         };
         if(Step>=int(std::size(Shots))) { End(); return; }
         const auto& S=Shots[Step];
@@ -879,9 +872,9 @@ void FRivGame::InspectScenery(APadCar& Car)
             {TEXT("BarnCupola"),RedBarn,{5.17,-6.33,14.87},{0,0,12.57},56},
             {TEXT("StreetCafe"),HarborCafe,{5.91,-11.8,1.55},{3.883,-5.,1.581},66},
             {TEXT("Arcade"),Market,{-7.45,-10.78,1.671},{-5.95,-6.81,1.743},72},
-            {TEXT("Clerks"),GlassTower,{-.624,-17.8,18.729},{-.644,-9.3,17.816},64},
+            {TEXT("Clerks"),CityHall,{-.624,-16.8,15.729},{-.644,-8.5,15.816},64},
             {TEXT("LoftWall"),BrickLoft,{-4.22,-14.5,8.13},{-2.547,-7.,8.911},62},
-            {TEXT("Lobby"),NorthSpire,{-2.612,-18.75,2.058},{-5.891,-10.,1.9},62},
+            {TEXT("Lobby"),TideHotel,{-2.612,-17.75,2.058},{-5.891,-8.,1.9},62},
             {TEXT("Hotel"),TideHotel,{6.219,-18.553,10.33},{1.01,-9.18,11.346},60},
             {TEXT("BuildingServices"),CityHall,{-10.181,-10.67,31.4},{1.59,1.931,23.05},62},
             {TEXT("Reserve"),WaterTank,{5.921,-12.391,17.71},{-1.711,-5.645,16.769},68},
@@ -934,8 +927,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             {TimberHouse,12,45},{DuneHouse,6,49},{RedBarn,14,54},{PackingShed,7,53},
             {GrainSilo,20,59},{HarborCafe,5,46},{Market,7,50},{RoadMotel,9,56},
             {BrickLoft,21,61},{CityHall,32,67},{TideHotel,34,68},{Containers,8,53},
-            {Lookout,22,59},{LightHouse,37,61},{WaterTank,27,62},{WindTower,98,62},
-            {GlassTower,74,67},{NorthSpire,103,71}
+            {Lookout,22,59},{LightHouse,37,61},{WaterTank,27,62},{WindTower,98,62}
         };
         const int Num=int(std::size(Shots));
         if(Step>=Num+2) { End(); return; }

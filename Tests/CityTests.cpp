@@ -232,7 +232,47 @@ void CheckTraffic()
 
 int main()
 {
-    CheckPlan();
-    CheckTraffic();
+    if constexpr(TownPlan::BridgeQuarter)
+    {
+        CheckPlan();
+        CheckTraffic();
+    }
+    else
+    {
+        const auto& city=Civic::District();
+        assert(city.parts.empty() && city.streets.empty() && city.reserved.empty());
+        assert(city.avenueTrees.empty() && Civic::LocalTraffic().cars.empty());
+        assert(!TownPlan::BuiltUp(CityHub) && !TownPlan::Neighbourhood(CityHub));
+        int mountains=0,regional=0,harbour=0,chalets=0;
+        const auto& lots=TownPlan::Settlements().Lots();
+        for(const auto& p:lots)
+        {
+            const auto grid=RivWay::Plan(p.position);
+            assert((p.position-CityHub).length()>650.);
+            if(grid.x<492 && grid.y<480)
+            {
+                ++mountains;
+                chalets+=p.model==Prefab::AlpineInn;
+            }
+            if(grid.y>450) ++regional;
+            if(p.model==Prefab::CityHall) ++harbour;
+        }
+        for(const auto& p:TownPlan::Settlements().Details())
+            assert((p.position-CityHub).length()>610.);
+        assert(mountains>=29 && chalets>=5 && regional>=700 && harbour==1);
+        int piers=0,arch=0;
+        auto visit=[&](const Placement& p)
+        {
+            if((p.position-CityHub).length()<618.)
+            {
+                piers+=p.model==Prefab::PierFoot;
+                arch+=p.model==Prefab::SkyArch;
+            }
+        };
+        Structures::Build(visit);
+        assert(piers>180 && arch==1);
+        std::printf("Open valley, %d piers, %zu remaining buildings (%d mountain, %d southern)\n",
+                    piers,lots.size(),mountains,regional);
+    }
     std::puts("City PASS");
 }

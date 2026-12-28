@@ -20,7 +20,7 @@ namespace TownPlan
 inline bool CentralLot(Point p)
 {
     const auto d=p-CityHub;
-    return d.dot(d)<518.*518. && std::abs(std::remainder(d.x,59.))<.001 &&
+    return BridgeQuarter && d.dot(d)<518.*518. && std::abs(std::remainder(d.x,59.))<.001 &&
         std::abs(std::remainder(d.y,58.))<.001;
 }
 
@@ -207,7 +207,7 @@ public:
         Landmark(LightHouse,{1399,766},Pi-.1);
         Landmark(LightHouse,{159,169},Pi+.19);
         Landmark(CityHall,{769,719},Pi);
-        Landmark(CityHall,{1098,182},Pi);
+        if(BridgeQuarter) Landmark(CityHall,{1098,182},Pi);
         Landmark(WaterTank,{800,738},.11);
         Landmark(TideHotel,{826,712},-.27);
         Landmark(Lookout,{324,365},.81);
@@ -215,7 +215,7 @@ public:
         for(int i=0;i<6;++i) Landmark(WindTower,{1291.+8*i,668.-6*i},-1.203);
         // The high blocks face a shared orthogonal grid. Leave the flyover
         // and ramps open all the way through the inner district.
-        for(int y=-10;y<=10;++y) for(int x=-11;x<=11;++x)
+        if constexpr(BridgeQuarter) for(int y=-10;y<=10;++y) for(int x=-11;x<=11;++x)
         {
             Scatter r(229u,(y+12)*25+x+12);
             const Point p=CityHub+Point{x*59.,y*58.};

@@ -159,6 +159,7 @@ struct Commuters
     {
         // Reserve each crossing for a single two-way circuit. There are
         // no teleports, crossing conflicts, or vehicles leaving the mesh.
+        if constexpr(!TownPlan::BridgeQuarter) return;
         const auto& plan=District();
         for(int k:{4,3,2})
         {

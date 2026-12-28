@@ -178,7 +178,9 @@ int main()
     for(int i=int(Prefab::LakeCottage);i<=int(Prefab::Pallets);++i)
     {
         std::printf("%s %d ",Prefabs[i].name,counts[i]);
-        assert(counts[i]>0);
+        if(!TownPlan::BridgeQuarter && (Prefab(i)==Prefab::GlassTower || Prefab(i)==Prefab::NorthSpire))
+            assert(counts[i]==0);
+        else assert(counts[i]>0);
     }
     for(const auto& p:town.Details())
     {
