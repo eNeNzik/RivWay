@@ -13,6 +13,8 @@ sys.path.insert(0,str(Path(__file__).resolve().parent/'scenery'))
 from kit import Kit, OUT, init
 from trees import recipe, TREES
 from streets import ASSETS as street
+from wayfinding import ASSETS as wayfinding
+from workgear import ASSETS as workgear
 from roadframes import ASSETS as edge
 from civilworks import ASSETS as spans
 from geology import MODELS as debris
@@ -42,10 +44,10 @@ def audit():
     folder.mkdir(parents=True,exist_ok=True)
     only=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ()
     recipes={n:(partial(recipe,name=n),4) for n in TREES}
-    for group in (debris,edge,street,spans,SITES,town,docks,civic):
+    for group in (debris,edge,street,wayfinding,workgear,spans,SITES,town,docks,civic):
         recipes.update(group)
     safety=set('WBeam BoreRail RailPost RailTie RailCap Median MedianCap Parapet BridgeFill '
-               'SeaWall CoastFill FieldFence Bollards LimeWall SlateWall Fuel CrashDrum'.split())
+               'SeaWall CoastFill FieldFence Bollards LimeWall SlateWall WorkStrip HazardStrip Fuel CrashDrum'.split())
     count=total=0
     for name,(generate,levels) in recipes.items():
         if only and name not in only: continue

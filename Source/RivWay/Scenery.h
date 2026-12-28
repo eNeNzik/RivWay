@@ -15,6 +15,7 @@ template<class Emit> void BuildFixedIsland(Emit& emit)
     Structures::Build(emit);
     VergeKit::Build(emit);
     for(const auto& p:Street::Components()) emit(p);
+    for(const auto& p:Wayside::Layout().parts) emit(p);
     // Register both sizes of lantern with their actual parents. A clearing
     // can move or hide a complete structure, including its rotating lens.
     auto waterSide=[&](const Placement& p) {

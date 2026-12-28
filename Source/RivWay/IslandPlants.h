@@ -2,7 +2,7 @@
 #include "IslandShore.h"
 #include "CivicGrid.h"
 #include "OuterSlope.h"
-#include "RoadFurniture.h"
+#include "Wayside.h"
 
 namespace RivWay
 {
@@ -467,7 +467,11 @@ template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& output)
         // platforms, streets and footways below the elevated motorway.
         if(Civic::District().Occupied(p.position,p.model<=Prefab::Palm ? 2. : .89)) return;
         PlantScale(p);
-        output(p);
+        const double room=p.model<=Prefab::Palm ? Radius(p.model).leaves*p.sx :
+            p.model>=Prefab::Granite && p.model<=Prefab::BasaltCut ? p.sx*2.6 :
+            p.model>=Prefab::Boxwood && p.model<=Prefab::Yucca ? .93*p.sx : .23*p.sx;
+        if((p.model<=Prefab::Palm || room>2.4) && Wayside::Layout().high.Blocked(p.position,room)) return;
+        if(!Wayside::Occupied(p.position,room)) output(p);
     };
     Outcrops(layout.seed,emit);
     Shore::ScatterBanks(layout,emit);

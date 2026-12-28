@@ -277,11 +277,13 @@ struct Sight
         },false);
         auto place=[&](const Placement& p) {
             if(p.model==Prefab::CrashDrum || p.model==Prefab::Fuel ||
+               p.model==Prefab::WorkStrip || p.model==Prefab::HazardStrip ||
                (p.model>=Prefab::WBeam && p.model<=Prefab::SlateWall))
                 Add(models[int(p.model)],p);
         };
         for(const auto& p:SiteSockets()) place(p);
         VergeKit::Build(place);
+        for(const auto& p:Wayside::Layout().parts) place(p);
         for(const auto& p:Street::Components()) place(p);
         if(level) return;
         // Express the rendered bank triangles in height above crossfall.
@@ -466,6 +468,7 @@ int main(int argc,char** argv)
         {
             const auto model=Prefab(k);
             if(model!=Prefab::Fuel && model!=Prefab::CrashDrum &&
+               model!=Prefab::WorkStrip && model!=Prefab::HazardStrip &&
                (model<Prefab::WBeam || model>Prefab::SlateWall)) continue;
             if(!simplified[k].Read(Prefabs[k].name,level==1 ? "LOD1/" : "LOD2/"))
             {

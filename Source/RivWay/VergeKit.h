@@ -1,5 +1,5 @@
 #pragma once
-#include "RoadFurniture.h"
+#include "Wayside.h"
 
 namespace RivWay::VergeKit
 {
@@ -151,6 +151,7 @@ template<class Emit> void Build(Emit& emit)
     for(const auto& s:roads) for(int side:{-1,1})
     {
         const auto& form=EdgeOf(s,side);
+        if(Wayside::Layout().Replaced(s,side)) continue;
         RoadEdges(s,side,[&](Point a,Point b)
         {
             const double span=(b-a).length();

@@ -243,7 +243,8 @@ void ARivPad::BuildScenery()
         const auto Pose=SocketTransform(P);
         // Clearings only remove dressing. Road protection stays paired
         // with the physical road graph, just like garages and pumps.
-        const bool Safety=(P.model>=Prefab::WBeam && P.model<=Prefab::SlateWall) || P.model==Prefab::CrashDrum;
+        const bool Safety=(P.model>=Prefab::WBeam && P.model<=Prefab::SlateWall) ||
+                          P.model==Prefab::CrashDrum || P.model==Prefab::WorkStrip || P.model==Prefab::HazardStrip;
         if(P.model>Prefab::Fuel && !Safety)
         {
             const FVector Anchor=FVector(P.anchor.x,P.anchor.y,P.base)*100;

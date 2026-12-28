@@ -38,6 +38,25 @@ red=sign(0xc32720,.152)
 reflector=sign(0xffd057,.531)
 glass=sign(0xf0f6f5,.373)
 
+def tray(m,p,size,mat,radius):
+    # Rolled rectangular sign face. The radius belongs to the silhouette,
+    # independent of the thickness of the folded sheet.
+    x,y,z=p
+    d,w,h=size
+    segments=2 if m.lod else 5
+    with m.local((x,y,z)):
+        def ring(u,inset):
+            r=radius-inset
+            return [(u,sy*(.5*w-radius)+r*cos(a),sz*(.5*h-radius)+r*sin(a))
+                    for k,(sy,sz) in enumerate(((1,1),(-1,1),(-1,-1),(1,-1)))
+                    for a in [pi*.5*(k+j/segments) for j in range(segments+1)]]
+        cut=min(.007,.241*d)
+        rows=[ring(-.5*d,cut),ring(-.5*d+cut,0.),ring(.5*d,0.)]
+        m.sheet(rows,mat,ring=True,cap=True,smooth=False)
+        if not m.lod and mat==white:
+            rim=ring(.5*d,cut)
+            m.tube(rim+rim[:1],.0065,alloy,6)
+
 def post(m,h,d=.059,x=.097,y=0.,foot=0.):
     n=6 if m.lod else 10
     m.cylinder((x,y,(h-.573+foot)*.5),d,h+.573-foot,zinc,n)
@@ -45,6 +64,11 @@ def post(m,h,d=.059,x=.097,y=0.,foot=0.):
     if m.lod: return
     m.cylinder((x,y,h+.018),d+.007,.044,iron,n)
     m.cylinder((x,y,foot-.057),d+.109,.219,concrete,8)
+    for k in range(4):
+        with m.local((x,y,foot),yaw=k*pi/2):
+            m.cylinder((d*1.489,0,.179),.018,.047,alloy,6)
+            m.cylinder((d*1.489,0,.19),.024,.009,tin,8)
+    m.cylinder((x,y,foot+.158),d*1.918,.022,flange,12)
     for z in (.19,.28):
         m.cylinder((x,y,foot+z),d+.009,.025,alloy,n)
 
@@ -54,6 +78,12 @@ def fixing(m,h,x=.097,y=0.,w=.643):
     m.cylinder((x,y,h),.075,.067,zinc,8)
     for s in (-1,1):
         m.cylinder((.082,y+s*w*.39,h),.024,.037,alloy,6,X)
+        m.cylinder((.109,y+s*w*.39,h),.017,.029,iron,6,X)
+        m.box((.047,y,h+s*.033),(.048,w,.014),tin)
+        m.box((.166,y+s*.074,h),(.039,.047,.093),iron,.008)
+        m.cylinder((.173,y+s*.074,h),.019,.068,zinc,6,X)
+    m.tube([(.082,y-.077,h),(.165,y-.071,h),(.184,y-.036,h),
+            (.185,y+.039,h),(.167,y+.071,h),(.077,y+.077,h)],.011,alloy,7)
 
 def octagon(n,r,phase=0.):
     return [(r*cos(phase+i*TAU/n),r*sin(phase+i*TAU/n)) for i in range(n)]
@@ -64,6 +94,13 @@ def plate(m,h,outline,color,side=1,thickness=.044):
             ring=True,smooth=False)
     m.poly([(side*thickness*.5,u,h+v) for u,v in outline],tin,X*side)
     m.poly([(-side*thickness*.5,u,h+v) for u,v in outline],color,-X*side)
+    if not m.lod:
+        rim=[(side*thickness*.5,u*.991,h+v*.991) for u,v in outline]
+        m.tube(rim+rim[:1],.011,zinc,7)
+        for s in (-1.,1.):
+            t=.29 if len(outline)==3 else .462
+            m.cylinder((-side*.029,0,h+t*s),.016,.023,flange,6,X)
+            m.cylinder((-side*.043,0,h+t*s),.009,.012,alloy,6,X)
 
 def graphic(m,z,shape,paint,layer=0):
     # A bend symbol can start at a reflex corner. Use the polygon area to
@@ -90,9 +127,9 @@ def chevron(m):
     post(m,h+.47,.064,0.)
     for a in (0.,pi):
         with m.local(yaw=a):
-            m.box((-.103,0,h),(.046,1.022,1.216),white,.042)
-            m.box((-.134,0,h),(.027,.976,1.17),dark,.016)
-            m.box((-.154,0,h),(.019,.901,1.094),yellow,.012)
+            tray(m,(-.103,0,h),(.046,1.022,1.216),white,.073)
+            tray(m,(-.134,0,h),(.027,.976,1.17),dark,.064)
+            tray(m,(-.154,0,h),(.019,.901,1.094),yellow,.056)
             with m.local((-.145,0,0),scale=(1,1 if a==0 else -1,1)):
                 graphic(m,h,[(.062,.51),(.385,.51),(-.034,0),(.385,-.51),(.062,-.51),(-.387,0)],dark)
             if m.lod==0:
@@ -121,9 +158,9 @@ def limit(m,speed):
     h=2.378
     post(m,h+.49)
     for z in [h-.26,h+.267]: fixing(m,z)
-    m.box((0,0,h),(.046,1.081,1.534),white,.045)
-    m.box((-.026,0,h),(.019,1.023,1.472),dark,.027)
-    m.box((-.043,0,h),(.019,.952,1.399),white,.028)
+    tray(m,(0,0,h),(.046,1.081,1.534),white,.113)
+    tray(m,(-.026,0,h),(.019,1.023,1.472),dark,.091)
+    tray(m,(-.043,0,h),(.019,.952,1.399),white,.061)
     letter(m,h+.544,'MAXIMUM',.14,dark,.83,depth=-.061)
     letter(m,h+.021,str(speed),.53,dark,.876,depth=-.063)
     letter(m,h-.483,'km/h',.165,dark,.628,depth=-.061)
@@ -196,9 +233,9 @@ def service(m,kind):
     h=2.451
     post(m,3.12)
     for z in (2.13,2.818): fixing(m,z,w=1.081)
-    m.box((0,0,h),(.062,1.572,2.167),white,.061)
-    m.box((-.045,0,h),(.048,1.486,2.076),blue,.049)
-    m.box((-.081,0,h+.212),(.028,1.271,1.407),white,.017)
+    tray(m,(0,0,h),(.062,1.572,2.167),white,.133)
+    tray(m,(-.045,0,h),(.048,1.486,2.076),blue,.099)
+    tray(m,(-.081,0,h+.212),(.028,1.271,1.407),white,.047)
     if kind=='Fuel':
         m.box((-.13,-.124,h+.191),(.067,.587,.953),dark,.05)
         m.box((-.166,-.124,h+.393),(.023,.417,.341),white)
@@ -230,8 +267,19 @@ def service(m,kind):
 def guide(m,name,route):
     for signum in (-1,1):
         post(m,3.377,.082,.142,signum*1.201)
-    m.box((0,0,2.946),(.078,4.766,1.682),white,.079)
-    m.box((-.057,0,2.946),(.053,4.656,1.558),green if route else brown,.052)
+    tray(m,(0,0,2.946),(.078,4.766,1.682),white,.164)
+    tray(m,(-.057,0,2.946),(.053,4.656,1.558),green if route else brown,.121)
+    if not m.lod:
+        for i in range(5):
+            m.box((.057,i*1.137-2.271,2.94),(.054,.064,1.513),flange,.006)
+        for y in (-1.201,1.201):
+            for z in (2.404,3.281):
+                fixing(m,z,.142,y,1.183)
+            m.box((.202,y,2.921),(.042,.196,1.294),tin,.008)
+        for s in (-1.,1.):
+            for t in (-1.,1.):
+                m.cylinder((-.094,s*2.16,2.946+t*.692),.023,.031,zinc,7,X)
+        m.tube([(.104,-1.401,3.611),(.161,0,3.467),(.142,1.401,3.611)],.021,wire)
     for z in (2.408,3.54):
         m.box((.102,0,z),(.133,4.593,.126),zinc)
     letter(m,3.246,name,.448,white,4.194,depth=-.104)
@@ -247,6 +295,10 @@ def guide(m,name,route):
             m.beam((0,x,3.723),(-.48,x,3.947),.069,.079,flange)
             m.box((-.49,x,3.923),(.219,.841,.086),iron)
             m.box((-.491,x,3.874),(.168,.752,.034),cream)
+            m.tube([(.125,x,3.517),(.139,x+.131,3.72),(-.327,x+.128,4.017),
+                    (-.483,x+.104,3.941)],.018,wire)
+            for j in range(9):
+                m.box((-.496,x+.087*j-.353,3.981),(.184,.037,.033),flange)
 
 def gantry(m,east):
     # Origin is on the right edge of the divided viaduct.

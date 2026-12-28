@@ -86,7 +86,7 @@ inline Type Biome(Point p,double z,double grade,double river,double lake)
 
 inline bool Garden(Point p,double margin)
 {
-    return WithinSite(p,margin) || TownPlan::Settlements().Occupied(p,margin) ||
+    return Wayside::Occupied(p,margin) || WithinSite(p,margin) || TownPlan::Settlements().Occupied(p,margin) ||
         ((p-CityHub).length()<690. && Civic::District().Occupied(p,margin));
 }
 
@@ -99,10 +99,10 @@ inline double Room(Point p,double z,bool wet,bool lake,bool built)
     return .035+.965*Smooth((z-height+.14)/.45);
 }
 
-template<class Emit> void Hills(Emit&& emit)
+template<class Emit> void Hills(Emit&& emit,int startRow=-640,int endRow=256)
 {
     using namespace Relief;
-    for(int j=-640;j<256;++j)
+    for(int j=startRow;j<endRow;++j)
     for(int i=-640;i<640;++i)
     {
         const Cell cell(i,j);

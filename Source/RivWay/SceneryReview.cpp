@@ -422,6 +422,80 @@ void FRivGame::InspectScenery(APadCar& Car)
         Label=FString::Printf(TEXT("Road%02d_%hs"),Step,Prefabs[int(P.model)].name);
         View(P.position,{std::cos(P.heading),std::sin(P.heading)},Main,D.Eye,D.Look,D.Lens);
     }
+    else if(Gallery==TEXT("Wayside"))
+    {
+        using enum Prefab;
+        struct Detail { Prefab Model; FVector Eye,Look; double Lens; int Index=1; };
+        const Detail Shots[]={
+            {OverheadLake,{-23,-9,2.3},{0,-4.3,6.51},54},
+            {OverheadCanyon,{-44,-7,1.78},{0,-6,5.642},51},
+            {OverheadTown,{-14,-7,3.5},{0,-5.9,7.95},54,0},
+            {OverheadForest,{16,-9,3.3},{0,-5,6.37},61,3},
+            {LodgePoster,{-21,-7,4.63},{0,0,7.786},48},
+            {TyrePoster,{-26,3,2.13},{0,0,7.586},51,5},
+            {LakePoster,{15,2.88,7.699},{0,0,8.135},59},
+            {StaveTank,{-19,-28,4.61},{0,0,8.171},62,2},
+            {StaveTank,{-12,-12,13.639},{0,0,12.219},51,7},
+            {Pylon,{-37,-56,8.631},{0,0,14.962},62,17},
+            {Pylon,{-26,-18,25.067},{0,0,23.346},63,23},
+            {SnowMesh,{-6,-7,2.451},{4,0,1.36},62,11},
+            {PaddockFence,{-6,-7,2.951},{4,0,.92},61,18},
+            {RangeWire,{-4,-3,1.934},{1,0,.91},57,24},
+            {OrchardGate,{-6,-6,2.849},{0,0,.93},64},
+            {LogDeck,{-9,-6,2.53},{.46,0,1.4},53,5},
+            {WorkStrip,{-9,-4,2.44},{1.6,0,.55},65,5},
+            {HazardStrip,{-7,-4,2.23},{0,0,.84},53,10},
+            {RoadDrum,{-4,-2,2.19},{.59,0,.68},59,14},
+            {ArrowTrailer,{-6,-3,1.87},{0,0,1.684},55,9},
+            {LightTower,{-7,-8,3.54},{0,0,3.772},74,10},
+            {PipeStore,{-11,-5,3.49},{0,0,1.7},52},
+            {BeamStore,{9,-6,4.322},{0,0,1.25},61},
+            {WorkCabin,{-8,-8,2.846},{0,0,1.734},51,5},
+            {MobileCrane,{-25,-34,6.812},{1,0,12.861},69},
+            {MobileCrane,{14,-13,3.73},{0,0,2.421},58},
+            {MobileCrane,{-4,5.5,5.16},{0,0,4.002},77},
+            {MobileCrane,{19,-7,24.61},{9.2,0,24.06},56},
+            {MobileCrane,{-41,-28,2.331},{-.39,0,9.118},68,4},
+            {WorkCabin,{-17,-17,6.16},{0,0,2.186},56,2}
+        };
+        if(Step>=int(std::size(Shots))) { End(); return; }
+        const auto& D=Shots[Step];
+        Label=FString::Printf(TEXT("Wayside%02d_%hs"),Step,Prefabs[int(D.Model)].name);
+        if(!Frame)
+        {
+            if(Step==ReviewOffset) { Launch(Car,0); Run.bots={}; }
+            const Placement* Subject=nullptr;
+            int Skip=D.Index;
+            for(const auto& P:Wayside::Layout().parts)
+            {
+                if(P.model!=D.Model) continue;
+                Subject=&P;
+                if(Skip--==0) break;
+            }
+            if(!Subject)
+            {
+                UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | missing %hs"),Prefabs[int(D.Model)].name);
+                FPlatformMisc::RequestExit(false);
+                return;
+            }
+            auto World=[&](FVector V)
+            {
+                const auto Axis=Wayside::Head(*Subject);
+                const auto Delta=Axis*V.X+Axis.normal()*V.Y;
+                const auto PointOnMap=Subject->position+Delta;
+                return FVector(PointOnMap.x,PointOnMap.y,Subject->height+Subject->grade.dot(Delta)+V.Z)*100;
+            };
+            ShotEye=World(D.Eye);
+            const Point P{ShotEye.X*.01,ShotEye.Y*.01};
+            const auto Road=Nearest(P);
+            double Base=Ground(P);
+            if(Road.distance<Road.halfWidth+MarginAt(Road,P)+14.)
+                Base=FMath::Max(Base,Surface(P,Road.main())+.977);
+            ShotEye.Z=FMath::Max(ShotEye.Z,100.*(Base+1.56));
+            ShotTarget=World(D.Look);
+            ShotFov=D.Lens;
+        }
+    }
     else if(Gallery==TEXT("Structures"))
     {
         using enum Prefab;
@@ -939,6 +1013,26 @@ void FRivGame::InspectScenery(APadCar& Car)
             {
                 TArray<UInstancedStaticMeshComponent*> Sets;
                 It->GetComponents(Sets);
+                TArray<UInstancedStaticMeshComponent*> Outcrops;
+                TArray<UInstancedStaticMeshComponent*> Trees;
+                if(!Detail && !Stone && !Grass)
+                    for(auto* Group:Sets)
+                        for(int TreeId=int(Fir);TreeId<=int(Palm);++TreeId)
+                            if(Group->GetStaticMesh() && Group->ComponentHasTag(FName(ANSI_TO_TCHAR(Prefabs[TreeId].name))))
+                            {
+                                Trees.Add(Group);
+                                break;
+                            }
+                if(!Stone && !Grass)
+                    for(auto* Group:Sets)
+                        for(auto Id:{SlateCut,SandCut,PaleCut,BasaltCut,Schist,Fold,Chalk,Gneiss,Mesa,
+                                      DuneRock,Banded,LavaRock,Scree,RedScree,ShaleScree,
+                                      Granite,Basalt,Limestone,RedRock,Shale,Quartz,MossStone,Sandstone})
+                            if(Group->GetStaticMesh() && Group->ComponentHasTag(FName(ANSI_TO_TCHAR(Prefabs[int(Id)].name))))
+                            {
+                                Outcrops.Add(Group);
+                                break;
+                            }
                 for(auto* Set:Sets)
                 {
                     if(!Set->ComponentHasTag(Tag) || !Set->GetStaticMesh()) continue;
@@ -961,9 +1055,12 @@ void FRivGame::InspectScenery(APadCar& Car)
                         const bool Clear=!(Grass || Stone) ||
                             (Offset>3.6 && Street::CanPlant(*Road.segment,P-Out*2.2,1.51));
                         const bool Wall=Edge && Index>=int(Schist);
+                        const bool Escarpment=EdgeOf(*Road.segment,1).kind==Margin::Kind::Cliff ||
+                                              EdgeOf(*Road.segment,-1).kind==Margin::Kind::Cliff;
                         const double Cost=FMath::Abs(Offset-(Grass ? 6.2 : Stone ? 4.2 : 9.))
                             +12.*Grade+7.1*(1.-Out.dot(Sunward))+FMath::Abs(H-Height)*.37
                             +(Clear ? 0. : 4.8)+(Grass && Road.segment->route==0 ? 11. : 0.)
+                            +(!Grass && !Stone && Escarpment ? 45. : 0.)
                             +(Edge ? FMath::Abs(1.-Pose.GetScale3D().X)*4. : 0.)
                             +(Stone && H<2. ? FMath::Max(0.,Ground(P)-Pivot.Z)*18. : 0.);
                         if(Cost>=Best) continue;
@@ -971,13 +1068,13 @@ void FRivGame::InspectScenery(APadCar& Car)
                         const double Canopy=Botany::Radius(Prefab(Index)).leaves*Pose.GetScale3D().X;
                         double Focus=Twig ? .65*H : Detail ? 1.69 : .472*H;
                         double Range=Twig ? FMath::Max(6.6,Canopy+1.79) : Detail ? 2.85 : 1.592*H;
-                        double Rise=Twig ? -.91 : Detail ? -.21 : -.201*H;
+                        double Rise=Twig ? -.91 : Detail ? -.21 : -.105*H;
                         auto Normal=Out;
                         FVector Anchor=Pivot;
                         if(Foliage)
                         {
                             Focus=Index==int(Palm) ? .88*H : Index>=int(Oak) ? .687*H : .571*H;
-                            Range=Canopy*1.13+.786;
+                            Range=Canopy*1.08+.516;
                             Rise=.382;
                         }
                         if(Grass || Stone)
@@ -1000,6 +1097,8 @@ void FRivGame::InspectScenery(APadCar& Car)
                             Normal=Stone && (Width>8. || Edge) ?
                                 Point{Pose.GetUnitAxis(EAxis::Y).X,Pose.GetUnitAxis(EAxis::Y).Y} : Out;
                         }
+                        if(!Grass && !Stone && !Detail)
+                            Rise=.085*H;
                         if(Edge) Normal=Normal*.938+Normal.normal()*.346;
                         const FVector Aim=Anchor+FVector(0,0,Focus);
                         const FVector Eye=Aim+FVector(-Range*Normal.x,-Range*Normal.y,Rise);
@@ -1012,10 +1111,51 @@ void FRivGame::InspectScenery(APadCar& Car)
                             const FVector V=Eye+(Aim-Eye)*(.105*K);
                             const Point XY{V.X,V.Y};
                             const auto Hit=Nearest(XY);
-                            const double Clearance=Grass ? .076 : Stone ? .12 : .75;
-                            const bool Near=Hit.distance<Hit.halfWidth+MarginAt(Hit,XY)+3.;
+                            const double Clearance=Grass ? .076 : Stone ? .12 : 2.171;
+                            const bool Near=Hit.distance<Hit.halfWidth+MarginAt(Hit,XY)+(Grass || Stone ? 3. : 14.);
                             Hidden=V.Z<Ground(XY)+Clearance ||
                                 (Near && V.Z<Surface(XY,Hit.main())+Clearance);
+                        }
+                        // Cliff meshes sit above the survey surface. Reject
+                        // cameras and sight lines buried inside those rocks.
+                        for(auto* Rocks:Outcrops)
+                        {
+                            if(Hidden) break;
+                            const FVector A=Eye*100.,B=(Eye*.064+Aim*.936)*100.;
+                            for(int Instance:Rocks->GetInstancesOverlappingSphere((A+B)*.5,float((B-A).Size()*.5+25.),true))
+                            {
+                                FTransform Transform;
+                                if(!Rocks->GetInstanceTransform(Instance,Transform,true)) continue;
+                                const auto Box=Rocks->GetStaticMesh()->GetBoundingBox().ExpandBy(12.);
+                                const auto Start=Transform.InverseTransformPosition(A);
+                                const auto Finish=Transform.InverseTransformPosition(B);
+                                if(FMath::LineBoxIntersection(Box,Start,Finish,Finish-Start))
+                                {
+                                    Hidden=true;
+                                    break;
+                                }
+                            }
+                        }
+                        // Keep the lens out of a neighbouring crown. A
+                        // branch next to the camera can obscure a whole
+                        // grove even if its trunk is behind the camera.
+                        for(auto* Grove:Trees)
+                        {
+                            if(Hidden) break;
+                            for(int Neighbor:Grove->GetInstancesOverlappingSphere(Eye*100.,710.f,true))
+                            {
+                                if(Set==Grove && Neighbor==I) continue;
+                                FTransform PoseAtEye;
+                                if(!Grove->GetInstanceTransform(Neighbor,PoseAtEye,true)) continue;
+                                const auto Box=Grove->GetStaticMesh()->GetBoundingBox().ExpandBy(74.);
+                                const auto Start=PoseAtEye.InverseTransformPosition(Eye*100.);
+                                const auto Finish=PoseAtEye.InverseTransformPosition((Eye*.707+Aim*.293)*100.);
+                                if(Box.IsInsideOrOn(Start) || FMath::LineBoxIntersection(Box,Start,Finish,Finish-Start))
+                                {
+                                    Hidden=true;
+                                    break;
+                                }
+                            }
                         }
                         if(Hidden && Best<1.e19) continue;
                         Best=Cost+(Hidden ? 1.e18 : 0.);
