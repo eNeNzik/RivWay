@@ -22,7 +22,11 @@ def catalogue():
     road = (SOURCE / "RoadSession.h").read_text(encoding="utf-8")
     kinds = road.split("enum class Event {", 1)[1].split("}", 1)[0]
     local = dict(zip((key.strip() for key in kinds.split(",")), labels("Kinds"), strict=True))
-    keys = re.findall(r'^\s*\{Event::(\w+),', road, re.M)
+    # District(index) is a free drive, interleaved with races. Keep the
+    # exact order of the array so all saved IDs still match the HUD.
+    entries = road.split("constexpr Destination Events[]={", 1)[1].split("};", 1)[0]
+    keys = [kind or "Cruise" for kind in re.findall(
+        r'^\s*(?:\{Event::(\w+),|District\(\d+\))', entries, re.M)]
     events = [(name, local[key], key == "Cruise")
               for name, key in zip(labels("Events"), keys, strict=True)]
     garage = (SOURCE / "Garage.h").read_text(encoding="utf-8")
@@ -95,7 +99,7 @@ def report(path):
     out.extend(["## Результати заїздів", "",
                 f"- З медаллю завершено {medals} з {starts} стартів. "
                 f"Кількість подій із золотом — {len(gold)} із {total}.",
-                f"- У вільній їзді пройдено {n - len(failures) - starts} сценаріїв.",
+                f"- Кількість перевірок у вільній їзді — {n - len(failures) - starts}.",
                 f"- Загальна відстань {km_text} км. Найвища швидкість цивільного авто {speed_text} км/год.",
                 f"- Зафіксовано {contacts} контактів і {crashes} аварій.",
                 "- Частоти керування " + ", ".join(f"{hz} Гц × {rates[hz]}" for hz in sorted(rates)) + ".",
