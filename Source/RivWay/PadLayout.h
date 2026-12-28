@@ -1,6 +1,6 @@
 #pragma once
 #include "DriveModel.h"
-#include "Terrain.h"
+#include "RoadEdges.h"
 #include <initializer_list>
 
 // Dimensions in metres. Colours are sRGB. Primitive 0 box, 1 cylinder, 2 cone, 3 sphere.
@@ -15,74 +15,7 @@ struct Part
     int hub = -1;
     bool barrier=false,physicsOnly=false;
 };
-// Clip both shoulders at side roads, including the angled mouths of T turns.
-template<class Emit> void JunctionEdges(const Segment& s,int side,Emit emit)
-{
-    if(s.sharedDeck() && s.insideEdge(side)) return;
-    const Point a=MarginEdge(s,side,false), b=MarginEdge(s,side,true);
-    const double span=(b-a).length();
-    const int layer=DeckRise((a+b)*.5)>4 ? int(s.main()) : -1;
-    if(Nearest((a+b)*.5,s.route,false,layer).distance>HighwayHalf+2.4+span*.5)
-    {
-        emit(a,b);
-        return;
-    }
-    // At the closed side of a T, the branch endpoint is tangent to the
-    // shoulder. Only open the rail where the branch actually crosses it.
-    const int n=int(std::ceil(span*6));
-    int start=-1;
-    for(int i=0;i<=n;++i)
-    {
-        const auto crossing=Nearest(a+(b-a)*((i+.5)/n),s.route,false,layer);
-        const bool open=i==n || crossing.distance<crossing.halfWidth-.01;
-        if(!open && start<0) start=i;
-        if(open && start>=0)
-        {
-            emit(a+(b-a)*(double(start)/n),a+(b-a)*(double(i)/n));
-            start=-1;
-        }
-    }
-}
-// Trim existing road furniture at a building, and put the visible
-// contact edge on the far side of the apron. A pump plinth is its own curb.
-template<class Emit,class Curb> void SiteEdges(const Segment& s,int side,Emit edge,Curb curb)
-{
-    const auto* drive=DrivewayAt(s);
-    const auto* bay=ServiceAt(s);
-    if(drive && drive->side!=side) drive=nullptr;
-    if(bay && bay->side!=side) bay=nullptr;
-    if(!drive && !bay) { JunctionEdges(s,side,edge); return; }
-    const auto axis=drive ? drive->forward : bay->forward;
-    const auto origin=drive ? drive->origin : bay->origin;
-    const double half=drive ? Driveway::Mouth : 8.38;
-    JunctionEdges(s,side,[&](Point a,Point b) {
-        const double x=(a-origin).dot(axis),v=(b-a).dot(axis);
-        if(std::abs(v)<.0001) { if(std::abs(x)>half) edge(a,b); return; }
-        const double t0=Limit((-half-x)/v,0,1),t1=Limit((half-x)/v,0,1);
-        const double lo=std::min(t0,t1),hi=std::max(t0,t1);
-        if(lo>1.e-5) edge(a,a+(b-a)*lo);
-        if(hi<1.-1.e-5) edge(a+(b-a)*hi,b);
-        if(!drive || hi-lo<1.e-5) return;
-        auto at=[&](double t) {
-            const auto p=a+(b-a)*t;
-            return p+axis.normal()*drive->Extra(drive->Along(p));
-        };
-        const int steps=int(std::ceil((hi-lo)*(b-a).length()/.56));
-        auto prev=at(lo);
-        for(int i=1;i<=steps;++i)
-        {
-            const auto next=at(lo+(hi-lo)*i/steps);
-            curb(prev,next);
-            prev=next;
-        }
-    });
-}
-template<class Emit> void RoadEdges(const Segment& s,int side,Emit emit)
-{
-    SiteEdges(s,side,emit,[](Point,Point){});
-}
-
-template<class Emit> void BuildPad(Emit emit)
+template<class Emit> void BuildPad(Emit emit,bool wheelPhysics=true)
 {
     constexpr unsigned white=0xf7f3dd, steel=0xaabac1, dark=0x394952;
 
@@ -96,6 +29,18 @@ template<class Emit> void BuildPad(Emit emit)
         part.barrier=solid;
         part.physicsOnly=collisionOnly;
         emit(part);
+    };
+    auto fixture=[&](const RoadsideContact::Solid& s) {
+        using enum RoadsideContact::PartKind;
+        // The berm and gravel are physical triangles in wheel mode.
+        // Visible curbs and the divider already carry box collision.
+        if(s.kind==Bank || s.kind==Curb || s.kind==Divider) return;
+        const double za=Surface(s.First(),s.upper),zb=Surface(s.Last(),s.upper);
+        const double run=2*s.length;
+        Part p{s.middle.x,s.middle.y,(za+zb+s.height)*.5,std::hypot(run,zb-za),2*s.width,s.height,
+            steel,int(s.Round()),s.axis.heading()*180/Pi,std::atan2(zb-za,run)*180/Pi};
+        p.barrier=p.physicsOnly=true;
+        emit(p);
     };
     for(const auto& s:Roads())
     {
@@ -141,10 +86,7 @@ template<class Emit> void BuildPad(Emit emit)
                     beam(a,b,-1.55,.77,2.4,0xdedbd2);
                     beam(a,b,-2.78,.85,.38,0x345263);
                 }
-                // Visual spans are fitted by VergeKit. This inexpensive
-                // proxy is used only by the optional Chaos vehicle.
-                const bool deck=margin.kind==Margin::Kind::Parapet;
-                beam(a,b,.51,deck ? .49 : .263,deck ? 1.15 : 1.05,steel,true,true);
+                if(wheelPhysics) RoadsideContact::Spans(s,side,a,b,fixture);
             },[&](Point a,Point b) {
                 beam(a,b,.088,.27,.217,0x747270,true);
                 beam(a,b,.212,.24,.044,0xe69232);
@@ -164,9 +106,11 @@ template<class Emit> void BuildPad(Emit emit)
         }
     }
 
+    if(wheelPhysics) for(const auto& joint:Intersection::Layout().links) fixture(RoadsideContact::Corner(joint));
     for(const auto& bay:ServiceBays())
     {
         upper=Nearest(bay.origin).main();
+        if(wheelPhysics) RoadsideContact::Forecourt(bay,fixture);
         const auto right=bay.forward.normal();
         const double yaw=bay.forward.heading()*180/Pi;
         // A low steel divider with reflective caps. Only the middle of the
@@ -181,8 +125,8 @@ template<class Emit> void BuildPad(Emit emit)
                 const auto b=bay.Fence(x+step);
                 // Leave the last 1.65 m for the impact barrels. They share
                 // the rounded contact edge of the service road divider.
-                const auto c=i==0 ? bay.Fence(x+1.65) : a;
-                const auto end=i==9 ? bay.Fence(x+step-1.65) : b;
+                const auto c=i==0 ? bay.Fence(x+ServiceBay::Drums) : a;
+                const auto end=i==9 ? bay.Fence(x+step-ServiceBay::Drums) : b;
                 beam(c,end,.48,.42,.78,dark,true);
                 beam(c,end,.86,.45,.09,steel);
                 for(int sign:{-1,1})

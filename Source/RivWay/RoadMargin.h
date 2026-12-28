@@ -18,6 +18,7 @@ struct Profile
     double Rise(double t) const { return riseA+(riseB-riseA)*t; }
     bool Natural() const { return kind==Kind::Slope || kind==Kind::Cliff || kind==Kind::Brush; }
     bool Loose() const { return start>0 || end>0; }
+    bool Raised() const { return riseA>0 || riseB>0; }
     // The 3.5 m outside strip is built in three pieces. A small ledge
     // carries roadside markers, then gives way to scrub and eroded rock.
     double Bed(double t,double distance) const
@@ -150,6 +151,32 @@ template<class Reserved> std::vector<Row> Survey(Reserved reserved)
     // when both neighbours require a closed barrier at the fog line.
     for(auto& row:profiles) for(auto& p:row)
         if(p.Natural() && p.Rise(.5)<.25) p.kind=Kind::Stone;
+    // Keep a real cross-section where an embankment meets a guard.
+    // A taper to bare earth would leave the gap between two rail ends
+    // entirely open. Share the end elevation with the adjacent soil mesh.
+    for(size_t i=0;i<roads.size();++i)
+    for(int side:{0,1})
+    {
+        auto& rim=profiles[i][side];
+        if(!rim.Natural()) continue;
+        rim.riseA=std::max(rim.riseA,1.025);
+        rim.riseB=std::max(rim.riseB,1.025);
+        if(i>0 && roads[i-1].route==roads[i].route) profiles[i-1][side].riseB=rim.riseA;
+        if(i+1<roads.size() && roads[i+1].route==roads[i].route) profiles[i+1][side].riseA=rim.riseB;
+    }
+    for(size_t first=0;first<roads.size();)
+    {
+        size_t end=first+1;
+        while(end<roads.size() && roads[end].route==roads[first].route) ++end;
+        if((roads[first].a-roads[end-1].b).length()<.001)
+            for(int side:{0,1})
+            {
+                auto& start=profiles[first][side].riseA;
+                auto& last=profiles[end-1][side].riseB;
+                start=last=std::max(start,last);
+            }
+        first=end;
+    }
     return profiles;
 }
 }

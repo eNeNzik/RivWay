@@ -1,0 +1,67 @@
+"""Measure the moving collision envelope directly on assembled LOD 0 models.
+
+Run in Blender after changing bodywork, wheels, push bars or their sockets.
+Writes Saved/Scenery/BodyContour.inl, in millimetres. Use -- verify to
+compare the measured values to the file shipped with the C++ simulation.
+"""
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from math import ceil,cos,sin,pi
+import numpy as np
+from fleet import FRAMES,body,wheel,police_guard
+from kit import Kit,ROOT,OUT
+
+def vertices(m):
+    return np.array([tuple(v) for v in m.vertices],dtype=np.float64)
+
+def measure(name,spec,bar):
+    m=Kit()
+    body(m,name)
+    hub=np.array(m.sockets['Axle1'])*.01
+    guard=bar+np.array(m.sockets['Pushbar'])*.01
+    tyre=Kit()
+    wheel(tyre,name)
+    front=vertices(tyre)*(hub[2]/.34)+hub
+    rear=front-np.array((2*hub[0],0.,0.))
+    all_points=np.concatenate((vertices(m),front,rear))
+    abs_y=np.abs(all_points[:,1])
+    # Wing mirrors overhang the door waist. A sill, road sign and parapet
+    # can make contact with very different parts of the silhouette.
+    mirror=all_points[(abs_y>spec.width+.087)&(all_points[:,2]>.49),2]
+    mirror_height=round(1000*min(mirror)) if len(mirror) else 1024
+    assert 530<=mirror_height<=1420,(name,mirror_height)
+    sill=all_points[all_points[:,2]<=.372]
+    waist=all_points[all_points[:,2]<mirror_height*.001-.008]
+    def project(points):
+        x=points[:,0]
+        y=np.abs(points[:,1])
+        values=[ceil(1000*np.max(x*cos(i*pi/8)+y*sin(i*pi/8))) for i in range(9)]
+        # Cross-check every half-plane against the source mesh.
+        for i,k in enumerate(values):
+            v=x*cos(i*pi/8)+y*sin(i*pi/8)
+            assert np.all(v<=k*.001+1e-7) and max(v)>=k*.001-.0011
+        return values
+    skirt,doors,shell,push=[project(part) for part in (sill,waist,all_points,guard)]
+    assert 0.76<skirt[4]*.001<1.16
+    assert abs(doors[0]*.001-spec.half)<.126 and abs(doors[8]*.001-spec.half)<.126
+    assert all(a<=b for a,b in zip(doors,shell))
+    assert doors[0]<push[0]<=doors[0]+146
+    print(name,'length',doors[0]+doors[-1],'width',2*doors[4],'incl. mirrors',2*shell[4],
+          'bar',push[0]-doors[0],flush=True)
+    def row(data):
+        return '{'+','.join(map(str,data))+'}'
+    return '    // '+name+'\n    {'+str(mirror_height)+', '+',\n        '.join(map(row,(skirt,doors,shell,push)))+'},\n'
+
+if __name__=='__main__':
+    guard=Kit()
+    police_guard(guard)
+    data=['// Support distances in mm from Tools/measure_fleet.py. +X to -X in 22.5 degree steps.\n']
+    for car,frame in FRAMES.items():
+        data.append(measure(car,frame,vertices(guard)))
+    source=''.join(data)
+    (OUT/'BodyContour.inl').write_text(source,encoding='utf-8')
+    if '--' in sys.argv and 'verify' in sys.argv[sys.argv.index('--')+1:]:
+        expect=(ROOT/'Source/RivWay/BodyContour.inl').read_text(encoding='utf-8')
+        assert source.rstrip()==expect.rstrip(),'Car body changed. Refresh BodyContour.inl'
+    print('RIVWAY BODY CONTOURS PASS',len(FRAMES))

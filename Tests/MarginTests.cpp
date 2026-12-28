@@ -18,13 +18,20 @@ static void Sweep(const Segment& s,int side,int hz,bool reverse)
     auto spec=Profile{}.Specs().tune;
     spec.top=410.; spec.reverse=66.;
     bool hit=false;
+    double atContact=0;
+    const auto& rim=EdgeOf(s,side);
+    const auto along=Point{std::cos(car.heading),std::sin(car.heading)};
+    // A car driven into the slope first touches it at the underside of
+    // the nose. The road edge itself can be 24 cm behind this point.
+    const auto& hull=Body::Outline({},rim.Natural() ? .32 : RoadsideContact::CrossSection(rim.kind).height);
+    const double tip=hull.reach[reverse ? 8 : 0];
     for(int i=0;i<hz;++i)
     {
         car.Update(1./hz,0,0,false,spec);
         const auto q=Point{car.x,car.y};
         const auto center=DrivingRoad(q,car.mainRoad);
         const auto left=(mid-q).dot(outward);
-        if(left<1.96 || left>7. || FarFromRoad(center,Surface(q,car.mainRoad)))
+        if(left<tip-(rim.Natural() ? .251 : .006) || left>7. || FarFromRoad(center,Surface(q,car.mainRoad)))
         {
             std::printf("Escape at %.2f %.2f on route %d, step %d/%d, %.3f m from edge\n",
                      mid.x,mid.y,s.route,i,hz,left);
@@ -34,14 +41,41 @@ static void Sweep(const Segment& s,int side,int hz,bool reverse)
         if(car.contact)
         {
             hit=true;
-            assert(left<2.67 && std::abs(car.speed)<2.5);
+            atContact=left;
+            assert(left<tip+.359 && std::abs(car.speed)<2.5);
+            assert(!RoadsideContact::Find(q,q,along,{},car.mainRoad));
+            const Point into=q+outward*.002;
+            assert(RoadsideContact::Find(q,into,along,{},car.mainRoad));
+            if(rim.Natural())
+            {
+                const auto touch=q+outward*tip;
+                // Use the elevation along the rendered triangle edge. The
+                // analytic hill in between its vertices has its own curvature.
+                const auto base=.5*(Surface(a,s.main())+Surface(b,s.main()));
+                const double grade=Gradient(mid,s.main()).dot(outward);
+                const auto rise=BankSurface(s,side,touch).height-base-grade*(tip-left);
+                if(rise<.059 || rise>.196)
+                {
+                    std::printf("Bank surface at %.2f %.2f, %d side %d, %.4f gap %.3f distance %.3f\n",
+                        mid.x,mid.y,int(&s-Roads().data()),side,rise,left-tip,tip);
+                    std::fflush(stdout);
+                }
+                assert(rise>.059 && rise<.196);
+            }
             break;
         }
     }
     assert(hit);
     // Away from the contact the same axle must be able to reverse out.
-    for(int i=0;i<hz/4;++i) car.Update(1./hz,reverse ? 1 : -1,0,false,spec);
-    assert((mid-Point{car.x,car.y}).dot(outward)>2.365);
+    for(int i=0;i<.35*hz;++i) car.Update(1./hz,reverse ? 1 : -1,0,false,spec);
+    const double freed=(mid-Point{car.x,car.y}).dot(outward)-atContact;
+    if(freed<=.17)
+    {
+        std::printf("Reverse at %.2f %.2f kind %d hz %d back %d speed %.3f gap %.3f moved %.4f\n",
+                    mid.x,mid.y,int(rim.kind),hz,reverse,car.speed,atContact,freed);
+        std::fflush(stdout);
+    }
+    assert(freed>.17 && !car.contact);
 }
 int main()
 {

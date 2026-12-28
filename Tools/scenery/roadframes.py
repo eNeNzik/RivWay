@@ -168,23 +168,54 @@ def boards(m):
         m.box((1.252,-.119,.934),(.396,.038,.113),orange)
 
 def path(m):
-    # The procedural pavement follows both ends of the actual road. These
-    # narrow bollards deliberately leave sight lines open towards shops.
-    for i in range(4):
-        x=(i-1.5)*2.5
-        n=(10,7,5)[m.lod]
-        if m.lod==2:
-            m.cylinder((x,.217,.556),.125,1.123,iron,5)
-            continue
-        m.cylinder((x,.217,.239),.177,.153,dark,n)
-        m.lathe((x,.217,0.),Z,[(.279,.126),(.371,.118),(.432,.09),
-             (1.217,.111),(1.114,.142),(1.172,.102),(1.201,.024)],iron,n,True)
-        m.cylinder((x,.217,1.016),.122,.089,orange if i==2 else white,n)
-        if m.lod: continue
-        for z,r in ((.403,.117),(.837,.115),(.933,.127),(1.122,.143)):
-            m.cylinder((x,.217,z),r,.035,silver,n)
+    # A 46 cm high continuous granite seat at the sidewalk edge. There
+    # is a solid stone face at bumper height between every pair of posts.
+    # The street's walking surface is .196 m above the carriageway.
+    wall=coat(0x928c7e,.86,slot='Crag',tile=1.42)
+    finish=coat(0xc7bfa9,.78,slot='Crag',tile=1.08)
+    if m.lod==2:
+        m.box((0,.231,.314),(10.12,.476,.557),wall)
+        m.box((0,.225,.632),(10.12,.523,.104),finish)
+        m.box((0,.221,1.116),(10.12,.083,.074),iron)
         for j in range(4):
-            m.cylinder((x+.126*cos(j*pi/2),.217+.126*sin(j*pi/2),.325),.043,.044,steel,6)
+            m.box(((j-1.5)*2.5,.216,.926),(.169,.175,.61),iron)
+        return
+    m.box((0,.241,.296),(10.128,.444,.558),brick)
+    # Two staggered courses, sawn cap, shadow gap and forged handrail.
+    for j in range(8):
+        x=-4.375+j*1.25
+        m.box((x,.23,.326),(1.238,.473,.294),shade(wall,1.02+.076*sin(j*8.3)),.013)
+        m.box((x,.223,.601),(1.238,.541,.14),shade(finish,.96+.071*cos(j*4.2)),.017)
+        if not m.lod:
+            m.box((x,.231,.504),(1.247,.483,.043),slab)
+            m.box((x,.23,.543),(1.248,.522,.029),dark)
+            if j%3==1:
+                m.box((x,-.017,.303),(.384,.039,.132),grime,.007)
+                for k in range(-3,4):
+                    m.box((x+k*.044,-.042,.3),(.013,.026,.132),iron)
+    m.box((0,.218,1.112),(10.115,.072,.064),iron,.016)
+    m.box((0,.218,.751),(10.115,.054,.045),iron,.011)
+    for j in range(4):
+        x=(j-1.5)*2.5
+        n=9 if m.lod else 12
+        m.cylinder((x,.218,.699),.137,.075,dark,n)
+        m.lathe((x,.218,0.),Z,[(.712,.111),(.783,.092),(.824,.067),
+             (1.088,.065),(1.114,.093),(1.186,.078),(1.204,.028)],iron,n,True)
+        m.cylinder((x,.218,1.05),.079,.057,orange if j==2 else white,n)
+        for k in (-1,1):
+            m.box((x+.612*k,.218,.931),(.039,.057,.342),iron)
+        if m.lod: continue
+        for z,r in ((.733,.118),(.822,.085),(1.132,.103)):
+            m.cylinder((x,.218,z),r,.026,silver,n)
+        for k in (-1,1):
+            for side in (-1,1):
+                m.cylinder((x+.093*k,.218+.093*side,.732),.018,.029,steel,6)
+        # Small cast rosettes and vertical pickets. Keep gaps open so
+        # the establishments behind this balustrade remain visible.
+        for k in (-3,-2,-1,1,2,3):
+            m.box((x+.304*k,.218,.932),(.024,.027,.345),iron)
+            if abs(k)==2:
+                m.box((x+.304*k,.218,.932),(.112,.06,.112),shade(steel,.919),.019,pitch=.7854)
 
 def dry(m,name):
     base=0x897e6c if name=='Lime' else 0x726e67

@@ -1,5 +1,5 @@
 #pragma once
-#include "ServiceRoad.h"
+#include "RoadContact.h"
 
 // Metres, radians. X forward at spawn, Y right, Z up.
 namespace RivWay
@@ -121,35 +121,44 @@ struct Car
     }
     void ResetToRoad() { Recover(DrivingRoad({x,y},mainRoad)); }
 
-    void Confine(double dt)
+    void Confine(double dt,Chassis shape={},Point movement={},bool gravel=true)
     {
-        // Resolve tyre/body contact locally. Only cancel motion into the rail.
-        // A glancing hit retains tangential velocity and never sets the heading.
         const Point axis{std::cos(heading),std::sin(heading)};
-        double deepest=0,loose=0;
-        Point normal;
-        for(double offset:{-1.1,0.,1.1})
+        const Point centre{x,y};
+        if(gravel && std::abs(speed)>5.)
         {
-            const Point p=Point{x,y}+axis*offset;
-            const auto hit=DrivingRoad(p,mainRoad);
-            Point outward;
-            loose=std::max(loose,ShoulderLoad(hit,p));
-            const double depth=1.24-Clearance(hit,p,outward);
-            if(depth<=deepest) continue;
-            deepest=depth;
-            normal=outward;
+            const auto road=DrivingRoad(centre,mainRoad);
+            if(road.distance>road.halfWidth-2.4)
+            {
+                double loose=ShoulderLoad(road,centre);
+                const double axle=.574*Body::Outline(shape,.32).reach[0];
+                for(double offset:{-axle,axle})
+                {
+                    const auto p=centre+axis*offset;
+                    loose=std::max(loose,ShoulderLoad(DrivingRoad(p,mainRoad),p));
+                }
+                // Loose ground slows the tyres progressively. At low speed
+                // full reverse torque is available for backing off a bank.
+                const double drag=loose*(2.65+.175*std::abs(speed)+.00166*speed*speed);
+                speed=Approach(speed,0.,drag*dt);
+                yawRate*=1.-.42*loose*dt;
+            }
         }
-        if(loose>0 && std::abs(speed)>5.)
+        for(int pass=0;pass<4;++pass)
         {
-            // Gravel and grass scrub speed progressively before the bank.
-            // At low speed leave enough traction to back out of a ditch.
-            const double drag=loose*(2.65+.175*std::abs(speed)+.00166*speed*speed);
-            speed=Approach(speed,0.,drag*dt);
-            yawRate*=1.-.42*loose*dt;
+            const Point p{x,y};
+            const auto hit=RoadsideContact::Find(p-movement,p,axis,shape,mainRoad);
+            if(!hit) return;
+            movement={};
+            const double push=hit.depth+.00035;
+            x-=hit.normal.x*push; y-=hit.normal.y*push;
+            Scrape(hit.normal,dt);
         }
-        if(deepest<=0) return;
-        const double push=std::min(deepest,1.58);
-        x-=normal.x*push; y-=normal.y*push;
+    }
+
+    void Scrape(Point normal,double dt)
+    {
+        // Only cancel closing motion. Keep glancing travel and steering.
         contact=true;
         const Point velocity=Point{std::cos(heading+slip),std::sin(heading+slip)}*speed;
         const double into=velocity.dot(normal);
@@ -217,7 +226,7 @@ struct Car
         x+=std::cos(direction)*ds; y+=std::sin(direction)*ds;
         heading=std::remainder(course+yawRate*h-slip,2*Pi);
     }
-    void Update(double dt,int gas,double turn,bool brake,const Tuning& tune={},bool handbrake=false,double pedal=1.)
+    void Update(double dt,int gas,double turn,bool brake,const Tuning& tune={},bool handbrake=false,double pedal=1.,Chassis chassis={})
     {
         if(dt<=0) return;
         pedal=Limit(pedal,0.,1.);
@@ -232,6 +241,7 @@ struct Car
         railSpeed=0;
         for(int i=0;i<steps;i++)
         {
+            const Point start{x,y};
             const Point forward=tune.production ? Direction() : Point{std::cos(heading),std::sin(heading)};
             const double grade=Gradient({x,y},mainRoad).dot(forward);
             const double incline=1/std::sqrt(1+grade*grade);
@@ -250,7 +260,7 @@ struct Car
                     speed=std::max(0.,speed-h*loss*scrub);
                 }
                 Corner(h,turn,stopping,v,speed*h*incline,tune);
-                Confine(h);
+                Confine(h,chassis,Point{x,y}-start);
                 lateralG+=(Limit(speed*yawRate/9.81,-2.4,2.4)-lateralG)*(1-std::exp(-9*h));
                 longitudinalG+=(Limit((speed-old)/(h*9.81),-1.7,1.35)-longitudinalG)*(1-std::exp(-10*h));
                 wheelAngle=std::remainder(wheelAngle+speed*h/WheelRadius,2*Pi);
@@ -274,7 +284,7 @@ struct Car
             x+=std::cos(angle)*ds*incline;
             y+=std::sin(angle)*ds*incline;
             heading=std::remainder(heading+yaw,2*Pi);
-            Confine(h);
+            Confine(h,chassis,Point{x,y}-start);
             lateralG+=(Limit(speed*yawRate/9.81,-1.4,1.4)-lateralG)*(1-std::exp(-9*h));
             longitudinalG+=(Limit((speed-old)/(h*9.81),-1.5,1.)-longitudinalG)*(1-std::exp(-10*h));
             wheelAngle=std::remainder(wheelAngle+ds/WheelRadius,2*Pi);

@@ -149,6 +149,104 @@ void FRivGame::InspectScenery(APadCar& Car)
         Label=D.Name;
         View(P,Best->dir*Side,Best->main(),D.Eye,D.Look,D.Lens);
     }
+    else if(Gallery==TEXT("Contact"))
+    {
+        using SideType=Margin::Kind;
+        struct Test { const TCHAR* Name; SideType Kind; Point Location; int Model; double Angle; bool Patrol=false; };
+        const Test Shots[]={
+            {TEXT("BumperBeam"),SideType::Steel,{442,737},0,0},
+            {TEXT("BumperWalk"),SideType::Walk,{755,725},8,0},
+            {TEXT("BumperWood"),SideType::Timber,{638,699},1,-.33},
+            {TEXT("BumperWall"),SideType::Stone,{376,478},4,.12},
+            {TEXT("BumperCoast"),SideType::Coast,{968,825},5,0},
+            {TEXT("BumperBridge"),SideType::Parapet,{381,191},9,-.42},
+            {TEXT("BumperTunnel"),SideType::Bore,{1200,859},3,.02,true},
+            {TEXT("BumperRock"),SideType::Cliff,{346,315},2,0},
+            {TEXT("BumperBank"),SideType::Slope,{827,565},6,0,true},
+            {TEXT("BumperScrub"),SideType::Brush,{730,509},7,0},
+            {TEXT("BumperPump"),SideType::Steel,{},0,0},
+            {TEXT("BumperDrums"),SideType::Steel,{},1,0},
+            {TEXT("BumperApron"),SideType::Steel,{},2,0},
+            {TEXT("BumperStation"),SideType::Steel,{},3,0,true},
+            {TEXT("BumperT"),SideType::Coast,{},6,0}
+        };
+        if(Step>=int(std::size(Shots))) { End(); return; }
+        const auto& D=Shots[Step];
+        Label=D.Name;
+        Point P,F;
+        bool Upper=false;
+        if(Step<10)
+        {
+            const auto Goal=MapPosition(D.Location.x,D.Location.y);
+            double Best=1.e20;
+            for(const auto& S:Roads()) for(int Sign:{-1,1})
+            {
+                if(EdgeOf(S,Sign).kind!=D.Kind || S.length<8. || DrivewayAt(S) || ServiceAt(S)) continue;
+                const auto A=MarginEdge(S,Sign,false),B=MarginEdge(S,Sign,true);
+                const auto Mid=(A+B)*.5;
+                const auto Delta=Mid-Goal;
+                if(Delta.dot(Delta)>=Best || Nearest(Mid,S.route).distance<47.) continue;
+                Best=Delta.dot(Delta);
+                P=Mid;
+                F=(B-A)*(Sign/(B-A).length());
+                Upper=S.main();
+            }
+        }
+        else if(Step==10 || Step==11)
+        {
+            const auto& Bay=ServiceBays()[1];
+            Upper=Nearest(Bay.origin).main();
+            F=Step==10 ? Bay.forward : Bay.forward.normal()*(-1.);
+            P=Step==10 ? Bay.Pump()+F.normal()*4.7275+F*3.432 : Bay.Fence(-ServiceBay::Divider);
+        }
+        else if(Step==12 || Step==13)
+        {
+            const auto& Stop=Roadside(D.Patrol)[0];
+            const auto& S=Stop.lane.Road();
+            const auto* Lot=DrivewayAt(S);
+            if(!Lot) { UE_LOG(LogTemp,Error,TEXT("RivWay missing test driveway")); End(); return; }
+            Upper=S.main();
+            F=Lot->forward;
+            P=Lot->origin+F.normal()*(S.startWidth+Lot->depth);
+        }
+        else
+        {
+            const auto& S=Roads()[0];
+            P=MarginEdge(S,1,false);
+            F=S.dir;
+            Upper=S.main();
+        }
+        if(Frame==0)
+        {
+            auto& Profile=Run.profile;
+            Profile.selected=D.Model;
+            Profile.police=D.Patrol;
+            Profile.Current().owned=true;
+            Profile.Current().paint=Fleet[D.Model].paint;
+            Launch(Car,0);
+            Run.bots={};
+            const auto Into=F.normal()*std::cos(D.Angle)+F*std::sin(D.Angle);
+            const auto Start=P-Into*(Step==10 ? 4.6 : 5.4);
+            auto& C=Car.State;
+            C={Start.x,Start.y,Into.heading(),16.};
+            C.mainRoad=Upper;
+            const auto Specs=Profile.Specs();
+            for(int I=0;I<60 && !C.contact;++I)
+                C.Update(1./120,0,0,false,Specs.tune,false,1.,{D.Model,D.Patrol});
+            if(!C.contact)
+            {
+                UE_LOG(LogTemp,Error,TEXT("RivWay gallery failed to contact %s"),*Label);
+                FPlatformMisc::RequestExit(false);
+                return;
+            }
+            const auto Touch=(P-Point{C.x,C.y}).dot(F.normal());
+            UE_LOG(LogTemp,Display,TEXT("RivWay solid %s model=%d offset=%.3f"),*Label,D.Model,Touch);
+            C.speed=C.steer=C.slip=C.yawRate=C.longitudinalG=0.;
+            Car.SyncPose();
+        }
+        View(P,F,Upper,Step==11 ? FVector(-3.,-4.9,2.41) : FVector(-4.6,-1.17,1.41),
+             {0,-.83,.57},Step==11 ? 56 : 57);
+    }
     else if(Gallery==TEXT("Wind"))
     {
         constexpr int Samples=5;

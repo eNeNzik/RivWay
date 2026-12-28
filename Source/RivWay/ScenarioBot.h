@@ -178,7 +178,20 @@ struct ScenarioBot
             {
                 if(!b.active) continue;
                 const double lateral=(b.Pos()-b.lane.Centre()).length();
-                if(!std::isfinite(lateral+b.body.speed) || lateral>b.lane.Road().startWidth-.4) return Fail("bot_lane");
+                if(!std::isfinite(lateral+b.body.speed) || lateral>RecoveryDistance) return Fail("bot_lane");
+                if(lateral>b.lane.Road().startWidth-2.9)
+                {
+                    // A legal service pass or gravel recovery can be several
+                    // metres outside the lane used for steering. Verify the
+                    // actual usable surface and that no body remains embedded.
+                    const auto ground=DrivingRoad(b.Pos(),b.body.mainRoad);
+                    Point normal;
+                    if(Clearance(ground,b.Pos(),normal)<.38 && !Intersection::Paved(ground,b.Pos()))
+                        return Fail("bot_road");
+                    const auto f=Point{std::cos(b.body.heading),std::sin(b.body.heading)};
+                    if(RoadsideContact::Find(b.Pos(),b.Pos(),f,{b.model,b.Cop()},b.body.mainRoad).depth>.025)
+                        return Fail("bot_penetration");
+                }
                 if(b.role==Role::Civilian)
                 {
                     maxCivil=std::max(maxCivil,b.body.speed*3.6);

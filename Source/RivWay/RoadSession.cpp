@@ -445,7 +445,7 @@ void RoadSession::Collision(double dt,Car& player)
         }
         const auto push=hit.normal*(hit.depth+.01);
         const auto impulse=hit.normal*(closing*(1+Contact::Restitution(closing)));
-        Contact::PushDriver(player,push*(-split),impulse*(-split),hit.Rotation(driver,object,impulse*(-split)));
+        Contact::PushDriver(player,push*(-split),impulse*(-split),hit.Rotation(driver,object,impulse*(-split)),{profile.selected,profile.police});
         Shift(b,push*(1-split),impulse*(1-split),hit.Rotation(object,driver,impulse*(1-split)));
         if(b.active)
         {
@@ -456,7 +456,7 @@ void RoadSession::Collision(double dt,Car& player)
                 const auto rest=Contact::Sweep(BodyBox(player,profile.selected),BodyBox(b.body,b.model),0);
                 if(!rest || rest.depth<.001) break;
                 if(pass%2) Shift(b,rest.normal*(rest.depth+.003),{});
-                else Contact::PushDriver(player,rest.normal*(-rest.depth-.003),{});
+                else Contact::PushDriver(player,rest.normal*(-rest.depth-.003),{},0.,{profile.selected,profile.police});
             }
         }
         if(!empowered && !attack && closing>61 && crash.immunity<=0)
@@ -727,7 +727,7 @@ void RoadSession::Drive(Car& player,double dt,int gas,double steering,bool brake
             if(!std::isfinite(at.x+at.y) || std::abs(at.x)>20000 || std::abs(at.y)>20000 ||
                BeyondBoundary(DrivingRoad(at,player.mainRoad),at))
                 BeginCrash(player,std::max(30.,std::abs(player.speed)),1,true);
-            else player.Update(h,gas,steering,brake,Controls(h,nitrous,gas,base),handbrake,pedal);
+            else player.Update(h,gas,steering,brake,Controls(h,nitrous,gas,base),handbrake,pedal,{profile.selected,profile.police});
         }
         Tick(h,player,guest,guestModel);
     }

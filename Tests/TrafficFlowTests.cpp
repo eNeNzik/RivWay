@@ -256,6 +256,53 @@ void RearClear(int hz)
     Check(retreat< -3 && s.Along(a)>40 && a.health==hp && rear.health==hp,"wait until clear before backing out");
 }
 
+// A side impact at the flyover's west-facing split sends a racer away
+// from its gate. It must turn around on the ramp and merge again without
+// receiving any credit for distance covered on the wrong road.
+void MissedExit(int hz)
+{
+    ScenarioBot run(4907);
+    auto& s=run.game;
+    s.phase=Phase::Running;
+    for(auto& other:s.bots) { other.active=false; other.retired=60; }
+    auto& b=s.bots[CivilCount+1];
+    b.retired=0; b.active=true;
+    b.progress=5721.;
+    b.lane=s.route.At(b.progress);
+    b.lane.Place(b.body,0);
+    b.body.x=3441.; b.body.y=-6130.;
+    b.body.heading=-2.73; b.body.speed=26.8; b.body.slip=.27; b.body.steer=-.04;
+    b.lateral=29.; b.goal=6.8; b.held=100.;
+    s.route.At(5700).Place(run.player,-4.);
+    int detached=0;
+    double anchor=0,step=0;
+    bool frozen=true;
+    for(int tick=0;tick<hz*20;++tick)
+    {
+        const auto before=b.Pos();
+        s.Tick(1./hz,run.player);
+        step=std::max(step,(b.Pos()-before).length());
+        if(b.lane.edge!=s.route.At(b.progress).edge)
+        {
+            if(detached==0) anchor=b.progress;
+            frozen&=b.progress==anchor;
+            ++detached;
+        }
+        if(tick==3*hz)
+        {
+            SaveBlob save,loaded;
+            save.number=98; save.token=15; save.stamp=60; save.account=123;
+            save.run=s; save.car=run.player; save.driving=true;
+            const auto bytes=save.Encode();
+            Check(loaded.Decode(bytes.data(),bytes.size(),123) && loaded.Encode()==bytes,
+                  "save and restore a diverging course and steering lane");
+        }
+    }
+    std::printf("Ramp %d Hz, rejoining %.2f s, step %.2f m, reached %.1f m\n",hz,double(detached)/hz,step,b.progress);
+    Check(detached>3*hz && frozen && step<.16+100./hz && b.active && b.progress>5850 &&
+          (b.Pos()-s.route.At(b.progress).Centre()).length()<9.,"rejoin after a collision at the split");
+}
+
 void Parity()
 {
     for(int model=0;model<CarCount;++model)
@@ -292,6 +339,7 @@ int main()
     std::setvbuf(stdout,nullptr,_IONBF,0);
     for(int hz:{30,60,120})
     {
+        MissedExit(hz);
         Blocked(hz,false);
         Blocked(hz,true);
         Queue(hz);
@@ -310,7 +358,7 @@ int main()
     Parity();
     // Pile-ups recorded on the full island. Replay the actual test driver,
     // including continuous contacts at a barrier and two retreating cars.
-    for(int id:{16,187,1305,1717,3421,4269,4617,5503,5851,5976})
+    for(int id:{1,2,16,103,130,187,195,233,443,1305,1717,2923,3421,4269,4617,4907,5503,5775,5851,5976})
     {
         ScenarioBot bot(id);
         while(!bot.done) bot.Drive();

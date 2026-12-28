@@ -90,17 +90,17 @@ void Landform(const Segment& s,int side,Point a,Point b,const Margin::Profile& f
     }
 }
 
-inline bool Continues(int index,int direction,int side)
-{
-    const auto& roads=Roads();
-    const int j=index+direction;
-    if(j<0 || j>=int(roads.size()) || roads[index].route!=roads[j].route) return false;
-    return EdgeOf(roads[j],side).kind==Margin::Kind::Steel;
-}
-
 template<class Emit> void Build(Emit& emit)
 {
     const auto& roads=Roads();
+    for(const auto& joint:Intersection::Layout().links)
+    {
+        const double length=(joint.b-joint.a).length();
+        const auto f=(joint.b-joint.a)*(1./length);
+        const auto za=Surface(joint.a,joint.main),zb=Surface(joint.b,joint.main);
+        emit(Placement{joint.bridge ? Prefab::Parapet : Prefab::WBeam,(joint.a+joint.b)*.5,(za+zb)*.5,
+                       f.heading(),f*((zb-za)/length),std::hypot(length,zb-za)*.1});
+    }
     for(const auto& s:roads) for(int side:{-1,1})
     {
         const auto& form=EdgeOf(s,side);
@@ -120,17 +120,10 @@ template<class Emit> void Build(Emit& emit)
             const Point tilt=forward*((zb-za)*side/span);
             const double longScale=std::hypot(span,zb-za)*.1;
             emit(Placement{model,centre,(za+zb)*.5,forward.heading(),tilt,longScale});
-            if(model!=Prefab::WBeam || span<1.694) return;
-            for(int direction:{-1,1})
-            {
-                const auto end=direction>0 ? b : a;
-                const auto delta=end-MarginEdge(s,side,direction>0);
-                if(delta.dot(delta)<.0001 && Continues(int(&s-roads.data()),direction,side)) continue;
-                const auto away=forward*(-direction*side);
-                const auto tip=end+away*.506;
+            RailEnds(s,side,a,b,[&](Point tip,Point away) {
                 emit(Placement{Prefab::RailCap,tip,Surface(tip,s.main()),away.heading(),
                                tilt,1.,1.,1.,centre,(za+zb)*.5});
-            }
+            });
         });
     }
 }

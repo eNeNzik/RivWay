@@ -382,7 +382,7 @@ struct Convoy
                 &support.cooldown[0],&support.cooldown[1],&support.noticeTime})
                 *v=std::max(0.,*v-step);
             visitor.Update(step,keys.gas,keys.Steering(),keys.brake,
-                support.Controls(step,keys.nitro,keys.gas,tune),keys.brake,keys.pedal);
+                support.Controls(step,keys.nitro,keys.gas,tune),keys.brake,keys.pedal,{support.profile.selected,support.profile.police});
             const int before=s.busts;
             SwitchDriver(s);
             if(!j) for(int i=0;i<2;++i) if(requests[i]) s.Activate(i,visitor);
@@ -397,7 +397,8 @@ struct Convoy
                 break;
             }
             Contact contact;
-            if(Contact::PairImpact(host,s.profile.selected,visitor,support.profile.selected,step,&contact) &&
+            if(Contact::PairImpact(host,s.profile.selected,visitor,support.profile.selected,step,&contact,
+                                   s.profile.police,support.profile.police) &&
                 contact.closing>1.5)
             {
                 // Use the same damage and recovery limits on the authoritative

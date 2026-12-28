@@ -3,6 +3,7 @@
 
 namespace RivWay
 {
+static_assert(std::size(Body::Shapes)==CarCount+3);
 // Plan-view oriented boxes include the front and rear overhangs. Widths
 // exclude mirrors. The same length table is used to attach the licence plate.
 constexpr int HalfLengthCm[CarCount+3]={219,230,232,222,227,236,239,232,230,251,238,207,237};
@@ -102,7 +103,7 @@ struct Contact
     }
     // Retain tangential velocity on a scrape. Bound kickback and yaw so a
     // side impact remains steerable instead of reversing the car instantly.
-    static void PushDriver(Car& c,Point delta,Point impulse,double rotation=0)
+    static void PushDriver(Car& c,Point delta,Point impulse,double rotation=0,Chassis chassis={})
     {
         c.x+=delta.x; c.y+=delta.y;
         const Point f=c.Direction();
@@ -113,13 +114,14 @@ struct Contact
         c.slip=Limit(c.slip+kick,-1.,1.);
         c.yawRate=Limit(c.yawRate+rotation-kick*.7,-2,2);
         if(change< -1) c.longitudinalG=std::max(-1.8,change*.14);
-        c.Confine(.001);
+        c.Confine(.001,chassis,delta,false);
     }
     static double Restitution(double closing)
     {
         return .06+.13*(1-Smooth(closing/32));
     }
-    static bool PairImpact(Car& a,int first,Car& b,int second,double dt,Contact* impact=nullptr)
+    static bool PairImpact(Car& a,int first,Car& b,int second,double dt,Contact* impact=nullptr,
+                           bool patrolA=false,bool patrolB=false)
     {
         if(std::abs(a.x-b.x)>6+dt*260 || std::abs(a.y-b.y)>6+dt*260) return false;
         const BodyBox one(a,first),two(b,second);
@@ -129,14 +131,14 @@ struct Contact
         const auto push=hit.normal*(hit.depth+.003);
         const auto impulse=hit.normal*(hit.closing*(1+Restitution(hit.closing)));
         if(impact) *impact=hit;
-        PushDriver(a,push*(-split),impulse*(-split),hit.Rotation(one,two,impulse*(-split)));
-        PushDriver(b,push*(1-split),impulse*(1-split),hit.Rotation(two,one,impulse*(1-split)));
+        PushDriver(a,push*(-split),impulse*(-split),hit.Rotation(one,two,impulse*(-split)),{first,patrolA});
+        PushDriver(b,push*(1-split),impulse*(1-split),hit.Rotation(two,one,impulse*(1-split)),{second,patrolB});
         for(int i=0;i<3;++i)
         {
             const auto rest=Sweep(BodyBox(a,first),BodyBox(b,second),0);
             if(!rest || rest.depth<.001) break;
-            if(i%2) PushDriver(b,rest.normal*(rest.depth+.003),{});
-            else PushDriver(a,rest.normal*(-rest.depth-.003),{});
+            if(i%2) PushDriver(b,rest.normal*(rest.depth+.003),{},0.,{second,patrolB});
+            else PushDriver(a,rest.normal*(-rest.depth-.003),{},0.,{first,patrolA});
         }
         return true;
     }

@@ -1,6 +1,6 @@
 #include "PadGameMode.h"
 #include "Terrain.h"
-#include "ServiceRoad.h"
+#include "RoadJunction.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -160,7 +160,11 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         Tile->SetMobility(EComponentMobility::Static);
         Tile->SetCanEverAffectNavigation(false);
         Tile->SetCastShadow(Elevated || Sections.Contains(GroundKey));
-        const bool Solid=Asphalt || (WheelPhysics && Sections.Contains(GravelKey));
+        auto Physical=[&](uint32 Color) {
+            return Asphalt || (WheelPhysics && (Color==GravelKey || Color==PaverKey || (Color&BankKey)));
+        };
+        bool Solid=Asphalt;
+        for(const auto& Entry:Sections) Solid|=Physical(Entry.Key);
         if(Solid)
         {
             Tile->bUseComplexAsSimpleCollision=true;
@@ -181,7 +185,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 Mat->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(Tint));
             }
             const auto& Mesh=Entry.Value;
-            Tile->CreateMeshSection(Index,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,Mesh.Tints,{},Asphalt || (WheelPhysics && Color==GravelKey));
+            if(Mesh.Indices.IsEmpty()) continue;
+            Tile->CreateMeshSection(Index,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,Mesh.Tints,{},Physical(Color));
             Tile->SetMaterial(Index++,Mat);
         }
         Tile->RegisterComponent();
@@ -192,10 +197,20 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     // Keep the shadow-casting spans separate from ground-level asphalt.
     for(bool Elevated:{false,true})
     {
-        auto& Road=Sections.FindOrAdd(0x414950);
+        int Count=0;
+        int Route=-1;
         for(const auto& S:Roads())
         {
             if(S.bridge()!=Elevated) continue;
+            // A single triangle collider for the full 17 km island loses
+            // precision when cooked. Keep collision and culling local.
+            if(Count>=112 || Route!=S.route)
+            {
+                Flush(true,Elevated);
+                Count=0; Route=S.route;
+            }
+            ++Count;
+            auto& Road=Sections.FindOrAdd(0x414950);
             // Lateral distance in metres keeps paired tyre wear continuous
             // around bends, on each fork and through changes of road width.
             const double W=S.startWidth,T=S.endWidth;
@@ -203,15 +218,33 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Road.Strip(RoadVertex(S.edge(-1,false),0,S.main()),RoadVertex(S.edge(1,false),0,S.main()),
                        RoadVertex(S.edge(1,true),0,S.main()),RoadVertex(S.edge(-1,true),0,S.main()));
         }
+        Flush(true,Elevated);
+        for(const auto& Joint:Intersection::Layout().links)
+        {
+            if(Joint.bridge!=Elevated || FMath::Abs(Intersection::Turn(Joint.a,Joint.b,Joint.hub))<.001) continue;
+            auto& Road=Sections.FindOrAdd(0x414950);
+            const auto Length=(Joint.b-Joint.a).length();
+            Road.Coordinates.Append({{0,0},{Length,0},{Length*.5,6}});
+            Road.Triangle(RoadVertex(Joint.a,0,Joint.main),RoadVertex(Joint.b,0,Joint.main),
+                          RoadVertex(Joint.hub,-.017,Joint.main));
+            Flush(true,Elevated);
+        }
         // Separate pavement under the repair canopy. Its inner edge shares
         // the existing vertices and the outer edge follows the collision rail.
         if(!Elevated)
         {
-            auto& Bays=Sections.FindOrAdd(0x56636b);
+            Flush(true,Elevated);
+            const ServiceBay* Previous=nullptr;
             for(const auto& S:Roads())
             {
                 const auto* Bay=ServiceAt(S);
                 if(!Bay) continue;
+                if(Previous!=Bay)
+                {
+                    Flush(true,Elevated);
+                    Previous=Bay;
+                }
+                auto& Bays=Sections.FindOrAdd(0x56636b);
                 const int Side=Bay->side;
                 const Point A=S.edge(Side,false),B=S.edge(Side,true);
                 const Point C=BayEdge(S,Side,true),D=BayEdge(S,Side,false);
@@ -316,7 +349,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 End.Strip(V0,KerbA,OuterA,V3);
                 End.Strip(V2,OuterB,KerbB,V1);
             }
-            else if(MarginData.Natural())
+            else if(MarginData.Raised())
             {
                 const auto Zone=Plan(S.a);
                 const bool Dry=Zone.x>513 && Zone.y<468;

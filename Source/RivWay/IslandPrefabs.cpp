@@ -72,7 +72,10 @@ void ARivPad::BuildScenery()
     AssembleIsland(LayoutSettings{uint32(ScenerySeed),FMath::Clamp(PlantDensity,0.f,2.f)},[&](const Placement& P)
     {
         const auto Pose=SocketTransform(P);
-        if(P.model>Prefab::Fuel)
+        // Clearings only remove dressing. Road protection stays paired
+        // with the physical road graph, just like garages and pumps.
+        const bool Safety=(P.model>=Prefab::WBeam && P.model<=Prefab::SlateWall) || P.model==Prefab::CrashDrum;
+        if(P.model>Prefab::Fuel && !Safety)
         {
             const FVector Anchor=FVector(P.anchor.x,P.anchor.y,P.base)*100;
             for(const auto& Box:Clearings)

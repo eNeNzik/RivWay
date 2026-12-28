@@ -372,7 +372,7 @@ struct Survey
         }
         for(const auto& bay:ServiceBays()) for(int side:{-1,1})
         {
-            const auto p=bay.Fence((ServiceBay::Divider-.839)*side);
+            const auto p=bay.Fence((ServiceBay::Divider-ServiceBay::DrumOffset)*side);
             const bool upper=Nearest(bay.origin).main();
             items.push_back({CrashDrum,p,Surface(p,upper)+.025,
                              (bay.forward*(-side)).heading(),Gradient(p,upper)});

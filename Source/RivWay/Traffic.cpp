@@ -221,7 +221,14 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel)
                 }
     }
 
-    const Traffic::Preview road(b,spec,pace,b.Responding() ? &quarry : nullptr,civil ? i+1 : 0);
+    const bool rejoining=b.competitor && route.At(b.progress).edge!=b.lane.edge;
+    const Point merge=rejoining ? route.At(std::max(0.,b.progress-55.)).Centre() : Point{};
+    if(rejoining)
+    {
+        desired=0.;
+        pace=std::min(pace,18.);
+    }
+    const Traffic::Preview road(b,spec,pace,rejoining ? &merge : b.Responding() ? &quarry : nullptr,civil ? i+1 : 0);
     Traffic::Survey scan(b,road,spec,desired);
     // Only a pursuing unit can close on its intended target. The visitor
     // is a real occupied lane, just like the local car.
@@ -249,8 +256,44 @@ namespace
 // Advance the route coordinate to match the tyres' actual travel. The lane
 // guides steering and race ranking, it never drives the transform. At a turn
 // a car on the inside can cross the next leg before passing the centre node.
-void Project(Motorist& b,const RaceRoute& route,Point p,const Point* target,int variant)
+void Project(Motorist& b,const RaceRoute& route,Point p,const Point* target,int variant,double dt=0.)
 {
+    // Evaluate the body before advancing the navigation coordinate. A lane
+    // is a guide. No radial clamp against an unseen lane edge, including
+    // through a real opening at a junction or a service road.
+    auto& car=b.body;
+    const auto motion=p-b.Pos();
+    car.x=p.x; car.y=p.y; car.mainRoad=b.lane.Road().main();
+    if(dt>0.) car.contact=false;
+    const bool offLine=std::abs(b.lateral)>b.lane.Road().startWidth-3.3;
+    car.Confine(dt,{b.model,b.Cop()},motion,offLine);
+    p=b.Pos();
+    // A rival rammed onto another arm must physically drive back. The
+    // race distance stays frozen until its tyres reach the original course.
+    // The navigation and race spans are both in the existing save state.
+    const bool rejoining=b.competitor && route.At(b.progress).edge!=b.lane.edge;
+    if(rejoining)
+    {
+        const auto anchor=route.At(b.progress);
+        const auto near=Nearest(p,-1,false,DeckRise(p)>4. ? int(car.mainRoad) : -1);
+        const auto preview=route.At(std::max(0.,b.progress-55.)).Centre();
+        const auto returning=Lane::From(near,(preview-p).heading());
+        b.lane=returning;
+        const double along=Limit((p-anchor.Centre()).dot(anchor.Dir()),-240.,0.);
+        const double s=std::max(0.,b.progress+along);
+        const auto course=route.At(s);
+        if((course.Centre()-p).length()<course.Road().startWidth-1.6 &&
+           (course.Road().main()==returning.Road().main() || DeckRise(p)<3.1))
+        {
+            b.progress=s;
+            b.lane=course;
+            b.commit=0; b.decision=0;
+            b.goal=b.preferred;
+        }
+        car.mainRoad=b.lane.Road().main();
+        b.lateral=(p-b.lane.Centre()).dot(b.lane.Dir().normal());
+        return;
+    }
     const Point dir=b.lane.Dir();
     const double remaining=b.lane.Road().length-b.lane.offset;
     double advance=(p-b.lane.Centre()).dot(dir);
@@ -268,27 +311,31 @@ void Project(Motorist& b,const RaceRoute& route,Point p,const Point* target,int 
         b.lane=route.At(b.progress);
     }
     else b.lane.Advance(advance,target,variant);
-    auto& car=b.body;
-    const auto& road=b.lane.Road();
-    const Point centre=b.lane.Centre(),offset=p-centre;
-    const double bound=std::min(road.startWidth,road.endWidth)-1.36;
-    if(offset.dot(offset)>bound*bound)
+    // An impact or a missed turn can leave the tyres on another legal
+    // arm of a T. Reacquire its centreline, never move the body to it.
+    // Ranked competitors keep their prescribed sequence of race gates.
+    const auto error=p-b.lane.Centre();
+    const double width=std::max(b.lane.Road().startWidth,b.lane.Road().endWidth);
+    if(error.dot(error)>(width+2.1)*(width+2.1) || std::abs(error.dot(b.lane.Dir()))>5.3)
     {
-        // Physical contact with the outside rail. Remove the outward impulse
-        // but keep the driver's orientation and let steering recover it.
-        const Point normal=offset*(1/offset.length());
-        const double outward=normal.dot({std::cos(car.heading),std::sin(car.heading)});
-        if(outward>0)
+        // On the shared overpass there are two independent navigation
+        // lines even though the asphalt and physical clearance are shared.
+        const auto hit=Nearest(p,-1,false,DeckRise(p)>4. ? int(car.mainRoad) : -1);
+        if(hit.distance*hit.distance+3.8<error.dot(error))
         {
-            car.railSpeed=std::max(car.railSpeed,car.speed*outward);
-            car.speed*=1-.20*outward;
+            const auto heading=b.competitor ? (route.At(std::max(0.,b.progress-55.)).Centre()-p).heading() : car.heading;
+            const Lane actual=Lane::From(hit,heading);
+            if(actual.edge!=b.lane.edge)
+            {
+                b.lane=actual;
+                b.commit=0;
+                b.decision=0;
+                b.goal=b.preferred;
+            }
         }
-        p=centre+normal*bound;
-        car.slip=0;
-        car.yawRate*=.48;
     }
-    car.x=p.x; car.y=p.y; car.mainRoad=road.main();
-    b.lateral=(p-centre).dot(b.lane.Dir().normal());
+    car.mainRoad=b.lane.Road().main();
+    b.lateral=(p-b.lane.Centre()).dot(b.lane.Dir().normal());
 }
 }
 
@@ -313,7 +360,8 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const Point forward{std::cos(car.heading),std::sin(car.heading)};
         const double alignment=forward.dot(b.lane.Dir());
         const double turnSpeed=civil ? 4.5 : 5.6;
-        const bool tightTurn=b.Responding() && std::abs(car.steer)>.50 && alignment<.90;
+        const bool rejoining=b.competitor && route.At(b.progress).edge!=b.lane.edge;
+        const bool tightTurn=(b.Responding() || rejoining) && std::abs(car.steer)>.50 && alignment<.90;
         const double desired=b.stun>0 ? 0 : (alignment<.48 || tightTurn) ? turnSpeed : b.held;
         const bool reverse=desired<0 || car.speed<0;
         const auto spec=b.Specs(profile);
@@ -361,8 +409,9 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
 
         // Pure pursuit on the chosen branch. Look farther ahead at speed and
         // throttle the steering rack so changes of mind cannot move a parked car.
-        const Point target=b.quarry>=0 ? bots[b.quarry].Pos() : Point{player.x,player.y};
-        const Point* follow=b.Responding() ? &target : nullptr;
+        const Point target=rejoining ? route.At(std::max(0.,b.progress-55.)).Centre() :
+            b.quarry>=0 ? bots[b.quarry].Pos() : Point{player.x,player.y};
+        const Point* follow=(b.Responding() || rejoining) ? &target : nullptr;
         const int variant=civil ? i+1 : 0;
         const double look=civil && b.queued && b.goal<1.4 ? 3.7+.43*car.speed : Limit(4.8+car.speed*(civil ? .63 : .48),5.,40.);
         Lane aim=b.lane;
@@ -387,6 +436,20 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const double lock=std::min(rack,std::atan(axle*grip/std::max(1.,speed*speed)));
         const double response=std::min({tune.response*Pi/180,civil ? 1.05 : 1.95,
                                        (civil ? 22. : 57.)*axle/std::max(1.,speed*speed)});
+        // Limit outward velocity before reaching the far side of a pass.
+        // Reserve room for the steering rack to unwind before the tyres
+        // can generate full lateral acceleration in the opposite direction.
+        if(!civil && speed>30. && alignment>.82 && !reverse && std::abs(car.slip)<.015)
+        {
+            const double across=speed*forward.dot(b.lane.Dir().normal());
+            const double outward=std::abs(across);
+            const double direction=std::copysign(1.,across);
+            const double available=std::max(0.,margin-direction*b.lateral);
+            const double delay=.16+.17*Limit(direction*car.steer/lock,0.,1.);
+            const double excess=outward*delay+outward*outward/(2.*grip)-available;
+            if(excess>0. && outward>2.8)
+                angle=direction*std::min(direction*angle,-lock*Smooth(excess/1.65));
+        }
         const double requested=Limit(angle,-lock,lock);
         const double correction=(requested-car.steer)*(1-std::exp(-(civil ? 11 : 14)*dt));
         car.steer+=Limit(correction,-response*dt,response*dt);
@@ -400,7 +463,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         car.slip=std::abs(car.slip)>.0005 ? car.slip*std::exp(-4.9*dt) : 0;
         car.yawRate=std::abs(spin)>.003 ? spin*std::exp(-4.5*dt) : 0;
         car.railSpeed=0;
-        Project(b,route,moved,follow,variant);
+        Project(b,route,moved,follow,variant,dt);
         if(car.railSpeed>4 && b.impact<=0)
         {
             Hit(i,2+car.speed*.05+car.railSpeed*.42,.12,false);

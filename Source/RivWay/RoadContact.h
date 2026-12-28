@@ -1,0 +1,156 @@
+#pragma once
+#include "RoadSolids.h"
+#include <cstdint>
+
+namespace RivWay::RoadsideContact
+{
+// The simulation runs without Unreal as well. Index the same fitted
+// primitives in 8 m squares once, for player, network and AI drivers.
+// Inflating only the lookup bounds keeps all the narrow gaps physical.
+struct Grid
+{
+    struct Ref { uint32_t key; int item,previous; };
+    std::vector<Solid> blocks;
+    std::vector<Ref> refs;
+    std::vector<int> heads;
+    static int Cell(double x) { return int(std::floor(x*.125)); }
+    static uint32_t Key(int x,int y) { return (uint32_t(y)<<16)|(uint32_t(x)&65535u); }
+    static uint32_t Bucket(uint32_t key) { return (key*2654435761u)>>15; }
+    Grid():heads(1<<17,-1) {}
+    void Add(const Solid& s)
+    {
+        const int index=int(blocks.size());
+        blocks.push_back(s);
+        const double x=s.Radius({1,0})+4.43,y=s.Radius({0,1})+4.43;
+        for(int j=Cell(s.middle.y-y);j<=Cell(s.middle.y+y);++j)
+        for(int i=Cell(s.middle.x-x);i<=Cell(s.middle.x+x);++i)
+        {
+            const auto key=Key(i,j);
+            int& head=heads[Bucket(key)];
+            refs.push_back({key,index,head});
+            head=int(refs.size())-1;
+        }
+    }
+    template<class Emit>
+    void Visit(Point a,Point b,Emit emit) const
+    {
+        // Including old and new pose covers a large correction after
+        // a ram. Normal integration visits exactly one cell per substep.
+        const auto step=b-a;
+        const int count=step.dot(step)<9. ? 1 : int(std::ceil(step.length()/3.));
+        uint32_t last=0;
+        for(int j=0;j<count;++j)
+        {
+            const auto p=a+step*((j+.5)/count);
+            const auto key=Key(Cell(p.x),Cell(p.y));
+            if(j && key==last) continue;
+            last=key;
+            for(int i=heads[Bucket(key)];i>=0;i=refs[i].previous)
+                if(refs[i].key==key) emit(blocks[refs[i].item]);
+        }
+    }
+};
+
+inline const Grid& World()
+{
+    static const auto map=[] {
+        Grid g;
+        g.blocks.reserve(70000);
+        g.refs.reserve(480000);
+        Survey([&](const Solid& s) { g.Add(s); });
+        return g;
+    }();
+    return map;
+}
+
+struct Touch
+{
+    Point normal{};
+    double depth=0,time=1.;
+    const Solid* surface=nullptr;
+    explicit operator bool() const { return depth>1.e-7; }
+};
+
+// Intersect the time intervals of all separating axes. Normals always
+// point from the car to the solid. A high-speed corner brush can start
+// and end clear, yet enter and leave two different faces during one step.
+inline Touch Against(const Solid& wall,const Body::Hull& car,Point end,Point delta,Point forward)
+{
+    const auto side=forward.normal();
+    const auto offset=end-wall.middle;
+    double first=-1,last=1,minimum=1.e6,penetration=0.;
+    Point entry{},nearest{};
+    auto interval=[&](Point n,double lower,double upper)
+    {
+        const double d=offset.dot(n),move=delta.dot(n);
+        const double a=d-lower,b=upper-d;
+        if(a<minimum) { minimum=a; nearest=n; }
+        if(b<minimum) { minimum=b; nearest=n*(-1); }
+        if(std::abs(move)<1.e-10) return a>0. && b>0.;
+        const bool positive=move>0.;
+        const double depth=positive ? a : b;
+        const double in=1.-depth/std::abs(move);
+        const double out=1.+(positive ? b : a)/std::abs(move);
+        if(in>first)
+        {
+            first=in;
+            entry=positive ? n : n*(-1);
+            penetration=depth;
+        }
+        last=std::min(last,out);
+        return last>=0 && first<last && first<=1.;
+    };
+    // Most broad-phase hits are several metres off one face.
+    auto face=[&](Point n,double r) {
+        const auto v=Point{forward.dot(n),side.dot(n)};
+        return interval(n,-r-car.Ahead(v),r+car.Ahead(v*(-1)));
+    };
+    if(!wall.Round() && (!face(wall.axis.normal(),wall.width) || !face(wall.axis,wall.length))) return {};
+    for(int i=0;i<8;++i)
+    {
+        const Point n=forward*Body::Plane[i].x+side*Body::Plane[i].y;
+        const double r=wall.Radius(n);
+        if(!interval(n,-r-car.reach[i],r+car.reach[8-i])) return {};
+    }
+    // Round post vs polygon vertex. For circular objects the tangent
+    // normal at a corner supplements the straight sides of the car.
+    if(wall.Round() && minimum>0.)
+    {
+        const Point v{-offset.dot(forward),-offset.dot(side)};
+        for(const auto& node:car.outline)
+        {
+            const Point ray=v-Point{node.x,std::copysign(node.y,v.y)};
+            const double d=ray.dot(ray);
+            if(d>.58 || d<1.e-9) continue;
+            if(!face((forward*ray.x+side*ray.y)*(1./std::sqrt(d)),wall.width)) return {};
+        }
+    }
+    if(first>=-1.e-8 && penetration>1.e-7)
+        return {entry,penetration,std::max(0.,first),&wall};
+    if(minimum>1.e-7) return {nearest,minimum,0.,&wall};
+    return {};
+}
+
+inline Touch Find(Point start,Point end,Point forward,Chassis chassis,bool upper,const Grid& grid=World())
+{
+    Touch best;
+    const auto move=end-start;
+    int layer=-2;
+    grid.Visit(start,end,[&](const Solid& s) {
+        const auto d=end-s.middle;
+        const auto n=s.axis.normal();
+        if(std::abs(d.dot(n))>s.width+2.89+std::abs(move.dot(n)) ||
+           std::abs(d.dot(s.axis))>s.length+2.89+std::abs(move.dot(s.axis))) return;
+        if(s.upper!=upper)
+        {
+            if(layer==-2) layer=DeckRise(end)>3.1 ? int(upper) : -1;
+            if(layer!=-1) return;
+        }
+        const auto hit=Against(s,Body::Outline(chassis,s.height),end,move,forward);
+        if(!hit) return;
+        if(!best || hit.time<best.time-1.e-6 ||
+           (hit.time<=best.time+1.e-6 && hit.depth>best.depth)) best=hit;
+    });
+    return best;
+}
+}

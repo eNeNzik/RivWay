@@ -13,6 +13,7 @@ struct ServiceBay
     int side;
     double edge;
     static constexpr double Reach=110,Full=43,Width=11,Divider=23;
+    static constexpr double PumpHalf=8.38,Drums=1.65,DrumOffset=.839;
     Point At(double along,double across) const { return origin+forward*along+forward.normal()*across; }
     Point Pump() const { return At(0,edge+6); }
     double Along(Point p) const { return (p-origin).dot(forward); }
@@ -127,7 +128,7 @@ inline GroundPatch BankSurface(const Segment& s,int side,Point p)
         return (b+nb*d-start).normal().dot(p-start)*side>0;
     };
     double inner=0,outer=3.5;
-    if(profile.Natural())
+    if(profile.Raised())
     {
         if(beyond(1.81)) inner=1.81;
         else if(beyond(.81)) { inner=.81; outer=1.81; }

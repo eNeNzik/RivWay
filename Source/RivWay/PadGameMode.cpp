@@ -277,7 +277,7 @@ void ARivPad::OnConstruction(const FTransform& Xform)
         const FVector Scale=FVector(P.length,P.width,P.height)*50/Bounds.BoxExtent;
         const FRotator Rot(P.pitch,P.yaw,P.roll);
         Group->AddInstance(FTransform(Rot,FVector(P.x,P.y,P.z)*100-Rot.RotateVector(Bounds.Origin*Scale),Scale));
-    });
+    },Physics);
     for(auto& Entry:Groups) Entry.Value->RegisterComponent();
     BuildScenery();
 }
@@ -290,6 +290,10 @@ void ARivPad::BeginPlay()
         for(auto* Component:OldPad) Component->DestroyComponent();
         OnConstruction(GetActorTransform());
     }
+    // Warm the collision index before handing controls to the player.
+    const auto& Fixtures=RivWay::RoadsideContact::World();
+    UE_LOG(LogTemp,Display,TEXT("RivWay physical road spans | solids=%d corners=%d"),
+           int(Fixtures.blocks.size()),int(RivWay::Intersection::Layout().links.size()));
     BindWater();
     BindWind();
     FindComponentByClass<USkyLightComponent>()->RecaptureSky();
@@ -958,7 +962,21 @@ void ASprintPhysics::Tick(float Dt)
             UE_LOG(LogTemp,Display,TEXT("RivWay traction | gear=%d rpm=%.0f rear=%d torque=%.1f throttle=%.2f"),
                 Drive->GetCurrentGear(),Drive->GetEngineRotationSpeed(),int(Drive->GetWheelState(2).bInContact),
                 Drive->GetWheelState(2).DriveTorque,Drive->GetThrottleInput());
-        const bool Pass=Drive->Wheels.Num()==4 && Pos.X>-3250 && FMath::Abs(Pos.Z-RoadLocation({Pos.X*.01,Pos.Y*.01}).Z)<50 && Drive->GetForwardSpeed()>100;
+        const auto GroundHeight=RoadLocation({Pos.X*.01,Pos.Y*.01}).Z;
+        int Touching=0;
+        double Deviation=0.;
+        for(int Index=0;Index<Drive->Wheels.Num();++Index)
+        {
+            const auto& Wheel=Drive->GetWheelState(Index);
+            if(!Wheel.bInContact) continue;
+            const auto At=Wheel.ContactPoint;
+            const auto Paved=RoadLocation({At.X*.01,At.Y*.01}).Z;
+            ++Touching;
+            Deviation=FMath::Max(Deviation,FMath::Abs(At.Z-Paved));
+        }
+        UE_LOG(LogTemp,Display,TEXT("RivWay pavement | grounded=%d max error=%.2f cm"),Touching,Deviation);
+        const bool Pass=Drive->Wheels.Num()==4 && Touching==4 && Deviation<3. && Pos.X>-3250 &&
+            FMath::Abs(Pos.Z-GroundHeight)<25 && Drive->GetForwardSpeed()>100;
         UE_LOG(LogTemp,Display,TEXT("RivWay Chaos %s | wheels=%d x=%.1f z=%.1f speed=%.1f"),Pass?TEXT("PASS"):TEXT("FAIL"),Drive->Wheels.Num(),Pos.X,Pos.Z,Drive->GetForwardSpeed());
         FPlatformMisc::RequestExit(false);
         bTest=false;

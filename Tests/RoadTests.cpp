@@ -30,10 +30,18 @@ void TrafficAudit(const RoadSession& s)
         if(car.speed<0) assert(!b.boosting && b.held>=-TrafficReverse);
         assert(std::isfinite(car.heading));
         const double error=(b.lane.Centre()-p).length();
-        if(error>b.lane.Road().startWidth-.5)
-            std::printf("OFF ROAD role %d lane %d side %.1f error %.1f width %.1f\n",
-                int(b.role),b.lane.edge,b.lateral,error,b.lane.Road().startWidth);
-        assert(error<b.lane.Road().startWidth-.45);
+        // Audit all four sides even on a legal shoulder, inside a station
+        // and at overlapping junctions, where lane width is insufficient.
+        const auto pavement=DrivingRoad(p,car.mainRoad);
+        const Point axis{std::cos(car.heading),std::sin(car.heading)};
+        Point normal;
+        const auto clearance=Clearance(pavement,p,normal);
+        const bool supported=clearance>.38 || Intersection::Paved(pavement,p);
+        const auto overlap=RoadsideContact::Find(p,p,axis,{b.model,b.Cop()},car.mainRoad);
+        if(error>RecoveryDistance || !supported || overlap.depth>.025)
+            std::printf("OFF ROAD role %d edge %d at %.3f %.3f route %.2f clearance %.2f overlap %.3f\n",
+                int(b.role),b.lane.edge,p.x,p.y,error,clearance,overlap.depth);
+        assert(error<RecoveryDistance && supported && overlap.depth<=.025);
         if(b.role==Role::Civilian)
         {
             ++civilians;
