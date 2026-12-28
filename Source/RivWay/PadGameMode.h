@@ -38,8 +38,7 @@ private:
     TSharedPtr<struct FRivPlanarViews> Planar;
     TSharedPtr<struct FSeaSwell> Moorings;
     double ClimateTime=0;
-    TWeakObjectPtr<class UInstancedStaticMeshComponent> Blades;
-    TArray<FTransform> RotorHubs,RotorCurrent,RotorPrevious;
+    TSharedPtr<struct FRivShaftSet> WindRotors,JetFans;
     double WindTime=0;
     float WindScale=1;
     void BindWind();

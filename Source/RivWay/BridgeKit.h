@@ -187,13 +187,60 @@ template<class Emit> void EndSeat(const Segment& s,bool end,Emit& emit)
                    Gradient(p,s.main()),1.,w/RoadHalf,1.});
 }
 
+inline Placement GateFrame(const Segment& s,bool end)
+{
+    const auto p=end ? s.b : s.a;
+    const double w=end ? s.endWidth : s.startWidth;
+    const bool wide=w>9.5;
+    return {wide ? Prefab::TunnelGateWide : Prefab::TunnelGate,p,Surface(p,s.main()),
+            (s.dir*(end ? -1 : 1)).heading(),Gradient(p,s.main()),1.,(w+1.4)/(wide ? 12.9 : 8.9),1.};
+}
+
+inline Placement Attachment(const Placement& shell,Prefab model,double x,double y,double z,bool reverse=false)
+{
+    const auto socket=At(shell,x,y,z);
+    return {model,socket.p,socket.z,shell.heading+(reverse ? Pi : 0.),shell.grade,
+            1.,1.,1.,shell.position,shell.height};
+}
+
+// Seat ledges in the newly cut rock, keeping the parapet and maintenance
+// walkway free. The chipped face of a formation points down the approach.
+template<class Emit> void PortalCliffs(const Placement& frame,int bore,bool end,Emit&& emit)
+{
+    using enum Prefab;
+    const bool wide=frame.model==TunnelGateWide;
+    const bool warm=bore==2 || bore==3;
+    constexpr Prefab Igneous[]={Gneiss,Schist,SlateCut,Fold};
+    constexpr Prefab Sediment[]={Mesa,SandCut,DuneRock,Banded};
+    Scatter random(8771,2*bore+int(end));
+    for(int k=-2;k<=2;++k)
+    {
+        const bool wing=std::abs(k)==2;
+        const auto model=(warm ? Sediment : Igneous)[(k+2+bore+int(end))%4];
+        // Leave the full flared return visible. Its inside corner starts
+        // just 0.92 m in front of the datum, well ahead of the main face.
+        const double x=wing ? random.between(-2.119,-1.472) : random.between(.963,1.218);
+        const double y=k*(wing ? (wide ? 14.63 : 12.63) : (wide ? 15.16 : 13.31));
+        const double lift=wing ? 1.826 : random.between(1.182,1.517);
+        // Keep even the lowest chipped underside above the 9.5 m
+        // crown. The mounting plane is parallel to the arch across all
+        // the prefabs, so its vertical component is independent of yaw.
+        const double z=wing ? 7.116 : 10.54+6.16*lift;
+        const auto q=At(frame,x,y,z);
+        const auto heading=frame.heading-Pi*.5+random.between(-.049,.051);
+        emit(Placement{model,q.p,q.z,heading,frame.grade,
+            wing ? .758 : 1.076,wing ? 1.481 : 1.143,
+            lift,frame.position,frame.height});
+    }
+}
+
 template<class Emit> void Build(Emit emit)
 {
     using enum Prefab;
     Landmarks(emit);
     const auto& roads=Roads();
     int last=-1;
-    double piles=0.,vents=0.;
+    double piles=0.,vents=0.,alarm=0.;
     for(size_t i=0;i<roads.size();++i)
     {
         const auto& s=roads[i];
@@ -202,28 +249,42 @@ template<class Emit> void Build(Emit emit)
             const int bore=s.tunnel();
             const bool first=i==0 || roads[i-1].tunnel()!=bore;
             const bool end=i+1==roads.size() || roads[i+1].tunnel()!=bore;
-            auto gate=[&](Point p,Point f,double w)
+            auto gate=[&](bool rear)
             {
-                const auto grade=Gradient(p,s.main());
-                emit(Placement{TunnelGate,p,Surface(p,s.main()),f.heading(),grade,
-                               1.,(w+1.4)/(RoadHalf+1.4),1.});
+                const auto shell=GateFrame(s,rear);
+                emit(shell);
+                PortalCliffs(shell,bore,rear,emit);
+                const auto plate=Prefab(int(TunnelPlate1)+bore-1);
+                emit(Attachment(shell,plate,-2.029,0.,13.148));
             };
             if(first)
             {
-                gate(s.a,s.dir,s.startWidth);
-                vents=0;
+                gate(false);
+                vents=0.;
+                alarm=52.;
             }
-            if(end) gate(s.b,s.dir*(-1),s.endWidth);
-            auto lining=Span(TunnelRib,s,1.4);
+            if(end) gate(true);
+            // The wider shell has its own unscaled tiles, light bars and
+            // equipment. Only the slight flare on entry needs a Y correction.
+            const bool wide=s.startWidth+s.endWidth>19.;
+            auto lining=Span(wide ? TunnelWideRib : TunnelRib,s,1.4);
+            if(wide) lining.sy*=8.9/12.9;
             const auto across=s.dir.normal();
             lining.grade=lining.grade+across*Gradient(lining.position,s.main()).dot(across);
             emit(lining);
+            alarm+=s.length;
+            if(alarm>=86 && !end)
+            {
+                for(double k:{-1.,1.})
+                    emit(Attachment(lining,TunnelHelp,0.,k*((wide ? 12.9 : 8.9)-.548),0.,k<0.));
+                alarm=0.;
+            }
             vents+=s.length;
             if(vents>=82 && !end)
             {
-                lining.model=TunnelFan;
-                lining.sx=lining.sy=1.;
-                emit(lining);
+                const auto support=Attachment(lining,TunnelFan,0.,0.,0.);
+                emit(support);
+                for(double y:{-1.72,1.72}) emit(Attachment(support,TunnelRotor,0.,y,7.853));
                 vents=0.;
             }
         }

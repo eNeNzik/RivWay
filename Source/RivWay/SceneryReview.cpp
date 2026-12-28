@@ -460,6 +460,52 @@ void FRivGame::InspectScenery(APadCar& Car)
             if(Best>=1.e19) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | %s"),*Label); End(); return; }
         }
     }
+    else if(Gallery==TEXT("Tunnels"))
+    {
+        if(Step>=22) { End(); return; }
+        if(!Frame)
+        {
+            Launch(Car,0); Run.bots={};
+            bool Found=false;
+            auto Pose=[&](const Placement& Part,FVector Eye,FVector Aim,double Lens) {
+                auto World=[&](FVector V) {
+                    const auto P=Structures::At(Part,V.X,V.Y,V.Z);
+                    return FVector(P.p.x,P.p.y,P.z)*100.;
+                };
+                ShotEye=World(Eye);
+                ShotTarget=World(Aim);
+                ShotFov=Lens;
+                Found=true;
+            };
+            int Count=0;
+            Structures::Build([&](const Placement& P) {
+                if(Found) return;
+                const bool Mouth=P.model==Prefab::TunnelGate || P.model==Prefab::TunnelGateWide;
+                if(Step<12)
+                {
+                    if(Mouth && Count++==Step) Pose(P,{-38.,1.7,2.2},{0.,0.,6.78},73.);
+                }
+                else if(Step<17 && P.model==Prefab::TunnelFan)
+                {
+                    if(Step==12) Pose(P,{-5.934,4.427,6.918},{0.,.293,7.91},62.);
+                    else Pose(P,{-3.372,1.829,7.872},{-2.034,1.72,7.856},61.);
+                }
+                else if(P.model==Prefab::TunnelHelp)
+                {
+                    if(Step==17) Pose(P,{1.144,-2.669,2.163},{0.,-.116,1.847},59.);
+                    if(Step==18) Pose(P,{-2.528,-1.976,2.433},{.27,-.123,3.221},72.);
+                }
+                else if(Step>=19 && P.model==Prefab::TunnelGate)
+                {
+                    if(Step==19) Pose(P,{-10.,.84,9.291},{-.97,4.37,7.751},49.);
+                    if(Step==20) Pose(P,{-7.181,9.634,4.652},{-.986,12.3,3.943},65.);
+                    if(Step==21) Pose(P,{-49.,-24.,17.63},{-1.708,.61,10.186},69.);
+                }
+            });
+            if(!Found) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery tunnels FAIL | %d"),Step); End(); return; }
+        }
+        Label=FString::Printf(TEXT("BoreDetail%02d"),Step);
+    }
     else if(Gallery==TEXT("Landmarks"))
     {
         if(!Frame) { Launch(Car,0); Run.bots={}; }

@@ -1,6 +1,6 @@
 // Audit the assembled deck rather than one ideal, unbanked straight.
 // Units are metres in both the layout and the source Blender geometry.
-#include "../Source/RivWay/BridgeKit.h"
+#include "../Source/RivWay/TunnelGeometry.h"
 #include "../Source/RivWay/OuterSlope.h"
 #include "../Source/RivWay/Pavement.h"
 #include <cstdio>
@@ -60,6 +60,114 @@ void Crossings(const Parts& parts)
     }
     std::printf("Landmarks %zu inclined stays, worst sheath offset %.5fm, 4 arch seats\n",dampers.size(),worst);
 }
+void Tunnels(const Parts& parts)
+{
+    using namespace Bores;
+    const auto& roads=Roads();
+    const auto& pavement=Pavement::Mesh();
+    assert(!parts[int(TunnelFan)].empty());
+    int motors=0,plates=0,seams=0,over=0,mistakes=0,checks=0;
+    double least=1.e10;
+    for(const auto& fan:parts[int(TunnelFan)]) for(double y:{-1.72,1.72})
+    {
+        const auto home=At(fan,0.,y,7.853);
+        const auto& motor=Match(parts[int(TunnelRotor)],home.p);
+        for(double f:{-1.91,1.91}) for(int i=0;i<45;++i)
+        {
+            const double a=2*Pi*i/45;
+            const auto tip=At(motor,f,.527*std::sin(a),.527*std::cos(a));
+            const auto hub=At(fan,f,y,7.853);
+            assert(std::abs(std::hypot((hub.p-tip.p).length(),hub.z-tip.z)-.527)<1.e-6);
+        }
+        ++motors;
+    }
+    assert(size_t(motors)==parts[int(TunnelRotor)].size());
+    for(size_t i=0;i<roads.size();++i)
+    {
+        const auto& s=roads[i];
+        const int bore=s.tunnel();
+        if(!bore) continue;
+        const bool first=i==0 || roads[i-1].tunnel()!=bore;
+        const bool last=i+1==roads.size() || roads[i+1].tunnel()!=bore;
+        for(bool end:{false,true}) if(end ? last : first)
+        {
+            const auto shell=GateFrame(s,end);
+            const auto mount=At(shell,-2.029,0.,13.148);
+            const auto& panel=Match(parts[int(TunnelPlate1)+bore-1],mount.p);
+            assert(std::abs(panel.height-mount.z)<.00001);
+            assert(panel.sx==1. && panel.sy==1. && panel.sz==1.);
+            // Check conservative outer bounds of the chipped formation
+            // at both flared wing walls and over the inspection railing.
+            const auto axis=At(shell,1,0,0),across=At(shell,0,1,0),up=At(shell,0,0,1);
+            const double width=shell.model==TunnelGateWide ? 12.9 : 8.9;
+            int ledges=0;
+            PortalCliffs(shell,bore,end,[&](const Placement& rock)
+            {
+                for(double x:{-10.84,10.84}) for(double y:{.0,12.75})
+                for(double h:{-6.16,14.})
+                {
+                    const auto q=At(rock,x,y,h);
+                    auto distance=[&](Socket basis) {
+                        return (q.p-shell.position).dot(basis.p-shell.position)+
+                               (q.z-shell.height)*(basis.z-shell.height);
+                    };
+                    const double u=distance(axis),v=std::abs(distance(across))/(shell.sy*shell.sy);
+                    if(v<width+5.) assert(distance(up)>=10.53);
+                    if(distance(up)>16.31 || u>.04) continue;
+                    assert(v>width+6. && u+1.14*(v-width-5.16)>-.18);
+                }
+                ++ledges;
+            });
+            assert(ledges==5);
+            ++plates;
+        }
+        auto panel=[&](Socket a,Socket b,Socket c,Socket d)
+        {
+            auto triangle=[&](Socket v,Socket w) {
+                const int n=std::clamp(int(std::max((v.p-a.p).length(),(w.p-a.p).length())*1.4),4,42);
+                for(int m=0;m<=n;++m) for(int j=0;j<=n-m;++j)
+                {
+                    const Point p=a.p+(v.p-a.p)*(m/double(n))+(w.p-a.p)*(j/double(n));
+                    const double z=a.z+((v.z-a.z)*m+(w.z-a.z)*j)/n;
+                    ++checks;
+                    const auto hit=pavement.Find(p,s.main());
+                    if(!hit || z<hit.height-.01) continue;
+                    ++over;
+                    least=std::min(least,z-hit.height);
+                    if(z-hit.height<4.5 && ++mistakes<=9)
+                        std::printf("Low lining at tunnel %d over %.3f %.3f dist %.3f height %.3f\n",
+                                    bore,p.x,p.y,Nearest(p).distance,z-hit.height);
+                }
+            };
+            triangle(b,c);
+            triangle(c,d);
+        };
+        auto a=SurveyRing(s,false,first,0),b=SurveyRing(s,true,last,0);
+        for(int j=1;j<=Slices;++j)
+        {
+            const auto v=SurveyRing(s,false,first,j),w=SurveyRing(s,true,last,j);
+            panel(a.inner,b.inner,w.inner,v.inner);
+            panel(a.outer,v.outer,w.outer,b.outer);
+            for(int k=0;k<Steps;++k)
+            {
+                if(first) panel(a.face[k],v.face[k],v.face[k+1],a.face[k+1]);
+                if(last) panel(w.face[k],b.face[k],b.face[k+1],w.face[k+1]);
+            }
+            if(!last)
+            {
+                const auto next=SurveyRing(roads[i+1],false,false,j);
+                assert((w.inner.p-next.inner.p).length()<.00001 && std::abs(w.inner.z-next.inner.z)<.00001);
+                assert((w.outer.p-next.outer.p).length()<.00001 && std::abs(w.outer.z-next.outer.z)<.00001);
+                ++seams;
+            }
+            a=v; b=w;
+        }
+    }
+    std::printf("Bores %d plates, %d motors, %d joins, %d probes, %d over road, min %.3fm, %d low\n",
+                plates,motors,seams,checks,over,least,mistakes);
+    assert(over>100000 && seams>6000 && plates==12 && mistakes==0);
+}
+
 void Measure(const Parts& parts)
 {
     const auto& decks=parts[int(Girder)];
@@ -208,5 +316,6 @@ int main()
     Parts parts;
     Structures::Build([&](const Placement& p){ parts[int(p.model)].push_back(p); });
     Crossings(parts);
+    Tunnels(parts);
     Measure(parts);
 }

@@ -63,6 +63,38 @@ struct FSeaSwell
     }
 };
 
+// The two machines have different axes and motors. Each instance rotates
+// locally around its own surveyed socket, even on a sloped or banked road.
+struct FRivShaftSet
+{
+    TWeakObjectPtr<UInstancedStaticMeshComponent> Parts;
+    TArray<FTransform> Hubs,Current,Previous;
+    void Bind(UInstancedStaticMeshComponent* Group)
+    {
+        Parts=Group;
+        Hubs.SetNum(Group->GetInstanceCount());
+        for(int I=0;I<Hubs.Num();++I) Group->GetInstanceTransform(I,Hubs[I]);
+        Current=Previous=Hubs;
+        Group->SetHasPerInstancePrevTransforms(true);
+    }
+    void Spin(double Time,double Strength,bool Electric)
+    {
+        auto* Group=Parts.Get();
+        if(!Group || Group->GetInstanceCount()!=Hubs.Num() || Strength<=0.) return;
+        for(int I=0;I<Hubs.Num();++I)
+        {
+            const double Key=I*2.399963;
+            const double Angle=Electric ?
+                Time*(12.24+.37*std::cos(Key))*(I%2 ? -1. : 1.)+Key :
+                Time*(.817+.084*std::cos(Key))*.92*std::sqrt(Strength)+Key+.192*std::sin(Time*.329+Key);
+            const FQuat Twist(Electric ? FVector::ForwardVector : FVector::RightVector,Angle);
+            Current[I].SetRotation(Hubs[I].GetRotation()*Twist);
+        }
+        Group->BatchUpdateInstancesTransforms(0,Current,Previous,false,true,false);
+        Swap(Current,Previous);
+    }
+};
+
 void ARivPad::BuildScenery()
 {
     using namespace RivWay;
@@ -104,7 +136,7 @@ void ARivPad::BuildScenery()
             continue;
         }
         const auto Model=Prefab(I);
-        const bool Moves=Model==Prefab::WindBlade || Harbour::Floats(Model);
+        const bool Moves=Model==Prefab::WindBlade || Model==Prefab::TunnelRotor || Harbour::Floats(Model);
         UInstancedStaticMeshComponent* Group=Moves ?
             NewObject<UInstancedStaticMeshComponent>(this) :
             NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
@@ -131,7 +163,7 @@ void ARivPad::BuildScenery()
         Group->SetCastShadow(Info.shadow);
         Group->AddInstances(Batch,false,false,false);
         Group->RegisterComponent();
-        if(I==int(Prefab::TunnelRib))
+        if(Model==Prefab::TunnelRib || Model==Prefab::TunnelWideRib)
         {
             for(int J=0;J<Batch.Num();J+=2)
             {
@@ -164,8 +196,9 @@ void ARivPad::BuildScenery()
 void ARivPad::BindWind()
 {
     Moorings=MakeShared<FSeaSwell>();
-    RotorHubs.Reset();
-    Blades=nullptr;
+    WindRotors=MakeShared<FRivShaftSet>();
+    JetFans=MakeShared<FRivShaftSet>();
+    const bool StopFans=FParse::Param(FCommandLine::Get(),TEXT("RivWayStillFans"));
     WindTime=0.;
     WindScale=FParse::Param(FCommandLine::Get(),TEXT("RivWayNoWind")) ? 0.f :
         FMath::Clamp(WindStrength,0.f,1.65f);
@@ -176,13 +209,9 @@ void ARivPad::BindWind()
         if(Group->ComponentHasTag(TEXT("Floating")) && Group->GetInstanceCount()>0)
             Moorings->Add(Group);
         if(Group->ComponentHasTag(TEXT("WindBlade")) && Group->GetInstanceCount()>0)
-        {
-            Blades=Group;
-            RotorHubs.SetNum(Group->GetInstanceCount());
-            for(int32 I=0;I<RotorHubs.Num();++I) Group->GetInstanceTransform(I,RotorHubs[I]);
-            RotorCurrent=RotorPrevious=RotorHubs;
-            Group->SetHasPerInstancePrevTransforms(true);
-        }
+            WindRotors->Bind(Group);
+        if(!StopFans && Group->ComponentHasTag(TEXT("TunnelRotor")) && Group->GetInstanceCount()>0)
+            JetFans->Bind(Group);
         if(!Group->ComponentHasTag(TEXT("IslandBreeze"))) continue;
         Group->SetEvaluateWorldPositionOffset(WindScale>0.f);
         if(WindScale<=0.f || WindScale==1.f) continue;
@@ -199,26 +228,15 @@ void ARivPad::BindWind()
             Group->SetMaterial(Slot,Motion);
         }
     }
-    UE_LOG(LogTemp,Display,TEXT("RivWay wind | rotors=%d strength=%.2f"),RotorHubs.Num(),WindScale);
+    UE_LOG(LogTemp,Display,TEXT("RivWay wind | rotors=%d strength=%.2f ventilation=%d"),
+        WindRotors->Hubs.Num(),WindScale,JetFans->Hubs.Num());
 }
 
 void ARivPad::UpdateWind(float DeltaSeconds)
 {
-    if(WindScale<=0.f) return;
     WindTime+=DeltaSeconds;
+    if(JetFans) JetFans->Spin(WindTime,1.,true);
+    if(WindScale<=0.f) return;
     if(Moorings) Moorings->Update(WindTime,WindScale);
-    auto* Group=Blades.Get();
-    if(!Group || Group->GetInstanceCount()!=RotorHubs.Num()) return;
-    // Each shaft is fixed. Rotate the blades around its local Y axis with a
-    // different start phase per tower. Send both frames for motion vectors.
-    for(int32 I=0;I<RotorHubs.Num();++I)
-    {
-        const auto& Hub=RotorHubs[I];
-        const double Key=I*2.399963;
-        const double Rate=(.817+.084*std::cos(Key))*.92*std::sqrt(double(WindScale));
-        const double Angle=WindTime*Rate+Key+.192*std::sin(WindTime*.329+Key);
-        RotorCurrent[I].SetRotation(Hub.GetRotation()*FQuat(FVector::RightVector,Angle));
-    }
-    Group->BatchUpdateInstancesTransforms(0,RotorCurrent,RotorPrevious,false,true,false);
-    Swap(RotorCurrent,RotorPrevious);
+    if(WindRotors) WindRotors->Spin(WindTime,WindScale,false);
 }

@@ -1,5 +1,6 @@
 #include "PadGameMode.h"
 #include "Terrain.h"
+#include "TunnelGeometry.h"
 #include "OuterSlope.h"
 #include "Pavement.h"
 #include "RoadPaint.h"
@@ -97,62 +98,47 @@ void TunnelSegment(TMap<uint32,FIslandSection>& Sections,const RivWay::Segment& 
                    bool First,bool Last,int Index)
 {
     using namespace RivWay;
-    constexpr int Slices=24;
-    FVector A[Slices+1],B[Slices+1],RockA[Slices+1],RockB[Slices+1];
-    auto Profile=[](Point P,Point Join,double Width,int I,FVector& Inner,FVector& Outer)
-    {
-        const double T=Pi*I/Slices;
-        const double Across=std::cos(T);
-        const double Arch=std::sin(T);
-        const Point Wall=P+Join*(Across*(Width+1.4));
-        const double Z=I==0 || I==Slices ? -3 : 3.9+5.6*Arch;
-        Inner=RoadVertex(Wall,Z);
-
-        const double U=1-2.*I/Slices;
-        const Point Cap=P+Join*(U*TunnelRadius(P));
-        const double Bed=FMath::Min(Ground(Cap),Elevation(Cap))-8;
-        const double Blend=Smooth((1-std::abs(U))*2.4);
-        Outer=FVector(Cap.x,Cap.y,FMath::Lerp(Bed,TunnelCrest(Cap),Blend));
-    };
+    using namespace Bores;
+    constexpr uint32 CutKey=0x4000000;
+    RingSample A[Slices+1],B[Slices+1];
     for(int I=0;I<=Slices;++I)
     {
-        Profile(S.a,S.leftJoin,S.startWidth,I,A[I],RockA[I]);
-        Profile(S.b,S.rightJoin,S.endWidth,I,B[I],RockB[I]);
+        A[I]=SurveyRing(S,false,First,I);
+        B[I]=SurveyRing(S,true,Last,I);
     }
+    auto Spot=[](Structures::Socket V)->FVector { return {V.p.x,V.p.y,V.z}; };
     auto Panel=[&](FVector P,FVector Q,FVector R,FVector T,uint32 Color)
     {
         auto& Mesh=Sections.FindOrAdd(Color);
-        Mesh.Strip(P,Q,R,T);
+        // Towards the lane on the inside, out of the cut on the
+        // approach. Two-sided rendering alone would reverse the lighting.
+        Mesh.Strip(P,T,R,Q);
     };
     for(int I=0;I<Slices;++I)
     {
         const bool Foot=I==0 || I==Slices-1;
         const uint32 Lining=Index%4==0 ? 0x464d52 : (Foot ? 0x878684 : 0x333a42);
-        Panel(A[I],B[I],B[I+1],A[I+1],Lining);
-        const FVector Centre=(RockA[I]+RockA[I+1]+RockB[I+1]+RockB[I])*.25;
-        const auto Normal=((RockA[I+1]-RockA[I])^(RockB[I]-RockA[I])).GetSafeNormal();
+        Panel(Spot(A[I].inner),Spot(B[I].inner),Spot(B[I+1].inner),Spot(A[I+1].inner),Lining);
+        const auto Start=Spot(A[I].outer),End=Spot(B[I].outer);
+        const auto Left=Spot(A[I+1].outer),Right=Spot(B[I+1].outer);
+        const auto Centre=(Start+End+Left+Right)*.25;
+        const auto Normal=((End-Start)^(Left-Start)).GetSafeNormal();
         const uint32 Soil=TerrainColor({Centre.X,Centre.Y},Centre.Z,Normal.Size2D());
-        Panel(RockA[I],RockA[I+1],RockB[I+1],RockB[I],Soil);
-        auto Mouth=[&](FVector* Wall,FVector* Rock,Point Outward)
+        Panel(Start,Left,Right,End,CutKey|Soil);
+        auto Mouth=[&](const RingSample* Ring,bool Reverse)
         {
-            // Recess the face into the hillside. A concrete lip separates
-            // the arch from the sloping cut on either side of the entrance.
-            const FVector Forward(Outward.x,Outward.y,0);
-            const FVector L=Wall[I]+(Rock[I]-Wall[I]).GetSafeNormal()*1.2+Forward;
-            const FVector R=Wall[I+1]+(Rock[I+1]-Wall[I+1]).GetSafeNormal()*1.2+Forward;
-            Panel(Wall[I],Wall[I+1],R,L,0xb4b0a6);
-            auto Bank=[&](FVector Lip,int Slice)
+            const int U=I+int(Reverse),V=I+int(!Reverse);
+            for(int K=0;K<Steps;++K)
             {
-                const double Side=FMath::Abs(2.*Slice/Slices-1);
-                const double Offset=Side*Side*(13+2*std::cos(Slice*3.2));
-                return FMath::Lerp(Lip,Rock[Slice],.55)+Forward*Offset;
-            };
-            const FVector Left=Bank(L,I),Right=Bank(R,I+1);
-            Panel(L,R,Right,Left,0x726d61);
-            Panel(Left,Right,Rock[I+1],Rock[I],Soil);
+                const auto P=Spot(Ring[U].face[K]),Q=Spot(Ring[V].face[K]);
+                const auto R=Spot(Ring[V].face[K+1]),T=Spot(Ring[U].face[K+1]);
+                const uint32 Color=S.tunnel()==3 ? 0xb0724d : S.tunnel()==2 ?
+                    0xa35f46 : (S.tunnel()==5 || S.tunnel()==4) ? 0x73767c : 0x717373;
+                Panel(P,Q,R,T,K==0 ? 0x817e73 : (Color|CutKey));
+            }
         };
-        if(First) Mouth(A,RockA,S.dir*(-1));
-        if(Last) Mouth(B,RockB,S.dir);
+        if(First) Mouth(A,false);
+        if(Last) Mouth(B,true);
     }
 }
 }
@@ -198,7 +184,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             if(!Mat)
             {
                 auto* Parent=Asphalt ? AsphaltMaterial : Color==GroundKey ? Landscape :
-                    Color==PaverKey ? Paving : Color==GravelKey ? Gravel : (Color&BankKey) ? SoilMat : Rock;
+                    Color==PaverKey ? Paving : Color==GravelKey ? Gravel : (Color&(BankKey|0x4000000)) ? SoilMat : Rock;
                 Mat=UMaterialInstanceDynamic::Create(Parent ? Parent : Base,this);
                 const FColor Tint=Color==GroundKey ? FColor::White : FColor((Color>>16)&255,(Color>>8)&255,Color&255);
                 Mat->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(Tint));

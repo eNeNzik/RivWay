@@ -192,6 +192,11 @@ template<class Emit> void Woodland(Point p,const Habitat& zone,Scatter& r,Emit& 
     if(lane.distance<69 && lane.segment->kind==RoadKind::Pass && PassFace(lane.centre)>.03 &&
        HillsideGradient(lane.centre).dot(p-lane.centre)>-.04*lane.distance) return;
     if(lane.distance<120 && lane.segment->tunnel()) return;
+    // A tree planted one segment before the entrance may put its crown
+    // through the splayed wing walls. Reserve space on both approaches.
+    if(lane.distance<47.)
+        for(const auto& cut:TunnelHills())
+            if((p-cut.entrance).length()<36. || (p-cut.exit).length()<36.) return;
     const auto bed=SampleGround(p);
     const double slope=bed.grade.length();
     if(slope>(far ? 1.33 : 1.12) || bed.height<SeaLevel+1.2 || bed.height>1085 ||

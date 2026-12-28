@@ -55,3 +55,7 @@
 Поперечні зв’язки, пластини, пояси балок і ребра жорсткості змодельовані за [ілюстраціями сталевих мостів FHWA](https://www.fhwa.dot.gov/bridge/Lrfd/fhwanhi04041_steel.pdf). Вигляд шаруватої опорної частини уточнено за [фото й схемами опор](https://highways.dot.gov/media/361#page=14). Кожна опора має дві незалежні вертикальні стійки. Розмір секцій підібрано під місцевий рельєф RivWay.
 
 Захисні кожухи вант, демпфери й сталеві стакани спираються на [фотографії вузлів мосту у звіті FHWA](https://highways.dot.gov/media/49311#page=122) та [огляд вант Penobscot Narrows](https://www.fhwa.dot.gov/publications/research/infrastructure/structures/bridge/14067/003.cfm). Для верхньої розв’язки орієнтирами були [фотографії монтажу сталевої арки й підвісок](https://www.fhwa.dot.gov/bridge/pubs/nhi15044.pdf#page=344). Проліт і нахили RivWay розраховані за координатами доріг.
+
+## Тунелі
+
+Приклади розташування обладнання, сервісних шаф і кабельних трас є в [посібнику FHWA для огляду тунелів](https://www.fhwa.dot.gov/bridge/inspection/tunnel/tomie/hif15005.pdf#page=99). Для масштабу світильників, стін і в’їзних сигналів використано [матеріали WSDOT про тунель SR 99](https://apps.wsdot.wa.gov/construction-planning/search-projects/sr-99-tunnel). Скрипт `bores.py` створює деталі у двох типорозмірах поперечного профілю.

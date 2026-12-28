@@ -10,8 +10,8 @@ import json
 sys.path.insert(0,str(Path(__file__).resolve().parent/'scenery'))
 from kit import Kit,OUT,init,bpy
 from roadframes import ASSETS
-from bridgeworks import BEAMS
-from landmarks import LANDMARKS,RUN,CENTRE,WIDTH,RISE
+from civilworks import ASSETS as STRUCTURES
+from landmarks import RUN,CENTRE,WIDTH,RISE
 
 def closed_press(key,source):
     # Both faces of the zinc sheet must meet their narrow returns.
@@ -57,6 +57,16 @@ def shape(group,name,recipe,level):
         projected=abs((b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y))
         if projected<1.e-12: zeros.append(tri.polygon_index)
     assert not zeros,(key,'zero area or singular UV',len(zeros),zeros[:12])
+    if name=='TunnelFan':
+        assert p[2]>6.77 and q[2]>9.13 and len(source.sockets)==2
+        assert source.sockets['FanL'][1]==-172 and source.sockets['FanR'][1]==172
+    if name=='TunnelRotor':
+        assert p[0]>-2.03 and q[0]<2.03
+        assert all(v.y*v.y+v.z*v.z<.538**2 for v in source.vertices)
+    if name.startswith('TunnelGate'):
+        assert source.sockets['Name']==[-202.9,0.,1314.8] and q[2]>15.
+    if name in ('TunnelRib','TunnelWideRib'):
+        assert p[0]<-6 and q[0]>6 and q[2]>9.45
     if name=='SkyArch':
         assert p[0]<-RUN and q[0]>RUN and p[1]<-WIDTH and q[1]>WIDTH
         assert q[2]>RISE and p[2]<-5.
@@ -95,7 +105,7 @@ def run():
     selected=set(sys.argv[sys.argv.index('--')+1:]) if '--' in sys.argv else set()
     verified=set()
     count=total=0
-    for group,models in (('Edges',ASSETS),('Structures',{**BEAMS,**LANDMARKS})):
+    for group,models in (('Edges',ASSETS),('Structures',STRUCTURES)):
         for name,(generate,levels) in models.items():
             if group=='Edges' and levels>3: continue
             if selected and name not in selected: continue

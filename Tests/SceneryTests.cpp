@@ -87,11 +87,11 @@ int main()
             assert(p.height<Ground(p.position));
             assert(p.sx==1. && p.sy==1. && p.sz==1.);
         }
-        else if(p.model==Prefab::Girder || p.model==Prefab::TunnelRib)
+        else if(p.model==Prefab::Girder || p.model==Prefab::TunnelRib || p.model==Prefab::TunnelWideRib)
         {
             const auto dir=Point{std::cos(p.heading),std::sin(p.heading)};
             const auto axis=Nearest(p.position);
-            const bool tunnel=p.model==Prefab::TunnelRib;
+            const bool tunnel=p.model!=Prefab::Girder;
             assert((tunnel && axis.segment->tunnel()) || (!tunnel && axis.segment->bridge()) ||
                    Nearest(p.position,axis.segment->route).distance<.01);
             const auto d=dir*(6*p.sx/std::hypot(1.,p.grade.dot(dir)));
@@ -138,14 +138,17 @@ int main()
     });
     assert(counts[int(Prefab::LunaPylon)]==2);
     assert(counts[int(Prefab::StayDamper)]==96 && counts[int(Prefab::SkyArch)]==1);
-    assert(counts[int(Prefab::TunnelGate)]==12);
+    assert(counts[int(Prefab::TunnelGate)]==6 && counts[int(Prefab::TunnelGateWide)]==6);
+    for(int i=0;i<6;++i) assert(counts[int(Prefab::TunnelPlate1)+i]==2);
+    assert(counts[int(Prefab::TunnelHelp)]>=36);
+    assert(counts[int(Prefab::TunnelRotor)]==2*counts[int(Prefab::TunnelFan)]);
     assert(counts[int(Prefab::TunnelFan)]>=15);
     assert(2*counts[int(Prefab::PierCap)]==counts[int(Prefab::PierHead)]);
     assert(counts[int(Prefab::PierHead)]==counts[int(Prefab::PierFoot)]);
     assert(counts[int(Prefab::PierLegs)]>counts[int(Prefab::PierHead)]);
     int spans=0,ribs=0;
     for(const auto& road:Roads()) { spans+=road.bridge(); ribs+=road.tunnel()!=0; }
-    assert(counts[int(Prefab::Girder)]==spans && counts[int(Prefab::TunnelRib)]==ribs);
+    assert(counts[int(Prefab::Girder)]==spans && counts[int(Prefab::TunnelRib)]+counts[int(Prefab::TunnelWideRib)]==ribs);
     std::printf("Structures: %d spans, %d piers, %d tunnel sections, %d ventilation units\n",
                 spans,counts[int(Prefab::PierCap)],ribs,counts[int(Prefab::TunnelFan)]);
     const auto& town=TownPlan::Settlements();
