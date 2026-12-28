@@ -1,37 +1,13 @@
 #pragma once
-#include "IslandTowns.h"
+#include "Harbour.h"
 
 namespace RivWay::Shore
 {
-enum class Water { Sea, Reservoir, Stream };
-
-inline double Level(Water body,Point p)
+// The pier, boats and mooring ropes are already in place when we dress
+// the beach. Protect the whole landing, including the dry end of the ramp.
+inline bool Unoccupied(Point p,double size)
 {
-    if(body==Water::Sea) return SeaLevel;
-    if(body==Water::Reservoir) return LakeLevel;
-    return Surface(p,false)-14.;
-}
-
-// Locate the waterline on the actual, triangulated bed instead of assuming
-// that either side follows a circle, spline or constant river width.
-inline bool Edge(Water body,Point wet,Point dry,Point& edge)
-{
-    if(Ground(wet)>=Level(body,wet) || Ground(dry)<=Level(body,dry)) return false;
-    for(int i=0;i<11;++i)
-    {
-        const Point q=(wet+dry)*.5;
-        if(Ground(q)<Level(body,q)) wet=q;
-        else dry=q;
-    }
-    edge=(wet+dry)*.5;
-    return true;
-}
-
-inline bool Available(Point p,double size)
-{
-    const auto h=Nearest(p);
-    return h.distance>h.halfWidth+size+5 && !WithinSite(p,size+3) &&
-           !TownPlan::Settlements().Occupied(p,size+2);
+    return Available(p,size) && Harbour::FleetAtAnchor().ClearOfPiers(p,size);
 }
 
 template<class Emit> void Beach(Water body,Point water,Point land,unsigned id,
@@ -39,7 +15,7 @@ template<class Emit> void Beach(Water body,Point water,Point land,unsigned id,
 {
     using enum Prefab;
     Point strand;
-    if(!Edge(body,water,land,strand) || !Available(strand,8)) return;
+    if(!Edge(body,water,land,strand) || !Unoccupied(strand,8)) return;
     Scatter r(layout.seed+612u,id);
     const bool coast=body==Water::Sea;
     const auto soil=SampleGround(strand);
@@ -54,7 +30,7 @@ template<class Emit> void Beach(Water body,Point water,Point land,unsigned id,
         const double z=w*Limit(steep*.725,.43,1.38);
         // The local positive Y half of the ledge is buried in the bank.
         const Point p=strand-inland*(1.754*w);
-        if(Available(p,w*14))
+        if(Unoccupied(p,w*14))
             emit(Placement{coast ? BasaltCut : SlateCut,p,soil.height-1.72*z,bearing+r.between(-.21,.21),
                  {},w,w,z});
     }
@@ -64,7 +40,7 @@ template<class Emit> void Beach(Water body,Point water,Point land,unsigned id,
         const double scale=(coast ? 2.27 : .773)*r.between(.183,1.873);
         const Point p=strand+along*r.between(-6,6)+inland*r.between(-5.6,5.2);
         const double h=Ground(p);
-        if(h+scale*1.16<Level(body,p) || !Available(p,scale*2.7) || r.noise()>weight+.714) continue;
+        if(h+scale*1.16<Level(body,p) || !Unoccupied(p,scale*2.7) || r.noise()>weight+.714) continue;
         const auto model=coast ? (j%3 ? Basalt : Shale) : (j%2 ? Granite : MossStone);
         emit(Placement{model,p,h-.197*scale,r.noise()*Pi*2,{},scale*1.18,scale,scale*r.between(.69,1.43)});
     }
@@ -75,7 +51,7 @@ template<class Emit> void Beach(Water body,Point water,Point land,unsigned id,
         const Point p=strand+along*r.between(-4.8,4.8)+inland*r.between(-.66,6.4);
         const auto patch=SampleGround(p);
         const double rise=patch.height-Level(body,p);
-        if(!Available(p,2.4) || rise<-.19 || patch.grade.length()>.71) continue;
+        if(!Unoccupied(p,2.4) || rise<-.19 || patch.grade.length()>.71) continue;
         const double t=r.between(.81,1.63);
         const auto type=j<0 ? (r.noise()>.82 ? Driftwood : Shingle) :
             coast ? SeaGrass : rise<.49 ? Reed : (j%3 ? Sedge : DitchGrass);
@@ -111,7 +87,19 @@ template<class Emit> void ScatterBanks(const LayoutSettings& layout,Emit& emit)
         if(road.route!=0) continue;
         if(++sample%2) continue;
         const Point p=(road.a+road.b)*.5;
-        Beach(Water::Sea,p+road.dir.normal()*127,p,sample,layout,emit);
+        // Follow each outward ray to the nearest bay. On a concave
+        // coastline a very long ray may already be on the next headland.
+        Point dry=p;
+        for(int j=1;j<=15;++j)
+        {
+            const Point wet=p+road.dir.normal()*(j*28.);
+            if(Ground(wet)<SeaLevel)
+            {
+                Beach(Water::Sea,wet,dry,sample,layout,emit);
+                break;
+            }
+            dry=wet;
+        }
     }
 }
 }

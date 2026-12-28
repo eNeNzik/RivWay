@@ -15,6 +15,54 @@ FTransform SocketTransform(const RivWay::Placement& P)
 }
 }
 
+// Water motion affects only floating craft. Shore piles and rigging on
+// the pier keep their transforms. The phase is continuous across models.
+struct FSeaSwell
+{
+    struct Batch
+    {
+        TWeakObjectPtr<UInstancedStaticMeshComponent> Parts;
+        TArray<FTransform> Anchor,Current,Previous;
+        double Response=1.;
+    };
+    TArray<Batch> Groups;
+    void Add(UInstancedStaticMeshComponent* Group)
+    {
+        Batch& B=Groups.AddDefaulted_GetRef();
+        B.Parts=Group;
+        B.Anchor.SetNum(Group->GetInstanceCount());
+        for(int I=0;I<B.Anchor.Num();++I) Group->GetInstanceTransform(I,B.Anchor[I]);
+        if(Group->ComponentHasTag(TEXT("Freighter"))) B.Response=.108;
+        if(Group->ComponentHasTag(TEXT("Skiff"))) B.Response=1.16;
+        if(Group->ComponentHasTag(TEXT("ChannelBuoy"))) B.Response=1.89;
+        B.Current=B.Previous=B.Anchor;
+        Group->SetHasPerInstancePrevTransforms(true);
+    }
+    void Update(double Time,double Strength)
+    {
+        for(auto& B:Groups)
+        {
+            auto* Group=B.Parts.Get();
+            if(!Group || B.Anchor.Num()!=Group->GetInstanceCount()) continue;
+            for(int I=0;I<B.Anchor.Num();++I)
+            {
+                const auto& Zero=B.Anchor[I];
+                const auto P=Zero.GetLocation();
+                const double A=Time*1.837+P.X*.00117+P.Y*.00051;
+                const double C=Time*2.486-P.Y*.00182+P.X*.00039;
+                const double Swell=Strength*B.Response*(P.Z<0. ? 1. : .51);
+                const double Lift=(std::sin(A)*5.3+std::sin(C)*2.061)*Swell;
+                const FRotator Rock(Swell*std::cos(A)*.691,0.,Swell*std::cos(C)*1.619);
+                auto& Pose=B.Current[I];
+                Pose.SetLocation(P+FVector(0,0,Lift));
+                Pose.SetRotation(Rock.Quaternion()*Zero.GetRotation());
+            }
+            Group->BatchUpdateInstancesTransforms(0,B.Current,B.Previous,false,true,false);
+            Swap(B.Current,B.Previous);
+        }
+    }
+};
+
 void ARivPad::BuildScenery()
 {
     using namespace RivWay;
@@ -53,14 +101,15 @@ void ARivPad::BuildScenery()
             continue;
         }
         const auto Model=Prefab(I);
-        const bool Rotor=Model==Prefab::WindBlade;
-        UInstancedStaticMeshComponent* Group=Rotor ?
+        const bool Moves=Model==Prefab::WindBlade || Harbour::Floats(Model);
+        UInstancedStaticMeshComponent* Group=Moves ?
             NewObject<UInstancedStaticMeshComponent>(this) :
             NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
         Group->CreationMethod=EComponentCreationMethod::UserConstructionScript;
         Group->ComponentTags.Add(Key);
         Group->SetupAttachment(GetRootComponent());
-        Group->SetMobility(Rotor ? EComponentMobility::Movable : EComponentMobility::Static);
+        if(Harbour::Floats(Model)) Group->ComponentTags.Add(TEXT("Floating"));
+        Group->SetMobility(Moves ? EComponentMobility::Movable : EComponentMobility::Static);
         Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Group->SetGenerateOverlapEvents(false);
         Group->SetCanEverAffectNavigation(false);
@@ -111,6 +160,7 @@ void ARivPad::BuildScenery()
 
 void ARivPad::BindWind()
 {
+    Moorings=MakeShared<FSeaSwell>();
     RotorHubs.Reset();
     Blades=nullptr;
     WindTime=0.;
@@ -120,6 +170,8 @@ void ARivPad::BindWind()
     TInlineComponentArray<UInstancedStaticMeshComponent*> Groups(this);
     for(auto* Group:Groups)
     {
+        if(Group->ComponentHasTag(TEXT("Floating")) && Group->GetInstanceCount()>0)
+            Moorings->Add(Group);
         if(Group->ComponentHasTag(TEXT("WindBlade")) && Group->GetInstanceCount()>0)
         {
             Blades=Group;
@@ -149,11 +201,13 @@ void ARivPad::BindWind()
 
 void ARivPad::UpdateWind(float DeltaSeconds)
 {
+    if(WindScale<=0.f) return;
+    WindTime+=DeltaSeconds;
+    if(Moorings) Moorings->Update(WindTime,WindScale);
     auto* Group=Blades.Get();
-    if(!Group || WindScale<=0.f || Group->GetInstanceCount()!=RotorHubs.Num()) return;
+    if(!Group || Group->GetInstanceCount()!=RotorHubs.Num()) return;
     // Each shaft is fixed. Rotate the blades around its local Y axis with a
     // different start phase per tower. Send both frames for motion vectors.
-    WindTime+=DeltaSeconds;
     for(int32 I=0;I<RotorHubs.Num();++I)
     {
         const auto& Hub=RotorHubs[I];

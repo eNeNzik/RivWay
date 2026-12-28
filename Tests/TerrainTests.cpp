@@ -1,4 +1,5 @@
 #include "../Source/RivWay/IslandPlants.h"
+#include "../Source/RivWay/Harbour.h"
 #include <cassert>
 #include <cstdio>
 using namespace RivWay;
@@ -85,6 +86,60 @@ int main()
         }
     }
     assert(shore>=330);
+    int highCoast=0,shallowCoast=0,cliffs=0,fingers=0;
+    for(const auto& s:Roads())
+    {
+        if(s.route) break;
+        const auto p=(s.a+s.b)*.5;
+        const Point offshore=s.dir.normal();
+        for(int j=1;j<=16;++j)
+        {
+            Point wet=p+offshore*(28.*j);
+            if(Ground(wet)>SeaLevel) continue;
+            if(j<4) ++cliffs;
+            if(j>8) ++fingers;
+            if(Ground(wet-offshore*14.)>SeaLevel+8) ++highCoast;
+            else ++shallowCoast;
+            break;
+        }
+    }
+    std::printf("Coast varied: %d high %d shallows %d short %d capes\n",
+                highCoast,shallowCoast,cliffs,fingers);
+    assert(highCoast>50 && shallowCoast>300 && cliffs>80 && fingers>81);
+    const auto& port=Harbour::FleetAtAnchor();
+    std::array<int,int(Prefab::Count)> marine{};
+    for(const auto& item:port.models)
+    {
+        const auto p=item.position;
+        const Point f{std::cos(item.heading),std::sin(item.heading)};
+        const double level=item.base;
+        const auto road=Nearest(p);
+        assert(road.distance>road.halfWidth+6);
+        assert(std::isfinite(p.x+p.y+item.heading+level));
+        ++marine[int(item.model)];
+        if(item.model==Prefab::FishingPier)
+        {
+            assert(std::abs(Ground(p)-level)<.32);
+            assert(Ground(p-f*3.85)>level && Ground(p+f*18.)<level);
+        }
+        else if(item.model==Prefab::NetShed)
+            assert((p-item.anchor-f*15.88).length()<.0001 && std::abs(item.height-level-1.371)<.001);
+        else if(Harbour::Floats(item.model))
+            assert(level-Ground(p)>.53);
+        else
+            assert(Ground(p)<level);
+    }
+    for(int m=int(Prefab::SeaStack);m<=int(Prefab::Freighter);++m)
+        std::printf("%s %d ",Prefabs[m].name,marine[m]);
+    std::printf("\n");
+    std::fflush(stdout);
+    for(int m=int(Prefab::SeaStack);m<=int(Prefab::Freighter);++m) assert(marine[m]>0);
+    assert(port.piers.size()==size_t(marine[int(Prefab::FishingPier)]));
+    assert(marine[int(Prefab::FishingPier)]==marine[int(Prefab::Skiff)]);
+    assert(marine[int(Prefab::SeaArch)]>=3 && marine[int(Prefab::NetShed)]>=4);
+    for(const auto& a:port.reservations) for(const auto& b:port.reservations)
+        if(&a!=&b) assert((a.p-b.p).length()>=a.r+b.r);
+    std::printf("Marine PASS: %zu anchored items in %zu clear berths\n",port.models.size(),port.reservations.size());
     for(const auto bend:River)
     {
         const Point mid=MapPosition(bend.x,bend.y);
@@ -101,6 +156,9 @@ int main()
         const auto hit=Nearest(p.position);
         assert(hit.distance>hit.halfWidth+5);
         assert(!WithinSite(p.position,3));
+        const double r=p.model>=Prefab::SlateCut && p.model<=Prefab::BasaltCut ?
+            13.93*p.sx : p.model>=Prefab::Granite && p.model<=Prefab::MossStone ? 2.6*p.sy : 2.3;
+        assert(port.ClearOfPiers(p.position,r));
         assert(p.sx>0 && p.sy>0 && p.sz>0);
         if(p.model>=Prefab::Fir && p.model<=Prefab::Fireweed)
         {

@@ -348,16 +348,5 @@ template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& emit)
             Woodland(q,zone,r,emit,true);
         }
     }
-    for(Point p:{MapPosition(156,818),MapPosition(217,879),MapPosition(455,889),MapPosition(1344,852)})
-    {
-        Scatter r(layout.seed+97,++index);
-        for(int i=0;i<8;++i)
-        {
-            const Point q=p+Point{r.between(-64,64),r.between(-54,54)};
-            const double size=r.between(9,32);
-            if(Nearest(q).distance<size*2.82+19 || Ground(q)>SeaLevel) continue;
-            emit(Placement{i%2==0 ? Prefab::Basalt : Prefab::Granite,q,SeaLevel-3,r.noise()*2*Pi,{},size,size,size});
-        }
-    }
 }
 }

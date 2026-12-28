@@ -753,10 +753,19 @@ def waterways():
     long=sample('Swell_N',uv0,-449,x=-1570)
     short=sample('Swell_N',uv1,-180,x=-1570)
     orm=sample('Swell_ORM',uv0,-730,x=-1570)
+    breakers=custom('Seaward wave trains',"""
+        float2 p=P.xy*.01;
+        float2 q=float2(.838*p.x+.545*p.y,.837*p.y-.545*p.x)/136.;
+        return q+float2(.0029,-.0038)*Sec+.074*sin(q.yx*2.813);
+    """,-1092,2,x=-2031,P=world,Sec=clock)
+    deep=sample('Swell_N',breakers,-1310,x=-1452)
+    spray=sample('Swell_ORM',breakers,-1189,x=-1250)
     slope=custom('Directional wave slopes',"""
         float2 n=A.xy+.625*float2(.79*B.x+.613*B.y,-.613*B.x+.79*B.y);
-        return n*(Kind<.5 ? .99 : Kind<1.5 ? .51 : .83);
-    """,-276,2,x=-1030,A=long,B=short,Kind=mode)
+        float2 swell=float2(.838*D.x-.545*D.y,.545*D.x+.837*D.y);
+        return n*(Kind<.5 ? 1.089 : Kind<1.5 ? .51 : .83)
+              +swell*(Kind<.5 ? 1.18 : Kind<1.5 ? .411 : .17);
+    """,-276,2,x=-1030,A=long,B=short,Kind=mode,D=deep)
     output('NORMAL',custom('Water surface','return normalize(float3(Wave,1.));',-467,Wave=slope))
     output('ROUGHNESS',custom('Glint strength','return clamp(MapIn.g*1.28,.123,.29);',
                                -632,1,MapIn=orm))
@@ -780,10 +789,16 @@ def waterways():
         float shoal=exp(-h*.173);
         float3 water=lerp(deep,bank,shoal);
         float narrow=1.-smoothstep(.13,1.54,h+.29*Wave.y);
-        float surf=saturate(narrow*(.224+.72*B.b+.87*A.b)+
-                         river*smoothstep(.183,.314,abs(Wave.y)));
+        float phase=h*3.168+.851*sin(dot(P.xy,float2(.0017,-.0041)))+TimeSec*1.491;
+        float crest=smoothstep(.411,.974,sin(phase-.326*Wave.x+Spray.b*1.8));
+        float wavefront=(1.-smoothstep(1.17,5.41,h))*crest;
+        float wash=(1.-lake)*wavefront*(.096+1.291*Spray.b+.537*A.b);
+        float caps=smoothstep(.352,.712,Spray.b)*smoothstep(.084,.249,length(Wave))*.371;
+        float surf=saturate(narrow*(.28+.72*B.b+.87*A.b)+
+                         river*smoothstep(.183,.314,abs(Wave.y))+wash+caps);
+        water*=.942+.214*Spray.b;
         return lerp(water,float3(.74,.86,.83),surf);
-    """,-941,Below=depth,A=c1,B=c2,Wave=slope,Kind=mode)
+    """,-941,Below=depth,A=c1,B=c2,Wave=slope,Kind=mode,TimeSec=clock,P=world,Spray=spray)
     output('BASE_COLOR',bed)
     distort=custom('Displace the reflected ray',"""
         return float2(Wave.x*.032,Wave.y*.081)*(1.-.716*saturate(V.z));

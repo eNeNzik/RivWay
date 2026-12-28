@@ -159,7 +159,7 @@ inline double TerrainVertex(Point p,double* displacement=nullptr)
     const auto coast=Nearest(p,-1,true);
     const double outside=(p-coast.centre).dot(coast.dir.normal());
     if(displacement) *displacement=0;
-    if(outside>96) return SeaLevel-20;
+    if(outside>426) return SeaLevel-20;
     const auto hit=Nearest(p);
     const auto [x,y]=Plan(p);
     const double mountain=Smooth((565-x)/125)*Smooth((524-y)/95);
@@ -228,12 +228,32 @@ inline double TerrainVertex(Point p,double* displacement=nullptr)
     // open lanes, even when a second road passes near the hillside.
     const double hill=TunnelRelief(p);
     if(hill>0) z=std::max(z,base-2.3+hill*Smooth((hit.distance-59)/53));
-    if(outside>12)
+    if(outside>16)
     {
-        const double reach=64.+22*Relief::Noise(p*(1./103.));
-        const double blend=Smooth((outside-12)/reach);
-        z+=(SeaLevel-20-z)*blend;
-        amplitude=std::max(amplitude*(1.-blend),blend*(1.-blend)*16.);
+        // Broad sandstone points and tidal flats alternate with steep
+        // headlands. Keep the last few metres next to the road untouched.
+        const double shelf=Relief::Noise(p*(1./507.)+Point{61,-8});
+        const double rock=Relief::Noise(p*(1./177.)+Point{62,16});
+        const double groove=Relief::Noise(p*(1./76.));
+        const double shelfBreak=Smooth(.515+1.031*shelf+.446*rock);
+        const double high=Smooth((z-SeaLevel-76.)/453.);
+        const double headland=Smooth(.33+.643*rock+.329*groove);
+        const double apron=91.+135.*shelfBreak+94.*high+36.*headland;
+        const double reach=Limit(std::min({x,y,1536.-x,1024.-y})*Scale*.301+outside*.84,
+                                 82.,apron);
+        const double breadth=std::min(apron,reach);
+        const double foot=breadth*(.487+.24*high+.127*headland);
+        const double blend=Smooth((outside-16.)/foot);
+        const double point=(.7*rock+.41*groove+.36*shelf);
+        const double shelfZ=SeaLevel+2.7+3.7*point+headland*11.+high*28.;
+        const double wave=1.26*std::sin(outside*.138+.81*rock);
+        const double cliff=shelfZ+wave*headland+point*12.*high;
+        const double upper=z+(cliff-z)*blend;
+        const double beach=Smooth((outside-.615*foot-16.)/
+                                   (breadth-.615*foot+18.+11.*groove));
+        z=upper+(SeaLevel-20.-upper)*beach;
+        amplitude=amplitude*(1.-blend)+6.*(1.+high*4.67)*blend*(1.-blend)+
+                  2.27*headland*beach*(1.-beach);
     }
     if(displacement) *displacement=amplitude;
     return z;

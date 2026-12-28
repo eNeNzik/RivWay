@@ -291,6 +291,49 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         else { End(); return; }
     }
+    else if(Gallery==TEXT("Harbour"))
+    {
+        if(!Frame) { Launch(Car,0); Run.bots={}; }
+        using enum Prefab;
+        struct AtSea { Prefab Model; bool LakeView; int Index; FVector Eye,Aim; double Fov; const TCHAR* Name; };
+        const AtSea Samples[]={
+            {FishingPier,true,0,{39,-16,6},{9,1,2.7},65,TEXT("Jetty")},
+            {NetShed,true,0,{-9,1.67,3.1},{2,-.45,1.97},69,TEXT("NetShed")},
+            {FishingPier,false,0,{22,15,13.4},{13,-1.9,1.31},77,TEXT("SaltWater")},
+            {SeaArch,false,1,{-7,-78,13},{0,0,13},63,TEXT("Arch")},
+            {SeaStack,false,4,{38,103,27},{-4,0,25},65,TEXT("Stack")},
+            {Skerry,false,3,{-7,66,8},{0,0,5},58,TEXT("Skerries")},
+            {Sloop,true,0,{19,19,6},{-1,0,6.78},65,TEXT("LakeSail")},
+            {Sloop,false,2,{14,21,5},{.2,0,7},66,TEXT("Cutter")},
+            {Trawler,false,3,{19,16,6},{-1,0,2.91},58,TEXT("Trawler")},
+            {Skiff,true,0,{4,4,2.3},{0,0,.293},64,TEXT("Rowboat")},
+            {Freighter,false,2,{-78,-107,28},{0,0,9},59,TEXT("Freight")},
+            {Daymark,false,2,{-5,-26,9},{0,0,6},64,TEXT("Daymark")},
+            {ChannelBuoy,false,3,{.8,6,1.8},{0,0,1.03},54,TEXT("Buoy")},
+            {FishingPier,false,1,{69,-104,71},{3,9,12},70,TEXT("Point")},
+            {SeaArch,false,2,{26,-215,68},{0,17,21},72,TEXT("Cape")}
+        };
+        if(Step>=int(std::size(Samples))) { End(); return; }
+        const auto& D=Samples[Step];
+        int N=D.Index;
+        const Placement* Actor=nullptr;
+        for(const auto& P:Harbour::FleetAtAnchor().models)
+        {
+            if(P.model!=D.Model || (P.height>0.)!=D.LakeView) continue;
+            if(!Actor || N>=0) Actor=&P;
+            if(--N<0) break;
+        }
+        if(!Actor) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | no harbour model")); End(); return; }
+        auto Pose=[&](FVector V) {
+            const Point F{std::cos(Actor->heading),std::sin(Actor->heading)};
+            const Point P=Actor->position+F*(Actor->sx*V.X)+F.normal()*(Actor->sy*V.Y);
+            return FVector(P.x,P.y,Actor->height+V.Z*Actor->sz)*100.;
+        };
+        Label=D.Name;
+        ShotEye=Pose(D.Eye);
+        ShotTarget=Pose(D.Aim);
+        ShotFov=D.Fov;
+    }
     else if(Gallery==TEXT("Weather"))
     {
         if(!Frame) { Launch(Car,0); Run.bots={}; }
@@ -301,7 +344,8 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotFov=Lens;
         };
         const auto Coast=Nearest(MapPosition(751,788),-1,true);
-        const Point Water=Coast.centre+Coast.dir.normal()*78;
+        Point Water=Coast.centre+Coast.dir.normal()*78;
+        for(int I=0;I<28 && Ground(Water)>SeaLevel-12.;++I) Water=Water+Coast.dir.normal()*17.;
         const Point Span=MapPosition(421,191);
         const auto RiverBank=MapPosition(414,731);
         switch(Step)
