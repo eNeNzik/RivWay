@@ -14,16 +14,12 @@
 #include "HAL/PlatformMisc.h"
 #include "InputCoreTypes.h"
 #include "Misc/CommandLine.h"
-#include "Misc/ConfigCacheIni.h"
-#include "RHIGlobals.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 
 namespace
 {
-constexpr const TCHAR* RenderSection=TEXT("RivWay.Rendering");
-constexpr const TCHAR* RenderOption=TEXT("Optimize");
 using PageId=ERivPage;
 using AskId=ERivAsk;
 using HomeItem=RivGarage::Item;
@@ -87,18 +83,7 @@ void FRivGame::Open(APadCar& Car,bool Capture)
         Storage=MakeShared<FProgressStore>();
         Storage->Open(*this,Car);
     }
-    bRTX=GRHIAdapterName.Contains(TEXT("RTX"),ESearchCase::IgnoreCase);
-    bOptimizeRendering=bRTX;
-    if(Storage && GConfig)
-        GConfig->GetBool(RenderSection,RenderOption,bOptimizeRendering,GGameUserSettingsIni);
-    int Preferred=0;
-    if(FParse::Value(FCommandLine::Get(),TEXT("RivWayOptimize="),Preferred))
-        bOptimizeRendering=Preferred!=0;
-    UE_LOG(LogTemp,Display,TEXT("RivWay GPU | %s RTX=%d optimized=%d"),
-           *GRHIAdapterName,int(bRTX),int(bOptimizeRendering));
-    int Detail=-1;
-    if(FParse::Value(FCommandLine::Get(),TEXT("RivWayGraphics="),Detail) && RivWay::Graphics::Valid(Detail))
-        Run.profile.settings.graphics=Detail;
+    OpenRendering();
     Visuals=MakeShared<FFleetView>();
     Visuals->Create(Car);
     const bool TestAudio=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayAudioTest"));
@@ -118,6 +103,7 @@ void FRivGame::Close(APadCar& Car)
     if(Solo) Restore(Car);
     if(Storage) Storage->Save(*this,Car,true);
     if(Visuals) Visuals->Destroy();
+    CloseRendering();
 }
 void FRivGame::Save(APadCar& Car)
 {
@@ -127,6 +113,15 @@ void FRivGame::ChangeOption(APadCar& Car,int Direction)
 {
     auto& Options=Run.profile.settings;
     SelectionAge=0;
+    if(bGraphicsPage)
+    {
+        if(Display.Change(Options.graphics,Row,Direction))
+        {
+            ApplyRendering();
+            StoreRendering();
+        }
+        return;
+    }
     switch(Row)
     {
         case 0: Options.language=Cycle(Options.language,Direction,3); RivText::Use(Options.language); break;
@@ -135,14 +130,15 @@ void FRivGame::ChangeOption(APadCar& Car,int Direction)
         case 3: Car.bShowFPS=!Car.bShowFPS; break;
         case 4: Car.bHighView=!Car.bHighView; break;
         case 5: Options.effects=FMath::Clamp(Options.effects+Direction,0,10); break;
-        case 6: Options.graphics=Cycle(Options.graphics,Direction,RivWay::Graphics::Count); break;
+        case 6:
+            Display.SelectProfile(Options.graphics,Cycle(GraphicsMode(),Direction,RivWay::Graphics::ProfileCount));
+            ApplyRendering();
+            StoreRendering();
+            break;
         case 7:
             bOptimizeRendering=!bOptimizeRendering;
-            if(Storage && GConfig && !bDemo && !bCheck && !bCapture)
-            {
-                GConfig->SetBool(RenderSection,RenderOption,bOptimizeRendering,GGameUserSettingsIni);
-                GConfig->Flush(false,GGameUserSettingsIni);
-            }
+            ApplyRendering();
+            StoreRendering();
             return;
         default: return;
     }
@@ -278,6 +274,7 @@ void FRivGame::SelectDestination(int Id)
 }
 void FRivGame::Navigate(PageId Next)
 {
+    bGraphicsPage=false;
     Row=0;
     Choice=0;
     PageAge=SelectionAge=Slide=SlideStart=Repeat=DialogAge=0;
@@ -660,7 +657,14 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
             Run.dirty=true;
             break;
         case PageId::Friends: OnlineAction(Car); break;
-        case PageId::Settings: ChangeOption(Car,Row==5 && Run.profile.settings.effects==10 ? -10 : 1); break;
+        case PageId::Settings:
+            if(!bGraphicsPage && Row==6)
+            {
+                Navigate(PageId::Settings);
+                bGraphicsPage=true;
+            }
+            else ChangeOption(Car,!bGraphicsPage && Row==5 && Run.profile.settings.effects==10 ? -10 : 1);
+            break;
         case PageId::Help: Back(Car); break;
         default: break;
     }
@@ -689,7 +693,11 @@ void FRivGame::Back(APadCar& Car)
             if(bBrowse) { bBrowse=false; return; }
             Navigate(ReturnTo);
             break;
-        case PageId::Settings: case PageId::Help: Navigate(ReturnTo); break;
+        case PageId::Settings:
+            if(bGraphicsPage) { Navigate(PageId::Settings); Row=6; }
+            else Navigate(ReturnTo);
+            break;
+        case PageId::Help: Navigate(ReturnTo); break;
         default: Navigate(PageId::Garage); break;
     }
 }
@@ -811,7 +819,8 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
         if(Page==PageId::Settings)
         {
             Row=Cursor;
-            ChangeOption(Car,Mouse.X<816 ? -1 : 1);
+            if(!bGraphicsPage && Row==6 && (Mouse.X<600 || FMath::Abs(Mouse.X-816)<108)) Enter(Car);
+            else ChangeOption(Car,Mouse.X<816 ? -1 : 1);
             return;
         }
         if(Page==PageId::Friends)
@@ -1049,7 +1058,8 @@ void FRivGame::Showcase(APadCar& Car)
         TEXT("PursuitEN"),TEXT("ResultsRU"),TEXT("SettingsEN"),TEXT("ControlsRU"),
         TEXT("Coast"),TEXT("Island"),TEXT("NorthRepair"),TEXT("NorthGarage"),TEXT("PoliceMap"),TEXT("StationOnline"),TEXT("WreckLoss"),TEXT("ServiceLane"),TEXT("Repaired"),
         TEXT("GraphicsLow"),TEXT("GraphicsMedium"),TEXT("GraphicsHigh"),TEXT("GraphicsUltra"),
-        TEXT("OptimizeOn"),TEXT("OptimizeOff"),TEXT("OptimizeRU")};
+        TEXT("OptimizeOn"),TEXT("OptimizeOff"),TEXT("OptimizeRU"),TEXT("GraphicsCustom"),
+        TEXT("GraphicsAdvanced"),TEXT("GraphicsAdvancedEN"),TEXT("GraphicsAdvancedRU")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
@@ -1241,6 +1251,20 @@ void FRivGame::Showcase(APadCar& Car)
                 Menu(HomeItem::Online);
                 bCheckOK&=Page==PageId::Friends && Run.profile.police;
                 break;
+            case 58:
+                Move(0,-1);
+                ChangeOption(Car,1);
+                bCheckOK&=Row==6 && Display.custom;
+                Run.profile.settings.language=0;
+                RivText::Use(0);
+                break;
+            case 59: case 60: case 61:
+                if(Step==59) Enter(Car);
+                Row=Step==59 ? 0 : Step==60 ? 6 : 7;
+                Run.profile.settings.language=Step-59;
+                RivText::Use(Step-59);
+                bCheckOK&=Page==PageId::Settings && bGraphicsPage && Display.custom;
+                break;
             case 55: case 56: case 57:
                 if(Step==55) Move(0,1);
                 if(bOptimizeRendering!=(Step!=56)) ChangeOption(Car,1);
@@ -1253,7 +1277,9 @@ void FRivGame::Showcase(APadCar& Car)
                 if(Step==51)
                 {
                     Park(); Run.profile.police=false; Menu(HomeItem::Settings);
-                    Row=6; Run.profile.settings.graphics=RivWay::Graphics::Low;
+                    Row=6;
+                    Display.SelectProfile(Run.profile.settings.graphics,RivWay::Graphics::Low);
+                    ApplyRendering();
                 }
                 else ChangeOption(Car,1);
                 Run.profile.settings.language=(Step-51)%3;
@@ -1352,12 +1378,24 @@ void FRivGame::CheckGame(APadCar& Car)
         Enter(Car); ChangeOption(Car,-1); Move(0,1);
         Check(P.settings.effects==0 && Row==6,TEXT("audio-mute"));
         const int SavedLevel=P.settings.graphics;
-        for(int I=1;I<=RivWay::Graphics::Count;++I)
+        for(int I=1;I<=RivWay::Graphics::ProfileCount;++I)
         {
-            Enter(Car);
-            Check(P.settings.graphics==(SavedLevel+I)%RivWay::Graphics::Count,TEXT("graphics-level"));
+            ChangeOption(Car,1);
+            Check(GraphicsMode()==(SavedLevel+I)%RivWay::Graphics::ProfileCount,TEXT("graphics-level"));
         }
-        ChangeOption(Car,-1); ChangeOption(Car,1); Move(0,1);
+        Enter(Car);
+        Check(bGraphicsPage && Row==0,TEXT("advanced-graphics"));
+        ChangeOption(Car,1);
+        Check(Display.custom && Picture().distance==(SavedLevel+1)%RivWay::Graphics::Count &&
+            P.settings.graphics==SavedLevel,TEXT("local-custom-graphics"));
+        Row=RivWay::Graphics::SceneScale;
+        ChangeOption(Car,-1);
+        Check(Picture().scale==1,TEXT("scene-scale"));
+        Back(Car);
+        Check(!bGraphicsPage && Row==6 && Page==PageId::Settings,TEXT("graphics-back"));
+        for(int I=0;I<RivWay::Graphics::ProfileCount && GraphicsMode()!=SavedLevel;++I) ChangeOption(Car,-1);
+        Check(Picture().scale==0,TEXT("preset-restore"));
+        Move(0,1);
         const bool InitialGPU=bOptimizeRendering;
         Check(Row==7,TEXT("optimization-row"));
         ChangeOption(Car,-1);

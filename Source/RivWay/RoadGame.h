@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "IslandGuide.h"
+#include "RenderSetup.h"
 #include "Instruments.h"
 #include "DriveLobby.h"
 #include "InputCoreTypes.h"
@@ -52,7 +53,15 @@ struct FRivGame
     static constexpr int OptionCount=8;
     // Device preference only. It must not follow a driver to another PC.
     bool bOptimizeRendering=false,bRTX=false;
+    bool bGraphicsPage=false;
+    RivWay::Graphics::Setup Display;
     RivWay::RoadSession Run;
+    int GraphicsMode() const { return Display.Mode(Run.profile.settings.graphics); }
+    RivWay::Graphics::Options Picture() const { return Display.Active(Run.profile.settings.graphics); }
+    void OpenRendering();
+    void ApplyRendering();
+    void StoreRendering();
+    void CloseRendering();
     TSharedPtr<FFleetView> Visuals;
     TSharedPtr<FRivAudio> Audio;
     TSharedPtr<FRivSymbols> Symbols;

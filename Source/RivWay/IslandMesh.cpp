@@ -1,5 +1,9 @@
 #include "PadGameMode.h"
 #include "Terrain.h"
+#include "HorizonMesh.h"
+#include "RivHorizon.h"
+#include "Components/StaticMeshComponent.h"
+#include "Misc/App.h"
 #include "Breakers.h"
 #include "TunnelGeometry.h"
 #include "OuterSlope.h"
@@ -205,9 +209,9 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     auto* Rock=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Stone.M_Stone"));
     TMap<uint32,UMaterialInstanceDynamic*> Paint;
     TMap<uint32,FIslandSection> Sections;
-    auto Flush=[&](bool Asphalt=false,bool Elevated=false)
+    auto Flush=[&](bool Asphalt=false,bool Elevated=false) -> URivSurfaceTile*
     {
-        if(!Sections.Num()) return;
+        if(!Sections.Num()) return nullptr;
         auto* Tile=NewObject<URivSurfaceTile>(this);
         Tile->CreationMethod=EComponentCreationMethod::UserConstructionScript;
         Tile->SetupAttachment(GetRootComponent());
@@ -253,6 +257,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         }
         Tile->RegisterComponent();
         Sections.Reset();
+        return Tile;
     };
 
     // The tyre traces use exactly the same sloped triangles that are rendered.
@@ -571,7 +576,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     // the bed. No camera-space depth estimate, including at steep shores.
     auto* SurfaceMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Water.M_Water"));
     UMaterialInstanceDynamic* Bodies[3]{};
-    constexpr int N=64;
+    constexpr int N=Horizon::Cells;
     FIslandSection Water[3];
     // Project each LOD 0 waterline through its own socket frame. Most
     // triangles see open water. A second projection covers the small
@@ -664,9 +669,35 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     Shelf(-52000.,-5*Extent,-5*Extent,2*Extent);
     Shelf(5*Extent,-5*Extent,52000.,2*Extent);
     PublishWater();
+    // Coarse neighbouring patches share a single material and primitive.
+    // Only create a parent when coalescing actual triangles saves work.
+    const bool Hierarchy=FApp::CanEverRender() && GetWorld() && GetWorld()->IsGameWorld() &&
+                         !FParse::Param(FCommandLine::Get(),TEXT("RivWayNoTerrainHLOD"));
+    FIslandSection ParentMesh;
+    TArray<URivSurfaceTile*> MemberTiles;
+    int32 SourceTriangles=0,Proxies=0,Members=0,FullFaces=0,ProxyFaces=0;
+    auto PublishParent=[&]()
+    {
+        if(Horizon::Economical(MemberTiles.Num(),SourceTriangles,ParentMesh.Indices.Num()/3))
+        {
+            if(auto* Parent=RivHorizonMesh(*this,Paint.FindChecked(GroundKey),ParentMesh.Positions,
+                                          ParentMesh.Indices,ParentMesh.Normals,ParentMesh.Coordinates,ParentMesh.Tints))
+            {
+                for(auto* Child:MemberTiles) Child->SetLODParentPrimitive(Parent);
+                ++Proxies;
+                Members+=MemberTiles.Num();
+                FullFaces+=SourceTriangles;
+                ProxyFaces+=ParentMesh.Indices.Num()/3;
+            }
+        }
+        SourceTriangles=0;
+        ParentMesh=FIslandSection{};
+        MemberTiles.Reset();
+    };
     for(int TY=-10;TY<=3;TY++)
     for(int TX=-10;TX<=9;TX++)
     {
+        if(TX%2==0) PublishParent();
         bool OpenSea=true;
         for(int J=-1;OpenSea && J<=N+1;++J)
         for(int I=-1;I<=N+1;++I)
@@ -687,7 +718,9 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         // with a more finely divided neighbour. Build normals from the
         // same height function on either side of a streamed tile edge.
         auto& Soil=Sections.FindOrAdd(GroundKey);
-        constexpr int Stride=4*N+1;
+        constexpr int Stride=Horizon::Pitch;
+        TArray<Horizon::Span> Spans;
+        Spans.SetNum(N*N);
         TArray<int32> Lattice;
         Lattice.Init(INDEX_NONE,Stride*Stride);
         Soil.Positions.Reserve((N+1)*(N+1));
@@ -716,6 +749,9 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             const auto Centre=Cell.Position(12);
             const bool LakeBed=LakeDistance(Centre)<LakeRadius+136.;
             const bool Stream=RiverDistance(Centre)<174.;
+            auto& Span=Spans[J*N+I];
+            Span.begin=Soil.Indices.Num();
+            Span.keep=LakeBed || Stream;
             Cell.Shape().Each([&](Relief::Face Face)
             {
                 const int A=Vertex(I,J,Cell,Face.a);
@@ -723,6 +759,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 const int C=Vertex(I,J,Cell,Face.c);
                 const FVector P=Soil.Positions[A]*.01,Q=Soil.Positions[B]*.01,R=Soil.Positions[C]*.01;
                 Wet(0,P,Q,R,SeaLevel,SeaLevel,SeaLevel);
+                if(FMath::Min3(P.Z,Q.Z,R.Z)<SeaLevel+1.2) Span.keep=true;
                 const bool Seabed=FMath::Max3(P.Z,Q.Z,R.Z)<SeaLevel;
                 if(!Seabed) Soil.Indices.Append({A,B,C});
                 else if(!Stream) return;
@@ -740,9 +777,36 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                         Wet(2,P,Q,R,FA,FB,FC);
                 }
             });
+            Span.end=Soil.Indices.Num();
+        }
+        const bool Merge=Hierarchy && !Soil.Indices.IsEmpty();
+        if(Merge)
+        {
+            TArray<int32> Compact;
+            Compact.Init(INDEX_NONE,Soil.Positions.Num());
+            auto Retain=[&](int Original)
+            {
+                int32& Index=Compact[Original];
+                if(Index==INDEX_NONE)
+                {
+                    Index=ParentMesh.Positions.Add(Soil.Positions[Original]);
+                    ParentMesh.Normals.Add(Soil.Normals[Original]);
+                    ParentMesh.Coordinates.Add(Soil.Coordinates[Original]);
+                    ParentMesh.Tints.Add(Soil.Tints[Original]);
+                }
+                return Index;
+            };
+            Horizon::Reduce(Lattice.GetData(),Spans.GetData(),Soil.Indices.GetData(),
+                [&](int Id){ return Soil.Positions[Id].Z*.01; },
+                [&](int A,int B,int C){ ParentMesh.Indices.Append({Retain(A),Retain(B),Retain(C)}); });
+            SourceTriangles+=Soil.Indices.Num()/3;
         }
         if(Soil.Indices.IsEmpty()) Sections.Remove(GroundKey);
         PublishWater();
-        Flush();
+        auto* Child=Flush();
+        if(Merge && Child) MemberTiles.Add(Child);
     }
+    PublishParent();
+    UE_LOG(LogTemp,Display,TEXT("RivWay terrain HLOD | parents=%d children=%d source=%d distant=%d"),
+           Proxies,Members,FullFaces,ProxyFaces);
 }

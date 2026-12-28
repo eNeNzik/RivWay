@@ -259,6 +259,10 @@ class Tree:
         detailed=self.lod==0
         n=steps if detailed else 2 if self.lod==1 else 1
         across=2 if detailed else 1
+        if self.kind=='palm' and self.lod==2:
+            # Preserve the lifted arch and folded sides of a long frond.
+            # A single quad lost the arch and went edge-on in a chase view.
+            n,across=4,2
         rows=[]
         for i in range(n+1):
             t=i/n
@@ -580,7 +584,17 @@ class Tree:
                 return p.lerp(tip,q)+Z*(sin(q*pi)*arch)
             leaf=tint(0xb4a564 if i<=2 else self.hue,.921+.156*t)
             if self.lod==2:
-                self.spray(p,tip,2.26-.711*t,w,leaf,arch,.18)
+                self.spray(p,tip,2.38-.722*t,w,leaf,arch,.215)
+                # Sparse, hanging leaflets carry the bottom edge between
+                # subpixel samples. Give each a different cut and droop.
+                for j in range(5):
+                    a=.208+j*.149
+                    stem=curve(a)
+                    for side in (-1.,1.):
+                        reach=sin(a*pi)**.55*(1.02-.327*t)*rng.uniform(.79,1.036)
+                        tail=stem+w*(side*reach)+d*(.215+.597*a)-Z*(reach*rng.uniform(.483,1.23))
+                        m.poly([stem-d*.073,stem+d*.071,tail],coat(0x638242,slot='Leaves'),Z,
+                               weights=(.193,.232,.913))
             else:
                 support=[curve(k/9) for k in range(10)]
                 m.tube(support,[.071-.063*k/9 for k in range(10)],self.wood,7 if not self.lod else 4)

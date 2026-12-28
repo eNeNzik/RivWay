@@ -31,7 +31,7 @@ struct FRivDisplayGroups
         const FName Tag(TEXT("RivWayShadows"));
         // This adjusts the auxiliary cascades only. The main view keeps
         // its original triangle selection, texture scale and resolution.
-        if(Enable) Bias->Set(4.75f,ECVF_SetByGameSetting,Tag);
+        if(Enable) Bias->Set(5.1f,ECVF_SetByGameSetting,Tag);
         else Bias->Unset(ECVF_SetByGameSetting,Tag);
         ShadowOverride=Enable;
         UE_LOG(LogTemp,Display,TEXT("RivWay shadow geometry | optimized=%d bias=%.2f"),
@@ -82,7 +82,8 @@ void ARivPad::SetGraphics(int Level,bool Optimize)
     const float Bias=RivWay::Graphics::FarMipBias(Level);
     TInlineComponentArray<UMeshComponent*> Sections(this);
     for(auto* Tile:Sections)
-        if(Tile->IsA<URivSurfaceTile>() || Tile->IsA<UInstancedStaticMeshComponent>())
+        if(Tile->IsA<URivSurfaceTile>() || Tile->IsA<UInstancedStaticMeshComponent>() ||
+           Tile->ComponentHasTag(TEXT("TerrainHLOD")))
             Tile->SetCustomPrimitiveDataFloat(RivWay::Graphics::FarMipSlot,Bias);
     int32 Unlimited=0,Count=0,Sources=0;
     for(const auto& Item:DisplayGroups->All)

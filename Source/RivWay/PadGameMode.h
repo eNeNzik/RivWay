@@ -38,10 +38,13 @@ public:
 private:
     TWeakObjectPtr<class UTexture2D> YardAtlas;
     bool bOptimizeRendering=false;
+    int32 ReflectionQuality=2;
     TSharedPtr<struct FRivPlanarViews> Planar;
     TSharedPtr<struct FRivDisplayGroups> DisplayGroups;
     TSharedPtr<struct FSeaSwell> Moorings;
     double ClimateTime=0;
+    RivWay::Point StreamPoint{};
+    bool bHadStreamPoint=false;
     TSharedPtr<struct FRivShaftSet> WindRotors,FarmRotors,JetFans,Beacons,Rotunda;
     TSharedPtr<struct FRivCityMovement> Commuters;
     double WindTime=0;

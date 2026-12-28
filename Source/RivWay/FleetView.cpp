@@ -221,12 +221,12 @@ public:
     {
         if(Actor && !Actor->IsHidden()) Actor->SetActorHiddenInGame(true);
     }
-    void Apply(UWorld* W,int Id,const RivWay::Setup& Options,bool Law,bool Room,int Number=0)
+    void Apply(UWorld* W,int Id,const RivWay::Setup& Options,bool Law,bool Room,int Quality,int Number=0)
     {
         const int Mode=Room ? (Law ? 2 : 1) : 0;
         const FString Tag=Number ? FString::Printf(TEXT("%s %03d"),Law ? TEXT("PD") : TEXT("RW"),
             (119+Number*183+Id*37)%1000) : FString(ANSI_TO_TCHAR(Options.plate.data()));
-        if(Last==Id && Detail==Library.Detail && Paint==Options.paint && Rims==Options.rims && Stripe==Options.stripe &&
+        if(Last==Id && Detail==Quality && Paint==Options.paint && Rims==Options.rims && Stripe==Options.stripe &&
            Studio==Mode && Police==Law && Text==Tag)
         {
             if(Actor->IsHidden()) Actor->SetActorHiddenInGame(false);
@@ -234,7 +234,7 @@ public:
         }
         Destroy();
         Actor=Rig(W);
-        Detail=Library.Detail;
+        Detail=Quality;
         Studio=Mode;
         Last=Id;
         Paint=Options.paint;
@@ -640,7 +640,9 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
 {
     if(!Camera) return;
     const auto& S=Game.Run;
-    Detail=S.profile.settings.graphics;
+    const int Detail=Game.Picture().distance;
+    const int OtherDetail=RivWay::Graphics::TrafficDetail(Detail,Game.bOptimizeRendering);
+    const auto Cabin=RivWay::Graphics::Select(OtherDetail);
     const auto Distances=RivWay::Graphics::Select(Detail);
     const bool Room=Game.InGarage();
     const bool Police=S.profile.police;
@@ -654,7 +656,7 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
     }
     auto* World=Player.GetWorld();
     const bool Emergency=S.suspects || S.RacePolice() || S.Kind()==RivWay::Event::Response || S.pursuit;
-    Models[0]->Apply(World,Game.Model(),Game.Look(),Police,Room);
+    Models[0]->Apply(World,Game.Model(),Game.Look(),Police,Room,Detail);
     const bool Impact=!Room && S.crash.Active();
     if(Fragments && !Impact && !Fragments->IsHidden()) Fragments->SetActorHiddenInGame(true);
     const FTransform Body=Room ? FTransform(StudioOrigin) : Impact ? Accident(Player,Game) : Player.GetActorTransform();
@@ -682,16 +684,16 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
         RivWay::Setup Look;
         Look.paint=B.paint;
         if(B.role==RivWay::Role::Racer) Look.rims=B.model%4;
-        Graphic.Apply(World,B.model,Look,B.Cop(),false,I+1);
+        Graphic.Apply(World,B.model,Look,B.Cop(),false,OtherDetail,I+1);
         Graphic.Pose(B.body,RoadTransform(B.body),Game.Clock+.19*I,B.Responding() || (B.Cop() && Emergency),B.boosting,
-                     Distances.InRange(Distance,51.));
+                     Cabin.InRange(Distance,51.));
     }
     auto& Peer=*Models.Last();
     const auto* Other=Player.Lobby ? Player.Lobby->Other() : nullptr;
     if(!Room && Other)
     {
         const auto& Friend=Player.Lobby->Style();
-        Peer.Apply(World,Friend.model,Friend.Look(),Police,false,RivWay::BotCount+1);
+        Peer.Apply(World,Friend.model,Friend.Look(),Police,false,OtherDetail,RivWay::BotCount+1);
         Peer.Pose(*Other,RoadTransform(*Other),Game.Clock,Emergency,Player.Lobby->FriendBoost());
     }
     else Peer.Hide();

@@ -2,6 +2,7 @@
 #include "PadGameMode.h"
 #include "Scenery.h"
 #include "RivFrameMeter.h"
+#include "RivSurfaceTile.h"
 #include "CrownReview.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -24,7 +25,7 @@ void FRivGame::InspectScenery(APadCar& Car)
 #endif
     int Hold=48;
     FParse::Value(FCommandLine::Get(),TEXT("RivWayGalleryHold="),Hold);
-    Hold=FMath::Clamp(Hold,18,120);
+    Hold=FMath::Clamp(Hold,18,FParse::Param(FCommandLine::Get(),TEXT("RivWayMeter")) ? 7200 : 120);
     int First=0,LimitViews=0;
     FParse::Value(FCommandLine::Get(),TEXT("RivWayFirstView="),First);
     FParse::Value(FCommandLine::Get(),TEXT("RivWayViewCount="),LimitViews);
@@ -1386,7 +1387,7 @@ void FRivGame::InspectScenery(APadCar& Car)
     else if(Reel==TEXT("Crowns") || Reel==TEXT("Passing"))
     {
         if(Step>=RivCrownReview::Views) { End(); return; }
-        Label=FString::Printf(TEXT("%s%d_%02d"),*Reel,Run.profile.settings.graphics,Step);
+        Label=FString::Printf(TEXT("%s%d_%02d"),*Reel,GraphicsMode(),Step);
         if(!ReplayFrame)
         {
             Launch(Car,0);
@@ -1400,7 +1401,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         RivCrownReview::Lens(Step,Frame,Hold,Reel==TEXT("Passing"),ShotEye,ShotTarget,ShotFov);
     }
-    else if(Reel==TEXT("RoadViews") || Reel==TEXT("Quality") || Reel==TEXT("Rolling"))
+    else if(Reel==TEXT("RoadViews") || Reel==TEXT("Quality") || Reel==TEXT("Rolling") || Reel==TEXT("Traverse"))
     {
         // The first four camera stations were surveyed from the roads and
         // north bearings on the driver's minimap. Keep the same tyre patch
@@ -1418,15 +1419,27 @@ void FRivGame::InspectScenery(APadCar& Car)
         };
         constexpr int Count=int(std::size(Views));
         const bool Compare=Reel==TEXT("Quality");
-        if(Step>=Count*(Compare ? Graphics::Count : 1)) { End(); return; }
-        const auto& V=Views[Step%Count];
-        const int Level=Compare ? Step/Count : Run.profile.settings.graphics;
-        const bool Moving=Reel==TEXT("Rolling");
-        Label=FString::Printf(TEXT("%s%d_%s"),Moving ? TEXT("Rolling") : TEXT("View"),Level,V.Name);
+        const bool Traverse=Reel==TEXT("Traverse");
+        constexpr int Samples=40;
+        if(Step>=(Traverse ? Count+Samples : Count*(Compare ? Graphics::Count : 1))) { End(); return; }
+        auto V=Views[Step%Count];
+        const int Level=Compare ? Step/Count : GraphicsMode();
+        const bool Moving=Reel==TEXT("Rolling") || Traverse;
+        Label=FString::Printf(TEXT("%s%d_%s"),Traverse ? TEXT("Traffic") : Moving ? TEXT("Rolling") : TEXT("View"),Level,V.Name);
+        if(Traverse && Step>=Count)
+        {
+            const int ViewIndex=Step-Count;
+            const auto& Track=Roads();
+            const auto& Road=Track[(2*ViewIndex+1)*Track.size()/(2*Samples)];
+            V.Coord=Plan((Road.a+Road.b)*.5);
+            V.Heading=ViewIndex%2 ? -10. : 10.;
+            V.Model=ViewIndex%CarCount;
+            Label=FString::Printf(TEXT("Route%d_%02d"),Level,ViewIndex);
+        }
         if(Frame==0)
         {
             auto& P=Run.profile;
-            P.settings.graphics=Level;
+            if(Compare) { Display.SelectProfile(P.settings.graphics,Level); ApplyRendering(); }
             P.selected=V.Model;
             P.police=false;
             P.Current().owned=true;
@@ -1455,7 +1468,8 @@ void FRivGame::InspectScenery(APadCar& Car)
             const auto Station=Nearest(MapPosition(V.Coord.x,V.Coord.y));
             const auto Heading=std::abs(V.Heading)>Pi ? Station.dir.heading()+(V.Heading<0 ? Pi : 0.) : V.Heading;
             auto CameraLane=Lane::From(Station,Heading);
-            CameraLane.Advance(206.*(double(Frame)/Hold-.639));
+            const double Travel=Traverse ? 1.08*Hold : 206.;
+            CameraLane.Advance(Travel*(double(Frame)/Hold-.639));
             auto Ahead=CameraLane,Behind=CameraLane;
             Ahead.Advance(7.);
             Behind.Advance(-7.);
@@ -1464,6 +1478,20 @@ void FRivGame::InspectScenery(APadCar& Car)
             const Point D=Track*(1./std::max(.001,Track.length()));
             Car.State={At.x,At.y,D.heading()};
             Car.State.mainRoad=CameraLane.Road().main();
+            if(Traverse)
+            {
+                // Keep the lens path deterministic while exercising the real
+                // HUD, traffic planner and bot models in an isolated review.
+                Car.State.speed=64.8;
+                if(Frame==0)
+                {
+                    Run.Begin(0,Car.State,true);
+                    UE_LOG(LogTemp,Display,TEXT("RivWay traverse %s x=%.2f y=%.2f model=%d"),
+                        *Label,V.Coord.x,V.Coord.y,V.Model);
+                }
+                auto TestBody=Car.State;
+                Run.Drive(TestBody,1./60.,1,0.,false,false,Run.profile.Specs().tune);
+            }
             const double Slope=(Surface(Ahead.At(2.3),Ahead.Road().main())-
                                 Surface(Behind.At(2.3),Behind.Road().main()))/14.;
             const double Pitch=std::atan(Slope)-6.6*Pi/180.;
@@ -1595,7 +1623,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         };
         if(Step>=int(std::size(Stations))) { End(); return; }
         const auto& Site=Stations[Step];
-        Label=FString::Printf(TEXT("Plot%d_%s"),Run.profile.settings.graphics,Site.Name);
+        Label=FString::Printf(TEXT("Plot%d_%s"),GraphicsMode(),Site.Name);
         if(Frame==0)
         {
             Launch(Car,0);
@@ -1813,9 +1841,38 @@ void FRivGame::InspectScenery(APadCar& Car)
     {
         static FRivFrameMeter Meter;
         Meter.Record(Label,Frame,Hold);
+        if(Frame==Hold-6)
+        {
+            for(TActorIterator<ARivPad> Pad(Car.GetWorld());Pad;++Pad)
+            {
+                const float Now=Car.GetWorld()->GetTimeSeconds();
+                TSet<const UPrimitiveComponent*> Far;
+                TInlineComponentArray<URivSurfaceTile*> Patches(*Pad);
+                int32 Near=0,Overlap=0,Linked=0;
+                float Latest=0.f;
+                for(const auto* Patch:Patches)
+                {
+                    const auto* Parent=Patch->GetLODParentPrimitive();
+                    if(!Parent || !Parent->ComponentHasTag(TEXT("TerrainHLOD"))) continue;
+                    const float P=Parent->GetLastRenderTimeOnScreen(),C=Patch->GetLastRenderTimeOnScreen();
+                    ++Linked;
+                    Latest=FMath::Max3(Latest,P,C);
+                    if(C>0.f && Now-C<.125f) ++Near;
+                    if(P<=0.f || Now-P>=.125f) continue;
+                    Far.Add(Parent);
+                    if(P==C) ++Overlap;
+                }
+                UE_LOG(LogTemp,Display,TEXT("RivWay terrain draw %s children=%d parents=%d overlaps=%d linked=%d clock=%.3f recent=%.3f"),
+                    *Label,Near,Far.Num(),Overlap,Linked,Now,Latest);
+            }
+        }
     }
-    if(Frame==Hold/2 && FParse::Param(FCommandLine::Get(),TEXT("RivWayGPULog")))
-        FRivFrameMeter::Detail(Car.GetWorld(),Label);
+    if(FParse::Param(FCommandLine::Get(),TEXT("RivWayGPULog")))
+    {
+        int32 At=50;
+        FParse::Value(FCommandLine::Get(),TEXT("RivWayGPUAt="),At);
+        if(Frame==FMath::Clamp(At,1,97)*Hold/100) FRivFrameMeter::Detail(Car.GetWorld(),Label);
+    }
     if(Frame==Hold-6)
     {
         const FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Screenshots/Gallery"));

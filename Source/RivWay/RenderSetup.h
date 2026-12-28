@@ -1,0 +1,123 @@
+#pragma once
+#include "Graphics.h"
+
+namespace RivWay::Graphics
+{
+// The four geometry ranges still fit the existing cloud profile. Custom
+// and GPU preferences stay local to this device in GameUserSettings.ini.
+enum Profile : int { Custom=Count, ProfileCount };
+enum Option : int { Distance, Shadows, Filter, Water, SceneScale, AA, Reflex, FrameGeneration, OptionCount };
+enum FilterAA : int { TAA, TSR, DLSS };
+inline constexpr int ScreenPercent[]={100,90,80,75,67,60,50};
+inline constexpr int FilterSamples[]={4,8,16};
+inline constexpr int ScaleCount=int(sizeof(ScreenPercent)/sizeof(*ScreenPercent));
+constexpr int Wrap(int value,int step,int count) { return (value+step%count+count)%count; }
+constexpr int InRange(int value,int count,int fallback)
+{
+    return value>=0 && value<count ? value : fallback;
+}
+// A barely visible road user shouldn't render the complete cabin, brakes
+// and tyre lettering through the full valley. Keep the driver's model and
+// the world draw distance separate from the other cars' screen-size LODs.
+// The 2x chain retains the complete body until it occupies ~13% of the view.
+constexpr int TrafficDetail(int quality,bool optimize)
+{
+    return optimize && quality>=High ? int(Medium) : quality;
+}
+
+struct Support
+{
+    bool reflex=false,boost=false,dlss=false,frames=false;
+    float quality=0.f;
+};
+struct Options
+{
+    int distance=Initial,shadows=High,filter=2,water=1,scale=0,aa=TAA,reflex=1,frames=0;
+
+    static constexpr Options Preset(int level)
+    {
+        const int quality=InRange(level,Count,Initial);
+        return {quality,quality,quality>=High ? 2 : quality,quality==Low ? 0 : quality==Ultra ? 2 : 1,
+                0,TAA,1,0};
+    }
+    constexpr void Validate(const Support& device)
+    {
+        distance=InRange(distance,Count,Initial);
+        shadows=InRange(shadows,Count,High);
+        filter=InRange(filter,3,2);
+        water=InRange(water,3,1);
+        scale=InRange(scale,ScaleCount,0);
+        aa=InRange(aa,device.dlss ? 3 : 2,TAA);
+        reflex=device.reflex ? InRange(reflex,device.boost ? 3 : 2,1) : 0;
+        frames=device.frames && device.reflex && frames==1 ? 1 : 0;
+        if(frames && !reflex) reflex=1;
+    }
+    constexpr bool Enabled(int row,const Support& device) const
+    {
+        if(row==SceneScale && aa==DLSS) return false;
+        if(row==Reflex) return device.reflex;
+        if(row==FrameGeneration) return device.frames && device.reflex;
+        return row>=0 && row<OptionCount;
+    }
+    constexpr float Percent(const Support& device) const
+    {
+        return aa==DLSS && device.dlss ? device.quality : float(ScreenPercent[scale]);
+    }
+    constexpr bool Adjust(int row,int step,const Support& device)
+    {
+        if(!Enabled(row,device) || !step) return false;
+        switch(row)
+        {
+            case Distance: distance=Wrap(distance,step,Count); break;
+            case Shadows: shadows=Wrap(shadows,step,Count); break;
+            case Filter: filter=Wrap(filter,step,3); break;
+            case Water: water=Wrap(water,step,3); break;
+            case SceneScale: scale=Wrap(scale,-step,ScaleCount); break;
+            case AA: aa=Wrap(aa,step,device.dlss ? 3 : 2); break;
+            case Reflex:
+                reflex=Wrap(reflex,step,device.boost ? 3 : 2);
+                if(!reflex) frames=0;
+                break;
+            case FrameGeneration: frames=1-frames; break;
+            default: return false;
+        }
+        Validate(device);
+        return true;
+    }
+};
+
+struct Setup
+{
+    bool custom=false,edited=false;
+    Support gpu;
+    Options manual;
+    constexpr int Mode(int standard) const { return custom ? int(Custom) : standard; }
+    constexpr Options Active(int standard) const
+    {
+        auto o=custom && edited ? manual : Options::Preset(standard);
+        o.Validate(gpu);
+        return o;
+    }
+    constexpr void SelectProfile(int& standard,int next)
+    {
+        if(next==Custom)
+        {
+            if(!edited) manual=Active(standard);
+            edited=custom=true;
+        }
+        else if(Valid(next))
+        {
+            standard=next;
+            custom=false;
+        }
+    }
+    constexpr bool Change(int standard,int row,int step)
+    {
+        auto desired=Active(standard);
+        if(!desired.Adjust(row,step,gpu)) return false;
+        manual=desired;
+        custom=edited=true;
+        return true;
+    }
+};
+}

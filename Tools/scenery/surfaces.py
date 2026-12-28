@@ -3,13 +3,16 @@ RIVWAY_TASK contains space-separated groups to regenerate. To update a
 shader only, omit Textures. All material sources are here, including HLSL.
 """
 from pathlib import Path
-import os
+import os,sys
 import unreal as u
 
 ROOT = Path(os.environ.get('RIVWAY_ASSETS',Path(__file__).resolve().parents[2]))
 SOURCE = ROOT / 'Saved/Scenery/Textures'
 TASK = os.environ.get('RIVWAY_TASK', 'Textures Masonry Terrain').split()
+sys.path.insert(0,str(ROOT/'Tools'/'scenery'))
+import texture_plan
 DEST = '/Game/World/Surfaces'
+TILES='Conventional' not in TASK
 lib = u.MaterialEditingLibrary
 tools = u.AssetToolsHelpers.get_asset_tools()
 assets = u.EditorAssetLibrary
@@ -20,6 +23,51 @@ def configure(obj, **kwargs):
         obj.set_editor_property(key,value)
     return obj
 
+def surface_texture(t,verify=False):
+    key=t.get_name()
+    assert key.startswith('T_'),key
+    short=key[2:]
+    plan=texture_plan.plan(short,TILES)
+    settings=dict(never_stream=False,virtual_texture_streaming=plan.virtual,
+                  srgb=plan.sampler=='COLOR',compression_no_alpha=not plan.alpha,
+                  compression_settings=getattr(u.TextureCompressionSettings,plan.compression),
+                  mip_gen_settings=u.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE,
+                  lod_group=u.TextureGroup.TEXTUREGROUP_WORLD_NORMAL_MAP if plan.sampler=='NORMAL'
+                            else u.TextureGroup.TEXTUREGROUP_WORLD)
+    if short in ('Botany','Crowns','Meadow'):
+        clip=.372 if short=='Botany' else .296
+        settings.update(do_scale_mips_for_alpha_coverage=True,
+                        alpha_coverage_thresholds=u.Vector4(0.,0.,0.,clip))
+    if not verify:
+        configure(t,**settings)
+        assert assets.save_loaded_asset(t,False)
+    for name,value in settings.items():
+        if name=='alpha_coverage_thresholds':
+            continue
+        current=t.get_editor_property(name)
+        assert current==value,(key,name,value,current)
+    width=t.blueprint_get_size_x()
+    height=t.blueprint_get_size_y()
+    assert width>0 and height>0 and width&(width-1)==0 and height&(height-1)==0,key
+    u.log(f'RIV TEXTURE {key} {width}x{height} {plan.format} vt={int(plan.virtual)}')
+    return plan
+
+def texture_pass(verify):
+    from collections import Counter
+    counts=Counter()
+    paths=[p for p in assets.list_assets(DEST,recursive=False) if p.split('/')[-1].startswith('T_')]
+    assert paths
+    for i,name in enumerate(sorted(paths)):
+        t=assets.load_asset(name)
+        spec=surface_texture(t,verify)
+        counts[spec.format]+=1
+        counts['virtual' if spec.virtual else 'regular']+=1
+        del t
+        if i%8==7:
+            u.SystemLibrary.collect_garbage()
+    assert all(counts[k]>0 for k in ('BC4','DXT1','BC5','BC7')),counts
+    u.log('RIVWAY WORLD TEXTURE PASS '+str(dict(counts)))
+
 def import_textures(files):
     assert files
     tasks = [configure(u.AssetImportTask(),filename=str(p),destination_name=p.stem,
@@ -29,25 +77,7 @@ def import_textures(files):
     for p in files:
         t = u.load_asset(DEST+'/'+p.stem)
         assert t,p
-        if p.stem.endswith('_N'):
-            configure(t,srgb=False,compression_settings=u.TextureCompressionSettings.TC_NORMALMAP,
-                      lod_group=u.TextureGroup.TEXTUREGROUP_WORLD_NORMAL_MAP)
-        elif p.stem.endswith('_ORM'):
-            configure(t,srgb=False,compression_settings=u.TextureCompressionSettings.TC_MASKS)
-        else:
-            configure(t,srgb=True,compression_settings=u.TextureCompressionSettings.TC_DEFAULT)
-        if p.stem in ('T_Botany','T_Crowns','T_Meadow'):
-            clip=.372 if p.stem=='T_Botany' else .296
-            configure(t,never_stream=True,do_scale_mips_for_alpha_coverage=True,
-                      alpha_coverage_thresholds=u.Vector4(0.,0.,0.,clip))
-        if p.stem in ('T_Botany_N','T_Recess','T_Furniture'):
-            configure(t,never_stream=True)
-        # Generated road sections are absent from the level streaming UV
-        # table. Keep the repeating seal coat resident at the start line.
-        if p.stem.startswith(('T_Cinder_', 'T_RoadWear_', 'T_Aggregate_', 'T_Wash_', 'T_Haven_')):
-            configure(t,never_stream=True)
-        assert assets.save_loaded_asset(t,False)
-        u.log('RIV TEXTURE '+p.stem)
+        surface_texture(t)
 
 def material(name, instanced=True, two_sided=False):
     global mat,connections,distant_mix
@@ -63,6 +93,8 @@ def material(name, instanced=True, two_sided=False):
     if instanced:
         lib.set_base_material_usage(mat,u.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
         lib.set_base_material_usage(mat,u.MaterialUsage.MATUSAGE_NANITE)
+        if name in ('Bark','Branches','Leaves') and u.SystemLibrary.get_console_variable_int_value('r.Nanite.AllowVoxels'):
+            lib.set_base_material_usage(mat,u.MaterialUsage.MATUSAGE_VOXELS)
     return mat
 
 def node(kind,x=-1500,y=0,**props):
@@ -107,10 +139,24 @@ def far_mip():
 def sample(short,coords,y,x=-920):
     texture = u.load_asset(DEST+'/T_'+short)
     assert texture,short
-    mode = 'NORMAL' if short.endswith('_N') else 'MASKS' if short.endswith('_ORM') else 'COLOR'
+    plan=texture_plan.plan(short,TILES)
+    actual=texture.get_editor_property('virtual_texture_streaming')
+    mode=('VIRTUAL_' if actual else '')+plan.sampler
     tex = node('TextureSample',x,y,texture=texture,sampler_type=getattr(u.MaterialSamplerType,'SAMPLERTYPE_'+mode))
     if short.startswith('Haven_'):
         configure(tex,sampler_source=u.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
+    # The last atlas mips represent several unrelated species in a single
+    # pixel. Keep the final isolated silhouette (8 samples per axis for
+    # whole trees, 4 for small sprays). Do not bias larger projections.
+    if short in ('Botany','Botany_N','Crowns'):
+        configure(tex,mip_value_mode=u.TextureMipValueMode.TMVM_MIP_BIAS)
+        footprint='float2(32.,64.)' if short=='Crowns' else 'float2(16.,16.)'
+        lower=custom('Separate neighbouring foliage cells',"""
+            float2 uv=AtlasUV*"""+footprint+""";
+            float2 x=ddx(uv), y=ddy(uv);
+            return -.5*log2(max(1.,max(dot(x,x),dot(y,y))));
+        """,y+105,1,x=-1325,AtlasUV=coords)
+        input_pin(lower,tex,'MipBias')
     if mat.get_name() in DISTANCE_MIPS:
         configure(tex,mip_value_mode=u.TextureMipValueMode.TMVM_MIP_BIAS)
         input_pin(far_mip(),tex,'MipBias')
@@ -572,6 +618,12 @@ def breeze(vertex):
     # high silhouette and the far crown. Local Z is independent of elevation,
     # scale and island origin. A vertex on the root plane never translates.
     output('WORLD_POSITION_OFFSET',custom('Coastal wind, rooted flex and leaf flutter',"""
+        // Nanite's fixed voxel raster does not move its occupancy cells.
+        // Moving their previous position in the base pass alone writes
+        // spurious motion vectors. Keep wind on the actual leaf triangles.
+        #if defined(NANITE_SHADING_PASS_FORCE_VOXELS)
+            return float3(0.,0.,0.);
+        #else
         float z=max(LocalPoint.z,0.);
         float2 loc=Position.xy*.01;
         float2 wind=float2(.95106,.30902);
@@ -599,6 +651,7 @@ def breeze(vertex):
         float2 xy=sway+tendril;
         float dz=-.43*dot(xy,xy)/max(9.,z)+.443*flex*close*rustle;
         return float3(xy,dz)*distanceFade*WindStrength;
+        #endif
     """,852,Position=node('WorldPosition',-1530,496),
                    LocalPoint=node('PreSkinnedPosition',-1530,663),Flex=(vertex,'A'),
                    TimeSec=node('Time',-1530,810),Camera=node('CameraPositionWS',-1530,948),
@@ -646,7 +699,22 @@ def foliage(name,sprays=False):
                 float r=.24+1.36*p.y*(1.-p.y)+.09*p.y;
                 float needle=(1.-step(.25,UV.y))*saturate((r-span)*4.4+.48);
                 float support=needle*smoothstep(.022,.16,p.y)*(1.-smoothstep(.87,1.,p.y));
-                return saturate(Alpha*(1.+1.77*support));
+                float footprint=max(length(ddx(UV)),length(ddy(UV)))*4.;
+                float fade=smoothstep(.052,.32,footprint);
+                float2 q=(p-float2(.5,.509))*float2(2.68,2.24);
+                float blade=step(.25,UV.y)*fade*saturate(1.36-dot(q,q));
+                return saturate(Alpha*(1.+1.77*support+.938*blade));
+            """,-214,1,Alpha=(sprig,'A'),UV=coordinates))
+        elif name=='Crown':
+            # Slender palm blades are the last cell in each half of this
+            # atlas. Preserve their cutouts as the fronds approach one
+            # texel. Never fill a transparent pixel or boost other species.
+            output('OPACITY_MASK',custom('Distant palm fronds',"""
+                float2 cell=UV*float2(4.,8.);
+                float palm=step(3.,cell.x)*step(3.,fmod(cell.y,4.));
+                float footprint=max(length(ddx(cell)),length(ddy(cell)));
+                float lift=smoothstep(.021,.053,footprint);
+                return saturate(Alpha*(1.+.27*lift*palm));
             """,-214,1,Alpha=(sprig,'A'),UV=coordinates))
         else:
             output('OPACITY_MASK',sprig,'A')
@@ -1020,6 +1088,9 @@ def coach():
     to_eye=node('CameraVectorWS',-1413,387)
     position=node('WorldPosition',-1541,854)
     granules=sample('Grain_ORM',st,-922)
+    axis=custom('Diagonal carbon courses','return float2(ST.x+ST.y,ST.x-ST.y)*17.25;',
+                -1543,2,x=-1402,ST=st)
+    weave=sample('Twill',axis,-1399)
     pattern=custom('Filtered twill and honeycomb',"""
         if(Select.x< -1.5) {
             float2 uv=ST*41.;
@@ -1034,14 +1105,10 @@ def coach():
             return lerp(.066+1.37*band,.447,dist);
         }
         if(Select.x<-.5) {
-            float2 v=float2(ST.x+ST.y,ST.x-ST.y)*69.;
-            float wave=cos(6.28318*v.x)*cos(6.28318*v.y);
-            float over=frac((floor(v.x)+2*floor(v.y))*.25)<.5?1.:-1.;
-            float sheen=.228*over+.153*wave;
-            return 1.+sheen*(1.-saturate(length(fwidth(v))-.18));
+            return .5+Carbon.r;
         }
         return 1.+(Grain.b-.48)*saturate(P.x*1.4-.31)*.48;
-    """,-1022,1,x=-691,Select=ao,ST=st,P=props,Grain=granules)
+    """,-1022,1,x=-691,Select=ao,ST=st,P=props,Grain=granules,Carbon=weave)
     base=custom('Body hardware and upholstery',"""
         return pow(saturate(Pigment),2.2)*Pattern;
     """,-736,Pigment=node('VertexColor',-1530,-1307),Pattern=pattern)
@@ -1265,6 +1332,22 @@ def waterways():
     """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection,P=world,O=point,N=plane,Around=contact))
     finish()
 
+if 'TreeVoxels' in TASK or 'VerifyTreeVoxels' in TASK:
+    assert u.SystemLibrary.get_console_variable_int_value('r.Nanite.AllowVoxels')
+    for tree_material in ('Bark','Branches','Leaves'):
+        target=assets.load_asset(DEST+'/M_'+tree_material)
+        usage=u.MaterialUsage.MATUSAGE_VOXELS
+        if not lib.has_material_usage(target,usage):
+            assert 'VerifyTreeVoxels' not in TASK,tree_material
+            lib.set_base_material_usage(target,usage)
+            assert assets.save_loaded_asset(target,False)
+        assert lib.has_material_usage(target,usage)
+    u.log('RIVWAY TREE VOXELS PASS')
+
+if 'Packing' in TASK or 'Twill' in TASK or 'Cars' in TASK and not assets.does_asset_exist(DEST+'/T_Twill'):
+    import_textures([SOURCE/'T_Twill.png'])
+if 'Packing' in TASK or 'VerifyPacking' in TASK:
+    texture_pass('VerifyPacking' in TASK)
 if 'Scans' in TASK:
     import json
     catalog=json.loads((ROOT/'Tools/scenery/polyhaven.json').read_text(encoding='utf8'))
@@ -1274,7 +1357,7 @@ if 'Scans' in TASK:
 if 'VerifyScans' in TASK:
     import json
     catalog=json.loads((ROOT/'Tools/scenery/polyhaven.json').read_text(encoding='utf8'))
-    channels={'Base':'TC_DEFAULT','N':'TC_NORMALMAP','ORM':'TC_MASKS'}
+    channels={'Base':'TC_BC7','N':'TC_NORMALMAP','ORM':'TC_MASKS'}
     for key,info in catalog.items():
         size=int(info['resolution'][:-1])*1024
         assert set(info['files'])==set(channels)
@@ -1295,11 +1378,6 @@ if 'Signs' in TASK:
     enamel_sign()
 if 'SealCoat' in TASK:
     import_textures([SOURCE/'T_Cinder_N.png',SOURCE/'T_Cinder_ORM.png'])
-    for name in ('T_Aggregate_N','T_Aggregate_ORM','T_RoadWear_N','T_RoadWear_ORM'):
-        key=DEST+'/'+name
-        if assets.does_asset_exist(key):
-            field=configure(u.load_asset(key),never_stream=True)
-            assert assets.save_loaded_asset(field,False)
 if 'RoadWear' in TASK:
     import_textures([SOURCE/'T_RoadWear_N.png',SOURCE/'T_RoadWear_ORM.png'])
 if 'Erosion' in TASK:
@@ -1317,8 +1395,9 @@ if 'Studio' in TASK:
     studio()
 if 'Glass' in TASK:
     glazing()
-if 'Cars' in TASK:
+if 'Cars' in TASK or 'Cabin' in TASK:
     coach()
+if 'Cars' in TASK:
     glazing()
 
 if 'Strata' in TASK:
@@ -1347,7 +1426,7 @@ if 'Meadow' in TASK or 'Wind' in TASK:
     foliage('Meadow',True)
 if 'Wind' in TASK:
     wind_cloth()
-if 'Crowns' in TASK or 'Wind' in TASK:
+if 'Crowns' in TASK or 'Wind' in TASK or 'CrownCoverage' in TASK:
     foliage('Crown',True)
 if 'Plants' in TASK or 'Wind' in TASK or 'Trunks' in TASK:
     wood()

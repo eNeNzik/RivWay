@@ -10,6 +10,8 @@ class URivSurfaceTile final : public UProceduralMeshComponent
 {
     GENERATED_BODY()
 public:
+    virtual void GetStreamingRenderAssetInfo(FStreamingTextureLevelContext& Level,
+                                               TArray<FStreamingRenderAssetPrimitiveInfo>& Out) const override;
     virtual void GetMeshId(FString& OutMeshId) override;
     static bool CheckRoadSurfaces(UWorld* World);
 };

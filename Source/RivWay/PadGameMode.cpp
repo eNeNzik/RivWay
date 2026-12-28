@@ -13,6 +13,11 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "PadLayout.h"
 #include "Pavement.h"
+#include "StreamAhead.h"
+#include "ContentStreaming.h"
+#include "RenderAssetUpdate.h"
+#include "Engine/Texture2D.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -195,13 +200,83 @@ ARivPad::ARivPad()
     Image.bOverride_BloomThreshold=true;
     Image.BloomThreshold=1.04f;
 }
+namespace
+{
+// A new start can show the road before a large procedural level has
+// made it through the streamer's first component update. Request only
+// the loaded, shared driving surfaces. Their requests overlap the other
+// startup work. The residency hint expires on its own within two seconds.
+using FStartMaps=TArray<UTexture2D*,TInlineAllocator<24>>;
+void PrimeRoadSurface(FStartMaps* Initial=nullptr)
+{
+    if(!FApp::CanEverRender() || !IStreamingManager::Get().IsTextureStreamingEnabled() ||
+       IsAssetStreamingSuspended()) return;
+    constexpr const TCHAR* Layers[]={
+        TEXT("Haven_Asphalt_Base"),TEXT("Haven_Asphalt_N"),TEXT("Haven_Asphalt_ORM"),
+        TEXT("Haven_Racing_Base"),TEXT("Haven_Racing_N"),TEXT("Haven_Racing_ORM"),
+        TEXT("RoadWear_N"),TEXT("RoadWear_ORM"),TEXT("Aggregate_N"),TEXT("Aggregate_ORM"),
+        TEXT("Botany"),TEXT("Botany_N"),TEXT("Crowns"),TEXT("Meadow"),TEXT("Twill"),
+        TEXT("Haven_Apron_Base"),TEXT("Haven_Apron_N"),TEXT("Haven_Apron_ORM")
+    };
+    int32 Requested=0,Wanted=0;
+    for(const TCHAR* Layer:Layers)
+    {
+        const FString Path=FString::Printf(TEXT("/Game/World/Surfaces/T_%s.T_%s"),Layer,Layer);
+        auto* Map=FindObject<UTexture2D>(nullptr,*Path);
+        if(!Map || !Map->IsStreamable() || !Map->RenderResourceSupportsStreaming()) continue;
+        const auto State=Map->GetStreamableResourceState();
+        if(State.bSupportsVirtualStreaming || State.NumResidentLODs>=State.NumNonOptionalLODs) continue;
+        ++Wanted;
+        Map->SetForceMipLevelsToBeResident(2.f);
+        if(Initial) Initial->Add(Map);
+        if(!Map->HasPendingInitOrStreaming() && Map->GetResource() &&
+           Map->StreamIn(State.NumNonOptionalLODs,true)) ++Requested;
+    }
+    if(Wanted) UE_LOG(LogTemp,Display,TEXT("RivWay road prefetch | cold=%d requested=%d"),Wanted,Requested);
+}
+}
+
 void ARivPad::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     const auto* Controller=GetWorld()->GetFirstPlayerController();
     if(!Controller || !Controller->GetViewTarget()) return;
     if(const auto* Driver=Cast<APadCar>(Controller->GetPawn()); Driver && Driver->Game)
-        SetGraphics(Driver->Game->Run.profile.settings.graphics,Driver->Game->bOptimizeRendering);
+    {
+        const auto Picture=Driver->Game->Picture();
+        ReflectionQuality=Picture.water;
+        SetGraphics(Picture.distance,Driver->Game->bOptimizeRendering);
+        auto Sample=Driver->State;
+        const RivWay::Point Here{Sample.x,Sample.y};
+        const bool Driving=Driver->Game->Page==ERivPage::Road;
+        if(Driving && !bHadStreamPoint) PrimeRoadSurface();
+        // The repeatable gallery drive is kinematic. Measure its travel
+        // between frames, excluding cuts between stations.
+        if(Driving && Driver->Game->bDemo && bHadStreamPoint && DeltaSeconds>.0001f && Sample.speed==0.)
+        {
+            const double Step=(Here-StreamPoint).length();
+            if(Step<10.) Sample.speed=FMath::Min(Step/DeltaSeconds,128.);
+        }
+        StreamPoint=Here;
+        bHadStreamPoint=Driving;
+        if(Driving && FMath::Abs(Sample.speed)>3. && IStreamingManager::Get().IsTextureStreamingEnabled())
+        {
+            int32 Width=0,Height=0;
+            Controller->GetViewportSize(Width,Height);
+            const float Lens=Controller->PlayerCameraManager ? Controller->PlayerCameraManager->GetFOVAngle() : 74.f;
+            const float Pixels=float(Width)/FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Lens,29.f,135.f)*.5f));
+            if(Width>0 && Height>0) for(const auto& Ahead:RivWay::Graphics::Predict(Sample))
+            {
+                if(Ahead.weight==0.f) continue;
+                const auto At=Ahead.position;
+                const FVector View(At.x*100.,At.y*100.,RivWay::Surface(At,Ahead.main)*100.+166.);
+                // Secondary one-frame views. They cannot replace the actual
+                // camera or stay resident after a reverse or map teleport.
+                IStreamingManager::Get().AddViewInformation(View,float(Width),Pixels,Ahead.weight,
+                                                             false,0.f,nullptr,GetWorld());
+            }
+        }
+    }
     UpdateWind(DeltaSeconds);
     ReflectScene(DeltaSeconds,*Controller);
     ClimateTime-=DeltaSeconds;
@@ -229,6 +304,9 @@ void ARivPad::OnConstruction(const FTransform& Xform)
     FPadBuilder B;
     BuildSky(B.Meshes[3]);
     BuildSurface(B.Base);
+    // Overlap the first asphalt reads with the assembly of the roadside
+    // kits. Editor previews and commandlets do not need this request.
+    if(GetWorld() && GetWorld()->IsGameWorld()) PrimeRoadSurface();
     const bool Physics=FParse::Param(FCommandLine::Get(),TEXT("RivWayChaos"));
     TMap<uint32,UInstancedStaticMeshComponent*> Groups;
     RivWay::BuildPad([&](const RivWay::Part& P){
@@ -293,6 +371,8 @@ void ARivPad::BeginPlay()
         for(auto* Component:OldPad) Component->DestroyComponent();
         OnConstruction(GetActorTransform());
     }
+    FStartMaps Initial;
+    PrimeRoadSurface(&Initial);
     // Warm the collision index before handing controls to the player.
     const auto& Fixtures=RivWay::RoadsideContact::World();
     UE_LOG(LogTemp,Display,TEXT("RivWay physical road spans | solids=%d corners=%d"),
@@ -301,6 +381,21 @@ void ARivPad::BeginPlay()
     BindWater();
     BindWind();
     FindComponentByClass<USkyLightComponent>()->RecaptureSky();
+    // Only the initial loading screen joins the outstanding transfers.
+    // Driving, camera cuts and future departures from the garage never wait.
+    if(Initial.Num() && !IsAssetStreamingSuspended())
+    {
+        const double Start=FPlatformTime::Seconds();
+        int32 Ready=0;
+        for(auto* Map:Initial)
+        {
+            Map->WaitForPendingInitOrStreaming();
+            const auto State=Map->GetStreamableResourceState();
+            if(State.NumResidentLODs>=State.NumNonOptionalLODs) ++Ready;
+        }
+        UE_LOG(LogTemp,Display,TEXT("RivWay road warmup | ready=%d/%d wait=%.2f ms"),
+            Ready,Initial.Num(),1000.*(FPlatformTime::Seconds()-Start));
+    }
     UE_LOG(LogTemp,Display,TEXT("RivWay pad | partition=%d"),int(GetWorld()->GetWorldPartition()!=nullptr));
 }
 

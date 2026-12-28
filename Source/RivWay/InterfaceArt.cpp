@@ -119,7 +119,8 @@ void Dash::Proof()
     }
     for(int I=0;I<BadgeCount;++I)
     {
-        const double X=80+121*(I%10),Y=77+131*(I/10);
+        constexpr int Columns=(BadgeCount+4)/5;
+        const double X=(I%Columns+.5)*1280./Columns,Y=77+131*(I/Columns);
         Badge(I,X,Y,32,White);
         Badge(I,X-24,Y+56,8,Mint);
         Badge(I,X,Y+56,11,White);

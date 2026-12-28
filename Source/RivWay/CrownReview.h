@@ -50,6 +50,7 @@ inline bool Plant(UWorld* World)
             Group->SetForceDisableNanite(Model->IsForceDisableNanite());
             Group->SetStaticMesh(Model->GetStaticMesh());
             Group->SetLODDistanceScale(Model->GetLODDistanceScale());
+            Group->SetEvaluateWorldPositionOffset(Model->bEvaluateWorldPositionOffset);
             Group->SetWorldPositionOffsetDisableDistance(Model->GetWorldPositionOffsetDisableDistance());
             Group->SetBoundsScale(1.054f);
             for(int Mat=0;Mat<Model->GetNumMaterials();++Mat) Group->SetMaterial(Mat,Model->GetMaterial(Mat));
