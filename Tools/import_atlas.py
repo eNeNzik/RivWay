@@ -4,7 +4,7 @@ import unreal as u
 
 project = Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir()))
 source = project / 'Saved' / 'T_IslandAtlas.tga'
-assert source.stat().st_size == 4096 * 2048 * 3 + 18
+assert source.stat().st_size == 4096 * 4096 * 3 + 18
 task = u.AssetImportTask()
 for key, value in dict(filename=str(source), destination_path='/Game/UI',
                        automated=True, save=True, replace_existing=True).items():
