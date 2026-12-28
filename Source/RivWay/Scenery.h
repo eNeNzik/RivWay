@@ -1,5 +1,6 @@
 #pragma once
 #include "IslandPlants.h"
+#include "CivicMotion.h"
 #include "BridgeKit.h"
 #include "RoadFurniture.h"
 #include "VergeKit.h"
@@ -28,6 +29,14 @@ template<class Emit> void BuildFixedIsland(Emit& emit)
         emit(optic);
     };
     BuildTowns(waterSide);
+    const auto& circulation=Civic::LocalTraffic();
+    for(const auto& p:Civic::District().parts)
+    {
+        // Local loops have priority junctions. Lights serve the other
+        // crossings, where no vehicle will drive through a red signal.
+        if(p.model!=Prefab::CivicLight || !circulation.CrossingInUse(p.anchor)) emit(p);
+    }
+    for(const auto& car:circulation.cars) emit(car.At(0));
     for(const auto& vessel:Harbour::FleetAtAnchor().models) waterSide(vessel);
 }
 

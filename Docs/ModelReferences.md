@@ -75,3 +75,7 @@
 ## Фотограмметрія
 
 Окремий [перелік карт матеріалів](Materials.md) містить назви, авторів і посилання на фотограмметричні знімання поверхонь. Рельєф і геометрія скель створюються засобами RivWay.
+
+## Простір під естакадами
+
+Орієнтирами для ігрових майданчиків, проходів, озеленення та металевої скульптури стали [фото Underpass Park](https://www.waterfrontoronto.ca/our-projects/underpass-park), [матеріали авторів проєкту](https://www.planpart.ca/underpass-park) й [огляд The Bentway](https://www.waterfrontoronto.ca/our-projects/bentway-project-under-gardiner). Схема перехресть, кольори й форми об’єктів розроблені під геометрію центральної розв’язки RivWay.

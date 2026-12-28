@@ -11,6 +11,6 @@ public class RivWay : ModuleRules
         PrivateDependencyModuleNames.Add("ProceduralMeshComponent");
         PrivateDependencyModuleNames.Add("OnlineSubsystem");
         PrivateDependencyModuleNames.Add("Steamworks");
-        PrivateDependencyModuleNames.AddRange(new [] { "Slate", "SlateCore", "RenderCore", "Nanosvg" });
+        PrivateDependencyModuleNames.AddRange(new [] { "Slate", "SlateCore", "RenderCore", "RHI", "Nanosvg" });
     }
 }

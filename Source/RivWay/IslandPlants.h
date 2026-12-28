@@ -1,5 +1,6 @@
 #pragma once
 #include "IslandShore.h"
+#include "CivicGrid.h"
 #include "OuterSlope.h"
 #include "RoadFurniture.h"
 
@@ -462,12 +463,33 @@ template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& output)
     using namespace Botany;
     auto emit=[&](Placement p)
     {
+        // Cut the planting bed at the actual edges of the squares,
+        // platforms, streets and footways below the elevated motorway.
+        if(Civic::District().Occupied(p.position,p.model<=Prefab::Palm ? 2. : .89)) return;
         PlantScale(p);
         output(p);
     };
     Outcrops(layout.seed,emit);
     Shore::ScatterBanks(layout,emit);
     if(layout.density<=0) return;
+    // Street trees have a narrower crown than mature forest specimens.
+    // Use the same wind envelope and minimum clearances as the wild groves.
+    unsigned planting=0;
+    for(Point p:Civic::District().avenueTrees)
+    {
+        Scatter r(layout.seed+637u,++planting);
+        if(r.noise()>layout.density*.836) continue;
+        const auto road=Nearest(p);
+        if(road.distance<road.halfWidth+6.2) continue;
+        const double reach=road.distance-road.halfWidth-MarginAt(road,p)-.42;
+        const auto type=r.choose({Prefab::Cypress,Prefab::Cypress,Prefab::Palm,Prefab::Birch,Prefab::Aspen});
+        const auto shape=Radius(type);
+        const double crown=std::min({reach,r.between(2.72,3.31),shape.leaves*r.between(.773,1.12)});
+        if(crown<1.56) continue;
+        const double w=crown/shape.leaves;
+        const double h=Limit(w*r.between(.917,1.19),.465,.941);
+        emit(Placement{type,p,Ground(p)-.135,r.noise()*2*Pi,{},w,w,h});
+    }
     unsigned index=0;
     for(const auto& s:Roads())
     {

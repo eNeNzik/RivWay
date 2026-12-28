@@ -145,6 +145,28 @@ void Cover()
         Impression(p.position+Point{.88,.59}*size,p.heading,size*1.29,size*.9,-14.6*sun);
         Impression(p.position-Point{.19,.12}*size,p.heading,size*1.02,size,(-4.+factor*18.)*sun);
     };
+    // Streets under the flyovers read as part of the aerial image.
+    // Only the actual driveable network receives the live vector overlay.
+    for(const auto& street:Civic::District().streets)
+    {
+        const double d=.5*street.Length()+Civic::Mouth;
+        const auto c=street.Centre();
+        Impression(c,street.axis.heading(),d,5.6,11.,true);
+        Impression(c,street.axis.heading(),d,3.46,-26.,true);
+    }
+    Impression(CityHub,0.,17.86,17.86,12.);
+    Impression(CityHub,0.,15.84,15.84,-28.);
+    Impression(CityHub,0.,9.83,9.83,26.);
+    for(const auto& p:Civic::District().parts)
+    {
+        if(p.model==Prefab::CivicPodium) Impression(p.position,p.heading,19.5,19.5,9.,true);
+        if(p.model==Prefab::CivicCourt)
+        {
+            Impression(p.position,p.heading,15.7,9.27,21.,true);
+            Impression(p.position,p.heading,14.,7.5,-31.,true);
+        }
+        if(p.model==Prefab::CivicShelter) Impression(p.position,p.heading,7.,4.,19.,true);
+    }
     PlantIsland({},plant);
     const auto& town=TownPlan::Settlements().Lots();
     auto house=[](const Placement& p,double radius) {

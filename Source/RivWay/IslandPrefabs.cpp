@@ -15,6 +15,56 @@ FTransform SocketTransform(const RivWay::Placement& P)
 }
 }
 
+struct FRivCityMovement
+{
+    struct Batch
+    {
+        TWeakObjectPtr<UInstancedStaticMeshComponent> Group;
+        TArray<FTransform> Previous,Current;
+        TArray<TPair<int,int>> Drivers;
+    };
+    TArray<Batch> Groups;
+    int32 Count=0;
+
+    // Match the surviving initial transforms. Parked cars, overrides and
+    // additional parked vehicles from the level editor stay in their bays.
+    void Bind(UInstancedStaticMeshComponent* Group)
+    {
+        using namespace RivWay;
+        auto& B=Groups.AddDefaulted_GetRef();
+        B.Group=Group;
+        const auto& Drivers=Civic::LocalTraffic().cars;
+        B.Current.SetNum(Group->GetInstanceCount());
+        for(int N=0;N<B.Current.Num();++N)
+        {
+            Group->GetInstanceTransform(N,B.Current[N]);
+            for(int I=0;I<int(Drivers.size());++I)
+            {
+                const auto Start=Drivers[I].At(0.);
+                if(!Group->ComponentHasTag(FName(ANSI_TO_TCHAR(Prefabs[int(Start.model)].name)))) continue;
+                if(!B.Current[N].GetLocation().Equals(SocketTransform(Start).GetLocation(),.32)) continue;
+                B.Drivers.Emplace(N,I);
+                ++Count;
+                break;
+            }
+        }
+        Group->SetHasPerInstancePrevTransforms(true);
+        B.Previous=B.Current;
+    }
+    void Update(double Time)
+    {
+        const auto& Routes=RivWay::Civic::LocalTraffic().cars;
+        for(auto& B:Groups)
+        {
+            auto* Group=B.Group.Get();
+            if(!Group || Group->GetInstanceCount()!=B.Current.Num() || B.Drivers.IsEmpty()) continue;
+            for(const auto& D:B.Drivers) B.Current[D.Key]=SocketTransform(Routes[D.Value].At(Time));
+            Group->BatchUpdateInstancesTransforms(0,B.Current,B.Previous,false,true,false);
+            Swap(B.Current,B.Previous);
+        }
+    }
+};
+
 // Water motion affects only floating craft. Shore piles and rigging on
 // the pier keep their transforms. The phase is continuous across models.
 struct FSeaSwell
@@ -68,7 +118,7 @@ struct FSeaSwell
 // locally around its own surveyed socket, even on a sloped or banked road.
 struct FRivShaftSet
 {
-    enum class Motor { Wind,Jet,Optic };
+    enum class Motor { Wind,Jet,Optic,Spiral };
     TWeakObjectPtr<UInstancedStaticMeshComponent> Parts;
     TArray<FTransform> Hubs,Current,Previous;
     void Bind(UInstancedStaticMeshComponent* Group)
@@ -90,6 +140,10 @@ struct FRivShaftSet
             FVector Axis;
             switch(Drive)
             {
+                case Motor::Spiral:
+                    Angle=Time*(UE_DOUBLE_PI/15.)+.071*std::sin(Time*.141);
+                    Axis=FVector::UpVector;
+                    break;
                 case Motor::Jet:
                     Angle=Time*(12.24+.37*std::cos(Key))*(I%2 ? -1. : 1.)+Key;
                     Axis=FVector::ForwardVector;
@@ -153,7 +207,9 @@ void ARivPad::BuildScenery()
             continue;
         }
         const auto Model=Prefab(I);
-        const bool Moves=Model==Prefab::WindBlade || Model==Prefab::TunnelRotor ||
+        const bool Driver=Model>=Prefab::CivicHatch && Model<=Prefab::CivicSaloon;
+        const bool Moves=Driver || Model==Prefab::CivicSpiral ||
+                         Model==Prefab::WindBlade || Model==Prefab::TunnelRotor ||
                          Model==Prefab::BeaconLens || Harbour::Floats(Model);
         UInstancedStaticMeshComponent* Group=Moves ?
             NewObject<UInstancedStaticMeshComponent>(this) :
@@ -162,6 +218,7 @@ void ARivPad::BuildScenery()
         Group->ComponentTags.Add(Key);
         Group->SetupAttachment(GetRootComponent());
         if(Harbour::Floats(Model)) Group->ComponentTags.Add(TEXT("Floating"));
+        if(Driver) Group->ComponentTags.Add(TEXT("LocalTraffic"));
         Group->SetMobility(Moves ? EComponentMobility::Movable : EComponentMobility::Static);
         Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Group->SetGenerateOverlapEvents(false);
@@ -217,6 +274,8 @@ void ARivPad::BindWind()
     WindRotors=MakeShared<FRivShaftSet>();
     JetFans=MakeShared<FRivShaftSet>();
     Beacons=MakeShared<FRivShaftSet>();
+    Rotunda=MakeShared<FRivShaftSet>();
+    Commuters=MakeShared<FRivCityMovement>();
     const bool StopFans=FParse::Param(FCommandLine::Get(),TEXT("RivWayStillFans"));
     WindTime=0.;
     WindScale=FParse::Param(FCommandLine::Get(),TEXT("RivWayNoWind")) ? 0.f :
@@ -233,6 +292,9 @@ void ARivPad::BindWind()
             JetFans->Bind(Group);
         if(Group->ComponentHasTag(TEXT("BeaconLens")) && Group->GetInstanceCount()>0)
             Beacons->Bind(Group);
+        if(Group->ComponentHasTag(TEXT("CivicSpiral")) && Group->GetInstanceCount()>0)
+            Rotunda->Bind(Group);
+        if(Group->ComponentHasTag(TEXT("LocalTraffic"))) Commuters->Bind(Group);
         if(!Group->ComponentHasTag(TEXT("IslandBreeze"))) continue;
         Group->SetEvaluateWorldPositionOffset(WindScale>0.f);
         if(WindScale<=0.f || WindScale==1.f) continue;
@@ -249,6 +311,8 @@ void ARivPad::BindWind()
             Group->SetMaterial(Slot,Motion);
         }
     }
+    UE_LOG(LogTemp,Display,TEXT("RivWay underpass | streets=%d commuters=%d rotunda=%d"),
+        int(RivWay::Civic::District().streets.size()),Commuters->Count,Rotunda->Hubs.Num());
     UE_LOG(LogTemp,Display,TEXT("RivWay wind | rotors=%d strength=%.2f ventilation=%d lanterns=%d"),
         WindRotors->Hubs.Num(),WindScale,JetFans->Hubs.Num(),Beacons->Hubs.Num());
 }
@@ -259,6 +323,8 @@ void ARivPad::UpdateWind(float DeltaSeconds)
     using Motor=FRivShaftSet::Motor;
     if(JetFans) JetFans->Spin(WindTime,1.,Motor::Jet);
     if(Beacons) Beacons->Spin(WindTime,1.,Motor::Optic);
+    if(Rotunda) Rotunda->Spin(WindTime,1.,Motor::Spiral);
+    if(Commuters) Commuters->Update(WindTime);
     if(WindScale<=0.f) return;
     if(Moorings) Moorings->Update(WindTime,WindScale);
     if(WindRotors) WindRotors->Spin(WindTime,WindScale,Motor::Wind);

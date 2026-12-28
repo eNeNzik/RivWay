@@ -1,6 +1,7 @@
 #include "RoadGame.h"
 #include "PadGameMode.h"
 #include "Scenery.h"
+#include "RivFrameMeter.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
@@ -20,7 +21,9 @@ void FRivGame::InspectScenery(APadCar& Car)
     // Wait only in this offscreen gallery, before starting its frame clock.
     if(ReplayFrame==0) FAssetCompilingManager::Get().FinishAllCompilation();
 #endif
-    constexpr int Hold=48;
+    int Hold=48;
+    FParse::Value(FCommandLine::Get(),TEXT("RivWayGalleryHold="),Hold);
+    Hold=FMath::Clamp(Hold,18,120);
     const int Step=ReplayFrame/Hold,Frame=ReplayFrame%Hold;
     FString Label;
     auto End=[&] {
@@ -729,6 +732,36 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         View(Socket.position,Stop.lane.Dir(),Stop.lane.Road().main(),Shot.Eye,Shot.Target,Shot.Lens);
     }
+    else if(Gallery==TEXT("City"))
+    {
+        struct CivicShot { const TCHAR* Name; FVector Eye, Target; double Fov; };
+        const CivicShot Shots[]={
+            {TEXT("Crossing"),{-50,-37,34},{18,9,3.},68},
+            {TEXT("Circle"),{-21.7,-9.614,2.021},{0,0,6.228},66},
+            {TEXT("Spin"),{-21.7,-9.614,2.021},{0,0,6.228},66},
+            {TEXT("NorthAvenue"),{.211,-116.1,3.1},{2.,-1.,5.3},61},
+            {TEXT("Canalside"),{133.2,-44.14,2.61},{111.,-37.77,2.231},73},
+            {TEXT("Commons"),{66.67,164.73,2.097},{65.04,173.71,1.608},73},
+            {TEXT("Court"),{103.38,59.239,4.11},{120.,65.477,1.113},75},
+            {TEXT("FreeThrow"),{127.271,63.62,2.31},{130.84,65.,3.217},69},
+            {TEXT("Promenade"),{125.37,85.413,2.47},{113.27,106.88,3.98},71},
+            {TEXT("Centre"),{-145.82,144.62,11.76},{-122.,147.61,7.41},73},
+            {TEXT("Boulevard"),{-63.82,84.27,2.18},{-23.88,86.51,4.08},66},
+            {TEXT("Underpass"),{-102.3,2.7,11.522},{44.,.783,4.51},71},
+            {TEXT("Interchange"),{-83.328,-126.117,75.861},{179.41,10.587,9.11},83},
+            {TEXT("Stacked"),{-2.5,-237.,72.291},{-122.1,6.,18.},78},
+            {TEXT("Terraces"),{-167.,43.138,13.519},{-173.,-156.,1.5},78},
+            {TEXT("Cityscape"),{344.8,-255.2,172.35},{-21.,68.,0},68}
+        };
+        if(Step>=int(std::size(Shots))) { End(); return; }
+        const auto& S=Shots[Step];
+        Label=S.Name;
+        if(ReplayFrame==0) { Launch(Car,0); Run.bots={}; }
+        const FVector Floor(CityHub.x,CityHub.y,Civic::Datum());
+        ShotEye=(Floor+S.Eye)*100.;
+        ShotTarget=(Floor+S.Target)*100.;
+        ShotFov=S.Fov;
+    }
     else if(Gallery==TEXT("Architecture"))
     {
         struct DetailShot { const TCHAR* Name; Prefab Model; FVector From, To; double Lens; };
@@ -1064,6 +1097,13 @@ void FRivGame::InspectScenery(APadCar& Car)
         FPlatformMisc::RequestExit(false);
         return;
     }
+    if(FParse::Param(FCommandLine::Get(),TEXT("RivWayMeter")))
+    {
+        static FRivFrameMeter Meter;
+        Meter.Record(Label,Frame,Hold);
+    }
+    if(Frame==Hold/2 && FParse::Param(FCommandLine::Get(),TEXT("RivWayGPULog")))
+        FRivFrameMeter::Detail(Car.GetWorld(),Label);
     if(Frame==Hold-6)
     {
         const FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Screenshots/Gallery"));

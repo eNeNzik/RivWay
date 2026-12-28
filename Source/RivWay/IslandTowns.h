@@ -17,6 +17,13 @@ inline double PlotSize(Prefab which)
 
 namespace TownPlan
 {
+inline bool CentralLot(Point p)
+{
+    const auto d=p-CityHub;
+    return d.dot(d)<518.*518. && std::abs(std::remainder(d.x,59.))<.001 &&
+        std::abs(std::remainder(d.y,58.))<.001;
+}
+
 inline Prefab Building(Kind zone,Scatter& r)
 {
     using enum Prefab;
@@ -80,7 +87,10 @@ class Town
             bins[j*Width+i].push_back(int(homes.size()));
         const bool highRise=model==Prefab::NorthSpire || model==Prefab::GlassTower;
         const double stories=highRise ? 1.01+.185*std::sin(p.x*.7463+p.y*1.58) : 1.;
-        homes.push_back({model,p,high+.086,angle,{},1.,1.,stories});
+        // The last of the five front steps sits a riser above the paved
+        // square. The lower blocks on the ring road follow the bank.
+        const double datum=CentralLot(p) ? .165+.683*stories : .086;
+        homes.push_back({model,p,high+datum,angle,{},1.,1.,stories});
         return true;
     }
     // Search outwards in a small spiral if new roads or hills occupy a landmark.

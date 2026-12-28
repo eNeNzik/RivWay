@@ -19,6 +19,7 @@ from geology import MODELS as debris
 from districts import RECIPES as town
 from architecture import SITES
 from harbour import ASSETS as docks
+from boulevard import ASSETS as civic
 
 def snapshot(folder, name, mesh):
     vertices=array('f',(value for p in mesh.vertices for value in p))
@@ -41,7 +42,7 @@ def audit():
     folder.mkdir(parents=True,exist_ok=True)
     only=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ()
     recipes={n:(partial(recipe,name=n),4) for n in TREES}
-    for group in (debris,edge,street,spans,SITES,town,docks):
+    for group in (debris,edge,street,spans,SITES,town,docks,civic):
         recipes.update(group)
     safety=set('WBeam BoreRail RailPost RailTie RailCap Median MedianCap Parapet BridgeFill '
                'SeaWall CoastFill FieldFence Bollards LimeWall SlateWall Fuel CrashDrum'.split())

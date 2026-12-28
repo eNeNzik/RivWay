@@ -132,6 +132,27 @@ def masonry():
                            440,Micro=micro,P=finishmap))
     finish()
 
+def signals():
+    # All lights on a street axis share a cycle, with a short all-red
+    # interval. Rounded visors use the normal opaque metal material.
+    material('TrafficLens')
+    key=uv(2,-712)
+    tint=node('VertexColor',-1490,-588)
+    normal=node('PixelNormalWS',-1622,-314)
+    eye=node('CameraVectorWS',-1638,-109)
+    time=node('Time',-1548,180)
+    output('EMISSIVE_COLOR',custom('Crossing signal, amber and clearance',"""
+        float phase=fmod(T+step(abs(N.x),abs(N.y))*17.,34.);
+        float id=round(Key.x);
+        float lit=id==1.?step(15.5,phase):id==2.?(step(12.,phase)-step(15.5,phase)):
+                 id==3.?(1.-step(12.,phase)):1.-step(12.,phase)*step(phase,27.);
+        float beam=.35+.65*pow(saturate(abs(dot(Eye,N))),3.);
+        return pow(saturate(Tint),2.2)*(.014+beam*lit*2.047);
+    """,-649,T=time,Eye=eye,N=normal,Tint=tint,Key=key))
+    output('BASE_COLOR',custom('Smoked glass','return pow(saturate(Tint),2.2)*.082;',-338,Tint=tint))
+    output('ROUGHNESS',custom('Weather seal','return .21;',-163,1,K=key))
+    finish()
+
 def civil():
     # Keep fasteners, wood, powder coat and concrete in a single instanced
     # section. Wrapped borders protect bilinear and trilinear filtering.
@@ -1272,6 +1293,8 @@ if 'Window' in TASK or 'Cladding' in TASK:
         facades.cladding(globals())
     if 'Window' in TASK:
         facades.panes(globals())
+if 'Signals' in TASK:
+    signals()
 if 'Masonry' in TASK:
     masonry()
 if 'Landscape' in TASK:
