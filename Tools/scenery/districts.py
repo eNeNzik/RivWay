@@ -615,11 +615,8 @@ def lighthouse(m):
     m.cylinder((0,0,28.982),2.694,.972,white,detail)
     m.cylinder((0,0,29.578),2.668,.293,graphite,detail)
     m.cylinder((0,0,29.828),1.472,.283,bronze,detail)
-    # A ribbed Fresnel lens enclosed by a ventilated copper lantern.
-    m.ellipse((0,0,31.102),(.983,.983,1.36),led,detail,12)
-    for j in range(15 if m.lod==0 else 1):
-        z=(j/14-.5)*2.431 if not m.lod else 0
-        m.cylinder((0,0,31.102+z),1.335-.26*z*z,.132,coat(0xffd089,.139,.067,1.414),detail)
+    # The optic turns independently within the copper lantern.
+    m.socket('Lens',(0,0,31.102))
     for i in range(12):
         with m.local(yaw=i*pi/6):
             m.cylinder((0,-2.51,31.089),.088,3.251,graphite,8)

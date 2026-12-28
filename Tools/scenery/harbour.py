@@ -9,6 +9,7 @@ from math import cos,sin,pi
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from kit import V,X,Y,Z,TAU,coat,shade,export_variants
 from tidal import ROCKS
+from wharf import WHARF
 
 pine=coat(0x8c6d51,.82)
 oak=coat(0x684530,.843)
@@ -44,139 +45,6 @@ def lamp(m,p):
             for i in range(5):
                 a=TAU*i/5.
                 m.cylinder((.135*cos(a),.135*sin(a),.194),.011,.256,steel,6)
-
-def jetty(m):
-    mid=m.lod<2
-    near=not m.lod
-    r=Random(972)
-    # Timber end grain, tied pile caps, salt marks and sacrificial tyres.
-    for j in range(9):
-        x=-3.71+j*3.638
-        for k in (-1,1):
-            y=k*2.11
-            mast=j in (4,8)
-            m.cylinder((x,y,-8.75),.234,21.18,cap,12 if near else 7)
-            m.cylinder((x,y,1.591),.236,1.647,pine,13 if near else 7)
-            m.cylinder((x,y,2.413),.27,.089,zinc,12 if near else 7)
-            if mid:
-                for z in (1.075,1.74,2.173):
-                    m.cylinder((x,y,z),.249,.105,steel,12)
-                if j%2==0:
-                    m.torus((x,y+k*.321,.747),Y,.526,.159,rubber,18,7)
-                    m.beam((x,y,1.92),(x,y+k*.311,1.19),.058,.062,rope)
-                if j<8:
-                    m.beam((x,y,-1.62),(x+3.638,y,1.2),.176,.227,oak)
-                    m.beam((x,y,1.2),(x+3.638,y,-1.62),.179,.214,oak)
-                    if j<4:
-                        m.tube([(x+t*3.638,y,2.19-.271*sin(pi*t))
-                                for t in (0,.143,.286,.43,.57,.714,.857,1)],.04,rope,6)
-            if mast:
-                m.cylinder((x,y,3.59),.076,2.37,steel,9)
-                lamp(m,(x,y,4.701))
-        m.box((x,0,.741),(.31,4.83,.32),oak)
-    for side in (-1,1):
-        m.box((10.85,side*1.67,1.018),(30.09,.264,.317),plank)
-        m.box((10.85,side*2.161,1.177),(30.09,.114,.212),pine)
-    if near:
-        for i in range(105):
-            x=-4.061+.287*i
-            m.box((x,0,1.288),(.279,4.10,.169),shade(pine,r.uniform(.817,1.134)),.013)
-            if i%2==0:
-                for s in (-1,1):
-                    m.cylinder((x,1.68*s,1.375),.027,.012,steel,7)
-        for i in range(7):
-            m.torus((23.76,.61,1.421+i*.047),Z,.384,.032,rope,22,5)
-        for i in range(3):
-            m.torus((2.34+i*.58,1.562,1.421),Z,.271,.042,rope,17,6)
-    else:
-        m.box((10.851,0,1.288),(30.12,4.11,.169),pine)
-    for i in range(4):
-        x=19.6+i*.923
-        m.box((x,-1.45,1.736),(.854,.942,.753),fresh if i==2 else plank,.043)
-        if mid:
-            m.box((x,-1.45,2.121),(.919,.974,.068),zinc,.01)
-            for k in (-1,1):
-                m.box((x+.291*k,-1.45,1.746),(.061,.952,.765),steel)
-    if mid:
-        for z in (1.62,2.857):
-            m.box((.877,2.29,z),(1.422,.099,.107),plank)
-        m.torus((.877,2.21,2.241),Y,.482,.109,buoy,18,9)
-        for i in range(4):
-            a=i*pi/2.
-            m.box((.877+.477*cos(a),2.21,2.241-.477*sin(a)),(.24,.247,.127),fibre,pitch=a)
-
-def lighthouse(m,marker=False):
-    # A navigation buoy floats on its boot stripe. Larger daymarks are fixed
-    # to a concrete caisson on a shallow reef and have a service ladder.
-    k=18 if not m.lod else 10
-    if marker:
-        m.lathe((0,0,0),Z,[(-1.,.24),(-.53,.664),(-.129,1.016),(.313,.944),
-                    (.579,.66),(.741,.526)],lambda i,j:rubber if i<2 else yellow if i==3 else buoy,k,True)
-        m.cylinder((0,0,1.096),.233,1.211,red,k)
-        m.cylinder((0,0,1.282),.243,.271,fibre,k)
-        m.lathe((0,0,0),Z,[(1.621,.431),(2.135,.079)],red,k,True)
-        if not m.lod:
-            for i in (-1,1):
-                m.torus((0,.569*i,.602),Y,.127,.036,steel,12,6)
-        lamp(m,(0,0,2.092))
-        return
-    mortar=coat(0x898579,.743)
-    m.lathe((0,0,0),Z,[(-23,3.75),(-1.3,3.42),(1.2,3.31),(2.2,2.611),
-            (2.67,2.64),(2.85,2.86),(3.01,2.861)],mortar,k,True)
-    m.lathe((0,0,0),Z,[(3.,2.28),(3.441,2.17),(6,1.87),(8.67,1.55),(11.51,1.223),(11.86,1.45)],
-        lambda i,j: [steel,red,linen,red,steel][i],k,True)
-    m.cylinder((0,0,11.989),2.073,.29,zinc,k)
-    m.cylinder((0,0,12.792),.882,1.393,burn,k)
-    m.lathe((0,0,0),Z,[(13.49,1.243),(13.71,1.244),(14.632,.104)],red,k,True)
-    m.cylinder((0,0,14.829),.074,1.179,zinc,8)
-    m.box((0,-2.121,4.112),(1.08,.101,2.146),royal,pitch=0,roll=-.113)
-    if m.lod<2:
-        for a in (TAU*j/12 for j in range(12)):
-            for d in (.894,1.972):
-                m.cylinder((cos(a)*d,sin(a)*d,12.741),.047,1.312,steel,6)
-        for h in (12.63,13.19):
-            m.torus((0,0,h),Z,1.988,.042,steel,24,6)
-        for i in (-1,1):
-            m.beam((2.273,.395*i,3.4),(1.611,.395*i,11.85),.057,.064,zinc)
-        for i in range(25):
-            m.box((2.273-.02647*i,0,3.55+.332*i),(.057,.827,.054),zinc)
-        for i in range(3):
-            a=1.03+i*1.84
-            with m.local(yaw=a):
-                m.box((1.786,0,7.396),(.157,.619,1.01),steel,.037,pitch=.133)
-                m.box((1.876,0,7.396),(.077,.476,.799),glass,.026,pitch=.133)
-
-def hut(m):
-    # A weatherboard equipment shed on the wide end of a pontoon.
-    # Its footing plane coincides with the deck boards.
-    cladding=coat(0xab4435,.823)
-    roof=coat(0x435155,.464,.477)
-    m.box((0,0,.146),(4.154,3.75,.294),plank)
-    m.box((0,0,1.388),(3.951,3.411,2.25),cladding)
-    for s in (-1,1):
-        m.poly([(2.*s,-1.72,2.415),(2.*s,1.72,2.415),(2.*s,0,3.572)],cladding,X*s)
-        m.box((0,s*.984,2.966),(4.683,2.357,.177),roof,roll=-.531*s)
-        m.box((0,s*1.991,2.261),(4.691,.147,.194),linen)
-        for k in (-1,1):
-            m.box((s*1.979,k*1.709,1.312),(.153,.159,2.463),fibre)
-            m.beam((s*2.354,0,3.61),(s*2.354,k*2.041,2.355),.096,.19,fibre)
-        if m.lod<2:
-            for j in range(14):
-                m.box((0,s*1.712,.356+.157*j),(3.946,.057,.047),shade(cladding,.87))
-            for j in range(14):
-                m.beam((-2.164+j*.331,0,3.684),(-2.164+j*.331,s*1.95,2.501),.061,.052,steel)
-        m.box((.239,s*1.774,1.553),(1.576,.153,1.03),linen)
-        m.box((.239,s*1.858,1.553),(1.441,.027,.886),glass)
-        if m.lod<2:
-            for x in (-.035,.466):
-                m.box((x,s*1.888,1.553),(.048,.047,.891),fibre)
-            m.box((.239,s*1.891,1.553),(1.451,.046,.043),fibre)
-    m.box((-2.028,0,1.38),(.134,1.351,2.205),linen)
-    m.box((-2.126,0,1.303),(.127,1.123,2.107),fresh)
-    m.box((-2.21,.457,1.187),(.141,.061,.179),brass)
-    m.box((1.113,.62,3.606),(.457,.346,1.683),plank)
-    m.box((1.113,.62,4.473),(.616,.582,.111),zinc)
-    lamp(m,(-2.092,0,2.48))
 
 def boat_hull(m,length,width,height,paint,boot,deck,block=False):
     # Longitudinal sections curve toward the bow. Each skin includes a
@@ -391,11 +259,11 @@ def freighter(m):
                 m.tube([(x-2.6,s*5.21,h),(x,0,h+7.891)],.061,steel,6)
 
 ASSETS={
-    'FishingPier':(jetty,3),'NetShed':(hut,3),'Daymark':(lighthouse,3),
-    'ChannelBuoy':(lambda m:lighthouse(m,True),2),'Skiff':(skiff,2),
+    'Skiff':(skiff,2),
     'Sloop':(sloop,3),'Trawler':(trawler,3),'Freighter':(freighter,3)
 }
 ASSETS.update(ROCKS)
+ASSETS.update(WHARF)
 
 if __name__=='__main__':
     export_variants('Harbour',ASSETS,sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else ())

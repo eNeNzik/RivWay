@@ -581,7 +581,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             {NetShed,true,0,{-9,1.67,3.1},{2,-.45,1.97},69,TEXT("NetShed")},
             {FishingPier,false,0,{22,15,13.4},{13,-1.9,1.31},77,TEXT("SaltWater")},
             {SeaArch,false,1,{-7,-78,13},{0,0,13},63,TEXT("Arch")},
-            {SeaStack,false,4,{38,103,27},{-4,0,25},65,TEXT("Stack")},
+            {SeaStack,false,4,{38,103,27},{-4,0,25},65,TEXT("SeaStack")},
             {Skerry,false,3,{-7,66,8},{0,0,5},58,TEXT("Skerries")},
             {Sloop,true,0,{19,19,6},{-1,0,6.78},65,TEXT("LakeSail")},
             {Sloop,false,2,{14,21,5},{.2,0,7},66,TEXT("Cutter")},
@@ -591,6 +591,15 @@ void FRivGame::InspectScenery(APadCar& Car)
             {Daymark,false,2,{-5,-26,9},{0,0,6},64,TEXT("Daymark")},
             {ChannelBuoy,false,3,{.8,6,1.8},{0,0,1.03},54,TEXT("Buoy")},
             {FishingPier,false,1,{69,-104,71},{3,9,12},70,TEXT("Point")},
+            {FishingPier,true,0,{10.84,0,3.01},{13.82,0,3.437},73,TEXT("NetDoor")},
+            {FishingPier,true,0,{3.78,.017,2.934},{1.91,1.764,1.994},58,TEXT("Lifebuoy")},
+            {FishingPier,false,3,{7.313,-4.283,2.103},{6.247,-1.878,1.192},61,TEXT("JettySteps")},
+            {FishingPier,true,2,{24.743,.626,2.947},{21.641,-1.549,1.816},69,TEXT("Creels")},
+            {NetShed,true,1,{4.863,3.841,2.284},{1.53,0,1.751},67,TEXT("FisherNet")},
+            {Daymark,false,1,{6.081,-6.432,5.562},{.262,-.411,4.273},61,TEXT("DayPorthole")},
+            {Daymark,false,1,{-3.25,-2.05,13.339},{0,0,12.752},47,TEXT("Beacon")},
+            {ChannelBuoy,true,0,{2.51,2.72,2.742},{.114,0,1.801},52,TEXT("Spar")},
+            {SeaArch,false,1,{4,-27,1.477},{-1,3,6.422},67,TEXT("UnderArch")},
             {SeaArch,false,2,{26,-215,68},{0,17,21},72,TEXT("Cape")}
         };
         if(Step>=int(std::size(Samples))) { End(); return; }

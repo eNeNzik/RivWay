@@ -14,6 +14,7 @@ int main()
         assert(spec.range>0 && spec.group && spec.group[0]);
     }
     std::array<int,int(Prefab::Count)> counts{};
+    std::vector<Placement> beacons;
     int total=0,wood=0,flower=0,herb=0,bush=0,outer=0;
     double smallest=1e8;
     AssembleIsland({},[&](const Placement& p)
@@ -22,6 +23,18 @@ int main()
         assert(std::isfinite(p.position.x+p.position.y+p.height+p.heading+p.grade.x+p.grade.y));
         ++counts[int(p.model)];
         ++total;
+        if(p.model==Prefab::LightHouse || p.model==Prefab::Daymark) beacons.push_back(p);
+        if(p.model==Prefab::BeaconLens)
+        {
+            assert(!beacons.empty());
+            const auto& body=beacons.back();
+            const bool large=body.model==Prefab::LightHouse;
+            assert(!Harbour::Floats(p.model));
+            assert((body.position-p.position).length()<1.e-6);
+            assert((body.position-p.anchor).length()<1.e-6);
+            assert(std::abs((p.height-body.height)/body.sz-(large ? 31.102 : 12.834))<.00001);
+            assert(std::abs(p.sx/body.sx-(large ? 2.166 : 1.))<.00001);
+        }
         if(p.model<=Prefab::Fuel)
         {
             assert(WithinSite(p.position));
@@ -179,6 +192,7 @@ int main()
             assert(road.distance-road.halfWidth>=3.53);
         }
     }
+    assert(counts[int(Prefab::BeaconLens)]==int(beacons.size()) && beacons.size()>3);
     assert(counts[int(Prefab::WindTower)]==counts[int(Prefab::WindBlade)]);
     std::printf("\nTowns: %zu building sites\n",town.Lots().size());
     for(int i=int(Prefab::Fir);i<=int(Prefab::MossPatch);++i)

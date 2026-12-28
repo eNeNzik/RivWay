@@ -38,7 +38,7 @@ private:
     TSharedPtr<struct FRivPlanarViews> Planar;
     TSharedPtr<struct FSeaSwell> Moorings;
     double ClimateTime=0;
-    TSharedPtr<struct FRivShaftSet> WindRotors,JetFans;
+    TSharedPtr<struct FRivShaftSet> WindRotors,JetFans,Beacons;
     double WindTime=0;
     float WindScale=1;
     void BindWind();

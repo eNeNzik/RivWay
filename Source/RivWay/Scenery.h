@@ -14,8 +14,21 @@ template<class Emit> void BuildFixedIsland(Emit& emit)
     Structures::Build(emit);
     VergeKit::Build(emit);
     for(const auto& p:Street::Components()) emit(p);
-    BuildTowns(emit);
-    for(const auto& vessel:Harbour::FleetAtAnchor().models) emit(vessel);
+    // Register both sizes of lantern with their actual parents. A clearing
+    // can move or hide a complete structure, including its rotating lens.
+    auto waterSide=[&](const Placement& p) {
+        emit(p);
+        if(p.model!=Prefab::LightHouse && p.model!=Prefab::Daymark) return;
+        const bool onLand=p.model==Prefab::LightHouse;
+        auto optic=Structures::Attachment(p,Prefab::BeaconLens,0.,0.,onLand ? 31.102 : 12.834);
+        const double scale=onLand ? 2.166 : 1.;
+        optic.sx=p.sx*scale;
+        optic.sy=p.sy*scale;
+        optic.sz=p.sz*scale;
+        emit(optic);
+    };
+    BuildTowns(waterSide);
+    for(const auto& vessel:Harbour::FleetAtAnchor().models) waterSide(vessel);
 }
 
 template<class Emit> void AssembleIsland(const LayoutSettings& layout,Emit emit)

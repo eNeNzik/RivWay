@@ -63,3 +63,5 @@
 ## Морське узбережжя
 
 Форма мисів, стовпів, склепіння і надводних уступів спирається на огляд [берегових утворень Кенай-Фіордс](https://www.nps.gov/articles/unique-features-of-the-kenai-fjords-coast.htm) та [матеріал про морські печери](https://www.nps.gov/subjects/caves/sea-or-littoral-caves.htm). Колір мокрих уступів і відмітки припливу звірено з [прибережною зоною парку Олімпік](https://www.nps.gov/olym/learn/nature/tidal-life.htm).
+
+Геометрія оптики й ліхтарної кімнати маяків натхненна [Old Point Loma](https://www.nps.gov/places/old-point-loma-lighthouse-watch-room-and-lantern-room.htm) і [панорамами Cape Hatteras](https://home.nps.gov/articles/000/hatteras-panos-exterior.htm). Конструкція причалів, захисні накладки, характер деревини й наростів біля води звірені з [оглядом гавані Монтерея](https://media.fisheries.noaa.gov/dam-migration/uscgmonterey_2017iha_sea.pdf).

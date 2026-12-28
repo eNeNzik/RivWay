@@ -63,10 +63,11 @@ struct FSeaSwell
     }
 };
 
-// The two machines have different axes and motors. Each instance rotates
+// The machines have different axes and motors. Each instance rotates
 // locally around its own surveyed socket, even on a sloped or banked road.
 struct FRivShaftSet
 {
+    enum class Motor { Wind,Jet,Optic };
     TWeakObjectPtr<UInstancedStaticMeshComponent> Parts;
     TArray<FTransform> Hubs,Current,Previous;
     void Bind(UInstancedStaticMeshComponent* Group)
@@ -77,17 +78,32 @@ struct FRivShaftSet
         Current=Previous=Hubs;
         Group->SetHasPerInstancePrevTransforms(true);
     }
-    void Spin(double Time,double Strength,bool Electric)
+    void Spin(double Time,double Strength,Motor Drive)
     {
         auto* Group=Parts.Get();
         if(!Group || Group->GetInstanceCount()!=Hubs.Num() || Strength<=0.) return;
         for(int I=0;I<Hubs.Num();++I)
         {
             const double Key=I*2.399963;
-            const double Angle=Electric ?
-                Time*(12.24+.37*std::cos(Key))*(I%2 ? -1. : 1.)+Key :
-                Time*(.817+.084*std::cos(Key))*.92*std::sqrt(Strength)+Key+.192*std::sin(Time*.329+Key);
-            const FQuat Twist(Electric ? FVector::ForwardVector : FVector::RightVector,Angle);
+            double Angle;
+            FVector Axis;
+            switch(Drive)
+            {
+                case Motor::Jet:
+                    Angle=Time*(12.24+.37*std::cos(Key))*(I%2 ? -1. : 1.)+Key;
+                    Axis=FVector::ForwardVector;
+                    break;
+                case Motor::Optic:
+                    // Two opposing beams. One flash per six seconds.
+                    Angle=Time*(UE_DOUBLE_PI/6.)+Key;
+                    Axis=FVector::UpVector;
+                    break;
+                default:
+                    Angle=Time*(.817+.084*std::cos(Key))*.92*std::sqrt(Strength)+Key+.192*std::sin(Time*.329+Key);
+                    Axis=FVector::RightVector;
+                    break;
+            }
+            const FQuat Twist(Axis,Angle);
             Current[I].SetRotation(Hubs[I].GetRotation()*Twist);
         }
         Group->BatchUpdateInstancesTransforms(0,Current,Previous,false,true,false);
@@ -136,7 +152,8 @@ void ARivPad::BuildScenery()
             continue;
         }
         const auto Model=Prefab(I);
-        const bool Moves=Model==Prefab::WindBlade || Model==Prefab::TunnelRotor || Harbour::Floats(Model);
+        const bool Moves=Model==Prefab::WindBlade || Model==Prefab::TunnelRotor ||
+                         Model==Prefab::BeaconLens || Harbour::Floats(Model);
         UInstancedStaticMeshComponent* Group=Moves ?
             NewObject<UInstancedStaticMeshComponent>(this) :
             NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
@@ -198,6 +215,7 @@ void ARivPad::BindWind()
     Moorings=MakeShared<FSeaSwell>();
     WindRotors=MakeShared<FRivShaftSet>();
     JetFans=MakeShared<FRivShaftSet>();
+    Beacons=MakeShared<FRivShaftSet>();
     const bool StopFans=FParse::Param(FCommandLine::Get(),TEXT("RivWayStillFans"));
     WindTime=0.;
     WindScale=FParse::Param(FCommandLine::Get(),TEXT("RivWayNoWind")) ? 0.f :
@@ -212,6 +230,8 @@ void ARivPad::BindWind()
             WindRotors->Bind(Group);
         if(!StopFans && Group->ComponentHasTag(TEXT("TunnelRotor")) && Group->GetInstanceCount()>0)
             JetFans->Bind(Group);
+        if(Group->ComponentHasTag(TEXT("BeaconLens")) && Group->GetInstanceCount()>0)
+            Beacons->Bind(Group);
         if(!Group->ComponentHasTag(TEXT("IslandBreeze"))) continue;
         Group->SetEvaluateWorldPositionOffset(WindScale>0.f);
         if(WindScale<=0.f || WindScale==1.f) continue;
@@ -228,15 +248,17 @@ void ARivPad::BindWind()
             Group->SetMaterial(Slot,Motion);
         }
     }
-    UE_LOG(LogTemp,Display,TEXT("RivWay wind | rotors=%d strength=%.2f ventilation=%d"),
-        WindRotors->Hubs.Num(),WindScale,JetFans->Hubs.Num());
+    UE_LOG(LogTemp,Display,TEXT("RivWay wind | rotors=%d strength=%.2f ventilation=%d lanterns=%d"),
+        WindRotors->Hubs.Num(),WindScale,JetFans->Hubs.Num(),Beacons->Hubs.Num());
 }
 
 void ARivPad::UpdateWind(float DeltaSeconds)
 {
     WindTime+=DeltaSeconds;
-    if(JetFans) JetFans->Spin(WindTime,1.,true);
+    using Motor=FRivShaftSet::Motor;
+    if(JetFans) JetFans->Spin(WindTime,1.,Motor::Jet);
+    if(Beacons) Beacons->Spin(WindTime,1.,Motor::Optic);
     if(WindScale<=0.f) return;
     if(Moorings) Moorings->Update(WindTime,WindScale);
-    if(WindRotors) WindRotors->Spin(WindTime,WindScale,false);
+    if(WindRotors) WindRotors->Spin(WindTime,WindScale,Motor::Wind);
 }

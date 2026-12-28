@@ -11,6 +11,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent/'scenery'))
 from kit import Kit,OUT,init,bpy
 from roadframes import ASSETS
 from civilworks import ASSETS as STRUCTURES
+from wharf import WHARF
 from landmarks import RUN,CENTRE,WIDTH,RISE
 
 def closed_press(key,source):
@@ -57,6 +58,18 @@ def shape(group,name,recipe,level):
         projected=abs((b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y))
         if projected<1.e-12: zeros.append(tri.polygon_index)
     assert not zeros,(key,'zero area or singular UV',len(zeros),zeros[:12])
+    if name=='FishingPier':
+        for slot,pose in {'NetShed':[1588.,0.,137.1],'Berth':[1822.,-552.4,0.],'Skiff':[1237.,364.1,0.]}.items():
+            assert max(abs(x-y) for x,y in zip(source.sockets[slot],pose))<.001
+        assert p[2]<-26 and p[0]<-4.17 and 25.88<q[0]<26.07 and q[1]<2.744 and p[1]>-2.744
+    if name=='NetShed':
+        assert p[2]>-.005 and q[2]>4.6 and q[1]<2.32 and p[1]>-2.32
+    if name=='ChannelBuoy': assert q[2]>2.793 and p[2]<-1.11
+    if name=='Daymark':
+        assert p[2]<=-24. and q[2]>15.46 and source.sockets=={'Lens':[0.,0.,1283.4]}
+    if name=='BeaconLens':
+        assert p[2]<-.725 and q[2]>.71 and source.sockets=={'Pivot':[0.,0.,0.]}
+        assert all(v.x*v.x+v.y*v.y<.797**2 for v in source.vertices)
     if name=='TunnelFan':
         assert p[2]>6.77 and q[2]>9.13 and len(source.sockets)==2
         assert source.sockets['FanL'][1]==-172 and source.sockets['FanR'][1]==172
@@ -105,7 +118,7 @@ def run():
     selected=set(sys.argv[sys.argv.index('--')+1:]) if '--' in sys.argv else set()
     verified=set()
     count=total=0
-    for group,models in (('Edges',ASSETS),('Structures',STRUCTURES)):
+    for group,models in (('Edges',ASSETS),('Structures',STRUCTURES),('Harbour',WHARF)):
         for name,(generate,levels) in models.items():
             if group=='Edges' and levels>3: continue
             if selected and name not in selected: continue
