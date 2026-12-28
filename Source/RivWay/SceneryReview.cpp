@@ -258,7 +258,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             const auto& Bay=ServiceBays()[1];
             Upper=Nearest(Bay.origin).main();
             F=Step==10 ? Bay.forward : Bay.forward.normal()*(-1.);
-            P=Step==10 ? Bay.Pump()+F.normal()*4.7275+F*3.432 : Bay.Fence(-ServiceBay::Divider);
+            P=Step==10 ? Bay.Pump()+F.normal()*ServiceBay::IslandFace+F*3.432 : Bay.Fence(-ServiceBay::Divider);
         }
         else if(Step==12 || Step==13)
         {
@@ -570,6 +570,9 @@ void FRivGame::InspectScenery(APadCar& Car)
             {TEXT("PoliceApron"),2,true,{9.4,-6.31,2.08},{-2.62,6.34,3.44},74},
             {TEXT("Repair"),Bay,false,{-24,-7.1,3.04},{0,3.9,3.25},64},
             {TEXT("Pumps"),Bay+20,false,{-6,-1,1.36},{.1,5.16,1.71},78},
+            {TEXT("Dispenser"),Bay+20,false,{-4.148,2.295,1.782},{-3.432,4.543,1.641},57},
+            {TEXT("KickPlate"),Bay+20,false,{-5.831,2.480,.497},{-2.641,4.373,.634},62},
+            {TEXT("RepairGrade"),Bay+33,false,{8.71,-2.81,1.594},{-2,-4.9,1.375},70},
             {TEXT("Access"),Bay+38,false,{41,-12.5,6.18},{0,2.6,2.27},56},
             {TEXT("LakeBase"),1,false,{-34,-7,4.65},{-1,9,2.55},65},
             {TEXT("PassBase"),3,false,{29,-6,2.49},{0,9,3.34},67}

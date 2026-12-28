@@ -14,11 +14,15 @@ struct ServiceBay
     double edge;
     static constexpr double Reach=110,Full=43,Width=11,Divider=23;
     static constexpr double PumpHalf=8.38,Drums=1.65,DrumOffset=.839;
+    // Dimensions shared with the two dispenser islands of SM_Fuel.
+    static constexpr double IslandOffset=4.52,PlinthRadius=.51;
+    static constexpr double IslandFace=IslandOffset-.4295,PlinthAxis=IslandFace+PlinthRadius;
+    static constexpr double FenceOffset=.491;
     Point At(double along,double across) const { return origin+forward*along+forward.normal()*across; }
     Point Pump() const { return At(0,edge+6); }
     double Along(Point p) const { return (p-origin).dot(forward); }
     double Extra(Point p) const { return Width*Smooth((Reach-std::abs(Along(p)))/(Reach-Full)); }
-    Point Fence(double x) const { return At(x,edge+.95); }
+    Point Fence(double x) const { return At(x,edge+FenceOffset); }
     double Clearance(Point p,const RoadHit& road,Point& normal) const
     {
         // Follow the flared shoulder, then resolve against the nearest

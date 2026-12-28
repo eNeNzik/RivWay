@@ -3,6 +3,8 @@
 // shared junctions, service bays and drivable shoulders.
 #include "../Source/RivWay/Scenery.h"
 #include "../Source/RivWay/Pavement.h"
+#include "../Source/RivWay/PadLayout.h"
+#include <unordered_map>
 #include <fstream>
 #include <cstdio>
 #include <cstdlib>
@@ -82,9 +84,9 @@ struct Tree
         Build(next,start,split);
         Build(next+1,split,end);
     }
-    bool Read(const char* name)
+    bool Read(const char* name,const char* folder="")
     {
-        std::ifstream file(std::string("Saved/Scenery/Clearance/")+name+".mesh",std::ios::binary);
+        std::ifstream file(std::string("Saved/Scenery/Clearance/")+folder+name+".mesh",std::ios::binary);
         uint32_t data[3]{};
         file.read(reinterpret_cast<char*>(data),sizeof(data));
         if(!file || data[0]!=0x31305752 || data[1]>1000000 || data[2]>1000000) return false;
@@ -116,7 +118,17 @@ struct Plane
 };
 struct Volume
 {
-    Plane sides[5];
+    Plane sides[6]{{},{},{},{},{},{{},1.}};
+    Volume(const Basis& frame,Point p,double low,double high,double trim)
+    {
+        const V delta=frame.pos-V{p.x,p.y,0};
+        auto load=[&](int k,V n,double w) {
+            sides[k]={{n.dot(frame.x),n.dot(frame.y),n.dot(frame.z)},w+n.dot(delta)};
+        };
+        load(0,{0,0,1},-low); load(1,{0,0,-1},high);
+        load(2,{1,0,0},trim); load(3,{-1,0,0},trim);
+        load(4,{0,1,0},trim); load(5,{0,-1,0},trim);
+    }
     Volume(const Basis& frame,const Pavement::Face& deck)
     {
         const V delta=frame.pos-V{deck.origin.p.x,deck.origin.p.y,deck.origin.z};
@@ -179,6 +191,143 @@ bool Covered(Point p,bool upper)
         else blocked=std::abs(d.dot(s.axis))<s.length+trim && std::abs(d.dot(s.axis.normal()))<s.width+trim;
     });
     return blocked;
+}
+
+// Converse of the driving-clearance test. Start at the physical edge
+// and look for a visible contact surface. Only objects that also render
+// in the shipping driving mode participate. A tall sign or the landscape
+// behind a gap must not pass as a guardrail.
+struct Sight
+{
+    using Grid=RoadsideContact::Grid;
+    struct Item { const Tree* mesh; Basis frame; };
+    std::vector<Item> items;
+    std::unordered_map<uint32_t,std::vector<size_t>> cells;
+    Tree unit,ground[2];
+    void Add(const Tree& model,const Placement& pose)
+    {
+        const Basis frame(pose);
+        const auto& box=model.nodes[0].bounds;
+        const auto extent=frame.Size(box.extent)+V{.15,.15,.15},centre=frame.World(box.centre);
+        for(int y=Grid::Cell(centre.y-extent.y);y<=Grid::Cell(centre.y+extent.y);++y)
+        for(int x=Grid::Cell(centre.x-extent.x);x<=Grid::Cell(centre.x+extent.x);++x)
+            cells[Grid::Key(x,y)].push_back(items.size());
+        items.push_back({&model,frame});
+    }
+    Sight(const std::array<Tree,int(Prefab::Count)>& models,int level)
+    {
+        for(double sign:{-.5,.5})
+        {
+            for(int k=0;k<3;++k)
+            {
+                auto pt=[&](double x,double y) {
+                    return k==0 ? V{x,y,sign} : k==1 ? V{x,sign,y} : V{sign,x,y};
+                };
+                const auto a=pt(-.5,-.5),b=pt(.5,-.5),c=pt(.5,.5),d=pt(-.5,.5);
+                unit.faces.push_back({a,b,c});
+                unit.faces.push_back({a,d,c});
+            }
+        }
+        unit.nodes.resize(1);
+        unit.Build(0,0,int(unit.faces.size()));
+        BuildPad([&](const Part& p) {
+            if(p.physicsOnly || p.kind!=0 || p.height>1.2) return;
+            const auto a=p.yaw*Pi/180.;
+            const Point pitch=Point{std::cos(a),std::sin(a)}*std::tan(p.pitch*Pi/180.);
+            Add(unit,Placement{Prefab::Count,{p.x,p.y},p.z,a,pitch,p.length,p.width,p.height});
+        },false);
+        auto place=[&](const Placement& p) {
+            if(p.model==Prefab::CrashDrum || p.model==Prefab::Fuel ||
+               (p.model>=Prefab::WBeam && p.model<=Prefab::SlateWall))
+                Add(models[int(p.model)],p);
+        };
+        for(const auto& p:SiteSockets()) place(p);
+        VergeKit::Build(place);
+        for(const auto& p:Street::Components()) place(p);
+        if(level) return;
+        // Express the rendered bank triangles in height above crossfall.
+        for(const auto& s:Roads()) for(int side:{-1,1})
+        {
+            if(!EdgeOf(s,side).Raised()) continue;
+            auto& faces=ground[s.main()].faces;
+            BankStrip(s,side).Each([&](int,const auto& a,const auto& b) {
+                auto v=[](auto x){ return V{x.p.x,x.p.y,x.rise}; };
+                faces.push_back({v(a.row[0]),v(b.row[0]),v(b.row[1])});
+                faces.push_back({v(a.row[0]),v(a.row[1]),v(b.row[1])});
+            });
+        }
+        for(auto& tree:ground) if(!tree.faces.empty())
+        {
+            tree.nodes.resize(1);
+            tree.Build(0,0,int(tree.faces.size()));
+        }
+    }
+    bool Seen(Point p,const RoadsideContact::Solid& wall,double trim) const
+    {
+        auto hit=[](V) { return true; };
+        if(wall.kind==RoadsideContact::PartKind::Bank)
+        {
+            const auto& model=ground[wall.upper];
+            const Basis frame(Placement{Prefab::Count,{},0,0});
+            const double lip=RoadsideContact::Lip;
+            return !model.nodes.empty() && Volume(frame,p,lip-.001,lip+.001,trim).Any(model,hit);
+        }
+        const auto cell=cells.find(Grid::Key(Grid::Cell(p.x),Grid::Cell(p.y)));
+        if(cell==cells.end()) return false;
+        const auto z=Pavement::Height(p,wall.upper);
+        for(auto j:cell->second)
+        {
+            const auto& obj=items[j];
+            if(Volume(obj.frame,p,z+.079,z+1.9,trim).Any(*obj.mesh,hit)) return true;
+        }
+        return false;
+    }
+};
+
+int ConfirmContacts(const std::array<Tree,int(Prefab::Count)>& models,int level=0)
+{
+    using enum RoadsideContact::PartKind;
+    constexpr const char* names[]={"Rail","End","Wall","Bank","Curb","Divider","Barrel","Island","Column","Pump","Post"};
+    std::printf("Testing visible contacts at LOD %d\n",level);
+    const Sight shown(models,level);
+    auto unchanged=[level](auto type) { return level && (type==Bank || type==Curb || type==Divider); };
+    int count[std::size(names)]{},issues[std::size(names)]{},problems=0;
+    for(const auto& s:RoadsideContact::World().blocks)
+    {
+        if(unchanged(s.kind)) continue;
+        const int k=int(s.kind);
+        const auto f=s.axis,n=f.normal();
+        auto check=[&](Point p) {
+            ++count[k];
+            if(shown.Seen(p,s,s.kind==Bank ? .002 : .05)) return;
+            if(++issues[k]<=6)
+                std::printf("unseen %s at %.3f %.3f delta %.3f %.3f half %.3f %.3f z %.3f layer %d\n",names[k],
+                    p.x,p.y,(p-s.middle).dot(f),(p-s.middle).dot(n),s.length,s.width,Pavement::Height(p,s.upper),s.upper);
+            ++problems;
+        };
+        if(s.Round())
+        {
+            for(int j=0;j<16;++j) check(s.middle+Point{std::cos(Pi*j/8),std::sin(Pi*j/8)}*s.width);
+            continue;
+        }
+        auto line=[&](Point a,Point axis,double radius) {
+            const int steps=1+int(radius*11.);
+            for(int j=0;j<=steps;++j) check(a+axis*((2.*j/steps-1)*std::max(0.,radius-.023)));
+        };
+        // Banks, walls and beams face one side. All faces of a free
+        // standing fixture, a crash cushion or a pump are approachable.
+        line(s.middle-n*s.width,f,s.length);
+        if(s.kind==Rail || s.kind==Wall || s.kind==Bank) continue;
+        line(s.middle+n*s.width,f,s.length);
+        for(double sign:{-1.,1.}) line(s.middle+f*(sign*s.length),n,s.width);
+    }
+    for(int j=0;j<int(std::size(names));++j)
+    {
+        if(unchanged(RoadsideContact::PartKind(j))) continue;
+        std::printf("visible %-10s %d probes, %d misses\n",names[j],count[j],issues[j]);
+        if(!count[j]) ++problems;
+    }
+    return problems;
 }
 
 int Inspect(unsigned seed,const std::array<Tree,int(Prefab::Count)>& models)
@@ -248,8 +397,24 @@ int main(int argc,char** argv)
             return 1;
         }
     }
-    int issues=0;
-    if(argc==1) issues=Inspect(392,models);
+    int issues=ConfirmContacts(models);
+    for(int level:{1,2})
+    {
+        std::array<Tree,int(Prefab::Count)> simplified;
+        for(int k=0;k<int(Prefab::Count);++k)
+        {
+            const auto model=Prefab(k);
+            if(model!=Prefab::Fuel && model!=Prefab::CrashDrum &&
+               (model<Prefab::WBeam || model>Prefab::SlateWall)) continue;
+            if(!simplified[k].Read(Prefabs[k].name,level==1 ? "LOD1/" : "LOD2/"))
+            {
+                std::printf("Missing contact LOD %d for %s, run Tools/measure_world.py\n",level,Prefabs[k].name);
+                return 1;
+            }
+        }
+        issues+=ConfirmContacts(simplified,level);
+    }
+    if(argc==1) issues+=Inspect(392,models);
     for(int i=1;i<argc;++i) issues+=Inspect(unsigned(std::atoi(argv[i])),models);
     std::puts(issues ? "Clearance FAIL" : "Clearance PASS");
     return int(issues>0);

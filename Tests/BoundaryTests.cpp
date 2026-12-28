@@ -79,10 +79,18 @@ static void SpansAndJunctions()
             double distance=1.e6;
             map.Visit(tip,tip,[&](const Solid& other){
                 if(&other==&s || other.kind==PartKind::End || (s.upper!=other.upper && DeckRise(tip)>3.1)) return;
-                const auto d=tip-other.middle;
-                const double x=std::max(0.,std::abs(d.dot(other.axis))-other.length);
-                const double y=std::max(0.,std::abs(d.dot(other.axis.normal()))-other.width);
-                distance=std::min(distance,std::hypot(x,y));
+                // The metre-wide pump island runs beside the divider.
+                // Test its actual rim, including both ends of the short
+                // face. A centreline probe here omits half a metre of stone.
+                auto probe=[&](Point point) {
+                    const auto d=point-other.middle;
+                    const double x=std::max(0.,std::abs(d.dot(other.axis))-other.length);
+                    const double y=std::max(0.,std::abs(d.dot(other.axis.normal()))-other.width);
+                    distance=std::min(distance,std::hypot(x,y));
+                };
+                probe(tip);
+                if(s.kind==PartKind::Island)
+                    for(int side:{-1,1}) probe(tip+s.axis.normal()*(s.width*side));
             });
             assert(distance<.36);
             maximum=std::max(maximum,distance);
@@ -112,6 +120,14 @@ static void Stations()
     {
         const auto f=site.forward,n=f.normal(),q=site.Pump();
         const bool deck=Nearest(site.origin).main();
+        // The median used to pass through the back of the fuel dispensers.
+        // Check the inclined footprint of each solid against its nearest
+        // divider post even where the bay is on a compound gradient.
+        Forecourt(site,[&](const Solid& s){
+            if(s.kind==PartKind::Barrel || s.kind==PartKind::Divider) return;
+            const double gap=(s.middle-site.Fence(0)).dot(n)-s.Radius(n)-.255;
+            assert(gap>.05);
+        });
         for(int side:{-1,1})
         for(int id=0;id<CarCount+3;++id)
         {
@@ -129,7 +145,7 @@ static void Stations()
             const double vertical=1./std::sqrt(1.+g.dot(g));
             const double right=std::hypot(1.,g.dot(f))*vertical;
             const double z=g.dot(into)>0 ? .31 : -.058;
-            const double face=4.7275*right-z*g.dot(into)*vertical;
+            const double face=ServiceBay::IslandFace*right-z*g.dot(into)*vertical;
             assert(std::abs((6.-hit.depth)+length-face)<.001);
             const auto at=site.Fence((ServiceBay::Divider+4.2)*side);
             const auto drums=Find(at,at-f*(side*6.),f*(-side),spec,deck);

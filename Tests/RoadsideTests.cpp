@@ -87,7 +87,7 @@ int main()
                     assert(!c.contact && !approach.Road().bridge() && !approach.Road().tunnel());
                 }
                 // A car driving sideways into the divider stops on its side.
-                const auto near=bay.Fence(0)+bay.forward.normal()*sign*2.15;
+                const auto near=bay.Fence(14.)+bay.forward.normal()*sign*2.15;
                 c={near.x,near.y,bay.forward.heading()-sign*Pi/2,30};
                 c.mainRoad=l.Road().main();
                 c.Confine(.01);

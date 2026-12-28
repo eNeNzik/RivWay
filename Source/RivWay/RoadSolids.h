@@ -99,8 +99,24 @@ void Spans(const Segment& s,int side,Point a,Point b,Emit emit)
     const double dz=Surface(b,s.main())-Surface(a,s.main());
     const double tilt=std::abs(dz)/std::hypot(length,dz);
     const double reach=verge.kind==Margin::Kind::Timber ? .5073 :
-        verge.kind==Margin::Kind::Stone || verge.kind==Margin::Kind::Coast ? .5057 : metal ? .5046 : .5064;
-    const double range=metal ? .235 : verge.kind==Margin::Kind::Timber ? .41 : .546;
+        verge.kind==Margin::Kind::Stone || verge.kind==Margin::Kind::Coast ? .5057 : metal ? .5046 : .502;
+    const double range=metal ? .235 : verge.kind==Margin::Kind::Timber ? .41 :
+        verge.kind==Margin::Kind::Walk ? .133 : .424;
+    if(verge.kind==Margin::Kind::Parapet)
+    {
+        // The foot of the cast barrier reaches further toward the road
+        // than its crown. A sloped span projects each at a different end.
+        const double pitch=side*dz/std::hypot(length,dz);
+        auto ledge=[&](double low,double top,double front,double back,double half) {
+            const double middle=(low+top)*.5;
+            emit(Solid{mid+n*((front+back)*.5)+f*((.625-middle)*pitch),f,
+                length*half+(top-low)*.5*tilt,(back-front)*.5,top,s.main(),PartKind::Wall});
+        };
+        ledge(.07,.396,-.304,.360,.5046);
+        ledge(.396,.853,-.226,.302,.5046);
+        ledge(.853,1.196,-.138,.266,.5064);
+        return;
+    }
     emit(Solid{mid+n*((size.front+size.back)*.5),f,length*reach+range*tilt,
                (size.back-size.front)*.5,size.height,s.main(),metal ? PartKind::Rail : PartKind::Wall});
     if(verge.kind==Margin::Kind::Coast)
@@ -140,8 +156,15 @@ void Forecourt(const ServiceBay& bay,Emit emit)
         return origin+f*(x*along)+across*y+up*z;
     };
     auto box=[&](double x,double y,double z,double length,double width,double reach,double height,PartKind kind) {
-        emit(Solid{frame(x,y,z),f,length*along+std::abs(across.dot(f))*width+std::abs(up.dot(f))*reach,
-            width*across.dot(n)+std::abs(up.dot(n))*reach,height,upper,kind});
+        // A long box projected on two slopes has empty corners. Subdivide
+        // until the shorter diagonal displacement is at most 2.1 cm.
+        const double skew=std::min(std::abs(up.dot(f)),std::abs(up.dot(n)));
+        const int split=std::max(1,int(std::ceil(reach*skew/.021)));
+        const double band=reach/split;
+        for(int j=0;j<split;++j)
+            emit(Solid{frame(x,y,z-reach+(2*j+1)*band),f,
+                length*along+std::abs(across.dot(f))*width+std::abs(up.dot(f))*band,
+                width*across.dot(n)+std::abs(up.dot(n))*band,height,upper,kind});
     };
     const double run=ServiceBay::Divider-ServiceBay::Drums;
     // Real space between the end of the divider and the two approach
@@ -156,13 +179,19 @@ void Forecourt(const ServiceBay& bay,Emit emit)
             emit(Solid{bay.Fence(tip+.554*j),f,.267,.267,1.105,upper,PartKind::Barrel});
         // Local sockets of SM_Fuel. The canopy is five metres above
         // the through lane. Its footprint must never block that lane.
-        const double y=5.157*side;
-        box(0,y,.126,8.30,.4295,.184,.31,PartKind::Island);
+        const double y=ServiceBay::IslandOffset*side;
+        box(0,ServiceBay::PlinthAxis*side,.126,8.30,ServiceBay::PlinthRadius,.184,.31,PartKind::Island);
         for(int end:{-1,1})
         {
-            box(6.771*end,y,1.02,.37,.275,.867,4.11,PartKind::Column);
+            box(6.771*end,y,1.062,.3695,.275,.793,4.11,PartKind::Column);
             const double x=3.432*end;
-            box(x,y,1.03,.81,.433,.85,2.53,PartKind::Pump);
+            // The lower casing, screen and two hose sockets on the
+            // forecourt face each have distinct projected footprints.
+            box(x,y+.052*side,.472,.81,.357,.235,.707,PartKind::Pump);
+            box(x,y+.052*side,1.274,.747,.3185,.668,2.53,PartKind::Pump);
+            box(x,y-.297*side,1.772,.634,.054,.149,2.05,PartKind::Pump);
+            for(double edge:{-.693,.693})
+                box(x+edge,y-.312*side,1.74,.083,.0995,.269,1.99,PartKind::Pump);
             for(int k:{-1,1})
                 emit(Solid{frame(x+1.51*k,y,.55),f,.11,.11,1.06,upper,PartKind::Post});
         }

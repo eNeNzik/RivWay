@@ -127,8 +127,11 @@ def rooftop(m,x,y,z):
             m.tube([(x+j*.38,y+1,z+1),(x+j*.38,y+1.61,z+1),
                     (x+j*.38,y+1.85,z+.76),(x+j*.38,y+1.85,z-.2)],.093,tin,10)
 
-def bollard(m,x,y,accent=amber):
+def bollard(m,x,y,accent=amber,permanent=False):
     if m.lod:
+        if not permanent: return
+        m.cylinder((x,y,.663),.105,1.173,accent,8 if m.lod==1 else 6)
+        m.cylinder((x,y,1.047),.111,.107,white,8 if m.lod==1 else 6)
         return
     m.box((x,y,.056),(.41,.41,.11),iron,.018)
     m.cylinder((x,y,.651),.104,1.13,accent,12,bevel=.024)
@@ -397,32 +400,134 @@ def precinct(m):
     m.box((-14.9,1.64,10.211),(.125,1.329,1.635),blue,.034)
     m.box((-14.9,1.61,9.513),(.141,1.312,.132),white)
 
+def dispenser(m,x,y,idx):
+    # Lower access hatch and a perforated intake with a lock plate.
+    m.box((x,y-.323,.831),(1.322,.029,.406),tin,.018)
+    m.box((x,y-.342,.824),(1.281,.012,.381),white,.008)
+    for j in range(9):
+        m.box((x-.42,y-.354,.727+j*.026),(.287,.018,.012),iron)
+    for k in (-1,1):
+        for z in (.681,.969):
+            m.cylinder((x+k*.6,y-.355,z),.012,.014,alloy,8,Y)
+        m.box((x+k*.757,y-.01,1.17),(.024,.517,1.137),graphite,.009)
+        m.box((x+k*.761,y+.241,1.24),(.029,.056,1.257),tin)
+        for z in (.684,1.132,1.628):
+            m.cylinder((x+k*.784,y+.19,z),.021,.035,alloy,8,X)
+        # Compression ring along the lower kick plate.
+        m.box((x,y+k*.351,.293),(1.499,.036,.067),tin,.012)
+        m.box((x,y+k*.353,.314),(1.472,.042,.012),rubber)
+    m.box((x+.432,y-.363,.838),(.087,.025,.128),tin,.011)
+    m.cylinder((x+.432,y-.38,.84),.026,.011,graphite,16,Y)
+    m.box((x+.432,y-.39,.84),(.006,.012,.03),alloy)
+    m.box((x,y-.035,2.127),(1.501,.736,.053),iron,.015)
+    m.box((x,y-.289,2.105),(1.172,.131,.022),led,.007)
+    # Separate receipt slot, numeric keypad and non-reflective rubber keys.
+    m.box((x-.388,y-.407,1.843),(.227,.015,.136),night)
+    m.sign((x-.388,y-.424,1.846),'OK',.041,ice,.093)
+    for col in range(3):
+        for row in range(3):
+            tone=amber if row==0 and col==2 else white if row==1 else tin
+            m.box((x-.443+col*.056,y-.407,1.563+row*.051),(.042,.021,.034),tone,.004)
+    m.box((x-.386,y-.41,1.718),(.253,.033,.031),graphite,.008)
+    m.box((x-.385,y-.427,1.714),(.192,.009,.011),rubber)
+    m.box((x+.19,y-.409,1.801),(.656,.01,.249),night)
+    m.sign((x+.025,y-.421,1.866),'RON',.038,white,.126)
+    m.sign((x+.294,y-.423,1.804),'98.0',.128,ice,.37)
+    for k in range(5):
+        m.box((x-.066+.037*k,y-.421,1.756),(.022,.011,.018+.009*k),ice)
+    for i,c in enumerate((amber,ice,led)):
+        t=x-.064+i*.219
+        m.box((t,y-.401,1.573),(.177,.042,.082),tin,.013)
+        m.box((t,y-.429,1.573),(.158,.022,.061),graphite,.006)
+        m.box((t,y-.443,1.607),(.146,.012,.012),c)
+        m.sign((t,y-.444,1.566),('95','98','EV')[i],.041,white,.091)
+    # Fuel grade tag on the fascia and enamel number in the centre.
+    m.sign((x,y-.361,1.221),'0'+str(idx),.219,white,.45,bold=True)
+    for k in (-1,1):
+        m.box((x+k*.461,y-.33,1.211),(.143,.025,.17),white,.014)
+        m.cylinder((x+k*.461,y-.353,1.228),.058,.019,amber if k<0 else green,16,Y)
+        m.sign((x+k*.461,y-.368,1.229),'95' if k<0 else '98',.052,white,.092)
+
+def feed(m,x,y,s):
+    # Draw the hose from both end ferrules. The low, weighted loop hangs
+    # back from the guarded face of the dispenser.
+    ledge=x+s*.693
+    tint=amber if s<0 else green
+    m.box((ledge,y-.364,1.65),(.166,.199,.635),graphite,.026)
+    m.box((ledge,y-.442,1.654),(.123,.047,.476),rubber,.017)
+    m.box((ledge,y-.464,1.793),(.106,.081,.186),tint,.026,pitch=s*.124)
+    m.tube([(ledge,y-.467,1.855),(ledge+s*.008,y-.422,1.946),
+            (ledge+s*.028,y-.327,1.998)],.027,alloy,10)
+    m.cylinder((ledge,y-.485,1.816),.034,.038,white,14,Y)
+    m.beam((ledge,y-.461,1.723),(ledge+s*.046,y-.461,1.533),.077,.079,tint,.016)
+    m.tube([(ledge,y-.487,1.731),(ledge-s*.072,y-.489,1.694),
+            (ledge-s*.036,y-.472,1.553),(ledge+s*.042,y-.477,1.539)],.012,iron,8)
+    m.cylinder((ledge+s*.023,y-.483,1.699),.011,.03,alloy,8,Y)
+    u=ledge+s*.044
+    m.cylinder((u,y-.456,1.491),.037,.122,alloy,14,Z,.008)
+    for z in (1.446,1.509):
+        m.cylinder((u,y-.456,z),.043,.022,iron,10)
+    p0=V((u,y-.456,1.432))
+    p1=V((x+s*1.124,y-.211,.721))
+    p2=V((x+s*1.039,y-.059,2.137))
+    def spline(a,b,c,d,n):
+        return [a*(1-t)**3+b*(3*t*(1-t)**2)+c*(3*(1-t)*t**2)+d*t**3 for t in (k/n for k in range(n))]
+    path=spline(p0,p0+V((s*.018,.03,-.304)),p1-V((s*.28,.027,.0)),p1,12)
+    path+=spline(p1,p1+V((s*.339,.046,.0)),p2+V((s*.114,-.058,-.592)),p2,16)
+    path+=spline(p2,p2+V((s*-.021,.014,.123)),V((x+s*.908,y,2.241)),V((x+s*.812,y,2.241)),8)
+    path.append(V((x+s*.802,y,2.241)))
+    m.tube(path,.029,rubber,10)
+    for j in (1,2,3,26,27,29,31):
+        axis=(path[j+1]-path[j-1]).normalized()
+        m.cylinder(path[j],.035,.033,iron if j<27 else alloy,10,axis,.005)
+
 def pump(m,x,y,idx):
-    m.box((x,y,.34),(1.62,.714,.47),graphite,.078)
+    m.box((x,y,.34),(1.62,.714,.47),graphite,.05)
     m.box((x,y,1.322),(1.481,.621,1.72),white,.036)
     m.box((x,y,1.22),(1.496,.637,.439),green)
     m.box((x,y,2.251),(1.657,.794,.239),graphite,.066)
     m.box((x,y,2.371),(1.597,.742,.079),ice,.022)
-    if m.lod:
-        return
     m.box((x,y-.336,1.775),(1.268,.094,.55),rubber,.024)
     m.box((x+.19,y-.391,1.807),(.678,.028,.274),night)
     m.box((x-.386,y-.391,1.838),(.278,.03,.221),tin)
-    m.sign((x+.197,y-.411,1.797),'98.0',.126,ice,.58)
-    m.sign((x,y-.361,1.221),'0'+str(idx),.222,white,.456,bold=True)
+    if m.lod:
+        for s in (-1,1):
+            m.box((x+s*.693,y-.364,1.65),(.166,.199,.635),graphite)
+            m.box((x+s*.693,y-.464,1.71),(.121,.071,.341),amber if s<0 else green)
+            if m.lod==1:
+                m.tube([(x+s*.693,y-.417,1.527),(x+s*.966,y-.3,.856),(x+s*1.117,y-.255,.766),
+                        (x+s*1.221,y-.142,.956),(x+s*1.061,y,2.126),(x+s*.821,y,2.241)],
+                       .033,rubber,6)
+        return
+    dispenser(m,x,y,idx)
     for s in (-1,1):
-        ledge=x+s*.693
-        m.box((ledge,y-.364,1.65),(.166,.199,.635),graphite,.026)
-        m.box((ledge,y-.408,1.66),(.087,.112,.291),amber if s<0 else green,.027,pitch=s*.169)
-        m.tube([(ledge,y-.417,1.527),(x+s*.965,y-.3,.856),(x+s*1.117,y-.255,.766),
-                (x+s*1.221,y-.142,.956),(x+s*1.061,y,2.126),(x+s*.821,y,2.241)],
-               .033,rubber,8)
-    for j in range(3):
-        m.box((x-.282+j*.25,y-.404,1.585),(.159,.041,.049),amber if j==1 else green)
+        feed(m,x,y,s)
+
+def pump_island(m,y):
+    # Preserve the rectangular footprint at sill height. Set back the
+    # chamfered concrete under the metal nosing and rubber impact strip.
+    m.box((0,y,.126),(16.593,1.013,.368),concrete,.081)
+    m.box((0,y,.162),(16.6,1.02,.099),seam)
+    if m.lod>=2: return
+    for s in (-1,1):
+        # Segmented edge protector, countersunk fixings and hazard tabs.
+        m.box((s*8.27,y,.212),(.06,1.02,.129),iron,.009)
+        for k in range(-3,4):
+            m.box((s*8.303,y+k*.154,.217),(.009,.112,.069),amber if k%2 else white)
+        for i in range(10):
+            x=(i-4.5)*1.66
+            m.box((x,y+s*.4875,.206),(1.654,.045,.053),tin,.006)
+            m.box((x,y+s*.4795,.246),(1.651,.024,.022),amber if i%2 else white)
+            if m.lod: continue
+            for j in (-1,1):
+                m.cylinder((x+j*.739,y+s*.5105,.205),.013,.008,iron,8,Y)
+            m.box((x,y+s*.3895,.308),(1.653,.086,.011),shade(concrete,1.16))
+            if i:
+                m.box((x-.83,y,.308),(.011,.839,.009),seam)
 
 def fuel(m):
     # Local origin is exactly the pump trigger. The through lane extends
-    # from -4.4 to +4.4, including the clear span underneath the canopy.
+    # 8.181 metres between the inner faces of the raised pump islands.
     slab(m,24.32,12.88,5.116,base=-8.,top=.112)
     m.box((0,11.644,2.31),(20.258,9.794,4.412),graphite)
     cornice(m,0,11.647,4.562,20.988,10.437,white,ice)
@@ -438,8 +543,8 @@ def fuel(m):
             cabinet(m,3.456,-.089)
         # Clearance under the lintel is 5 m. The divider and outside pumps
         # sit behind the service road edge lines on both sides of the bay.
-        y=s*5.157
-        m.box((0,y,.126),(16.6,.859,.368),concrete,.094)
+        y=s*4.52
+        pump_island(m,y+s*.0805)
         for x in (-6.771,6.771):
             m.box((x,y,2.744),(.71,.529,5.338),white,.073)
             m.box((x,y,1.16),(.739,.55,1.778),graphite,.038)
@@ -453,9 +558,9 @@ def fuel(m):
             with m.local((i*3.432,y+s*.052,.132),0 if s>0 else pi):
                 pump(m,0,0,(1 if s>0 else 3)+(i>0))
             for b in (-1,1):
-                bollard(m,i*3.432+b*1.51,y,green)
-        m.box((0,y,5.538),(19.322,.47,.812),green,.052)
-        m.box((0,y+s*.238,5.34),(19.262,.14,.112),ice,.032)
+                bollard(m,i*3.432+b*1.51,y,green,True)
+        m.box((0,s*5.773,5.538),(19.322,.266,.812),green,.052)
+        m.box((0,s*5.917,5.34),(19.262,.14,.112),ice,.032)
     # High visibility end bands with chamfered fascia and repair cross.
     m.box((0,0,5.529),(19.42,11.677,.731),white,.243)
     m.box((0,0,5.185),(19.351,11.498,.188),iron,.073)

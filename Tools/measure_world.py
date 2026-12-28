@@ -43,8 +43,9 @@ def audit():
     recipes={n:(partial(recipe,name=n),4) for n in TREES}
     for group in (debris,edge,street,spans,SITES,town,docks):
         recipes.update(group)
+    safety=set('WBeam BoreRail RailCap Parapet SeaWall FieldFence Bollards LimeWall SlateWall Fuel CrashDrum'.split())
     count=total=0
-    for name,(generate,_) in recipes.items():
+    for name,(generate,levels) in recipes.items():
         if only and name not in only: continue
         mesh=Kit(0)
         generate(mesh)
@@ -52,6 +53,13 @@ def audit():
         print('LOD 0',name,size,flush=True)
         total+=size
         count+=1
+        if name in safety:
+            for level in (1,2):
+                path=folder/('LOD%d'%level)
+                path.mkdir(exist_ok=True)
+                reduced=Kit(min(level,levels-1))
+                generate(reduced)
+                snapshot(path,name,reduced)
     assert count and all(n in recipes for n in only)
     print('RIVWAY CLEARANCE MESH PASS',count,'models',total,'triangles')
 

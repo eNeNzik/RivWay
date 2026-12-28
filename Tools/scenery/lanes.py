@@ -98,7 +98,7 @@ if(isBay)
 {
     // Local origin sits on the pump pass, 6 m out from the main road.
     // Hatched noses around the drums and an outlined waiting lane.
-    float q=lx+5.05;
+    float q=lx+5.509;
     float border=.887-smoothstep(22.,30.,k)*.87;
     float endBox=1.-smoothstep(29.5,30.5,k);
     float bars=F.ink(F.repeatAt(k+abs(q)*.818,1.11),.152,sx+sy);

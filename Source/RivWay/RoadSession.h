@@ -216,7 +216,7 @@ struct RoadStop
     int garage=-1;
     const ServiceBay* bay=nullptr;
     Point Centre() const { return bay ? bay->Pump() : lane.Centre(); }
-    static constexpr double PumpHalfLength=6.5,PumpHalfWidth=4.4;
+    static constexpr double PumpHalfLength=6.5,PumpHalfWidth=3.9;
     bool AtPump(const Car& car) const
     {
         const Point offset=Point{car.x,car.y}-Centre();
