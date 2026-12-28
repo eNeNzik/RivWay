@@ -6,7 +6,7 @@ if not defined VSCMD_VER (
     for /f "usebackq tokens=*" %%V in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%V\VC\Auxiliary\Build\vcvars64.bat"
 )
 if errorlevel 1 exit /b 1
-for %%T in (DriveTests GarageTests InstrumentTests SoundTests SceneryTests StreetTests MarginTests BoundaryTests TerrainTests) do (
+for %%T in (DriveTests GarageTests InstrumentTests SoundTests SceneryTests StreetTests MarginTests BoundaryTests PavementTests TerrainTests) do (
     cl /nologo /EHsc /std:c++20 /utf-8 /W4 /O2 /Fe:Saved\Tests\%%T.exe /Fo:Saved\Tests\%%T.obj Tests\%%T.cpp
     if not errorlevel 0 exit /b 1
     if errorlevel 1 exit /b 1

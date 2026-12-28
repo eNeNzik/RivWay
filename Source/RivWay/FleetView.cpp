@@ -4,6 +4,7 @@
 #include "DriveLobby.h"
 #include "SharedRoad.h"
 #include "VehicleContact.h"
+#include "Pavement.h"
 #include "TyreEffects.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -32,10 +33,10 @@ FLinearColor RGB(uint32 Hex)
 FTransform RoadTransform(const RivWay::Car& State)
 {
     RivWay::Point P{State.x,State.y};
-    const auto G=RivWay::Gradient(P,State.mainRoad);
+    const auto G=RivWay::Pavement::Grade(P,State.mainRoad);
     const RivWay::Point F{std::cos(State.heading),std::sin(State.heading)};
     const auto Rot=FRotationMatrix::MakeFromXZ(FVector(F.x,F.y,G.dot(F)),FVector(-G.x,-G.y,1));
-    return FTransform(Rot.ToQuat(),FVector(P.x,P.y,RivWay::Surface(P,State.mainRoad))*100);
+    return FTransform(Rot.ToQuat(),FVector(P.x,P.y,RivWay::Pavement::Height(P,State.mainRoad))*100);
 }
 AActor* Rig(UWorld* World)
 {
@@ -290,13 +291,14 @@ public:
             Plate->RegisterComponent();
         }
     }
-    void Pose(const RivWay::Car& State,const FTransform& Position,double Clock,bool Sirens,bool Boost=false,bool Inside=true)
+    void Pose(const RivWay::Car& State,const FTransform& Position,double Clock,bool Sirens,bool Boost=false,bool Inside=true,bool Airborne=false)
     {
         Actor->SetActorTransform(Position);
         // Keep wheel contact patches on the road as the sprung body rolls.
         const double Pitch=FMath::Clamp(State.longitudinalG*1.27,-1.05,1.16);
         const double Roll=FMath::Clamp(-State.lateralG*1.63,-1.29,1.29);
-        Shell->SetRelativeRotation(FRotator(Pitch,0,Roll));
+        const FVector Up=Position.GetUnitAxis(EAxis::Z);
+        double Load=0.;
         const double Twist=Degrees*State.steer*11.8;
         Yoke->SetRelativeRotation(FRotator(-16.39,0,Twist));
         if(!Studio && Inside) PoseDriver(State,Clock,Twist);
@@ -304,11 +306,21 @@ public:
         for(int I=0;I<4;++I)
         {
             const double Yaw=I<2 ? Degrees*State.steer : 0.;
-            Wheels[I]->SetRelativeRotation(FRotator(Rotation,Yaw,0.));
+            auto Hub=Hubs[I];
+            if(!Studio && !Airborne)
+            {
+                const auto Print=Position.TransformPosition(FVector(Hub.X,Hub.Y,0.));
+                const auto Lift=RivWay::Pavement::Travel({Print.X*.01,Print.Y*.01},Print.Z*.01,
+                                                        {Up.X,Up.Y},Up.Z,State.mainRoad);
+                Hub.Z+=Lift*100.;
+                Load+=Lift*25.;
+            }
+            Wheels[I]->SetRelativeLocationAndRotation(Hub,FRotator(Rotation,Yaw,0.));
             const FRotator Knuckle(I<2 ? 0. : 180.,Yaw,0.);
             const FVector Offset=Knuckle.RotateVector(FVector(0,(I%2 ? 1 : -1)*BrakeOffset,0));
-            Calipers[I]->SetRelativeLocationAndRotation(Hubs[I]+Offset,Knuckle);
+            Calipers[I]->SetRelativeLocationAndRotation(Hub+Offset,Knuckle);
         }
+        Shell->SetRelativeLocationAndRotation(FVector(0,0,Load),FRotator(Pitch,0,Roll));
         const bool Stop=State.longitudinalG<-.35;
         if(Stop!=Braking)
         {
@@ -642,7 +654,7 @@ void FFleetView::Update(APadCar& Player,const FRivGame& Game,double Dt)
     if(Fragments && !Impact && !Fragments->IsHidden()) Fragments->SetActorHiddenInGame(true);
     const FTransform Body=Room ? FTransform(StudioOrigin) : Impact ? Accident(Player,Game) : Player.GetActorTransform();
     Models[0]->Pose(Room ? RivWay::Car{} : Player.State,Body,
-                    Game.Clock,Room || Emergency,!Room && S.boosting);
+                    Game.Clock,Room || Emergency,!Room && S.boosting,true,Impact);
     if(!Game.Gallery.IsEmpty()) FrameScene(Player,Game.ShotEye,Game.ShotTarget,Game.ShotFov);
     else if(Room) Studio(Player,Game,Dt);
     else if(S.phase==RivWay::Phase::Intro) Introduction(Player,Game);

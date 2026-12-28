@@ -12,6 +12,7 @@
 #include "EngineUtils.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "PadLayout.h"
+#include "Pavement.h"
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -294,6 +295,7 @@ void ARivPad::BeginPlay()
     const auto& Fixtures=RivWay::RoadsideContact::World();
     UE_LOG(LogTemp,Display,TEXT("RivWay physical road spans | solids=%d corners=%d"),
            int(Fixtures.blocks.size()),int(RivWay::Intersection::Layout().links.size()));
+    UE_LOG(LogTemp,Display,TEXT("RivWay driving surface | triangles=%d"),int(RivWay::Pavement::Mesh().faces.size()));
     BindWater();
     BindWind();
     FindComponentByClass<USkyLightComponent>()->RecaptureSky();
@@ -450,13 +452,47 @@ void APadCar::UpdateSteam()
 }
 namespace
 {
+bool CheckPavement(UWorld* World,AActor* Driver)
+{
+    using namespace RivWay;
+    FCollisionQueryParams Params(SCENE_QUERY_STAT(RivWayGround),true,Driver);
+    int Samples=0,Misses=0,Errors=0;
+    double Worst=0.;
+    auto Probe=[&](Point P,bool Main)
+    {
+        const FVector At(P.x*100.,P.y*100.,Pavement::Height(P,Main)*100.);
+        const FVector Z(0.,0.,82.);
+        FHitResult Hit;
+        ++Samples;
+        if(!World->LineTraceSingleByChannel(Hit,At+Z,At-Z,ECC_Visibility,Params))
+        {
+            if(++Misses<=3) UE_LOG(LogTemp,Warning,TEXT("Missing pavement at %s"),*At.ToString());
+            return;
+        }
+        const auto Error=FMath::Abs(At.Z-Hit.ImpactPoint.Z);
+        Worst=FMath::Max(Worst,Error);
+        if(Error>.75 && ++Errors<=3)
+            UE_LOG(LogTemp,Warning,TEXT("Pavement height disagreement %s hit %.2f in %s"),
+                *At.ToString(),Hit.ImpactPoint.Z,*GetNameSafe(Hit.GetComponent()));
+    };
+    for(const auto& S:Roads())
+    {
+        for(double Side:{-3.65,0.,3.65}) Probe(S.a+(S.b-S.a)*.417+S.dir.normal()*Side,S.main());
+        if(const auto* Bay=ServiceAt(S))
+            Pavement::Apron(S,Bay->side,[&](auto A,auto B,auto C) { Probe((A.p+B.p+C.p)*(1./3),S.main()); });
+    }
+    const bool OK=Samples>60000 && !Misses && !Errors;
+    UE_LOG(LogTemp,Display,TEXT("RivWay tyre traces %s | samples=%d missing=%d outside=%d max error=%.3f cm"),
+           OK ? TEXT("PASS") : TEXT("FAIL"),Samples,Misses,Errors,Worst);
+    return OK;
+}
 FVector RoadLocation(RivWay::Point P,double Lift=0,bool Main=false)
 {
-    return FVector(P.x,P.y,RivWay::Surface(P,Main)+Lift)*100;
+    return FVector(P.x,P.y,RivWay::Pavement::Height(P,Main)+Lift)*100;
 }
 FRotator RoadRotation(RivWay::Point P,double Yaw,bool Main=false)
 {
-    const auto G=RivWay::Gradient(P,Main);
+    const auto G=RivWay::Pavement::Grade(P,Main);
     const RivWay::Point F{std::cos(Yaw),std::sin(Yaw)};
     return FRotationMatrix::MakeFromXZ(FVector(F.x,F.y,G.dot(F)),FVector(-G.x,-G.y,1)).Rotator();
 }
@@ -717,7 +753,8 @@ void APadCar::Tick(float DeltaSeconds)
         }
         if(TestFrame==169)
         {
-            bDriveChecked=bDriveChecked && !Flying && PC->GetViewTarget()==this;
+            const bool Paved=CheckPavement(GetWorld(),this);
+            bDriveChecked=bDriveChecked && !Flying && PC->GetViewTarget()==this && Paved;
             UE_LOG(LogTemp,Display,TEXT("RivWay engine test %s x=%.2f y=%.2f"),
                 bDriveChecked ? TEXT("PASS") : TEXT("FAIL"),State.x,State.y);
             bTestDrive=false;

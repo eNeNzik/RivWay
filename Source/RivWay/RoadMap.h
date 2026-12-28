@@ -113,7 +113,15 @@ inline double DeckRise(Point p)
         const double u=std::abs(offset.x),v=std::abs(offset.y);
         const double turn=Smooth((std::atan2(u,v)-.26)/1.05);
         const double weight=turn+(1-turn)*Smooth((100-v)/55);
-        const double upper=58*Smooth((596-offset.length())/510);
+        // The four outside ramps still share asphalt with the upper
+        // carriageways for about 65 m. Start climbing only after the split.
+        // Match both the elevation and the gradient of the circular
+        // distributor at 350 m so its original banking is undisturbed.
+        const double radius=offset.length();
+        constexpr double blend=(596.-350.)/510.;
+        const double t=Limit((535.-radius)/185.,0.,1.);
+        const double upper=radius<350. ? 58*Smooth((596.-radius)/510.) :
+            58*(Smooth(blend)*Smooth(t)-6*blend*(1-blend)*(185./510.)*t*t*(1.-t));
         return (upper-LowerRise(p))*weight;
     }
     for(const auto centre:Overpasses)

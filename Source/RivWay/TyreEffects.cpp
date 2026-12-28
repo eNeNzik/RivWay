@@ -1,5 +1,6 @@
 #include "TyreEffects.h"
 #include "VehicleContact.h"
+#include "Pavement.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -59,7 +60,7 @@ void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt)
     for(int I=0;I<4;++I)
     {
         const auto P=Rear+Nose.normal()*((I<2 ? -.5 : .5)*Spec.track+(I%2 ? .14 : -.14));
-        Edge[I]=FVector(P.x,P.y,RivWay::Surface(P,State.mainRoad)+.032)*100;
+        Edge[I]=FVector(P.x,P.y,RivWay::Pavement::Height(P,State.mainRoad)+.009)*100;
     }
     const double Length=Slot.Sliding ? (Edge[0]-Slot.Edge[0]).Size()*.01 : 0.;
     if(Slot.Sliding && Length<=.29) return;
@@ -99,7 +100,7 @@ void FTyreEffects::Burst(const RivWay::Car& State,int Model)
     for(int I=0;I<18;++I)
     {
         auto& P=Puffs[Dust++%Particles];
-        P.Centre=FVector(At.x,At.y,RivWay::Surface(At,State.mainRoad)+.49)*100;
+        P.Centre=FVector(At.x,At.y,RivWay::Pavement::Height(At,State.mainRoad)+.49)*100;
         P.Velocity=FVector(Dir.x,Dir.y,0)*State.speed*51+
             FVector(Noise.FRandRange(-650,650),Noise.FRandRange(-650,650),Noise.FRandRange(-190,432));
         P.Life=Noise.FRandRange(.13f,.44f);

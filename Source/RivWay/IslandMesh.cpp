@@ -1,6 +1,6 @@
 #include "PadGameMode.h"
 #include "Terrain.h"
-#include "RoadJunction.h"
+#include "Pavement.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -20,6 +20,10 @@ struct FIslandSection
         Positions.Append({A*100,B*100,C*100});
         Normals.Append({N,N,N});
         Indices.Append({I,I+1,I+2});
+    }
+    void Paved(RivWay::Pavement::Vertex A,RivWay::Pavement::Vertex B,RivWay::Pavement::Vertex C)
+    {
+        Triangle({A.p.x,A.p.y,A.z},{B.p.x,B.p.y,B.z},{C.p.x,C.p.y,C.z});
     }
     void Strip(FVector A,FVector B,FVector C,FVector D)
     {
@@ -214,20 +218,21 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             // Lateral distance in metres keeps paired tyre wear continuous
             // around bends, on each fork and through changes of road width.
             const double W=S.startWidth,T=S.endWidth;
-            Road.Coordinates.Append({{-W,0},{W,0},{T,S.length},{T,S.length},{-T,S.length},{-W,0}});
-            Road.Strip(RoadVertex(S.edge(-1,false),0,S.main()),RoadVertex(S.edge(1,false),0,S.main()),
-                       RoadVertex(S.edge(1,true),0,S.main()),RoadVertex(S.edge(-1,true),0,S.main()));
+            Road.Coordinates.Append({{-W,0},{W,0},{T,S.length},{-W,0},{T,S.length},{-T,S.length}});
+            Pavement::Deck(S,[&](auto A,auto B,auto C){ Road.Paved(A,B,C); });
         }
         Flush(true,Elevated);
         for(const auto& Joint:Intersection::Layout().links)
         {
-            if(Joint.bridge!=Elevated || FMath::Abs(Intersection::Turn(Joint.a,Joint.b,Joint.hub))<.001) continue;
-            auto& Road=Sections.FindOrAdd(0x414950);
-            const auto Length=(Joint.b-Joint.a).length();
-            Road.Coordinates.Append({{0,0},{Length,0},{Length*.5,6}});
-            Road.Triangle(RoadVertex(Joint.a,0,Joint.main),RoadVertex(Joint.b,0,Joint.main),
-                          RoadVertex(Joint.hub,-.017,Joint.main));
-            Flush(true,Elevated);
+            if(Joint.bridge!=Elevated) continue;
+            Pavement::Corner(Joint,[&](auto A,auto B,auto C)
+            {
+                auto& Road=Sections.FindOrAdd(0x414950);
+                const auto Length=(Joint.b-Joint.a).length();
+                Road.Coordinates.Append({{0,0},{Length,0},{Length*.5,6}});
+                Road.Paved(A,B,C);
+                Flush(true,Elevated);
+            });
         }
         // Separate pavement under the repair canopy. Its inner edge shares
         // the existing vertices and the outer edge follows the collision rail.
@@ -244,18 +249,13 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                     Flush(true,Elevated);
                     Previous=Bay;
                 }
-                auto& Bays=Sections.FindOrAdd(0x56636b);
-                const int Side=Bay->side;
-                const Point A=S.edge(Side,false),B=S.edge(Side,true);
-                const Point C=BayEdge(S,Side,true),D=BayEdge(S,Side,false);
-                if((C-B).length()<.0001 && (D-A).length()<.0001) continue;
-                auto Face=[&](Point P,Point Q,Point R)
+                Pavement::Apron(S,Bay->side,[&](auto A,auto B,auto C)
                 {
-                    if((Q-P).length()>.0001 && (R-Q).length()>.0001)
-                        Bays.Triangle(RoadVertex(P,0,S.main()),RoadVertex(Q,0,S.main()),RoadVertex(R,0,S.main()));
-                };
-                if(Side>0) { Face(A,D,C); Face(C,B,A); }
-                else { Face(B,C,D); Face(D,A,B); }
+                    auto& Bays=Sections.FindOrAdd(0x56636b);
+                    for(auto P:{A.p,B.p,C.p})
+                        Bays.Coordinates.Add({(P-Bay->Pump()).dot(Bay->forward.normal()),Bay->Along(P)});
+                    Bays.Paved(A,B,C);
+                });
             }
         }
         Flush(true,Elevated);
@@ -317,9 +317,10 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             const uint32 Soil=BankKey|(Coast ? 0x776e60 : 0x7b7955);
             if(MarginData.Loose())
             {
-                const FVector InnerA=RoadVertex(BayEdge(S,Side,false),-.045,S.main());
-                const FVector InnerB=RoadVertex(BayEdge(S,Side,true),-.045,S.main());
-                Ribbon(GravelKey,InnerA,InnerB,V0,V1);
+                Pavement::Shoulder(S,Side,[&](auto L,auto M,auto R)
+                {
+                    Sections.FindOrAdd(GravelKey).Paved(L,M,R);
+                });
             }
             if(MarginData.kind==Margin::Kind::Walk)
             {
