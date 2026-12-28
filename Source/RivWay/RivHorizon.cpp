@@ -51,12 +51,19 @@ UStaticMeshComponent* RivHorizonMesh(AActor& Owner,UMaterialInterface* Material,
         Mesh.CreateTriangle(Group,Corners);
     }
     UStaticMesh* Asset=NewObject<UStaticMesh>(&Owner,NAME_None,RF_Transient);
-    Asset->GetStaticMaterials().Emplace(Material,Slot);
+    // Fast builds in a packaged game don't run the editor UV analyser.
+    // UV0 stores drainage and basin masks, not texture coordinates. Land
+    // is world projected, so give the streamer its widest repeat in cm.
+    auto& Land=Asset->GetStaticMaterials().Emplace_GetRef(Material,Slot);
+    Land.UVChannelData.LocalUVDensities[0]=RivLandUV::Density(RivLandUV::MaxRepeatMetres);
+    Land.UVChannelData.bOverrideDensities=true;
+    Land.UVChannelData.bInitialized=true;
     UStaticMesh::FBuildMeshDescriptionsParams Params;
     Params.bFastBuild=true;
     Params.bCommitMeshDescription=false;
     Params.bMarkPackageDirty=false;
-    if(!Asset->BuildFromMeshDescriptions({&Mesh},Params))
+    if(!Asset->BuildFromMeshDescriptions({&Mesh},Params) ||
+       Asset->GetStaticMaterials().Num()!=1 || !Asset->GetStaticMaterials()[0].UVChannelData.IsInitialized())
     {
         UE_LOG(LogTemp,Warning,TEXT("RivWay retaining terrain children after static parent build failed"));
         return nullptr;

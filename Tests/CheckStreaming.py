@@ -16,6 +16,10 @@ texture=re.compile(r'RivWay texture (\S+) T_(\w+) size=(\d+)x(\d+) fmt=(\S+) res
 pools=re.compile(r'RivWay pool (\S+) enabled=(\d) streamingMiB=([\d.]+) fixedMiB=([\d.]+) poolMiB=([\d.]+) pending=(-?\d+) screen=([\d.]+)')
 
 def audit(log):
+    # UE can complete the drive even after a handled streaming ensure.
+    # Packaged fast-built HLODs have no editor pass to fill in UV density.
+    assert not re.search(r'Ensure condition failed:|LogOutputDevice: Error:|RivWay retaining terrain children',log), \
+        'Runtime failure or missing static terrain parent. Inspect the captured log.'
     entries=defaultdict(dict)
     for label,key,w,h,fmt,res,mips,pinned,tiles in texture.findall(log):
         w,h,res,mips=map(int,(w,h,res,mips))

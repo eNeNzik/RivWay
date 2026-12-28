@@ -1,4 +1,5 @@
 #include "RivSurfaceTile.h"
+#include "RivHorizon.h"
 #include "Engine/World.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureStreamingTypes.h"
@@ -24,15 +25,14 @@ void URivSurfaceTile::GetStreamingRenderAssetInfo(FStreamingTextureLevelContext&
         float Metres=0.f;
         if(Key.StartsWith(TEXT("T_Haven_")))
         {
-            Metres=Key.Contains(TEXT("_BrokenRock_")) ? 92.f : Key.Contains(TEXT("_Hillside_")) ? 64.f :
+            Metres=Key.Contains(TEXT("_BrokenRock_")) ? RivLandUV::MaxRepeatMetres : Key.Contains(TEXT("_Hillside_")) ? 64.f :
                 Key.Contains(TEXT("_Marble_")) ? 22.f : Key.Contains(TEXT("_Clifftop_")) ? 84.f : 6.f;
         }
-        else if(Key.StartsWith(TEXT("T_Loam_"))) Metres=92.f;
+        else if(Key.StartsWith(TEXT("T_Loam_"))) Metres=RivLandUV::MaxRepeatMetres;
         else if(Key.StartsWith(TEXT("T_RoadWear_"))) Metres=36.f;
         else if(Key.StartsWith(TEXT("T_Aggregate_")) || Key.StartsWith(TEXT("T_Cinder_"))) Metres=32.f;
         else if(Key.StartsWith(TEXT("T_Grain_"))) Metres=5.f;
-        // Extra headroom for oblique viewing and anisotropic filtering.
-        if(Metres>0.f) Item.TexelFactor=Metres*165.f*float(GetComponentTransform().GetMaximumAxisScale());
+        if(Metres>0.f) Item.TexelFactor=RivLandUV::Density(Metres)*float(GetComponentTransform().GetMaximumAxisScale());
     }
 }
 

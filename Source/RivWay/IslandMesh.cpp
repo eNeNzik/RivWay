@@ -575,7 +575,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     // Bake signed depth at each corner of the same triangles used for
     // the bed. No camera-space depth estimate, including at steep shores.
     auto* SurfaceMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Water.M_Water"));
-    UMaterialInstanceDynamic* Bodies[3]{};
+    UMaterialInstanceDynamic* WaterMaterials[3]{};
     constexpr int N=Horizon::Cells;
     FIslandSection Water[3];
     // Project each LOD 0 waterline through its own socket frame. Most
@@ -641,12 +641,12 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Tile->ComponentTags.Add(Body==0 ? FName(TEXT("Ocean")) : Body==1 ? FName(TEXT("Lake")) : FName(TEXT("River")));
             Tile->CreateMeshSection(0,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,
                 Mesh.Widths,Mesh.Shoulders,{},{},{},false);
-            if(!Bodies[Body])
+            if(!WaterMaterials[Body])
             {
-                Bodies[Body]=UMaterialInstanceDynamic::Create(SurfaceMat ? SurfaceMat : Base,this);
-                Bodies[Body]->SetScalarParameterValue(TEXT("Body"),float(Body));
+                WaterMaterials[Body]=UMaterialInstanceDynamic::Create(SurfaceMat ? SurfaceMat : Base,this);
+                WaterMaterials[Body]->SetScalarParameterValue(TEXT("Body"),float(Body));
             }
-            Tile->SetMaterial(0,Bodies[Body]);
+            Tile->SetMaterial(0,WaterMaterials[Body]);
             Tile->RegisterComponent();
             Mesh=FIslandSection{};
         }
