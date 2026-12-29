@@ -495,6 +495,7 @@ void FFleetView::Create(APadCar& Player)
     Tyres=MakeShared<FTyreEffects>();
     if(!Tyres->Create(Rubber,LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_TyreFX"))))) Tyres.Reset();
     Showroom.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Game/World/Studio/SM_Showroom.SM_Showroom")));
+    CommandPost.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Game/World/Studio/SM_CommandPost.SM_CommandPost")));
     Hangar=Rig(W);
     Hangar->SetActorLocation(StudioOrigin);
     auto* Workshop=LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_Workshop")));
@@ -514,7 +515,9 @@ void FFleetView::Create(APadCar& Player)
         Plane(FVector(1406*Sign,0,450),FVector(12,2420,900));
         Plane(FVector(0,1206*Sign,450),FVector(2820,12,900));
     }
-    Part(Hangar,Showroom.Get());
+    WorkshopSet=Part(Hangar,Showroom.Get());
+    MobileSet=Part(Hangar,CommandPost.Get());
+    MobileSet->SetVisibility(false);
     // Large area sources paint continuous highlights across the flanks.
     auto Strip=[&](FVector Where,FLinearColor Hue,float Power,float Width,float Height)
     {
@@ -532,8 +535,11 @@ void FFleetView::Create(APadCar& Player)
         Key->SetSourceWidth(Width);
         Key->SetSourceHeight(Height);
         Key->RegisterComponent();
+        return Key;
     };
-    Strip({-498,-104,401},FLinearColor(1.f,.761f,.497f),57.f,349.f,163.f);
+    DispatchKey=Strip({-135,93,252},FLinearColor(.69f,.83f,1.f),44.f,433.f,74.f);
+    DispatchKey->SetVisibility(false);
+    WorkshopKey=Strip({-498,-104,401},FLinearColor(1.f,.761f,.497f),57.f,349.f,163.f);
     Strip({206,-464,267},FLinearColor(.58f,.812f,1.f),19.f,530.f,49.f);
     Strip({61,345,524},FLinearColor(.82f,.96f,1.f),32.f,371.f,72.f);
     Camera=W->SpawnActor<ACameraActor>(StudioOrigin,FRotator::ZeroRotator);
@@ -559,7 +565,7 @@ void FFleetView::Create(APadCar& Player)
 bool FFleetView::Skidding() const { return Tyres && Tyres->HasTracks(); }
 bool FFleetView::Ready() const
 {
-    if(!Tyres || !TerrainMap || !Finish || !Box || !Jet || !Showroom || !Walls || Cars.Num()!=KitCount || Thumbs.Num()!=RivWay::CarCount) return false;
+    if(!Tyres || !TerrainMap || !Finish || !Box || !Jet || !Showroom || !CommandPost || !Walls || Cars.Num()!=KitCount || Thumbs.Num()!=RivWay::CarCount) return false;
     for(const auto& Mesh:Cars) if(!Mesh) return false;
     for(const auto& Image:Thumbs) if(!Image) return false;
     if(!CabinGlass) return false;
@@ -603,6 +609,8 @@ void FFleetView::Destroy()
     Cars.Reset();
     Thumbs.Reset();
     Hangar=nullptr;
+    WorkshopSet=MobileSet=nullptr;
+    WorkshopKey=DispatchKey=nullptr;
     Camera=nullptr;
     Walls=nullptr;
 }
@@ -614,7 +622,7 @@ void FFleetView::Studio(APadCar& Player,const FRivGame& Game,double Dt)
     const bool Paint=Game.Page==ERivPage::Personalise;
     const bool Rear=Paint && (Game.Row==3 || Game.bPlate);
     const bool Upgrade=Game.Page==ERivPage::Performance || Game.Page==ERivPage::Equipment;
-    const double Target=Rear ? -2.87 : Upgrade ? -1.74 : Paint ? -1.22 : Home ? -.78 : -.73;
+    const double Target=Rear ? (bPolice ? -2.25 : -2.87) : Upgrade ? -1.74 : Paint ? -1.22 : Home ? -.78 : -.73;
     const double S=1-std::exp(-Dt*4.7);
     const double Size=HalfLength[Game.Model()]/251.;
     const double Roof=RivWay::Fleet[Game.Model()].roof*100;
@@ -632,7 +640,7 @@ void FFleetView::Studio(APadCar& Player,const FRivGame& Game,double Dt)
     Camera->GetCameraComponent()->SetFieldOfView(float(Fov));
     auto& Post=Camera->GetCameraComponent()->PostProcessSettings;
     Post.bOverride_DepthOfFieldFstop=true;
-    Post.DepthOfFieldFstop=1.45f;
+    Post.DepthOfFieldFstop=bPolice ? 3.2f : 1.45f;
     Post.bOverride_AutoExposureBias=true;
     Post.AutoExposureBias=Paint ? -.32f : Home ? -.91f : -.68f;
     Post.bOverride_DepthOfFieldFocalDistance=true;
@@ -866,6 +874,10 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         bStudio=Room;
         bPolice=Police;
         Hangar->SetActorHiddenInGame(!Room);
+        WorkshopSet->SetVisibility(!Police);
+        WorkshopKey->SetVisibility(!Police);
+        MobileSet->SetVisibility(Police);
+        DispatchKey->SetVisibility(Police);
         const auto Tone=Police ? FLinearColor(.31f,.56f,.99f) : FLinearColor(1,.625f,.31f);
         Walls->SetVectorParameterValue(TEXT("Tone"),Tone);
     }

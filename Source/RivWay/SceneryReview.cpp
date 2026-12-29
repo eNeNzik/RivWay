@@ -78,7 +78,10 @@ void FRivGame::InspectScenery(APadCar& Car)
             Choice=Step/2;
             Run.profile.ChangeCareer(RivWay::InGarage(true,Choice));
             const double Zoom=FMath::Max(1.,HalfLengthCm[Choice]/232.);
-            ShotEye=Origin+Zoom*(Rear ? FVector(-571,-462,177) : FVector(582,-477,191));
+            // A rear camera outside the deployed pod can look through the
+            // near corner of its rear bulkhead on wide cars.
+            const auto Back=Run.profile.police ? FVector(-387,-624,177) : FVector(-571,-462,177);
+            ShotEye=Origin+Zoom*(Rear ? Back : FVector(582,-477,191));
             ShotTarget=Origin+FVector(0,0,62);
             ShotFov=44.;
             Label=FString(ANSI_TO_TCHAR(Fleet[Choice].mesh))+(Rear ? TEXT("Rear") : TEXT("Nose"));
@@ -96,7 +99,7 @@ void FRivGame::InspectScenery(APadCar& Car)
                 {TEXT("Roadster"),5,{-304,225,196},{-46,4,71},57},
                 {TEXT("Patrol"),1,{481,-413,145},{0,2,67},52,true},
                 {TEXT("Interceptor"),6,{334,-556,162},{0,0,66},52,true},
-                {TEXT("LightBar"),0,{-244,296,249},{-4,0,107},51,true},
+                {TEXT("LightBar"),0,{-244,-296,249},{-4,0,107},51,true},
                 {TEXT("Emergency"),4,{345,-416,168},{0,-1,63},58,true}
             };
             if(Step>=int(std::size(Shots))) { End(); return; }
@@ -119,6 +122,11 @@ void FRivGame::InspectScenery(APadCar& Car)
             {TEXT("Carrera"),7,{629,-409,137},{0,0,63},46},
             {TEXT("Detail"),3,{-424,-398,115},{0,0,62},51},
             {TEXT("Trooper"),1,{521,-511,162},{0,0,57},45,true},
+            {TEXT("Deployment"),0,{436,-470,182},{-96,72,108},69,true},
+            {TEXT("Dispatch"),3,{46,-109,185},{-102,245,152},67,true},
+            {TEXT("MobileDoors"),8,{-119,-166,159},{-437,-29,124},77,true},
+            {TEXT("MobileSide"),6,{-117,-912,156},{-58,14,56},39,true},
+            {TEXT("MobileRear"),9,{-381,-480,152},{0,2,67},52,true},
             {TEXT("WetFloor"),4,{25,-495,41},{-28,0,42},64},
             {TEXT("Gantry"),5,{834,-815,304},{-34,191,172},86},
             {TEXT("Tools"),6,{-594,-468,141},{-987,103,172},78}

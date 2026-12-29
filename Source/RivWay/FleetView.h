@@ -36,10 +36,14 @@ private:
     TStrongObjectPtr<UMaterialInterface> Finish, CabinGlass;
     TStrongObjectPtr<UStaticMesh> Box;
     TStrongObjectPtr<UStaticMesh> Jet;
-    TStrongObjectPtr<UStaticMesh> Showroom;
+    TStrongObjectPtr<UStaticMesh> Showroom,CommandPost;
     TArray<TSharedPtr<FRivMesh>> Models;
     ACameraActor* Camera=nullptr;
     AActor* Hangar=nullptr;
+    class UStaticMeshComponent* WorkshopSet=nullptr;
+    class UStaticMeshComponent* MobileSet=nullptr;
+    class URectLightComponent* WorkshopKey=nullptr;
+    class URectLightComponent* DispatchKey=nullptr;
     AActor* Fragments=nullptr;
     AActor* Gate=nullptr;
     class UStaticMeshComponent* Beam=nullptr;
