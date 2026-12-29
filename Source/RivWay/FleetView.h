@@ -29,6 +29,7 @@ private:
     void Introduction(APadCar& Player,const FRivGame& Game);
     void CheckFraming(APadCar& Player,FRivGame& Game);
     void Checkpoint(APadCar& Player,const FRivGame& Game);
+    void EventEntrances(APadCar& Player,FRivGame& Game);
     FTransform Accident(APadCar& Player,const FRivGame& Game);
     TArray<TStrongObjectPtr<UStaticMesh>> Cars;
     TArray<TStrongObjectPtr<UTexture2D>> Thumbs;
@@ -43,8 +44,9 @@ private:
     AActor* Fragments=nullptr;
     AActor* Gate=nullptr;
     class UStaticMeshComponent* Beam=nullptr;
-    class UTextRenderComponent* Legend=nullptr;
-    int LastDistance=-1,LastLanguage=-1;
+    class UWidgetComponent* Legend=nullptr;
+    int LastGate=-1,LastLanguage=-1;
+    TArray<TSharedPtr<struct FRivEventGate>> Entrances;
     bool bFramed=false;
     AActor* Rubber=nullptr;
     TSharedPtr<class FTyreEffects> Tyres;

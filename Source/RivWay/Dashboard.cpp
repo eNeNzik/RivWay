@@ -314,7 +314,7 @@ void Dash::Keycap(const FString& Key,double X,double Y,double W)
     if(G.bPad)
     {
         const auto Binding=Key==TEXT("Esc") ? EKeys::Escape : Key==RIV_TEXT("Пробіл") ? EKeys::SpaceBar :
-            Key==TEXT("Page Up") ? EKeys::PageUp : Key==TEXT("Page Down") ? EKeys::PageDown : FKey(FName(*Key));
+            FKey(FName(*Key));
         auto Pad=RivKeys::Button(G.Page,Binding);
         if(Key==TEXT("A")) Pad=EKeys::Gamepad_DPad_Left;
         if(Key==TEXT("D")) Pad=EKeys::Gamepad_DPad_Right;
@@ -441,11 +441,14 @@ void Dash::ChromeFrame(FString Title)
     const int Tab=RivGarage::TabIndex(G.Page);
     if(G.InGarage() && G.Ask==ERivAsk::Nothing && FMath::Abs(G.Mouse.Y-90)<13)
     {
-        if(G.Mouse.X>131 && G.Mouse.X<192) G.HotKey=EKeys::PageUp;
-        if(G.Mouse.X>284 && G.Mouse.X<358) G.HotKey=EKeys::PageDown;
+        if(G.Mouse.X>131 && G.Mouse.X<192) G.HotKey=EKeys::Q;
+        if(G.Mouse.X>284 && G.Mouse.X<358) G.HotKey=EKeys::E;
     }
-    Keycap(TEXT("Page Up"),135,90,53);
-    Keycap(TEXT("Page Down"),288,90,66);
+    if(G.InGarage())
+    {
+        Keycap(TEXT("Q"),158,90,31);
+        Keycap(TEXT("E"),288,90,31);
+    }
     for(int I=0;I<RivGarage::TabCount;++I)
     {
         const double X=232+20*(I-.5*(RivGarage::TabCount-1));
@@ -732,7 +735,7 @@ void Dash::Records()
         Text(Keys[I],135,Y,19,Muted);
         Text(FString::FromInt(Values[I])+(I==5 || I==6 ? RIV_TEXT(" км/год") : I==7 ? TEXT(" / 10") : TEXT("")),437,Y,19,White,1);
     }
-    Bar(135,204,301,D.Rank(P.police)>=60 ? 1 : D.points%15000/15000.,Accent);
+    Bar(135,204,301,D.Rank(P.police)/double(RivWay::Speedlist::Chapters),Accent);
     Rect(490,143,674,441,Glass); Box(490,143,674,441);
     Text(RIV_TEXT("ПОДІЯ"),517,175,18,Muted);
     Text(RIV_TEXT("МЕДАЛЬ"),937,175,18,Muted,1);
@@ -779,33 +782,28 @@ void Dash::Pause()
 void Dash::Controls()
 {
     Fill(Fade(Ink,.63f));
-    const bool Edit=G.Page==Page::Bindings;
-    ChromeFrame(Edit ? RIV_TEXT("ПРИЗНАЧЕННЯ КЛАВІШ") : RIV_TEXT("КЕРУВАННЯ"));
+    ChromeFrame(G.Page==Page::Help ? RIV_TEXT("КЕРУВАННЯ") : RIV_TEXT("ПРИЗНАЧЕННЯ КЛАВІШ"));
     const TCHAR* Pad[]={TEXT("RT"),TEXT("LT"),TEXT("LS ←"),TEXT("LS →"),TEXT("X"),TEXT("A"),
-        TEXT("D ↓"),TEXT("RS"),TEXT("VIEW"),TEXT("D ↑"),TEXT("D ←"),TEXT("D →")};
+        TEXT("D ↓"),TEXT("RS"),TEXT("VIEW"),TEXT("D ↑"),TEXT("D ←"),TEXT("D →"),
+        TEXT("RT"),TEXT("LT"),TEXT("LS ←"),TEXT("LS →")};
     static_assert(UE_ARRAY_COUNT(Pad)==UE_ARRAY_COUNT(RivKeys::Actions));
     for(int I=0;I<G.Bindings.Num();++I)
     {
-        const double X=117+532*(I/6),Y=162+57*(I%6);
-        const bool Focus=Edit && G.Row==I;
-        if(Edit && !G.bListening) Hot(I,X,Y,509,50);
-        Rect(X,Y,509,50,Glass);
-        if(Edit) Selection(X,Y,509,50,Focus,G.Cursor==I);
+        const double X=117+532*(I/8),Y=137+46*(I%8);
+        const bool Focus=G.Row==I;
+        if(!G.bListening) Hot(I,X,Y,509,41);
+        Rect(X,Y,509,41,Glass);
+        Selection(X,Y,509,41,Focus,G.Cursor==I);
         const auto& Key=G.Bindings[I];
-        const FString Name=G.bPad && !Edit ? FString(Pad[I]) : Key.IsValid() ? Key.GetDisplayName().ToString() : FString(TEXT("—"));
-        Text(Focus && G.bListening ? TEXT("…") : Name,X+75,Y+25,20,Focus ? Gold : Accent,.5,134);
-        Text(RivText::Tr(RivKeys::Actions[I].Name),X+159,Y+25,19,White,0,338);
+        const FString Name=Key.IsValid() ? Key.GetDisplayName().ToString() : FString(TEXT("—"));
+        Text(Focus && G.bListening ? TEXT("…") : Name,X+64,Y+20,19,Focus ? Gold : Accent,.5,118);
+        Text(RivText::Tr(RivKeys::Actions[I].Name),X+132,Y+20,18,White,0,297);
+        Text(G.bPad ? Pad[I] : I>=12 ? RIV_TEXT("Додаткова") : TEXT(""),X+496,Y+20,15,Muted,1,78);
     }
-    if(Edit)
-    {
-        Text(G.bListening ? RIV_TEXT("Натисніть нову клавішу") : RIV_TEXT("Виберіть дію та натисніть Enter"),640,545,22,White,.5);
-        Button(TEXT("Enter"),RIV_TEXT("Змінити"),1161,640,true);
-    }
-    else
-    {
-        Text(RIV_TEXT("Вільна камера   /   миша та колесо"),640,539,19,White,.5);
-        Text(RIV_TEXT("I   Запросити     L   Вийти з лобі     Esc   Меню     F3   FPS"),640,578,18,Muted,.5);
-    }
+    Text(G.bListening ? RIV_TEXT("Натисніть нову клавішу") : RIV_TEXT("Виберіть дію та натисніть Enter"),640,531,22,White,.5);
+    Text(RIV_TEXT("Вільна камера   /   миша та колесо"),640,562,17,Muted,.5);
+    Text(RIV_TEXT("I   Запросити     L   Вийти з лобі     Esc   Меню     F3   FPS"),640,588,17,Muted,.5);
+    Button(TEXT("Enter"),RIV_TEXT("Змінити"),1161,640,true);
     Button(TEXT("Esc"),RIV_TEXT("Назад"),120,640);
 }
 

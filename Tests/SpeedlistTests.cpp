@@ -20,7 +20,7 @@ static void CompleteAll()
     SaveBlob file;
     file.token=542; file.number=7;
     file.run.Begin(0,file.car);
-    std::set<int> seen;
+    std::set<int> eligible;
     std::set<Objective> goals;
     for(bool cop:{false,true})
     {
@@ -37,8 +37,29 @@ static void CompleteAll()
                 const auto task=Speedlist::Get(cop,id);
                 assert(task.event>0 && task.event<EventCount && task.event==driver.contract);
                 assert(Events[task.event].Police()==cop && Events[task.event].kind!=Event::Cruise);
-                seen.insert(task.event);
-                assert(task.goals[1].kind!=task.goals[2].kind && task.goals[0].kind==Objective::Medal);
+                assert(driver.Rank(cop)==std::min(20,chapter+1+(b>0)));
+                const auto& example=Events[task.event];
+                const Event kind=example.kind;
+                if(b==0) assert(cop ? kind==Event::Intercept : kind==Event::Race || kind==Event::Duel);
+                if(b==1) assert(cop ? kind==Event::Sweep : kind==Event::Escape || kind==Event::Pursuit);
+                if(b==2) assert(kind==(cop ? Event::Response : Event::Trial));
+                assert(example.tier==(chapter<6 ? 1 : chapter<13 ? 2 : 3));
+                int alternate=-1;
+                for(int j=1;j<EventCount;++j)
+                {
+                    const auto& site=Events[j];
+                    if(site.kind==kind && site.tier>=example.tier)
+                    {
+                        assert(task.Accepts(j,task.minimumMedal));
+                        if(task.goals[0].kind==Objective::Medal) eligible.insert(j);
+                        if(j!=task.event) alternate=j;
+                    }
+                    else assert(!task.Accepts(j,3));
+                }
+                assert(alternate>0 && !task.Accepts(alternate,task.minimumMedal-1));
+                assert(lists.Report(cop,Objective::Medal,1,alternate,task.minimumMedal-1)==Speedlist::Change::None);
+                assert(lists.counts[id][0]==0);
+                assert(task.goals[1].kind!=task.goals[2].kind && task.goals[0].kind!=task.goals[1].kind && task.goals[0].kind!=task.goals[2].kind);
                 assert(lists.Report(cop,Objective::Medal,3,0)==Speedlist::Change::None);
                 for(int g=0;g<3;++g)
                 {
@@ -55,7 +76,13 @@ static void CompleteAll()
                             assert(driver.Choose(cop,id) && lists.counts[id][g]==.5*goal.amount);
                         }
                     }
-                    const auto change=lists.Report(cop,goal.kind,goal.amount,task.event);
+                    const bool result=goal.kind==Objective::Medal;
+                    if(result) for(int attempt=1;attempt<goal.amount;++attempt)
+                    {
+                        assert(lists.Report(cop,goal.kind,1,alternate,3)==Speedlist::Change::None);
+                        assert(lists.counts[id][g]==attempt);
+                    }
+                    const auto change=lists.Report(cop,goal.kind,result ? 1 : goal.amount,alternate,task.minimumMedal);
                     assert(change==(g==2 ? Speedlist::Change::List : Speedlist::Change::Goal));
                     if(g==2) driver.contract=0;
                     Roundtrip(file);
@@ -64,16 +91,36 @@ static void CompleteAll()
                 assert(lists.Report(cop,Objective::Medal,1,task.event)==Speedlist::Change::None);
             }
         }
-        assert(lists.Completed(cop)==60 && driver.Rank(cop)==60);
+        assert(lists.Completed(cop)==60 && driver.Rank(cop)==20);
         const auto saved=lists;
         lists.active=60; assert(!lists.Valid(cop)); lists=saved;
         lists.counts[4][1]=-2; assert(!lists.Valid(cop)); lists=saved;
     }
     assert(!goals.count(Objective::Use) && !goals.count(Objective::Hit));
     assert(goals.size()==size_t(Objective::HighSpeed)-1);
-    assert(seen.size()==EventCount-GarageCount);
-    std::printf("Speedlist PASS: 120 cards, 360 goals, %zu events, switches, locks and saves\n",seen.size());
+    assert(eligible.size()==EventCount-GarageCount);
+    std::printf("Speedlist PASS: 120 cards, 360 goals, %zu events, switches, locks and saves\n",eligible.size());
 }
+static void AlternativeVenues()
+{
+    // Complete an ordinary race and a harder race at two other start
+    // lines. Award on the live result, independent of the suggested pin.
+    for(int scenario:{24,63})
+    {
+        ScenarioBot race(scenario);
+        auto& career=race.game.profile.Driver();
+        career.points=900000;
+        assert(career.Rank(false)==1 && career.Choose(false,0));
+        assert(race.game.event!=career.contract);
+        while(!race.done) race.Drive();
+        assert(!race.error && race.game.result.medal>0);
+        assert(career.lists.counts[0][0]==1);
+        assert(career.lists.Done(false,0) && career.Rank(false)==2);
+        assert(career.contract==0 && career.Choose(false,3));
+    }
+    std::puts("Progression PASS: two alternate starts, higher difficulty, no ranks from SP");
+}
+
 static void PreviousEdition()
 {
     SaveBlob data;
@@ -84,7 +131,7 @@ static void PreviousEdition()
     b.accepted[0]=b.accepted[2]=1;
     assert(c.Choose(true,0));
     const auto initial=b.Card(true,0);
-    for(const auto goal:initial.goals) b.Report(true,goal.kind,goal.amount,initial.event);
+    for(const auto goal:initial.goals) b.Report(true,goal.kind,goal.amount,initial.event,3);
     assert(b.Done(true,0));
     assert(c.Choose(true,2));
     b.Report(true,Objective::HighSpeed,1);
@@ -110,7 +157,7 @@ static void PreviousEdition()
         const auto& list=prior.run.profile.careers[1].lists;
         assert(list.Done(true,0) && list.Unlocked(true)==1 && list.active==2);
         assert(list.Card(true,2).goals[1].kind==Objective::HighSpeed && list.counts[2][1]==1);
-        assert(list.Card(true,1).goals[1].kind==Objective::Clean);
+        assert(list.Card(true,1).goals[1].kind==Objective::Ram);
         Roundtrip(prior);
     }
     std::puts("Legacy PASS: completed and partial assignments survive cloud and disk migration");
@@ -124,11 +171,11 @@ static void ExistingRoute()
     c.lists.accepted[0]=c.lists.accepted[8]=2;
     assert(c.Choose(false,0));
     const auto first=c.lists.Card(false,0);
-    for(auto goal:first.goals) c.lists.Report(false,goal.kind,goal.amount,first.event);
+    for(auto goal:first.goals) c.lists.Report(false,goal.kind,goal.amount,first.event,3);
     c.lists.accepted[3]=2;
     assert(c.Choose(false,3));
     const auto second=c.lists.Card(false,3);
-    for(auto goal:second.goals) c.lists.Report(false,goal.kind,goal.amount,second.event);
+    for(auto goal:second.goals) c.lists.Report(false,goal.kind,goal.amount,second.event,3);
     // A v7 branch whose event changed carries its old route forward.
     assert(c.Choose(false,8));
     c.lists.Report(false,Objective::Slide,15.375);
@@ -154,19 +201,19 @@ static void CleanDrive()
     s.Begin(0,car);
     for(auto& b:s.bots) { b.retired=100; b.active=false; }
     auto& career=s.profile.Driver();
-    assert(career.Choose(true,1));
+    assert(career.Choose(true,2));
     car.speed=30;
     for(int i=0;i<120;++i) s.Tick(1./60,car);
-    const auto mark=career.lists.counts[1][1];
+    const auto mark=career.lists.counts[2][1];
     assert(mark>59 && mark<61);
     car.contact=true;
     s.Tick(1./60,car);
     assert(s.cleanMetres==0);
     car.contact=false;
     for(int i=0;i<100;++i) s.Tick(1./60,car);
-    assert(career.lists.counts[1][1]==mark);
+    assert(career.lists.counts[2][1]==mark);
     for(int i=0;i<490;++i) s.Tick(1./60,car);
-    assert(career.lists.counts[1][1]==220);
+    assert(career.lists.counts[2][1]==220);
     std::puts("Clean relay PASS: a collision breaks the streak but leaves the best distance");
 }
 int main()
@@ -175,6 +222,7 @@ int main()
     ExistingRoute();
     CleanDrive();
     CompleteAll();
+    AlternativeVenues();
     // The live simulator, not the goal API, must trigger and pay the bonus.
     ScenarioBot bot(1);
     auto& p=bot.game.profile;

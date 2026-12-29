@@ -7,14 +7,31 @@ namespace RivWay::Traffic
 {
 // The windscreen covers ~100 degrees. Mirrors give a much shorter and
 // narrower view. Drivers can also notice a vehicle alongside the door.
-inline bool Visible(const Car& observer,const Car& target)
+inline bool Visible(const Car& observer,const Car& target,bool police=false)
 {
     const Point p{observer.x,observer.y},q{target.x,target.y};
     const Point d=q-p;
     const double r2=d.dot(d);
     if(r2>225*225 || (observer.mainRoad!=target.mainRoad && std::max(DeckRise(p),DeckRise(q))>4.)) return false;
     const double forward=d.dot({std::cos(observer.heading),std::sin(observer.heading)});
-    return r2<10*10 || forward>.64*std::sqrt(r2) || (r2<48*48 && forward<-.82*std::sqrt(r2));
+    const double rear=police ? 76. : 48.;
+    const double distance=std::sqrt(r2);
+    return r2<10*10 || forward>.64*distance || (r2<rear*rear && forward<-(police ? .70 : .82)*distance);
+}
+
+// Continue down the last observed road when a target drops out of sight.
+// The estimate follows bends, and moves beyond the last sighting even
+// when the suspect had slowed to a crawl just before disappearing.
+inline double SearchTime() { return std::min(60.,std::max(5.,balance.escapeTime+.5)); }
+inline Point SearchPoint(const Motorist& unit)
+{
+    const double age=SearchTime()-unit.memory;
+    if(age<=.15) return unit.seen+unit.seenVelocity*std::max(0.,age);
+    const Point direction=unit.seenVelocity.length()>1. ? unit.seenVelocity : unit.lane.Dir();
+    const auto road=Nearest(unit.seen,-1,false,DeckRise(unit.seen)>4. ? int(unit.body.mainRoad) : -1);
+    const auto lane=Lane::From(road,direction.heading());
+    const double distance=std::max(14.,unit.seenVelocity.length())*age;
+    return lane.Ahead(distance).At(2.6);
 }
 
 inline bool Violation(const Car& car)
@@ -147,7 +164,7 @@ struct Survey
 
     void Observe(const Car& body,int model,const Motorist* other=nullptr)
     {
-        if(!civil && !Visible(self.body,body)) return;
+        if(!civil && !Visible(self.body,body,self.Cop())) return;
         const Point pos{body.x,body.y},delta=pos-self.Pos();
         const double horizon=civil ? 315. : Limit(155+v*3.1,215.,415.);
         if(delta.dot(delta)>horizon*horizon) return;

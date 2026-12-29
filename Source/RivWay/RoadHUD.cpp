@@ -400,17 +400,7 @@ void Dash::Markers()
         if((Stop.Centre()-Here).length()<230 && Stop.OnLevel(Car))
             IconAt(Stop.lane,Stop.garage<0 ? Pump : P.police ? Law : House,
                    Stop.garage<0 ? S.ServiceWait()>0 ? Muted : Mint : P.police ? Blue : White,Stop.bay);
-    if(!S.Mission().gates)
-    {
-        for(int I=0;I<RivWay::EventCount;++I)
-        {
-            const auto& E=RivWay::Events[I];
-            if((E.start-Here).length()>540) continue;
-            if(E.Available(P.police) && E.kind!=RivWay::Event::Cruise)
-                IconAt(RivWay::StartLine(I),EventSymbol(I),Accent);
-        }
-        return;
-    }
+    if(!S.Mission().gates) return;
     // FFleetView renders the checkpoint and its label as depth-tested
     // geometry. Only the missed-gate warning belongs in screen space.
     if(S.RacePolice() || S.cleared>=S.Mission().gates) return;
@@ -480,11 +470,11 @@ void Dash::Navigator()
             Cue(G.GPS.Ahead(RivWay::Limit(44.+1.55*std::abs(Player.State.speed),44.,178.)));
         const int Id=S.NearbyEvent(Player.State,80);
         const int Garage=RivWay::NearbyGarage(Player.State,42,P.police);
-        if(Garage>=0 && Id<0 && !G.Solo)
+        if(Garage>=0 && !S.AtStart(Id,Player.State,false) && !G.Solo)
         {
             Shade(46,398,240,62,.28,21);
             Text(LocationName(Garage,P.police),58,417,17,White,0,226);
-            Button(G.KeyLabel(EKeys::G),P.police ? RIV_TEXT("У штаб") : RIV_TEXT("У гараж"),58,443);
+            Button(G.KeyLabel(EKeys::E),P.police ? RIV_TEXT("У штаб") : RIV_TEXT("У гараж"),58,443);
         }
         else if(!S.Pursuing() && Id>0 && !G.Solo)
         {
@@ -520,11 +510,19 @@ void Dash::Navigator()
 }
 void Dash::TimeBoard()
 {
-    if(S.phase!=RivWay::Phase::Running)
+    if(!G.Solo)
     {
-        if(!G.Solo && (S.clock<8 || S.taskTime>0 || S.suspects)) Objectives(927,48,280);
-        return;
+        Objectives(894,305,313);
+        if(S.taskTime>0)
+        {
+            const float A=float(RivWay::Smooth(S.taskTime/.42));
+            const auto Title=S.listPrize ? RivText::Format(TEXT("Ранг   %d"),D.Rank(P.police))+TEXT("    + ")+
+                Money(S.listPrize) : FString(RIV_TEXT("ЦІЛЬ ВИКОНАНО"));
+            Glow(1070,409,177,30,Fade(Color::Black,.6f*A));
+            Text(Title,1197,409,18,Fade(S.listPrize ? Gold : Mint,A),1,307);
+        }
     }
+    if(S.phase!=RivWay::Phase::Running) return;
     const double SlideX=72*(1-RivWay::Smooth(G.PageAge/.26));
     const double Right=1205+SlideX;
     Glow(Right-51,79,186,110,Fade(Color::Black,.44f));
@@ -552,19 +550,9 @@ void Dash::TimeBoard()
         Text(RivText::Format(TEXT("Залишилося   %s"),*Time(Remaining)),Right,219,16,Remaining<10 ? Red : White,1);
     }
     if(S.penalty>0) Text(RivText::Format(TEXT("+%.1f с"),S.penalty),Right,196,17,Red,1);
-    // The live objective stays compact during a pursuit, leaving a clear view
-    // of the next gate. The detailed list is always available on the map.
-    Shade(Right-237,265,248,41,.24,22);
-    Badge(EventSymbol(S.event),Right-12,285,11.5,White);
-    Text(Events[S.event],Right-34,285,17,White,1,200);
-    if(S.taskTime>0 && !G.Solo)
-    {
-        const float A=float(RivWay::Smooth(S.taskTime/.42));
-        const FString Title=S.listPrize ? (P.police ? FString(RIV_TEXT("НАКАЗ ВИКОНАНО    + ")) : FString(TEXT("SPEEDLIST    + ")))+
-            Money(S.listPrize) : FString(RIV_TEXT("ЦІЛЬ ВИКОНАНО"));
-        Glow(Right-142,324,185,34,Fade(Color::Black,.62f*A));
-        Text(Title,Right,324+(1-A)*8,18,Fade(S.listPrize ? Gold : Mint,A),1,314);
-    }
+    Shade(Right-237,241,248,41,.24,22);
+    Badge(EventSymbol(S.event),Right-12,261,11.5,White);
+    Text(Events[S.event],Right-34,261,17,White,1,200);
 }
 void Dash::Score()
 {
@@ -640,29 +628,34 @@ void Dash::Warnings()
         Text(S.reacquired ? RIV_TEXT("ПОГОНЮ ВІДНОВЛЕНО") : RIV_TEXT("ПЕРЕСЛІДУВАННЯ РОЗПОЧАТО"),
              640,236,26,Fade(Hue,A),.5,414,true);
     }
-    if(S.arrest>.02)
+    // A single lower-centre gauge expands from its midpoint. Read the
+    // simulation timer directly so regaining sight cancels the fill at once.
+    const bool Bust=S.arrest>.02;
+    const double Ratio=Bust ? RivWay::Limit(S.arrest/(P.police ? S.OfficerArrestTime : RivWay::balance.arrestTime),0.,1.)
+                            : S.EscapeProgress();
+    if(Ratio<=0) return;
+    const auto Hue=Bust==P.police ? Color(.15f,.82f,1.f) : Red;
+    constexpr double Centre=640,Base=605,Radius=186;
+    Shade(Centre-Radius,Base-28,2*Radius,31,.48,24);
+    constexpr int Segments=27;
+    for(int Side:{-1,1})
     {
-        const double Ratio=RivWay::Limit(S.arrest/(P.police ? 1.6 : RivWay::balance.arrestTime),0.,1.);
-        const Color Hue=P.police ? Mint : Red;
-        Glow(640,317,144,35,Fade(Ink,.7f));
-        Text(RIV_TEXT("ЗАТРИМАННЯ"),640,311,22,Hue,.5,246);
-        Bar(536,329,208,Ratio,Hue,3.);
+        const double Edge=Centre+Side*Radius;
+        Line(Centre,Base,Edge,Base,Fade(White,.82f),1.35);
+        Line(Edge,Base,Edge,Base-10,Fade(White,.59f),1.25);
+        const double Width=Radius/Segments;
+        for(int I=0;I<Segments;++I)
+        {
+            const double Fill=RivWay::Limit(Ratio*Segments-I,0.,1.);
+            if(Fill<=0) break;
+            const double X=Centre+Side*Width*(I+Fill*.5);
+            const double W=(Width-1.25)*Fill;
+            Rect(X-W*.5,Base-25,W,24,Fade(Hue,.67f));
+        }
     }
-    // Draw directly from sight loss so the meter vanishes on the exact
-    // frame both sides resume contact, without a trailing fade.
-    const double Loss=S.EscapeProgress();
-    if(Loss<=0) return;
-    const auto Hue=P.police ? Red : Mint;
-    Shade(499,565,282,44,.45,24);
-    Text(P.police ? RIV_TEXT("ВТРАЧАЄТЕ ЦІЛЬ") : RIV_TEXT("ВІДРИВ"),640,580,17,White,.5,258);
-    constexpr int Segments=20;
-    for(int I=0;I<Segments;++I)
-    {
-        const double X=511.+I*13;
-        const double Filled=RivWay::Limit(Loss*Segments-I,0.,1.);
-        Rect(X,595,11,3.5,Fade(White,.33f));
-        if(Filled>0) Rect(X,595,11*Filled,3.5,Hue);
-    }
+    Glow(Centre,Base-13,91,22,Fade(Ink,.86f));
+    Text(Bust ? RIV_TEXT("ЗАТРИМАННЯ") : P.police ? RIV_TEXT("ВТРАЧАЄТЕ ЦІЛЬ") : RIV_TEXT("ВІДРИВ"),
+        Centre,Base-14,19,White,.5,227);
 }
 void Dash::NoticeText()
 {
@@ -682,7 +675,7 @@ void Dash::NoticeText()
     }
     if(S.notice==Notice::Zone) Label+=RivText::Format(TEXT("    %d км/год"),S.value);
     else if(S.notice==Notice::Penalty) Label=RivText::Format(TEXT("Зіткнення   +%.1f с"),S.value*.1);
-    const double Y=S.EscapeProgress()>0 ? 639. : 611.;
+    const double Y=S.arrest>.02 || S.EscapeProgress()>0 ? 639. : 611.;
     Message(Label,640,Y,498,In,A);
     if(S.notice==Notice::Gate) Badge(Check,640,Y+31,9,Fade(Mint,A));
 }
@@ -690,7 +683,7 @@ void Dash::EventBriefing()
 {
     const auto& Event=S.Mission();
     const int Kind=int(S.Kind());
-    const double Age=3.8-S.countdown;
+    const double Age=S.IntroDuration-S.countdown;
     const double Entry=RivWay::Smooth(Age/.32);
     const double End=RivWay::Smooth(S.countdown/.29);
     const float A=float(Entry*End);

@@ -1,5 +1,6 @@
 #include "FleetView.h"
 #include "CameraRig.h"
+#include "InterfaceArt.h"
 #include "RivText.h"
 #include "RivDetailMesh.h"
 #include "RoadGame.h"
@@ -15,12 +16,21 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/RectLightComponent.h"
 #include "Components/TextRenderComponent.h"
+#include "Components/WidgetComponent.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
+#include "Brushes/SlateImageBrush.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
 
 namespace
 {
@@ -99,7 +109,174 @@ UStaticMeshComponent* Part(AActor* Actor,UStaticMesh* Shape,USceneComponent* Par
     Mesh->RegisterComponent();
     return Mesh;
 }
+
+// Render the composite game font into the scene. World-space widgets are
+// occluded by the actual terrain, including render-only tunnels and bridges.
+UWidgetComponent* WorldPanel(AActor* Actor,FVector2D Size)
+{
+    auto* Panel=NewObject<UWidgetComponent>(Actor);
+    Actor->AddInstanceComponent(Panel);
+    Panel->SetupAttachment(Actor->GetRootComponent());
+    Panel->SetWidgetSpace(EWidgetSpace::World);
+    Panel->SetWindowFocusable(false);
+    Panel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Panel->SetGenerateOverlapEvents(false);
+    Panel->SetCanEverAffectNavigation(false);
+    Panel->SetCastShadow(false);
+    Panel->SetDrawSize(Size);
+    Panel->SetBlendMode(EWidgetBlendMode::Transparent);
+    Panel->SetManuallyRedraw(true);
+    Panel->RegisterComponent();
+    return Panel;
 }
+
+TSharedRef<SWidget> WorldLabel(const FString& Label,int Size,int Outline=0,EHorizontalAlignment Align=HAlign_Center)
+{
+    auto Font=FCoreStyle::GetDefaultFontStyle(TEXT("BoldCondensed"),Size);
+    Font.OutlineSettings=FFontOutlineSettings(Outline,FLinearColor::Black);
+    return SNew(SScaleBox).HAlign(Align).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+    [
+        SNew(STextBlock).Font(Font).Text(FText::FromString(Label)).ColorAndOpacity(FLinearColor::White)
+    ];
+}
+}
+
+// Reuse a board and one strip mesh per nearby start, not per event in
+// the catalogue. Refresh the arrow only when the heading visibly changes.
+struct FRivEventGate
+{
+    AActor* Actor;
+    UWidgetComponent* Board;
+    UProceduralMeshComponent* Paint;
+    UMaterialInstanceDynamic* Ink;
+    TStrongObjectPtr<UTexture2D> Symbol,Direction;
+    FSlateImageBrush Pointer{static_cast<UObject*>(nullptr),FVector2f(110,110)};
+    TSharedPtr<SImage> Heading;
+    int Bearing=1000;
+    FSlateImageBrush Badge{static_cast<UObject*>(nullptr),FVector2f(112,112)};
+    FSlateRoundedBoxBrush Frame{FLinearColor(.012f,.026f,.046f,.86f),5.f,FLinearColor(.9f,.96f,1.f,.95f),4.f};
+    int Id=-1,Language=-1;
+    FVector Centre,ReverseCentre;
+    static constexpr double PanelWidth=1120.;
+
+    FRivEventGate(UWorld* World,UMaterialInterface* Material)
+    {
+        Actor=Rig(World);
+        Board=WorldPanel(Actor,FVector2D(PanelWidth,178));
+        Paint=NewObject<UProceduralMeshComponent>(Actor);
+        Actor->AddInstanceComponent(Paint);
+        Paint->SetupAttachment(Actor->GetRootComponent());
+        Paint->SetMobility(EComponentMobility::Movable);
+        Paint->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Paint->SetGenerateOverlapEvents(false);
+        Paint->SetCanEverAffectNavigation(false);
+        Paint->SetCastShadow(false);
+        Ink=UMaterialInstanceDynamic::Create(Material,Actor);
+        Ink->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.1f,1.6f,0.f));
+        Paint->SetMaterial(0,Ink);
+        Paint->RegisterComponent();
+    }
+
+    void Mark(const RivWay::Lane& Lane)
+    {
+        // The same oriented lane and bounds as RoadSession::AtStart.
+        // Conform short strips to the pavement instead of drawing a flat
+        // arrow through crests, camber or an unrelated bridge deck.
+        using RivWay::Point;
+        const Point Axis=Lane.Dir();
+        const double Width=FMath::Min(10.,Lane.Road().startWidth);
+        auto Surface=[&](Point Local)
+        {
+            const Point P=Lane.Centre()+Axis*Local.x+Axis.normal()*Local.y;
+            return FVector(P.x,P.y,RivWay::Pavement::Height(P,Lane.Road().main())+.043)*100.;
+        };
+        const FVector Origin=Surface({});
+        Actor->SetActorLocation(Origin);
+        Centre=Surface({13.,0.});
+        ReverseCentre=Surface({-13.,0.});
+        TArray<FVector> Points,Normals;
+        TArray<int32> Indices;
+        auto Strip=[&](Point A,Point B,double Thickness)
+        {
+            const Point D=B-A;
+            const int N=FMath::CeilToInt(D.length()/1.5);
+            const Point Edge=D.normal()*(Thickness*.5/D.length());
+            for(int J=0;J<=N;++J)
+            {
+                const Point P=A+D*(double(J)/N);
+                const int I=Points.Num();
+                Points.Add(Surface(P+Edge)-Origin);
+                Points.Add(Surface(P-Edge)-Origin);
+                if(J) Indices.Append({I-2,I,I+1,I-2,I+1,I-1});
+            }
+        };
+        for(double Sign:{-1.,1.})
+        {
+            Strip({-18.,Sign*Width},{18.,Sign*Width},.11);
+            Strip({Sign*18.,-Width},{Sign*18.,Width},.11);
+            for(double X:{-12.,-2.,8.})
+                for(double Delta:{0.,2.2})
+                    Strip({X+Delta,Sign*Width*.52},{X+Delta+2.5,0.},.66);
+        }
+        Normals.Init(FVector::UpVector,Points.Num());
+        Paint->CreateMeshSection(0,Points,Indices,Normals,{},{},{},false);
+    }
+
+    void Show(FRivGame& Game,int EventId,const RivWay::Lane& Lane,const FVector& Eye,const RivWay::Car& Driver)
+    {
+        const auto& Profile=Game.Run.profile;
+        if(Actor->IsHidden()) Actor->SetActorHiddenInGame(false);
+        if(Id!=EventId || Language!=Profile.settings.language)
+        {
+            if(Id!=EventId) Mark(Lane);
+            Id=EventId;
+            Language=Profile.settings.language;
+            const auto& Event=RivWay::Events[Id];
+            const auto Accent=Profile.police ? RGB(0x65caff) : RGB(0x67fbd0);
+            Ink->SetVectorParameterValue(TEXT("Color"),Accent);
+            Symbol.Reset(RivHUD::WorldSymbol(Game,RivHUD::EventSymbol(Id,Profile.police)));
+            Direction.Reset(RivHUD::WorldSymbol(Game,RivHUD::Arrow));
+            Pointer.SetResourceObject(Direction.Get());
+            Bearing=1000;
+            Badge.SetResourceObject(Symbol.Get());
+            const FString Title=RivText::Upper(RivHUD::Kinds[int(Event.kind)]);
+            const FString Details=FString(RivHUD::Events[Id])+TEXT("   /   ")+RivHUD::Levels[Event.tier];
+            Board->SetSlateWidget(
+                SNew(SBorder).BorderImage(&Frame).Padding(FMargin(26,12))
+                [
+                    SNew(SHorizontalBox)
+                    +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,28,0)
+                    [ SNew(SImage).Image(&Badge).ColorAndOpacity(Accent) ]
+                    +SHorizontalBox::Slot().FillWidth(1)
+                    [
+                        SNew(SVerticalBox)
+                        +SVerticalBox::Slot().FillHeight(.59f) [ WorldLabel(Title,59,0,HAlign_Left) ]
+                        +SVerticalBox::Slot().FillHeight(.41f) [ WorldLabel(Details,39,0,HAlign_Left) ]
+                    ]
+                    +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(17,0,8,0)
+                    [ SAssignNew(Heading,SImage).Image(&Pointer).RenderTransformPivot(FVector2D(.5,.5)) ]
+                ]);
+        }
+        // The board stays on the far side when approaching in reverse.
+        // Its arrow shows the required rotation relative to the driver.
+        const double Angle=std::remainder(Lane.Dir().heading()-Driver.heading,2.*RivWay::Pi);
+        const int Next=FMath::RoundToInt(Angle*Degrees/5.);
+        if(Bearing!=Next)
+        {
+            Bearing=Next;
+            const FSlateRenderTransform Rotation{FQuat2D(float(Bearing*5./Degrees))};
+            Heading->SetRenderTransform(TOptional<FSlateRenderTransform>(Rotation));
+            Heading->SetColorAndOpacity(FMath::Abs(Bearing)>9 ? RGB(0xff8659) : RGB(0x67fbd0));
+            Board->RequestRenderUpdate();
+        }
+        const auto& Anchor=std::cos(Angle)<0 ? ReverseCentre : Centre;
+        const double Range=FVector::Distance(Anchor,Eye)*.01;
+        const double Size=FMath::Clamp(1.3+Range*.41,3.5,27.);
+        const FVector Position=Anchor+FVector(0,0,375.+Size*10.);
+        Board->SetWorldLocationAndRotation(Position,(Eye-Position).Rotation());
+        Board->SetRelativeScale3D(FVector(Size*100./PanelWidth));
+    }
+};
 
 class FRivMesh
 {
@@ -365,9 +542,9 @@ public:
             Tint=Film;
             Glass->SetScalarParameterValue(TEXT("WindowTint"),Tint*.01f);
         }
-        const double Rotation=-Degrees*State.wheelAngle;
         for(int I=0;I<4;++I)
         {
+            const double Rotation=-Degrees*State.WheelAngle(I);
             const double Yaw=I<2 ? Degrees*State.steer : 0.;
             auto Hub=Hubs[I];
             if(!Studio && !Airborne)
@@ -553,6 +730,12 @@ void FFleetView::Destroy()
     if(IsValid(Hangar)) Hangar->Destroy();
     if(IsValid(Fragments)) Fragments->Destroy();
     if(IsValid(Gate)) Gate->Destroy();
+    for(const auto& Start:Entrances)
+    {
+        if(IsValid(Start->Board)) Start->Board->SetSlateWidget(nullptr);
+        if(IsValid(Start->Actor)) Start->Actor->Destroy();
+    }
+    Entrances.Reset();
     Gate=nullptr;
     Beam=nullptr;
     Legend=nullptr;
@@ -605,14 +788,25 @@ void FFleetView::Studio(APadCar& Player,const FRivGame& Game,double Dt)
 }
 void FFleetView::Introduction(APadCar& Player,const FRivGame& Game)
 {
-    // One continuous tracking shot from the nose around to the chase camera.
-    const double T=RivWay::Smooth(1-Game.Run.countdown/3.45);
-    const double A=-.46-T*(RivWay::Pi-.46);
-    const auto Transform=Player.GetActorTransform();
-    const FVector Eye=Transform.TransformPosition(FVector(675*std::cos(A),613*std::sin(A),92+175*T));
-    const FVector Aim=Transform.TransformPosition(FVector(-16+192*T,0,71+21*T));
-    Camera->SetActorLocationAndRotation(Eye,(Aim-Eye).Rotation());
-    Camera->GetCameraComponent()->SetFieldOfView(float(48+T*30));
+    const auto& S=Game.Run;
+    const auto* Host=Game.Solo && Player.Lobby ? Player.Lobby->Other() : nullptr;
+    const auto Transform=Host ? RoadTransform(*Host) : Player.GetActorTransform();
+    RivWay::CameraRig::ArrivalFrame Pack;
+    bool Arriving=false;
+    for(const auto& B:S.bots)
+    {
+        if(!S.Arriving(B) || (S.grid>0 && !B.competitor)) continue;
+        Arriving=true;
+        const FVector Local=Transform.InverseTransformPosition(RoadTransform(B.body).GetLocation()+FVector(0,0,80));
+        Pack.Add({Local.X,Local.Y},Local.Z);
+    }
+    const auto View=RivWay::CameraRig::Introduction(S.countdown,Arriving,Pack.Target(),Pack.Height());
+    FVector Eye=Transform.TransformPosition(FVector(View.eye.x,View.eye.y,View.height));
+    const double Ground=RivWay::Pavement::Height({Eye.X*.01,Eye.Y*.01},Host ? Host->mainRoad : Player.State.mainRoad);
+    Eye.Z=FMath::Max(Eye.Z,100.*Ground+44.);
+    const FRotator Lens(View.pitch,View.yaw,View.roll);
+    Camera->SetActorLocationAndRotation(Eye,Transform.TransformRotation(Lens.Quaternion()));
+    Camera->GetCameraComponent()->SetFieldOfView(float(View.fov));
     Camera->GetCameraComponent()->PostProcessBlendWeight=0;
     auto* PC=Player.GetWorld()->GetFirstPlayerController();
     if(PC && PC->GetViewTarget()!=Camera) PC->SetViewTarget(Camera);
@@ -767,34 +961,17 @@ void FFleetView::Checkpoint(APadCar& Player,const FRivGame& Game)
         White->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.1f,2.3f,0.f));
         Beam->SetMaterial(0,White);
         Beam->SetCastShadow(false);
-        Legend=NewObject<UTextRenderComponent>(Gate);
-        Gate->AddInstanceComponent(Legend);
-        Legend->SetupAttachment(Gate->GetRootComponent());
-        Legend->SetHorizontalAlignment(EHTA_Center);
-        Legend->SetVerticalAlignment(EVRTA_TextCenter);
-        Legend->SetWorldSize(100.f);
-        Legend->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Legend->SetCastShadow(false);
-        Legend->RegisterComponent();
-        LastDistance=-1;
+        Legend=WorldPanel(Gate,FVector2D(1280,128));
+        LastGate=-1;
     }
     if(Gate->IsHidden()) Gate->SetActorHiddenInGame(false);
     const bool Last=S.cleared+1==S.Mission().gates;
-    const int Metres=Last ? -2 : FMath::RoundToInt(Gap);
-    if(Metres!=LastDistance || LastLanguage!=S.profile.settings.language)
+    if(LastGate!=int(Last) || LastLanguage!=S.profile.settings.language)
     {
-        LastDistance=Metres;
+        LastGate=int(Last);
         LastLanguage=S.profile.settings.language;
-        FString Label=Last ? FString(RIV_TEXT("ФІНІШ")) : RivText::Format(TEXT("%d м"),Metres);
-        // Some offline font atlases only include Latin glyphs. Never draw
-        // missing-glyph boxes in the world. The HUD retains the translation.
-        for(TCHAR Glyph:Label)
-            if(Legend->Font && Legend->Font->RemapChar(Glyph)==UFont::NULLCHARACTER)
-            {
-                Label=Last ? FString(TEXT("FINISH")) : FString::Printf(TEXT("%d m"),Metres);
-                break;
-            }
-        Legend->SetText(FText::FromString(Label));
+        Legend->SetSlateWidget(WorldLabel(Last ? RIV_TEXT("ФІНІШ") : RIV_TEXT("КОНТРОЛЬНА ТОЧКА"),74,4));
+        Legend->RequestRenderUpdate();
     }
     const FVector Base=FVector(P.x,P.y,RivWay::Pavement::Height(P,Lane.Road().main())+.04)*100.;
     const FVector Eye=PC->PlayerCameraManager->GetCameraLocation();
@@ -808,7 +985,33 @@ void FFleetView::Checkpoint(APadCar& Player,const FRivGame& Game)
     Beam->SetRelativeScale3D(FVector(Width,Width,Height));
     const FVector Centre=Base+FVector(0,0,100.*(Height+Size*.59));
     Legend->SetWorldLocationAndRotation(Centre,(Eye-Centre).Rotation());
-    Legend->SetRelativeScale3D(FVector(Size));
+    Legend->SetRelativeScale3D(FVector(Size*100./128.));
+}
+
+void FFleetView::EventEntrances(APadCar& Player,FRivGame& Game)
+{
+    const auto& S=Game.Run;
+    auto* PC=Player.GetWorld()->GetFirstPlayerController();
+    int Used=0;
+    if(Game.OnRoad() && !Game.Solo && S.phase==RivWay::Phase::Drive && !S.crash.Active() &&
+       !S.pursuit && !S.suspects && S.health>0 && PC && PC->PlayerCameraManager)
+    {
+        const FVector Eye=PC->PlayerCameraManager->GetCameraLocation();
+        const RivWay::Point Here{Player.State.x,Player.State.y};
+        for(int I=0;I<RivWay::EventCount;++I)
+        {
+            const auto& Event=RivWay::Events[I];
+            if(Event.kind==RivWay::Event::Cruise || !Event.Available(S.profile.police)) continue;
+            const auto& Lane=RivWay::StartLine(I);
+            if((Lane.Centre()-Here).length()>185. ||
+               (Lane.Road().main()!=Player.State.mainRoad && RivWay::DeckRise(Here)>4)) continue;
+            if(Entrances.Num()==Used)
+                Entrances.Add(MakeShared<FRivEventGate>(Player.GetWorld(),Finish.Get()));
+            Entrances[Used++]->Show(Game,I,Lane,Eye,Player.State);
+        }
+    }
+    for(int I=Used;I<Entrances.Num();++I)
+        if(!Entrances[I]->Actor->IsHidden()) Entrances[I]->Actor->SetActorHiddenInGame(true);
 }
 
 void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
@@ -870,13 +1073,15 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     }
     else if(auto* PC=World->GetFirstPlayerController(); !Impact && PC && PC->GetViewTarget()==Camera)
         PC->SetViewTarget(&Player);
-    const RivWay::Point Me{Player.State.x,Player.State.y};
+    const auto* Other=Player.Lobby ? Player.Lobby->Other() : nullptr;
+    const auto& Viewer=Game.Solo && S.phase==RivWay::Phase::Intro && Other ? *Other : Player.State;
+    const RivWay::Point Me{Viewer.x,Viewer.y};
     for(int I=0;I<RivWay::BotCount;++I)
     {
         const auto& B=S.bots[I];
         auto& Graphic=*Models[I+1];
         const double Distance=(Me-B.Pos()).length();
-        if(Room || (!B.active && !B.Wreck()) || !Distances.InRange(Distance,510.)) { Graphic.Hide(); continue; }
+        if(Room || S.Concealed(B) || (!B.active && !B.Wreck()) || !Distances.InRange(Distance,510.)) { Graphic.Hide(); continue; }
         RivWay::Setup Look;
         Look.paint=B.paint;
         if(B.role==RivWay::Role::Racer) Look.rims=B.model%4;
@@ -885,7 +1090,6 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
                      Cabin.InRange(Distance,51.));
     }
     auto& Peer=*Models.Last();
-    const auto* Other=Player.Lobby ? Player.Lobby->Other() : nullptr;
     if(!Room && Other)
     {
         const auto& Friend=Player.Lobby->Style();
@@ -894,5 +1098,6 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     }
     else Peer.Hide();
     Checkpoint(Player,Game);
+    EventEntrances(Player,Game);
     Tyres->Update(S,Player.State,Other,Other ? Player.Lobby->Style().model : 0,Game.bWorldPaused ? 0 : Dt,!Room);
 }

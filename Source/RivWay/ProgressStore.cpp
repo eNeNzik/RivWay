@@ -146,7 +146,7 @@ bool VerifyProbe(const FString& Key,bool ReadBack,uint64 Available)
         const bool Law=I!=0;
         if(!Career.Choose(Law,0)) return false;
         const auto Task=Career.lists.Card(Law,0);
-        for(const auto& Goal:Task.goals) Career.lists.Report(Law,Goal.kind,Goal.amount,Task.event);
+        for(const auto& Goal:Task.goals) Career.lists.Report(Law,Goal.kind,Goal.amount,Task.event,3);
         if(!Career.lists.Done(Law,0) || !Career.Choose(Law,3)) return false;
         Career.stars[Task.event]=3;
         Career.bestMs[Task.event]=62536+I*1500;
@@ -228,18 +228,14 @@ void FProgressStore::Load(FRivGame& Game,APadCar& Car,const Blob& Data)
     Game.LastGarage=Data.garage;
     Car.bShowFPS=Data.showFPS;
     Game.GPS={};
-    if(Data.gps!=-1 && Game.Run.phase==RivWay::Phase::Drive)
-    {
-        const int Target=Data.gps>=0 ? Data.gps : RivWay::EventCount-2-Data.gps;
-        const auto Start=Data.driving || Data.resume ? RivWay::Lane::Under(Car.State) : RivWay::StartLine(Data.garage,Game.Run.profile.police);
-        Game.GPS.Build(Start,Target,Game.Run.profile.police);
-    }
+    // Always open the garage. A saved drive keeps its unbanked SP at
+    // risk on the next outing. Loading a profile must never cash them in.
+    if(Data.driving) Game.Run.Begin(Data.garage,Car.State);
     LastGate=Game.Run.cleared;
-    Game.bResume=Data.resume;
+    Game.bResume=!Data.driving && Data.resume;
+    Game.bMapFromRoad=false;
     Game.SelectDestination(Game.Run.profile.Driver().contract ? Game.Run.profile.Driver().contract : Data.garage);
-    Game.Navigate(!Data.driving ? ERivPage::Garage : Game.Run.phase==RivWay::Phase::Results ?
-                  ERivPage::Results : ERivPage::Pause);
-    if(Data.driving && Game.Page==ERivPage::Pause) Game.Notify(RIV_TEXT("Заїзд відновлено   /   Enter   продовжити"),4);
+    Game.Navigate(ERivPage::Garage);
 }
 bool FProgressStore::CloudRead(Blob& Remote,bool& Exists)
 {
@@ -478,7 +474,7 @@ void FProgressStore::Tick(FRivGame& Game,APadCar& Car,float Dt)
         Submit(false);
     Game.SyncText=State;
 }
-bool FProgressStore::Verify(const FRivGame& Game,const APadCar& Car,bool Cloud)
+bool FProgressStore::Verify(FRivGame& Game,APadCar& Car,bool Cloud)
 {
     Blob A=Snapshot(Game,Car),B;
     A.number=1;
@@ -493,7 +489,20 @@ bool FProgressStore::Verify(const FRivGame& Game,const APadCar& Car,bool Cloud)
         UnpackCloud(Packed,A.account,B) && B.Encode()==Data;
     IFileManager::Get().Delete(*Path,false);
     UE_LOG(LogTemp,Display,TEXT("RivWay local profile %s | bytes=%d"),Good ? TEXT("PASS") : TEXT("FAIL"),int(Data.size()));
-    if(!Good || !Cloud) return Good;
+    if(!Good) return false;
+    // Simulate reopening an in-flight save in the isolated test session.
+    B.driving=true;
+    B.run.Begin(1,B.car);
+    B.run.unbanked=731;
+    B.gps=1;
+    FProgressStore StartupStore;
+    StartupStore.Load(Game,Car,B);
+    const bool Garage=Game.Page==ERivPage::Garage && !Game.GPS.Active() &&
+        Game.Run.phase==RivWay::Phase::Drive && Game.Run.unbanked==731 &&
+        Game.Run.profile.bank==A.run.profile.bank;
+    StartupStore.Load(Game,Car,A);
+    UE_LOG(LogTemp,Display,TEXT("RivWay garage startup %s"),Garage ? TEXT("PASS") : TEXT("FAIL"));
+    if(!Garage || !Cloud) return Garage;
     FString Reason;
     const bool IdentityOK=A.account!=0 && SteamFriends() && SteamFriends()->GetPersonaName() && SteamFriends()->GetPersonaName()[0];
     UE_LOG(LogTemp,Display,TEXT("RivWay Steam identity %s"),IdentityOK ? TEXT("PASS") : TEXT("UNAVAILABLE"));

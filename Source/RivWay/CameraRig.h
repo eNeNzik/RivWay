@@ -3,6 +3,52 @@
 
 namespace RivWay::CameraRig
 {
+// Body-relative centimetres and degrees. Keep rear-facing yaw unwrapped
+// across the centre line so cars on either side get the same left pan.
+struct IntroPose
+{
+    Point eye;
+    double height,yaw,pitch,roll,fov;
+};
+// A patrol escort is behind the suspects at police starts. Pan to the
+// suspects first and let each car leave the average as it passes the lens.
+struct ArrivalFrame
+{
+    Point sum;
+    double weight=0.,height=0.;
+    void Add(Point local,double z)
+    {
+        const double w=Smooth((245.-local.x)/1700.)/std::max(1.,-local.x/1700.);
+        sum=sum+local*w;
+        height+=z*w;
+        weight+=w;
+    }
+    Point Target() const { return sum*(1./std::max(.55,weight)); }
+    double Height() const { return height/std::max(.55,weight); }
+};
+inline IntroPose Introduction(double countdown,bool arriving,Point target={},double targetZ=80.)
+{
+    const double t=RoadSession::IntroDuration-countdown;
+    const double close=Smooth(t/(arriving ? .59 : .89));
+    const double back=arriving ? Smooth((t-.63)/.54)*(1.-Smooth((t-1.87)/.86)) : 0.;
+    const double pull=Smooth((t-(arriving ? .94 : 1.55))/(arriving ? .6 : 2.25));
+    const double rise=Smooth((t-.95)/.57);
+    const double settle=Smooth((t-2.62)/(RoadSession::IntroDuration-2.62));
+    const double push=close*(1.-pull);
+    Point eye{-612.+204.*push,-162.*push};
+    const double z=169.-114.*push+(arriving ? 52.*rise*(1.-settle) : 0.);
+    // When the pack reaches the camera, ease back to the road axis
+    // instead of following a bumper through a full 180 degree turn.
+    const double ahead=std::max(485.,eye.x-target.x);
+    const double bearing=Limit(std::atan2(eye.y-target.y,ahead)*180./Pi,-74.,74.);
+    const double pitch=Limit(std::atan2(targetZ-z,ahead)*180./Pi,-11.,7.);
+    return {eye,z,
+            15.*push*(1.-back)+(-180.+bearing)*back,
+            (-6.6+9.4*push)*(1.-back)+pitch*back,
+            7.*push-5.*back,
+            74.-16.*push-10.*back};
+}
+
 // Centimetres relative to the simulated centre of mass. The viewing
 // direction stays in the incoming velocity frame as the body spins.
 struct Shot

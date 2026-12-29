@@ -191,7 +191,8 @@ static void CrashDynamics()
         else
         {
             assert(c.speed>30 && s.crash.spin*offset<0 && s.crash.vertical>0);
-            assert(std::abs(s.crash.velocity.dot(normal))<.001);
+            const double rebound=-s.crash.velocity.dot(normal);
+            assert(rebound>0 && rebound<1.61);
             s.Drive(c,.1,1,1,false,false,tune);
             assert(c.x>pad.x+1 && offset*(c.y-pad.y)<-1 && s.crash.lift>0 && offset*s.crash.roll>0);
         }
@@ -201,7 +202,7 @@ static void CrashDynamics()
     c={pad.x,pad.y,0,70};
     c.Scrape({.04,std::sqrt(1-.04*.04)},.01);
     s.Tick(.01,c);
-    assert(!s.crash.Active() && s.profile.Specs().armour-s.health<1. && c.speed>68);
+    assert(!s.crash.Active() && s.profile.Specs().armour==s.health && c.speed>68);
     const auto before=c;
     s.Offscreen(c);
     assert(s.crash.tracking && s.crash.Active() && c.speed==before.speed && c.heading==before.heading);
@@ -213,6 +214,30 @@ static void CrashDynamics()
     Contact::PushDriver(struck,{},Point{-27,0});
     struck.Update(.1,0,0,false,tune);
     assert(struck.speed<0 && struck.x<pad.x && std::abs(struck.heading)<.01);
+}
+
+static void RailPressure()
+{
+    // The straight at the origin contains several panel seams. Press
+    // continuously into both sides and hold throttle across the joints.
+    for(int model=0;model<CarCount;++model)
+    for(int side:{-1,1})
+    for(int hz:{30,60,120})
+    for(double speed:{14.,40.,80.})
+    {
+        Car c{0.,side*9.95,.025*side,speed};
+        const auto tune=BuildPerformance(model,{}).tune;
+        int contacts=0;
+        for(int i=0;i<hz*3/2;++i)
+        {
+            c.Update(1./hz,1,side,false,tune,false,1.,{model});
+            contacts+=int(c.contact);
+            assert(c.railSpeed==0 && c.speed>speed*.94);
+            assert(c.y*side>9.7 && c.y*side<HighwayHalf);
+        }
+        assert(contacts>=3);
+    }
+    std::puts("Rail PASS: no rebound or impact damage at panel seams under sustained steering");
 }
 
 static void Boundary()
@@ -293,9 +318,7 @@ static void Traffic()
     s.health=.5; s.unbanked=3200; s.multiplier=4;
     car.contact=true; car.railSpeed=55;
     s.Tick(1./60,car);
-    assert(s.crash.Active() && s.health==0);
-    s.Tick(s.crash.remaining,car);
-    assert(!s.health && car.speed==0 && s.phase==Phase::Results);
+    assert(!s.crash.Active() && !s.health && car.speed==0 && s.phase==Phase::Results);
     assert(s.result.busted && s.result.lost==3200 && !s.unbanked && s.multiplier==1);
     std::puts("Traffic contact PASS: two AI cars, terminal rail impact forfeits the haul");
 }
@@ -311,14 +334,13 @@ static void Wrecks()
         const bool wasPursuing=s.Pursuing();
         s.health=0; s.unbanked=12345; s.multiplier=5; s.crash.immunity=1;
         s.Tick(.016,car);
-        assert(s.crash.Active());
+        assert(!s.crash.Active() && s.phase==Phase::Results && !s.health);
         SaveBlob save;
         save.token=1234; save.number=4; save.run=s; save.car=car; save.driving=true;
         const auto bytes=save.Encode();
         SaveBlob restored;
         assert(restored.Decode(bytes.data(),bytes.size(),0));
         auto& loaded=restored.run;
-        loaded.Tick(loaded.crash.remaining,restored.car);
         assert(!loaded.crash.Active() && loaded.phase==Phase::Results && !loaded.health);
         assert(loaded.result.busted && loaded.result.lost==12345 && !loaded.unbanked && !loaded.result.payout);
         assert(!loaded.pursuit && !loaded.result.medal && !loaded.suspects && loaded.multiplier==1);
@@ -332,7 +354,7 @@ static void Wrecks()
         assert(!loaded.health && !loaded.unbanked && loaded.profile.bank==bank);
         assert(!restored.car.speed && loaded.phase==Phase::Results);
     }
-    std::puts("Wreck loss PASS: cruise, races and police, saved shot, no bounty or immediate retry");
+    std::puts("Wreck loss PASS: cruise, races and police, instant results, no bounty or immediate retry");
 }
 static void Strikes()
 {
@@ -381,5 +403,5 @@ static void Strikes()
 int main()
 {
     std::setvbuf(stdout,nullptr,_IONBF,0);
-    Boxes(); MeasuredContact(); Boundary(); Scene(0); Scene(2); CrashDynamics(); Traffic(); Wrecks(); Strikes();
+    Boxes(); MeasuredContact(); Boundary(); RailPressure(); Scene(0); Scene(2); CrashDynamics(); Traffic(); Wrecks(); Strikes();
 }

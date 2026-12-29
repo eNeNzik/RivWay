@@ -30,14 +30,21 @@ static_assert(Chapters.Num()==Lists::Chapters);
 const TCHAR* Branch(bool Cop,int Side)
 {
     const TCHAR* Labels[][3]={{RIV_TEXT("Гонки"),RIV_TEXT("Погоні"),RIV_TEXT("Водіння")},
-        {RIV_TEXT("Патруль"),RIV_TEXT("Під прикриттям"),RIV_TEXT("Силовий відділ")}};
+        {RIV_TEXT("Патруль"),RIV_TEXT("Гаряча погоня"),RIV_TEXT("Водіння")}};
     return Labels[int(Cop)][Side];
 }
 FString GoalText(const RivWay::Assignment& Card,int Index,float Value)
 {
     using enum RivWay::Objective;
     const auto Goal=Card.goals[Index];
-    if(Goal.kind==Medal) return FString(RIV_TEXT("Медаль   /   "))+Events[Card.event];
+    if(Goal.kind==RivWay::Objective::Medal)
+    {
+        const auto& Site=RivWay::Events[Card.event];
+        const auto Plus=TEXT("+");
+        return FString::Printf(TEXT("%s   %s%s   %s%s   %d/%d"),Kinds[int(Site.kind)],Levels[Site.tier],
+            Site.tier<3 ? Plus : TEXT(""),Medals[Card.minimumMedal],Card.minimumMedal<3 ? Plus : TEXT(""),
+            int(Value),Goal.amount);
+    }
     const TCHAR* Names[]={TEXT(""),RIV_TEXT("Швидкість"),RIV_TEXT("Дистанція"),RIV_TEXT("Дрифт"),
         RIV_TEXT("Близькі обгони"),RIV_TEXT("Витратити нітро"),RIV_TEXT("Використати техніку"),RIV_TEXT("Влучання"),
         RIV_TEXT("Втечі від поліції"),RIV_TEXT("Затримання"),RIV_TEXT("Час погоні"),RIV_TEXT("Контрольні точки"),
@@ -54,6 +61,30 @@ void Dash::Objectives(double X,double Y,double W)
 {
     const auto& Book=D.lists;
     const int Id=Book.active;
+    if(G.OnRoad())
+    {
+        const double Right=X+W;
+        if(Id<0)
+        {
+            Gradient(X,Y,W,30,Fade(Ink,0),Fade(Ink,.56f));
+            Text(RivText::Format(TEXT("Ранг   %d"),D.Rank(P.police))+TEXT("    /    ")+
+                (Book.Completed(P.police)==Lists::Count ? RIV_TEXT("ВИКОНАНО") : RIV_TEXT("Оберіть новий список")),
+                Right-9,Y+15,16,White,1,W-12);
+            return;
+        }
+        const auto Task=Book.Card(P.police,Id);
+        for(int I=0;I<3;++I)
+        {
+            const auto Score=Book.counts[Id][I];
+            const bool Done=Score>=Task.goals[I].amount;
+            const double Centre=Y+14+27*I;
+            Gradient(X-24,Centre-13,W+24,26,Fade(Ink,0),Fade(Ink,.57f));
+            Round(Right-19,Centre-5,10,10,1.7,Done ? Mint : White,1.25);
+            if(Done) Badge(Check,Right-14,Centre,7,Mint);
+            Text(GoalText(Task,I,Score),Right-29,Centre,17,Done ? Mint : White,1,W-24);
+        }
+        return;
+    }
     const double Height=Id>=0 ? 211 : 143;
     const double Entry=RivWay::Smooth((G.PageAge-.13)/.29);
     X+=(1-Entry)*65;
@@ -100,7 +131,7 @@ void Dash::Goals()
     const auto Heading=RIV_TEXT("ЗМІНИТИ SPEEDLIST");
     Fill(Fade(Ink,.31f));
     ChromeFrame(P.police ? RIV_TEXT("НАКАЗИ ПОЛІЦІЇ") : Heading);
-    const auto Title=RivText::Format(TEXT("РОЗДІЛ    %02d   /   20"),Chapter+1);
+    const auto Title=RivText::Format(TEXT("РАНГ    %02d   /   20"),Chapter+1);
     Text(Title+TEXT("    —    ")+Chapters[Chapter],640,146,23,White,.5,640);
     for(int I=0;I<Lists::Chapters;++I)
     {
@@ -148,7 +179,7 @@ void Dash::Goals()
         if(Open<.47)
         {
             const float FadeTitle=A*float(1-RivWay::Smooth(Open/.46));
-            Text(Events[Card.event],Centre,Y+65,17,Fade(Hue,FadeTitle),.5,W-40);
+            Text(GoalText(Card,0,Scores[0]),Centre,Y+65,17,Fade(Hue,FadeTitle),.5,W-40);
         }
         if(Open<.52) continue;
         const float Reveal=float(RivWay::Smooth((Open-.52)/.48));
@@ -164,12 +195,15 @@ void Dash::Goals()
                 Soft(X+10,V-16,W-20,34,1.9,Fade(Complete ? Mint : White,.17f*StepAlpha),Fade(White,.03f*StepAlpha));
             Round(X+18,V-6,12,12,2.1,Fade(Tone,.8f*StepAlpha),1.14);
             if(Complete) Badge(Check,X+25,V-1,8,Fade(Mint,StepAlpha));
-            if(J==0)
+            if(J==0 && Card.goals[J].kind==RivWay::Objective::Medal)
             {
                 Badge(EventSymbol(Card.event),X+53,V,12,Fade(White,StepAlpha));
-                const auto Level=Levels[RivWay::Events[Card.event].tier];
-                Text(FString(RIV_TEXT("Заробіть медаль"))+TEXT("   [")+Level+TEXT("]"),X+74,V-9,16,Fade(Tone,StepAlpha),0,W-91);
-                Text(Events[Card.event],X+74,V+10,17,Fade(Tone,StepAlpha),0,W-91);
+                const auto& Site=RivWay::Events[Card.event];
+                Text(FString(Kinds[int(Site.kind)])+TEXT("    /    ")+Levels[Site.tier]+(Site.tier<3 ? TEXT("+") : TEXT("")),
+                    X+74,V-10,16,Fade(Tone,StepAlpha),0,W-91);
+                Text(FString::Printf(TEXT("%s%s    %d / %d"),Medals[Card.minimumMedal],
+                    Card.minimumMedal<3 ? TEXT("+") : TEXT(""),int(Scores[J]),Card.goals[J].amount),
+                    X+74,V+11,17,Fade(Tone,StepAlpha),0,W-91);
             }
             else
             {
@@ -204,12 +238,12 @@ void Dash::Goals()
             }
         }
     }
-    Text(Locked ? RIV_TEXT("Виконайте один список попереднього розділу") :
+    Text(Locked ? RIV_TEXT("Виконайте один список попереднього рангу") :
         RivText::Format(TEXT("Виконано списків    %d / 60"),Book.Completed(P.police)),640,569,18,White,.5,657);
     Button(TEXT("Esc"),RIV_TEXT("Назад"),123,640);
-    Button(TEXT("W  S"),RIV_TEXT("Розділ"),253,640);
+    Button(TEXT("W  S"),RIV_TEXT("Ранг"),253,640);
     Button(TEXT("A  D"),RIV_TEXT("Список"),426,640);
-    Button(G.KeyLabel(EKeys::Tab),RIV_TEXT("Переглянути подію"),684,640);
+    Button(G.KeyLabel(EKeys::Tab),RIV_TEXT("Приклад події"),684,640);
     Button(TEXT("Enter"),RIV_TEXT("Вибрати"),1160,640,true);
 }
 }

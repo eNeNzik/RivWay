@@ -16,7 +16,7 @@ public:
     void Resolve(FRivGame& Game,APadCar& Car,int Choice);
     bool Disputed() const { return Alternatives[0] && Alternatives[1]; }
     const Blob& Alternative(int Which) const { return *Alternatives[Which]; }
-    static bool Verify(const FRivGame& Game,const APadCar& Car,bool Cloud);
+    static bool Verify(FRivGame& Game,APadCar& Car,bool Cloud);
 private:
     TSharedPtr<Blob> Alternatives[2];
     FString Directory,File,State;

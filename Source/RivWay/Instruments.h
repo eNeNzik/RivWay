@@ -35,7 +35,7 @@ struct Instruments
             if(gear!=prior) shift=.18;
         }
         const double ratio=gear<0 ? .18 : ratios[gear-1];
-        const double wheel=Limit(fraction/ratio,0,1.045);
+        const double wheel=car.Burnout() ? .84 : Limit(fraction/ratio,0,1.045);
         const double spin=car.Drifting() ? std::abs(car.slip)*1550 : 0.;
         const double target=Limit(900+(redline-900)*wheel+spin,900,redline*1.04);
         shift=std::max(0.,shift-dt);

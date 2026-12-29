@@ -46,6 +46,16 @@ int main()
             c.speed=0;
             for(int i=0;i<fps;++i) sample(0,0,0,0);
             assert(d.gear==1 && d.rpm<905 && d.boost<.001);
+            c={};
+            for(int i=0;i<fps;++i)
+            {
+                c.Update(dt,1,0,true,spec.tune);
+                sample(0,0,0,0);
+                assert(c.Burnout() && !c.speed && !c.wheelAngle && c.x==-34 && c.y==0);
+            }
+            assert(d.gear==1 && d.rpm>6300 && std::abs(c.WheelAngle(2))>.5);
+            c.Update(dt,1,0,false,spec.tune);
+            assert(!c.Burnout() && c.speed>0);
         }
     assert(changes==CarCount*4*6 && maxJump<2060);
     std::printf("Instruments PASS: %d upshifts at 30-240 fps; max RPM jump %.1f, skid/score/charge/health OK\n",changes,maxJump);

@@ -27,7 +27,9 @@ int RoadSession::NearbyEvent(const Car& player,double range) const
         const auto& lane=StartLine(i);
         if(lane.Road().main()!=player.mainRoad && DeckRise(p)>4) continue;
         const double d=(p-lane.Centre()).length();
-        if(d<range) { range=d; id=i; }
+        if(d>=range) continue;
+        if(AtStart(i,player)) return i;
+        range=d; id=i;
     }
     return id;
 }
@@ -42,7 +44,8 @@ bool RoadSession::AtStart(int id,const Car& player,bool checkHeading) const
     const Point facing{std::cos(player.heading),std::sin(player.heading)};
     return (lane.Road().main()==player.mainRoad || DeckRise(p)<=4) &&
            std::abs(delta.dot(axis))<=18 && std::abs(delta.dot(axis.normal()))<=width &&
-           (!checkHeading || facing.dot(axis)>=.70710678);
+           (!checkHeading || (facing.dot(axis)>=.70710678 && player.speed>=-1. &&
+                              (player.speed<2. || player.Direction().dot(axis)>0.)));
 }
 
 bool RoadSession::StartEvent(int id,Car& player)
@@ -85,7 +88,7 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
     crash={};
     route={};
     progress=elapsed=penalty=arrest=escape=lockOn=clock=0;
-    countdown=Kind()==Event::Cruise || rolling ? 0 : 3.8;
+    countdown=Kind()==Event::Cruise || rolling ? 0 : IntroDuration;
     phase=countdown>0 ? Phase::Intro : Kind()==Event::Cruise ? Phase::Drive : Phase::Running;
     cleared=busts=grid=suspects=0;
     lostContact=0;
@@ -120,7 +123,9 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
     if(RacePolice()) grid=Kind()==Event::Intercept ? 1 : 3;
     for(int n=0;n<grid;++n)
     {
-        double s=rolling ? 6 : lead+(RacePolice() ? 58 : 9)+14*(n/2);
+        // Keep intended start positions in progress while approaching from
+        // behind. The actual lane and pose are advanced by Arrival.
+        double s=rolling ? 6 : lead+(RacePolice() ? 54. : 29.)-9.*(n/2)-1.5*(n%2);
         double side=(n%2 ? 1 : -1)*2.4;
         if(rolling && other.active)
         {
@@ -155,32 +160,47 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
         }
     }
     FillRoad(player,true);
+    if(phase==Phase::Intro) Arrival(player,0);
     if(rolling) Say(Notice::Start);
 }
 
 void RoadSession::Cruise(Car& player)
 {
     if(result.busted || health<=0) return;
-    if(!pursuit)
-    {
-        Begin(0,player,true);
-        notice=Notice::None;
-        return;
-    }
-    // Leave the event without replacing the patrols or resetting sight,
-    // arrest, escape, impact and heat timers on an active pursuit.
+    // Release the course, not the vehicles. Every driver retains its lane,
+    // speed and contacts, even when leaving during the rolling approach.
     event=0;
     phase=Phase::Drive;
     route={}; result={};
-    progress=elapsed=countdown=penalty=grace=0;
+    progress=elapsed=countdown=penalty=0;
     cleared=grid=busts=0;
+    suspects=0;
+    lostContact=0;
+    if(pursuit) grace=0;
+    else
+    {
+        arrest=escape=chaseBanner=pursuitClock=0;
+        reacquired=false;
+        grace=std::max(grace,4.);
+    }
     previous={player.x,player.y};
     notice=Notice::None; noticeTime=0;
-    for(auto& bot:bots) if(bot.competitor)
+    for(auto& bot:bots)
     {
+        if(bot.Cop() && !pursuit) { bot.chasing=false; bot.quarry=-1; bot.memory=bot.lock=0; }
+        if(!bot.competitor) continue;
         bot.competitor=bot.finished=false;
         bot.progress=bot.decision=0;
+        bot.preferred=3.1;
     }
+    dirty=true;
+}
+
+void RoadSession::CoastAfterEvent(double dt,const Car& player)
+{
+    if(phase!=Phase::Results || result.busted || dt<=0) return;
+    const int steps=std::max(1,int(std::ceil(dt*60.)));
+    for(int i=0;i<steps;++i) MoveTraffic(dt/steps,player,nullptr,0);
 }
 
 void RoadSession::Bank()
@@ -220,7 +240,7 @@ void RoadSession::Track(Objective goal,double number)
     auto& driver=profile.Driver();
     const int active=driver.lists.active;
     if(active<0) return;
-    const auto change=driver.lists.Report(profile.police,goal,number,event);
+    const auto change=driver.lists.Report(profile.police,goal,number,event,result.medal);
     if(change==Speedlist::Change::None) return;
     taskTime=2.4; listPrize=0;
     if(change==Speedlist::Change::List)
@@ -420,7 +440,8 @@ void RoadSession::EndCrash(Car& player)
     crash={};
     if(health<=0)
     {
-        player.speed=0;
+        player.speed=player.slip=player.yawRate=0;
+        boosting=false;
         Finish(true);
         return;
     }
@@ -523,11 +544,11 @@ bool RoadSession::Siren(const Car& player)
     for(int i=CivilCount;i<CivilCount+RivalCount;++i)
     {
         const auto& b=bots[i];
-        if(!b.active || b.finished || !Traffic::Visible(player,b.body) || !Traffic::Violation(b.body)) continue;
+        if(!b.active || b.finished || !Traffic::Visible(player,b.body,true) || !Traffic::Violation(b.body)) continue;
         const double range=(b.Pos()-Point{player.x,player.y}).length();
         if(range<best) { id=i; best=range; }
     }
-    if(id<0) { Say(Notice::NoTarget); return false; }
+    if(id<0) return false;
     Mark(id);
     return Suspect(id);
 }
@@ -540,6 +561,27 @@ void RoadSession::Mark(int id)
     suspects|=1<<(id-CivilCount);
     lostContact=0;
     bots[id].decision=0;
+    // Share a sighting by radio. A local support unit can approach the
+    // reported position, but cannot track subsequent turns until it sees
+    // the suspect itself.
+    Motorist* support=nullptr;
+    double nearest=360.;
+    for(auto& unitCar:bots)
+    {
+        if(!unitCar.active || !unitCar.Cop() || unitCar.chasing) continue;
+        if(unitCar.quarry==id) { support=&unitCar; break; }
+        if(unitCar.quarry>=0 && Suspect(unitCar.quarry)) continue;
+        const double distance=(unitCar.Pos()-bots[id].Pos()).length();
+        if(distance<nearest) { nearest=distance; support=&unitCar; }
+    }
+    if(support)
+    {
+        support->quarry=id;
+        support->seen=bots[id].Pos();
+        support->seenVelocity=bots[id].body.Direction()*bots[id].body.speed;
+        support->memory=Traffic::SearchTime();
+        support->decision=support->lock=0;
+    }
     Say(Notice::Siren);
     dirty=true;
 }
@@ -563,7 +605,13 @@ void RoadSession::TrackTargets(double dt,const Car& player)
             suspects&=~(1<<(i-CivilCount));
             continue;
         }
-        if(!Traffic::Visible(player,b.body)) continue;
+        if(!Traffic::Visible(player,b.body,true))
+        {
+            if(Suspect(i))
+                for(const auto& squad:bots)
+                    if(squad.active && squad.quarry==i && Traffic::Visible(squad.body,b.body,true)) inSight=true;
+            continue;
+        }
         if(suspects && (b.Pos()-p).length()<97) Mark(i);
         if(Suspect(i) || (RacePolice() && b.competitor)) inSight=true;
     }
@@ -587,6 +635,20 @@ void RoadSession::CopAI(double dt,Car& player)
     const Point p{player.x,player.y};
     chaseBanner=std::max(0.,chaseBanner-dt);
     lockOn=0;
+    for(auto& squad:bots)
+    {
+        if(!squad.active || !squad.Cop() || squad.quarry<0) continue;
+        auto& target=bots[squad.quarry];
+        const bool blocked=target.active && !target.finished && squad.stun<=0 &&
+            std::abs(squad.body.speed)<6. && std::abs(target.body.speed)<6. &&
+            (squad.Pos()-target.Pos()).length()<9. && Traffic::Visible(squad.body,target.body,true);
+        squad.lock=blocked ? squad.lock+dt : 0.;
+        if(squad.lock<balance.arrestTime) continue;
+        Hit(squad.quarry,target.health,0,profile.police);
+        target.arrested=true;
+        squad.quarry=-1;
+        squad.lock=squad.memory=squad.decision=0;
+    }
     if(profile.police)
     {
         TrackTargets(dt,player);
@@ -597,14 +659,14 @@ void RoadSession::CopAI(double dt,Car& player)
         {
             const auto& b=bots[i];
             if(!b.active || b.finished || (!Suspect(i) && !(RacePolice() && b.competitor)) ||
-               !Traffic::Visible(player,b.body)) continue;
+               !Traffic::Visible(player,b.body,true)) continue;
             const double d=(b.Pos()-p).length();
             if(d<nearest) { id=i; nearest=d; }
         }
         if(id>=0 && std::abs(player.speed)<6 && std::abs(bots[id].body.speed)<6)
         {
             arrest+=dt;
-            if(arrest>=1.6)
+            if(arrest>=OfficerArrestTime)
             {
                 Hit(id,bots[id].health,0);
                 bots[id].arrested=true;
@@ -618,7 +680,7 @@ void RoadSession::CopAI(double dt,Car& player)
     for(int i=CivilCount+RivalCount;i<BotCount;++i)
     {
         auto& b=bots[i];
-        if(!b.active || b.stun>0 || !Traffic::Visible(b.body,player)) continue;
+        if(!b.active || b.stun>0 || !Traffic::Visible(b.body,player,true)) continue;
         const double d=(p-b.Pos()).length();
         // A patrol engaged with another entrant keeps its own target.
         if(Kind()==Event::Pursuit && b.quarry>=0) continue;
@@ -802,9 +864,12 @@ void RoadSession::Drive(Car& player,double dt,int gas,double steering,bool brake
 void RoadSession::Tick(double dt,Car& player,const Car* guest,int guestModel)
 {
     if(dt<=0 || phase==Phase::Results) return;
+    if(health<=0) { EndCrash(player); return; }
     if(phase==Phase::Intro)
     {
+        const double step=std::min(dt,countdown);
         countdown=std::max(0.,countdown-dt);
+        Arrival(player,step);
         if(countdown<=0)
         {
             phase=Phase::Running;
@@ -813,7 +878,6 @@ void RoadSession::Tick(double dt,Car& player,const Car* guest,int guestModel)
         }
         return;
     }
-    if(health<=0 && !crash.Sliding()) BeginCrash(player,42);
     if(crash.Active())
     {
         crash.Advance(player,{profile.selected,profile.police},dt);
@@ -829,7 +893,7 @@ void RoadSession::Tick(double dt,Car& player,const Car* guest,int guestModel)
     for(auto& t:traps) reduce(t.remaining);
     MoveTraffic(dt,player,guest,guestModel);
     Collision(dt,player);
-    if(health<=0) { BeginCrash(player,42); previous={player.x,player.y}; return; }
+    if(health<=0) { EndCrash(player); return; }
     if(Mission().gold && elapsed+penalty>Mission().TimeLimit()) { Finish(false,true); return; }
     CopAI(dt,player);
     if(phase==Phase::Results) return;

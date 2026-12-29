@@ -32,7 +32,7 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
         EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Left,EKeys::Gamepad_FaceButton_Right,
         EKeys::Gamepad_Special_Left,EKeys::Gamepad_FaceButton_Top,EKeys::Gamepad_FaceButton_Left,
         EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_RightShoulder,
-        EKeys::Gamepad_RightShoulder,EKeys::Gamepad_RightShoulder,EKeys::PageUp,EKeys::PageUp,EKeys::PageUp,
+        EKeys::Gamepad_RightShoulder,EKeys::Gamepad_RightShoulder,EKeys::Q,EKeys::Q,EKeys::Q,
         EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,
         EKeys::Gamepad_FaceButton_Bottom,EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_FaceButton_Left};
     constexpr int End=4*int(UE_ARRAY_COUNT(Sequence));
@@ -99,7 +99,23 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
             if(I==11) Check(Page==P::Developer,TEXT("development-tools"));
         }
     }
-    if(T==199)
+    if(T>=199 && T<247)
+    {
+        static const FKey Extras[]={EKeys::F5,EKeys::F1,EKeys::Enter,EKeys::Z,EKeys::Escape,
+            EKeys::Tab,EKeys::End,EKeys::SpaceBar,EKeys::Enter,EKeys::Tab,EKeys::G,EKeys::E};
+        const int I=(T-199)/4,Part=(T-199)%4;
+        if(Part==0 || Part==2) Button(Extras[I],Part==0);
+        if(Part==2)
+        {
+            if(I==2) Check(bListening && Page==P::Help,TEXT("help-listening"));
+            if(I==3) Check(Bound(EKeys::W)==EKeys::Z && Bound(EKeys::Up)==EKeys::Up,TEXT("dual-bind"));
+            if(I==7) Check(Page==P::Map && !GPS.Active(),TEXT("space-ignored"));
+            if(I==8) Check(Page==P::Map && GPS.Active(),TEXT("enter-pin"));
+            if(I==10) Check(OnRoad(),TEXT("g-does-not-enter"));
+            if(I==11) Check(InGarage() && !GPS.Active(),TEXT("e-garage"));
+        }
+    }
+    if(T==248)
     {
         Check(!Storage && !Solo && !bInvite && !bLeave,TEXT("isolated"));
         UE_LOG(LogTemp,Display,TEXT("RivWay input test %s"),bCheckOK ? TEXT("PASS") : TEXT("FAIL"));

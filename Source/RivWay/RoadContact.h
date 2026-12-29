@@ -69,6 +69,27 @@ struct Touch
     double depth=0,time=1.;
     const Solid* surface=nullptr;
     explicit operator bool() const { return depth>1.e-7; }
+
+    // At a joint the swept separating axis can be a bevel of the car
+    // instead of the running face of the rail. When the flank only just
+    // overlaps, resolve against the face so that a post or a panel seam
+    // cannot turn longitudinal speed into a false frontal impact.
+    void SlideAlong(Point centre,Point forward,Point travel,Chassis chassis)
+    {
+        if(!surface || (surface->kind!=PartKind::Rail && surface->kind!=PartKind::Wall &&
+                       surface->kind!=PartKind::Divider)) return;
+        auto side=surface->axis.normal();
+        const double across=(surface->middle-centre).dot(side);
+        if(across<0) side=side*(-1.);
+        if(normal.dot(side)<.6 || normal.dot(side)>.999999 ||
+            std::abs(travel.dot(side))>.21) return;
+        const auto& hull=Body::Outline(chassis,surface->height);
+        const double sideDepth=hull.Ahead({forward.dot(side),forward.normal().dot(side)})+
+                               surface->width-std::abs(across);
+        if(sideDepth<=0 || sideDepth>.2) return;
+        normal=side;
+        depth=sideDepth;
+    }
 };
 
 // Intersect the time intervals of all separating axes. Normals always

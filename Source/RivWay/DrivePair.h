@@ -14,7 +14,8 @@ struct Input
     double axis=0;
     double Steering() const { return turn ? double(turn) : axis; }
     double pedal=1;
-    void Pedals(double throttle,double reverse,bool handbrake)
+    bool handbrake=false;
+    void Pedals(double throttle,double reverse,bool hand)
     {
         auto curve=[](double raw)
         {
@@ -22,26 +23,28 @@ struct Input
             return u*(.68+.32*u);
         };
         const double rt=curve(throttle),lt=curve(reverse);
-        const bool locked=rt>=.94 && lt>=.94;
+        const bool locked=rt>.18 && lt>.18;
+        handbrake=hand;
         brake=handbrake || locked;
-        gas=locked ? 0 : lt>0 ? -1 : int(rt>0);
-        pedal=lt>0 ? lt : rt;
+        gas=locked ? 1 : lt>0 ? -1 : int(rt>0);
+        pedal=gas<0 ? lt : rt;
     }
 };
 struct Pose
 {
-    float x,y,heading,speed,steer,angle,slip,yaw,slide;
+    float x,y,heading,speed,steer,angle,slip,yaw,slide,rear;
     uint32_t edge;
     static Pose Pack(const Car& c)
     {
         return {float(c.x),float(c.y),float(c.heading),float(c.speed),float(c.steer),float(c.wheelAngle),
-            float(c.slip),float(c.yawRate),float(c.driftSide),unsigned(c.contact) | (unsigned(c.mainRoad)<<1)};
+            float(c.slip),float(c.yawRate),float(c.driftSide),float(c.rearOffset),
+            unsigned(c.contact) | (unsigned(c.mainRoad)<<1) | (unsigned(c.Burnout())<<2)};
     }
     bool Valid() const
     {
         return std::abs(x)<=9000 && std::abs(y)<=17000 && Nearest({x,y}).distance<=RecoveryDistance && std::abs(heading)<=3.15f &&
             speed>=-17 && speed<=145 && std::abs(steer)<=1.f && std::abs(angle)<=3.15f &&
-            std::abs(slip)<=3.15f && std::abs(yaw)<30 && std::abs(slide)<=1 && edge<=3;
+            std::abs(slip)<=3.15f && std::abs(yaw)<30 && std::abs(slide)<=1 && std::abs(rear)<=3.15f && edge<=7;
     }
     Car Unpack() const
     {
@@ -50,6 +53,8 @@ struct Pose
         car.driftSide=slide;
         car.yawRate=yaw;
         car.mainRoad=(edge&2)!=0;
+        car.burnout=(edge&4)!=0;
+        car.rearOffset=rear;
         return car;
     }
 };
@@ -62,10 +67,10 @@ struct Packet
     Pose host, guest;
     float axis;
 };
-static_assert(sizeof(Packet)==120);
+static_assert(sizeof(Packet)==128);
 struct Pair
 {
-    static constexpr uint32_t version=0x52570008;
+    static constexpr uint32_t version=0x52570009;
     uint64_t lobby;
     bool host;
     Car other, localTarget, otherTarget;
@@ -79,7 +84,12 @@ struct Pair
         Packet p{};
         p.lobby=lobby; p.signature=version; p.sequence=++sent; p.role=host;
         if (host) { p.host=Pose::Pack(local); p.guest=Pose::Pack(other); }
-        else { p.gas=keys.gas; p.turn=keys.turn; p.brake=keys.brake; p.resets=resets; p.axis=float(keys.axis); }
+        else
+        {
+            p.gas=keys.gas; p.turn=keys.turn;
+            p.brake=keys.handbrake ? 2u : unsigned(keys.brake);
+            p.resets=resets; p.axis=float(keys.axis);
+        }
         return p;
     }
     bool Read(const Packet& p,bool resetImmediately=true)
@@ -87,10 +97,11 @@ struct Pair
         if (!lobby || p.lobby!=lobby || p.signature!=version || p.sequence<=received || p.role!=unsigned(!host)) return false;
         if (host)
         {
-            if (p.gas < -1 || p.gas>1 || p.turn < -1 || p.turn>1 || p.brake>1 || !(std::abs(p.axis)<=1)) return false;
+            if (p.gas < -1 || p.gas>1 || p.turn < -1 || p.turn>1 || p.brake>2 || !(std::abs(p.axis)<=1)) return false;
             // The production convoy never accepts a remote teleport.
             const bool reset=resetImmediately && resets!=p.resets;
             remote={p.gas,p.turn,bool(p.brake),reset};
+            remote.handbrake=p.brake==2;
             remote.axis=p.axis;
             if (reset && resetImmediately) other.ResetToRoad();
             resets=p.resets;
@@ -110,6 +121,8 @@ struct Pair
         c.x+=a*(goal.x-c.x); c.y+=a*(goal.y-c.y);
         c.heading=std::remainder(c.heading+a*std::remainder(goal.heading-c.heading,2*Pi),2*Pi);
         c.wheelAngle+=a*std::remainder(goal.wheelAngle-c.wheelAngle,2*Pi);
+        c.rearOffset=std::remainder(c.rearOffset+a*std::remainder(goal.rearOffset-c.rearOffset,2*Pi),2*Pi);
+        c.burnout=goal.burnout;
         c.speed=goal.speed; c.steer=goal.steer; c.contact=goal.contact; c.mainRoad=goal.mainRoad;
         c.slip=goal.slip; c.yawRate=goal.yawRate; c.driftSide=goal.driftSide;
     }
@@ -119,10 +132,10 @@ struct Pair
         if (host)
         {
             if (keys.reset) local.ResetToRoad();
-            else local.Update(dt,keys.gas,keys.turn,keys.brake,keys.tune);
+            else local.Update(dt,keys.gas,keys.turn,keys.brake,keys.tune,keys.handbrake,keys.pedal);
             if (silence>0.35) remote={0,0,true,false};
             if(remote.reset) remote.reset=false;
-            else other.Update(dt,remote.gas,remote.turn,remote.brake,keys.tune);
+            else other.Update(dt,remote.gas,remote.turn,remote.brake,keys.tune,remote.handbrake,remote.pedal);
         }
         else
         {

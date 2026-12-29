@@ -12,8 +12,10 @@ inline const FAction Actions[]={
     {EKeys::A,TEXT("Поворот ліворуч")},{EKeys::D,TEXT("Поворот праворуч")},
     {EKeys::SpaceBar,TEXT("Ручне гальмо")},{EKeys::LeftShift,TEXT("Нітро")},
     {EKeys::C,TEXT("Змінити камеру")},{EKeys::B,TEXT("Огляд назад")},
-    {EKeys::Tab,TEXT("Карта")},{EKeys::E,TEXT("Почати подію поряд")},
-    {EKeys::H,TEXT("Маячки поліції")},{EKeys::G,TEXT("GPS до гаража та в’їзд")}
+    {EKeys::Tab,TEXT("Карта")},{EKeys::E,TEXT("Старт події або в’їзд у гараж")},
+    {EKeys::H,TEXT("Маячки поліції")},{EKeys::G,TEXT("GPS до гаража")},
+    {EKeys::Up,TEXT("Газ")},{EKeys::Down,TEXT("Гальмо та задній хід")},
+    {EKeys::Left,TEXT("Поворот ліворуч")},{EKeys::Right,TEXT("Поворот праворуч")}
 };
 inline bool Bindable(FKey Key)
 {
@@ -32,15 +34,14 @@ inline FKey Button(ERivPage Page,FKey Key)
     if(Key==EKeys::Enter) return EKeys::Gamepad_FaceButton_Bottom;
     if(Key==EKeys::Escape) return EKeys::Gamepad_FaceButton_Right;
     if(Key==EKeys::Tab) return EKeys::Gamepad_Special_Left;
-    if(Key==EKeys::PageUp) return EKeys::Gamepad_LeftShoulder;
-    if(Key==EKeys::PageDown) return EKeys::Gamepad_RightShoulder;
+    if(Page!=P::Road && Key==EKeys::Q) return EKeys::Gamepad_LeftShoulder;
+    if(Page!=P::Road && Key==EKeys::E) return EKeys::Gamepad_RightShoulder;
     if(Key==EKeys::F1 && Page!=P::Map) return EKeys::Gamepad_LeftThumbstick;
     if(Page==P::Map)
     {
         if(Key==EKeys::F) return EKeys::Gamepad_LeftThumbstick;
         if(Key==EKeys::Home) return EKeys::Gamepad_FaceButton_Left;
         if(Key==EKeys::End) return EKeys::Gamepad_FaceButton_Top;
-        if(Key==EKeys::SpaceBar) return EKeys::Gamepad_RightThumbstick;
     }
     if(Page==P::Garage && Key==EKeys::SpaceBar) return EKeys::Gamepad_FaceButton_Left;
     if((Page==P::Garage || Page==P::Friends) && Key==EKeys::I) return EKeys::Gamepad_FaceButton_Top;

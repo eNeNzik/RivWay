@@ -247,9 +247,11 @@ int main()
     assert(suspect.active && suspect.health==armour && suspect.stun==0);
     // A stopped, boxed-in competitor can be detained without equipment.
     suspect.body.speed=0;
-    suspect.stun=3;
+    suspect.stun=4;
     suspect.lane.Ahead(-6).Place(c,suspect.lateral);
-    for(int i=0;i<150 && s.phase==Phase::Running;++i) s.Tick(1./60,c);
+    for(int i=0;i<150;++i) s.Tick(1./60,c);
+    assert(!s.busts && s.phase==Phase::Running);
+    for(int i=0;i<60 && s.phase==Phase::Running;++i) s.Tick(1./60,c);
     std::printf("Interception %.2f s, health %.1f, arrests %d\n",s.elapsed,suspect.health,s.busts);
     s.Tick(1./60,c);
     assert(s.busts==1 && s.phase==Phase::Results && s.result.medal==3);

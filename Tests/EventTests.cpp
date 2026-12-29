@@ -1,10 +1,11 @@
 #include "../Source/RivWay/RoadSession.h"
+#include "../Source/RivWay/VehicleContact.h"
 #include <cassert>
 #include <cstdio>
 
 using namespace RivWay;
 
-static void Start(RoadSession& game,Car& car,int id)
+static void Start(RoadSession& game,Car& car,int id,double inset=3.)
 {
     game.profile.police=Events[id].Police();
     const auto lane=StartLine(id);
@@ -15,16 +16,56 @@ static void Start(RoadSession& game,Car& car,int id)
     lane.Ahead(80).Place(car,2.1);
     assert(!game.StartEvent(id,car));
     lane.Place(car,2.1);
-    car.x-=lane.Dir().x*3;
-    car.y-=lane.Dir().y*3;
+    car.speed=-5;
+    assert(!game.StartEvent(id,car));
+    car.x-=lane.Dir().x*inset;
+    car.y-=lane.Dir().y*inset;
     car.speed=11;
     game.health=124;
     const auto before=car;
     assert(game.StartEvent(id,car));
     assert(game.phase==Phase::Intro && game.health==124);
-    game.Tick(4,car);
+    int arriving=0;
+    const Point at{before.x,before.y};
+    for(const auto& b:game.bots) if(game.Arriving(b))
+    {
+        ++arriving;
+        assert(game.Concealed(b) && b.body.speed>0);
+        assert((b.Pos()-at).dot(lane.Dir())< -18);
+    }
+    const int helpers=game.RacePolice() ? 2 : 0;
+    assert(arriving==game.grid+game.ActivePolice()+helpers);
+    for(int tick=0;tick<230 && game.phase==Phase::Intro;++tick)
+    {
+        const auto bots=game.bots;
+        game.Tick(1./60,car);
+        for(int i=CivilCount;i<BotCount;++i)
+        {
+            const auto& b=game.bots[i];
+            if(!game.Arriving(b)) continue;
+            const auto step=(b.Pos()-bots[i].Pos()).length();
+            assert(step>0 && step<1.5);
+            assert((b.Pos()-at).length()>3.2);
+            const ContactBody body(b.body,b.model,b.Cop());
+            assert(!Contact::Sweep(body,ContactBody(car,game.profile.selected,game.profile.police),0));
+            assert(RoadsideContact::Find(b.Pos(),b.Pos(),body.axis,{b.model,b.Cop()},b.body.mainRoad).depth<.01);
+            for(int j=i+1;j<BotCount;++j)
+            {
+                const auto& other=game.bots[j];
+                if(game.Arriving(other))
+                    assert(!Contact::Sweep(body,ContactBody(other.body,other.model,other.Cop()),0));
+            }
+            if(tick>20) assert(!game.Concealed(b));
+        }
+    }
     assert(game.phase==Phase::Running && !game.elapsed && car.speed==before.speed);
     assert(before.x==car.x && before.y==car.y && before.heading==car.heading);
+    for(const auto& b:game.bots)
+    {
+        if(b.competitor) assert((b.Pos()-at).dot(lane.Dir())>5 && b.body.speed>0);
+        if(b.active && b.Cop() && (game.RacePolice() || b.chasing))
+            assert((b.Pos()-at).dot(lane.Dir())< -15 && b.body.speed>0);
+    }
 }
 
 int main()
@@ -49,6 +90,7 @@ int main()
             assert(s.phase==Phase::Results && !s.result.medal && !s.result.payout);
         }
     }
+    Start(s,c,20,0); // Exactly on the fork between two diverging arms.
     Start(s,c,4);
     const int patrols=s.ActivePolice();
     assert(s.pursuit && patrols>0);
@@ -56,6 +98,32 @@ int main()
     s.Cruise(c);
     assert(s.pursuit && s.ActivePolice()==patrols && s.arrest==.7 && s.heat==7);
     assert(!s.grace && s.phase==Phase::Drive && s.Kind()==Event::Cruise);
+    for(bool complete:{true,false})
+    {
+        Start(s,c,1);
+        if(complete)
+        {
+            s.cleared=s.Mission().gates-1;
+            auto end=s.route.At(s.route.length);
+            end.Ahead(-2).Place(c,2.1);
+            s.Tick(.01,c);
+            end.Ahead(2).Place(c,2.1);
+            s.Tick(.01,c);
+            assert(s.phase==Phase::Results);
+            const auto before=s.bots[CivilCount].Pos();
+            s.CoastAfterEvent(.1,c);
+            assert((s.bots[CivilCount].Pos()-before).length()>.1);
+        }
+        const auto old=s.bots;
+        s.Cruise(c);
+        assert(!s.grid && s.phase==Phase::Drive);
+        for(int i=0;i<BotCount;++i)
+        {
+            const auto& b=s.bots[i];
+            assert(!b.competitor && b.active==old[i].active && b.model==old[i].model);
+            assert((b.Pos()-old[i].Pos()).length()==0 && b.body.speed==old[i].body.speed);
+        }
+    }
     for(int count=0;count<=3;++count)
     {
         Start(s,c,15);
@@ -92,5 +160,5 @@ int main()
     Start(s,c,16);
     assert(s.bots[CivilCount].cruise>easy);
     assert(Events[14].ImpactPenalty()<Events[38].ImpactPenalty());
-    std::puts("PASS: 100 start zones, direction, in-place starts, grids, deadlines and medal tables");
+    std::puts("PASS: 100 start zones, direction, moving grids, continuous traffic, deadlines and medals");
 }

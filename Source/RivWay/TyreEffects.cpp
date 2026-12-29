@@ -47,8 +47,9 @@ void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt)
     const auto Road=RivWay::DrivingRoad(Pos,State.mainRoad);
     const double Soil=RivWay::ShoulderLoad(Road,Pos)*RivWay::Smooth((State.speed-5.)/22.);
     const double Slide=RivWay::Smooth((FMath::Abs(State.slip)*State.speed-1.6)/9.);
-    const double Energy=FMath::Max(Slide,Soil);
-    if(Energy<.026 || State.speed<8 || Model<0 || Model>=RivWay::CarCount)
+    const bool Burning=State.Burnout();
+    const double Energy=Burning ? 1. : FMath::Max(Slide,Soil);
+    if(Energy<.026 || (!Burning && State.speed<8) || Model<0 || Model>=RivWay::CarCount)
     {
         Slot.Sliding=false;
         return;
@@ -63,7 +64,7 @@ void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt)
         Edge[I]=FVector(P.x,P.y,RivWay::Pavement::Height(P,State.mainRoad)+.009)*100;
     }
     const double Length=Slot.Sliding ? (Edge[0]-Slot.Edge[0]).Size()*.01 : 0.;
-    if(Slot.Sliding && Length<=.29) return;
+    if(!Burning && Slot.Sliding && Length<=.29) return;
     if(Length>.29 && Length<7. && Slide>.025 && Soil<.22)
     {
         for(int I:{0,2})
@@ -73,16 +74,17 @@ void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt)
     else Slot.Travel=0;
     Slot.Sliding=true;
     for(int I=0;I<4;++I) Slot.Edge[I]=Edge[I];
-    Slot.LastPuff-=FMath::Max(Dt,Length/State.speed);
+    // A stationary burnout emits on a timer, with no distance travelled.
+    Slot.LastPuff-=Burning ? Dt : FMath::Max(Dt,Length/State.speed);
     if(Slot.LastPuff>0) return;
     Slot.LastPuff=.024+.019*(1-Energy);
     for(int I:{0,2})
     {
         auto& P=Puffs[Dust++%Particles];
         P.Centre=(Edge[I]+Edge[I+1])*.5+FVector(0,0,19);
-        P.Velocity=FVector(Nose.x,Nose.y,0)*State.speed*16+
+        P.Velocity=FVector(Nose.x,Nose.y,0)*(Burning ? -185. : State.speed*16)+
             FVector(Noise.FRandRange(-90,90),Noise.FRandRange(-90,90),Noise.FRandRange(83,146));
-        P.Life=Noise.FRandRange(.55f,.95f);
+        P.Life=Noise.FRandRange(.55f,.95f)+(Burning ? .55 : 0.);
         P.Age=0; P.Size=Noise.FRandRange(38,65);
         P.Opacity=(Soil>.15 ? .447 : .335)*Energy;
         P.Spark=false;

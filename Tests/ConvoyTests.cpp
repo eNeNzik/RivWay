@@ -177,6 +177,7 @@ static void GuestWreck()
         assert(peer.ReadWorld(owner.SendWorld(host,a,false)));
     };
     step(true);
+    assert(!owner.support.crash.Active() && !owner.support.health);
     for(int n=0;n<200;++n) step(false);
     assert(!local.crash.Active() && local.health==0 && owner.support.health==0);
     assert(owner.pair.other.x==wreck.x && owner.pair.other.y==wreck.y && !owner.pair.other.speed);
@@ -210,6 +211,29 @@ static void GuestWreck()
     std::puts("Guest PASS: wreck lock, reset ignored, host SP preserved and interpolated steering");
 }
 
+static void RollingStart()
+{
+    Convoy host(19,true),client(19,false);
+    RoadSession session,mirror;
+    Car player,guest;
+    session.profile.police=true;
+    session.Begin(15,player);
+    assert(host.ReadKeys(client.SendKeys(mirror,guest,{})));
+    for(int k=0;k<115;++k)
+    {
+        session.Tick(1./30,player);
+        host.HostStep(session,player,1./30,false);
+        assert(client.ReadWorld(host.SendWorld(session,player,false)));
+        client.GuestStep(mirror,guest,{},1./30);
+        const auto& racer=mirror.bots[CivilCount];
+        const auto& police=mirror.bots[CivilCount+RivalCount];
+        assert(mirror.phase==session.phase && racer.body.speed>0 && police.body.speed>0);
+        if(k==0) assert(mirror.Concealed(racer) && mirror.Concealed(police));
+        if(k==40) assert(mirror.Arriving(racer) && !mirror.Concealed(racer) && mirror.Arriving(police));
+        assert((racer.Pos()-session.bots[CivilCount].Pos()).length()<5.);
+    }
+    assert(mirror.phase==Phase::Running);
+}
 static void AnalogDrive()
 {
     const auto start=MapPosition(421,191);
@@ -218,13 +242,29 @@ static void AnalogDrive()
     keys.Pedals(.04,.04,false);
     assert(keys.gas==0 && !keys.brake);
     keys.Pedals(1,1,false);
-    assert(!keys.gas && keys.brake);
+    assert(keys.gas==1 && keys.brake && !keys.handbrake);
+    Car hold{start.x,start.y};
+    hold.Update(.1,keys.gas,1,keys.brake,tune,keys.handbrake,keys.pedal);
+    assert(hold.Burnout() && !hold.speed && hold.x==start.x && hold.y==start.y && !hold.heading);
+    assert(hold.WheelAngle(0)==0 && hold.WheelAngle(1)==0 && std::abs(hold.WheelAngle(2))>1.);
+    const auto pose=Pose::Pack(hold);
+    assert(pose.Valid() && pose.Unpack().Burnout());
+    assert(std::abs(pose.Unpack().WheelAngle(3)-hold.WheelAngle(3))<1e-5);
     keys.Pedals(1,0,true);
-    assert(keys.gas==1 && keys.pedal==1 && keys.brake);
+    assert(keys.gas==1 && keys.pedal==1 && keys.brake && keys.handbrake);
+    hold.Update(.1,keys.gas,0,keys.brake,tune,keys.handbrake,keys.pedal);
+    assert(!hold.Burnout() && hold.speed==0);
     Convoy server(632,true),client(632,false);
     RoadSession session;
     Car player;
     session.Begin(0,player);
+    for(bool hand:{false,true})
+    {
+        keys.Pedals(1,hand ? 0. : 1.,hand);
+        assert(server.ReadKeys(client.SendKeys(session,player,keys)));
+        const auto& remote=server.pair.remote;
+        assert(remote.gas==1 && remote.brake && remote.handbrake==hand);
+    }
     for(int hz:{30,60,120})
     {
         double lastSpeed=0,lastStop=100;
@@ -274,6 +314,7 @@ int main()
 {
     AnalogDrive();
     PeerCollision();
+    RollingStart();
     GuestWreck();
     Interpolation();
     Car fast; fast.speed=122.5;

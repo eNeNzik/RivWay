@@ -30,6 +30,6 @@ public class RivWay : ModuleRules
         Feature("RIVWAY_SL_REFLEX", "StreamlineReflexBlueprint", streamline);
         Feature("RIVWAY_DLSS", "DLSSBlueprint", Desktop("DLSS"));
         Feature("RIVWAY_DLSSG", "StreamlineDLSSGBlueprint", frames);
-        PrivateDependencyModuleNames.AddRange(new [] { "Slate", "SlateCore", "RenderCore", "RHI", "Nanosvg" });
+        PrivateDependencyModuleNames.AddRange(new [] { "Slate", "SlateCore", "UMG", "RenderCore", "RHI", "Nanosvg" });
     }
 }

@@ -32,11 +32,11 @@ const FKey Digits[]={EKeys::Zero,EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,
 RivWay::Input Controls(APlayerController* PC,const FRivGame& Game)
 {
     auto Down=[&](FKey K){ return PC->IsInputKeyDown(Game.Bound(K)); };
-    const double Forward=Down(EKeys::W) ? 1. : PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis);
-    const double Reverse=Down(EKeys::S) ? 1. : PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis);
+    const double Forward=(Down(EKeys::W) || Down(EKeys::Up)) ? 1. : PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis);
+    const double Reverse=(Down(EKeys::S) || Down(EKeys::Down)) ? 1. : PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis);
     RivWay::Input Keys;
     Keys.Pedals(Forward,Reverse,Down(EKeys::SpaceBar) || PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Left));
-    Keys.turn=int(Down(EKeys::D))-int(Down(EKeys::A));
+    Keys.turn=int((Down(EKeys::D) || Down(EKeys::Right)))-int((Down(EKeys::A) || Down(EKeys::Left)));
     const double Stick=PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX);
     if(!Keys.turn && std::abs(Stick)>.13)
         Keys.axis=std::copysign(RivWay::Limit((std::abs(Stick)-.13)/.87,0,1),Stick);
@@ -165,6 +165,7 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayGraphicsPage"))) ReplayFrame=51*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayHandling"))) ReplayFrame=62*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayLossShots"))) ReplayFrame=72*76;
+    if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayCareer"))) ReplayFrame=75*76;
     bInputCheck=FParse::Param(FCommandLine::Get(),TEXT("RivWayInputTest"));
     bCheck=bInputCheck || FParse::Param(FCommandLine::Get(),TEXT("RivWayGameTest"));
     bLobbyCheck=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
@@ -448,7 +449,7 @@ void FRivGame::Filter(int Next)
 }
 void FRivGame::RouteTo(APadCar& Car)
 {
-    if(bMapFromRoad && Run.phase!=RivWay::Phase::Drive)
+    if(!bMapFromRoad || Run.phase!=RivWay::Phase::Drive)
     {
         Notify(RIV_TEXT("Навігація доступна у вільній їзді"));
         return;
@@ -460,9 +461,8 @@ void FRivGame::RouteTo(APadCar& Car)
         Notify(RIV_TEXT("Маршрут прибрано"));
         return;
     }
-    const auto From=bMapFromRoad || bResume ? RivWay::Lane::Under(Car.State) : RivWay::StartLine(LastGarage,Run.profile.police);
+    const auto From=RivWay::Lane::Under(Car.State);
     if(!GPS.Build(From,Atlas.pin,Run.profile.police)) { Notify(RIV_TEXT("Не вдалося прокласти маршрут")); return; }
-    if(bMapFromRoad) Navigate(PageId::Road); else Resume(Car);
     Run.dirty=true;
     Notify(RIV_TEXT("Маршрут побудовано"));
 }
@@ -498,7 +498,9 @@ void FRivGame::Move(int Direction,int Vertical)
     switch(Page)
     {
         case PageId::Garage: Home=Cycle(Home,Step,RivGarage::RowCount); break;
-        case PageId::Bindings: Row=Cycle(Row,Step,Bindings.Num()); break;
+        case PageId::Help: case PageId::Bindings:
+            Row=Cycle(Row,Vertical ? Vertical : Direction*(Bindings.Num()/2),Bindings.Num());
+            break;
         case PageId::Developer: Row=Cycle(Row,Step,RivWay::RecoveryRow+int(bDiagnostics)); break;
         case PageId::Settings: Row=Cycle(Row,Step,bGraphicsPage ? RivWay::Graphics::OptionCount : OptionCount); break;
         case PageId::Friends:
@@ -714,7 +716,7 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
         case PageId::Goals:
             if(!P.Driver().Choose(P.police,Row*3+Choice))
             {
-                Notify(Row>P.Driver().lists.Unlocked(P.police) ? RIV_TEXT("Завершіть список попереднього розділу") :
+                Notify(Row>P.Driver().lists.Unlocked(P.police) ? RIV_TEXT("Завершіть список попереднього рангу") :
                                                               RIV_TEXT("Цю нагороду вже отримано"));
                 return;
             }
@@ -770,7 +772,7 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
             Run.dirty=true;
             Car.SyncPose();
             return;
-        case PageId::Bindings: bListening=true; return;
+        case PageId::Help: case PageId::Bindings: bListening=true; return;
         case PageId::Developer: ChangeBalance(Car,0); return;
         case PageId::Pause:
             if(PauseRow==0) Navigate(PageId::Road);
@@ -809,7 +811,6 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
             }
             else ChangeOption(Car,!bGraphicsPage && Row==5 && Run.profile.settings.effects==10 ? -10 : 1);
             break;
-        case PageId::Help: Back(Car); break;
         default: break;
     }
 }
@@ -869,7 +870,8 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
     const bool Click=MouseDown && !Shortcut;
     if(Shortcut && HotKey==EKeys::I) { bInvite=true; return; }
     if(Shortcut && HotKey==EKeys::L) { bLeave=true; return; }
-    const bool Accept=Press(EKeys::Enter);
+    const bool Accept=Page==PageId::Map && bMapFromRoad ?
+        RivKeys::Press(PC,Page,EKeys::Enter) : Press(EKeys::Enter);
     const bool Exit=Press(EKeys::Escape) ||
         Press(EKeys::Gamepad_Special_Right);
     const bool Left=Press(EKeys::Left) || Press(EKeys::A) || Press(EKeys::Gamepad_DPad_Left);
@@ -928,7 +930,6 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
             Filter(Atlas.filter+(Press(EKeys::Home) ? -1 : 1));
             return;
         }
-        if(Press(EKeys::SpaceBar) && !Atlas.atPlayer && !bPickSpawn) { RouteTo(Car); return; }
         if(Press(EKeys::Gamepad_LeftThumbstick) && bMapFromRoad)
         {
             Atlas.Open(Run.event,&Car.State,Run.profile.police);
@@ -951,7 +952,7 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
                 else PreviewRoute={};
                 return;
             }
-            Enter(Car);
+            if(!bMapFromRoad) Enter(Car);
             return;
         }
         if(Press(EKeys::MiddleMouseButton) || (Click && Cursor<0))
@@ -1013,7 +1014,7 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
             else ChangeOption(Car,Mouse.X<816 ? -1 : 1);
             return;
         }
-        if(Page==PageId::Bindings) Row=Cursor;
+        if(Page==PageId::Help || Page==PageId::Bindings) Row=Cursor;
         if(Page==PageId::Developer)
         {
             Row=Cursor;
@@ -1069,11 +1070,11 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
         }
         return;
     }
-    if(InGarage() && (Press(EKeys::PageUp) || Press(EKeys::PageDown)))
+    if(InGarage() && (Press(EKeys::Q) || Press(EKeys::E)))
     {
         const int Index=RivGarage::TabIndex(Page);
         ReturnTo=PageId::Garage;
-        const auto Tab=RivGarage::Tabs[Cycle(Index,Press(EKeys::PageDown) ? 1 : -1,RivGarage::TabCount)];
+        const auto Tab=RivGarage::Tabs[Cycle(Index,Press(EKeys::E) ? 1 : -1,RivGarage::TabCount)];
         if(Tab==PageId::Map) OpenMap(false); else Navigate(Tab);
         return;
     }
@@ -1107,11 +1108,7 @@ void FRivGame::Drive(APadCar& Car,APlayerController* PC,float Dt,bool InputEnabl
     if(InputEnabled && !Run.crash.Sliding()) ReadCamera(Car,PC);
     if(!Run.crash.Active() && Run.phase==RivWay::Phase::Drive)
     {
-        if(Press(EKeys::G))
-        {
-            if(RivWay::NearbyGarage(State,42,Run.profile.police)>=0) { Workshop(Car); return; }
-            GuideHome(Car);
-        }
+        if(Press(EKeys::G)) GuideHome(Car);
         if(Press(EKeys::E))
         {
             const int Id=Run.NearbyEvent(State,80);
@@ -1123,7 +1120,11 @@ void FRivGame::Drive(APadCar& Car,APlayerController* PC,float Dt,bool InputEnabl
                 NoteLife=0;
                 return;
             }
-            if(Id<0 && RivWay::NearbyGarage(State,42,Run.profile.police)>=0) { Workshop(Car); return; }
+            if(!Run.AtStart(Id,State,false) && RivWay::NearbyGarage(State,42,Run.profile.police)>=0)
+            {
+                Workshop(Car);
+                return;
+            }
             Notify(Run.pursuit || Run.suspects ? RIV_TEXT("Спочатку завершіть погоню") :
                 Run.AtStart(Id,State,false) ? RIV_TEXT("Розверніть авто") : RIV_TEXT("Під’їдьте до старту"));
         }
@@ -1140,7 +1141,7 @@ void FRivGame::Drive(APadCar& Car,APlayerController* PC,float Dt,bool InputEnabl
     for(int I=0;I<Steps;++I)
     {
         const double H=double(Dt)/Steps;
-        Run.Drive(State,H,Keys.gas,Keys.Steering(),Keys.brake,Keys.nitro,Tune,Keys.brake,Keys.pedal,
+        Run.Drive(State,H,Keys.gas,Keys.Steering(),Keys.brake,Keys.nitro,Tune,Keys.handbrake,Keys.pedal,
                   bSharedStep ? Car.Lobby->Other() : nullptr,bSharedStep ? Car.Lobby->Style().model : 0);
         if(bSharedStep) Car.Lobby->Play(Run,State,{},H,false);
     }
@@ -1161,6 +1162,8 @@ static void AdvanceWorld(FRivGame& Game,APadCar& Car,APlayerController* PC,float
     const bool Control=AllowInput && Game.OnRoad();
     if(Control || (Online && !Game.InGarage() && Game.Page!=PageId::Results))
         Game.Drive(Car,PC,Dt,Control);
+    else if(Game.Page==PageId::Results && !Game.Run.result.busted)
+        Game.Run.CoastAfterEvent(Dt,Car.State);
     if(Game.Page==PageId::Results && Game.Run.result.busted && Game.PageAge>=(Game.Run.health>0 ? 5. : 2.4))
         Game.ReturnGarage(Car);
 }
@@ -1270,7 +1273,9 @@ void FRivGame::Showcase(APadCar& Car)
         TEXT("GraphicsAdvanced"),TEXT("GraphicsAdvancedEN"),TEXT("GraphicsAdvancedRU"),
         TEXT("Bindings"),TEXT("DuplicateKey"),TEXT("Development"),TEXT("RoadCamera"),TEXT("Overhead"),
         TEXT("Orbit"),TEXT("Cockpit"),TEXT("Reacquired"),TEXT("EscapeBar"),TEXT("CrashPan"),TEXT("Arrest"),
-        TEXT("Wreck"),TEXT("PursuitWreck")};
+        TEXT("Wreck"),TEXT("PursuitWreck"),
+        TEXT("StartGate"),TEXT("LowIntro"),TEXT("PackIntro"),TEXT("OfficerIntro"),TEXT("CheckpointHUD"),
+        TEXT("FinishHUD"),TEXT("Busting"),TEXT("Escaping"),TEXT("RankChoices"),TEXT("EditControls"),TEXT("Wheelspin"),TEXT("WrongWay")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
@@ -1356,7 +1361,7 @@ void FRivGame::Showcase(APadCar& Car)
                 Atlas.Pan((768-Atlas.target.x)*Atlas.zoom,(512-Atlas.target.y)*Atlas.zoom);
                 break;
             case 24:
-                Filter(6); RouteTo(Car); NoteLife=0;
+                Resume(Car); OpenMap(true); Filter(6); RouteTo(Car); Back(Car); NoteLife=0;
                 break;
             case 25:
                 Navigate(PageId::Garage);
@@ -1529,12 +1534,35 @@ void FRivGame::Showcase(APadCar& Car)
                 Run.Siren(Car.State);
                 for(int I=0;I<160;++I) Run.Drive(Car.State,1./60,1,0,false,true,Run.profile.Specs().tune);
                 break;
+            case 75: case 86:
+                Run.profile.police=false;
+                Launch(Car,0);
+                Run.Depart(0,RivWay::StartLine(1),Car.State);
+                if(Step==86) Car.State.heading+=RivWay::Pi;
+                Car.State.x-=std::cos(Car.State.heading)*28;
+                Car.State.y-=std::sin(Car.State.heading)*28;
+                break;
+            case 76: case 77: case 78:
+                Run.profile.police=Step==78;
+                Launch(Car,Step==78 ? 33 : 1);
+                for(int I=0;I<(Step==76 ? 36 : Step==77 ? 94 : 72);++I) Run.Tick(1./60,Car.State);
+                break;
+            case 81: case 82:
+                Launch(Car,22);
+                while(Run.phase==RivWay::Phase::Intro) Run.Tick(1./60,Car.State);
+                if(Step==81) Run.arrest=RivWay::balance.arrestTime*.63;
+                else Run.escape=RivWay::balance.escapeTime*.63;
+                break;
+            case 83: Park(); Menu(HomeItem::Goals); Row=8; Choice=0; break;
+            case 84: ReturnTo=PageId::Garage; Navigate(PageId::Help); break;
+            case 85: Launch(Car,0); break;
+            case 79: case 80: Run.profile.police=false; [[fallthrough]];
             case 19: case 20:
             {
                 Launch(Car,1);
                 Run.phase=RivWay::Phase::Running;
                 Run.countdown=0;
-                Run.cleared=Step==19 ? 1 : Run.Mission().gates-1;
+                Run.cleared=Step==19 || Step==79 ? 1 : Run.Mission().gates-1;
                 Run.progress=Run.route.Gate(Run.cleared+1)-85;
                 Run.elapsed=Run.progress/54.;
                 Run.route.At(Run.progress).Place(Car.State,2.);
@@ -1543,6 +1571,7 @@ void FRivGame::Showcase(APadCar& Car)
             }
         }
     }
+    if(Step==85) Run.Drive(Car.State,1./60,1,0,true,false,Run.profile.Specs().tune,false,1.);
     if(Step==29) Run.escape=Frame/18.;
     if(Step==14) Run.Drive(Car.State,1./120,1,-.72,Frame<30,false,Run.profile.Specs().tune,Frame<30);
     if(Step==15 || Step==71) Run.Tick(1./60,Car.State);
@@ -1594,7 +1623,7 @@ void FRivGame::CheckGame(APadCar& Car)
         Check(FRivAudio::Verify(Car),TEXT("stereo-feedback"));
         Check(RivKeys::Button(PageId::Road,EKeys::E)==EKeys::Gamepad_DPad_Up &&
             RivKeys::Button(PageId::Road,EKeys::H)==EKeys::Gamepad_DPad_Left &&
-            RivKeys::Button(PageId::Map,EKeys::SpaceBar)==EKeys::Gamepad_RightThumbstick &&
+            !RivKeys::Button(PageId::Map,EKeys::SpaceBar).IsValid() &&
             RivKeys::Button(PageId::Map,EKeys::End)==EKeys::Gamepad_FaceButton_Top &&
             RivKeys::Button(PageId::Friends,EKeys::I)==EKeys::Gamepad_FaceButton_Top &&
             !RivKeys::Button(PageId::Map,EKeys::I).IsValid(),TEXT("controller-hints"));
@@ -1690,19 +1719,19 @@ void FRivGame::CheckGame(APadCar& Car)
         Check(P.Current().rims==1 && P.Current().stripe==1 && P.Current().plate[2]=='4',TEXT("styling"));
         Menu(HomeItem::Goals); Move(1,0);
         OpenMap(false);
-        Check(Atlas.pin==2 && Page==PageId::Map,TEXT("list-map-preview"));
+        Check(Atlas.pin==22 && Page==PageId::Map,TEXT("list-map-preview"));
         Back(Car);
-        Check(Page==PageId::Goals && Choice==1 && Destination==2,TEXT("map-back-to-list"));
+        Check(Page==PageId::Goals && Choice==1 && Destination==22,TEXT("map-back-to-list"));
         Enter(Car);
-        Check(P.Driver().lists.active==1 && P.Driver().contract==2,TEXT("speedlist"));
+        Check(P.Driver().lists.active==1 && P.Driver().contract==22,TEXT("speedlist"));
         Menu(HomeItem::Drive); Enter(Car);
-        Check(OnRoad() && Run.phase==RivWay::Phase::Drive && Run.AtStart(2,Car.State),TEXT("map-departure"));
+        Check(OnRoad() && Run.phase==RivWay::Phase::Drive && Run.AtStart(22,Car.State),TEXT("map-departure"));
         const auto StartPose=Car.State;
         Car.State.heading+=RivWay::Pi;
-        Check(!Run.StartEvent(2,Car.State),TEXT("wrong-direction"));
+        Check(!Run.StartEvent(22,Car.State),TEXT("wrong-direction"));
         Car.State=StartPose;
-        Check(Run.StartEvent(2,Car.State) && Car.State.x==StartPose.x && Car.State.y==StartPose.y,TEXT("in-place-start"));
-        Check(!InGarage() && Run.event==2 && Run.phase==RivWay::Phase::Intro && Run.grid==5,TEXT("grid"));
+        Check(Run.StartEvent(22,Car.State) && Car.State.x==StartPose.x && Car.State.y==StartPose.y,TEXT("in-place-start"));
+        Check(!InGarage() && Run.event==22 && Run.phase==RivWay::Phase::Intro && Run.grid==5,TEXT("grid"));
     }
     else if(N==13)
     {
@@ -1755,19 +1784,22 @@ void FRivGame::CheckGame(APadCar& Car)
     else if(N==16+RivWay::EventCount)
     {
         Launch(Car,10);
+        GuideHome(Car);
         Run.unbanked=3210; Run.pursuit=true;
         const int Balance=Run.profile.bank;
         Workshop(Car);
-        Check(InGarage(),TEXT("local-garage"));
+        Check(InGarage() && !GPS.Active(),TEXT("local-garage-clears-gps"));
         Resume(Car);
         OpenMap(true); SelectDestination(0);
         const double X=Car.State.x;
         Enter(Car);
-        Check(OnRoad() && Car.State.x==X && GPS.goal==0 && LastGarage==10,TEXT("garage-pin-gps-only"));
-        GPS={};
+        Check(Page==PageId::Map && Car.State.x==X && GPS.goal==0 && LastGarage==10,TEXT("garage-pin-stays-open"));
+        Enter(Car);
+        Check(!GPS.Active() && Page==PageId::Map,TEXT("enter-removes-pin"));
+        Back(Car);
         Run.health=0; Run.unbanked=1070;
         Run.Tick(.016,Car.State);
-        Run.Tick(RivWay::CrashShot::Duration,Car.State);
+        Check(!Run.crash.Active() && Run.phase==RivWay::Phase::Results,TEXT("instant-wreck"));
         Check(Run.result.busted && Run.health==0 && Run.result.lost==1070 && !Run.unbanked,TEXT("wreck-loss"));
         Check(Run.notice==RivWay::Notice::Wrecked && Run.value==0,TEXT("wreck-outside-pursuit"));
         Navigate(PageId::Results); Back(Car);
@@ -1777,7 +1809,7 @@ void FRivGame::CheckGame(APadCar& Car)
         Check(InGarage() && !bResume && Run.health>0,TEXT("wreck-to-garage"));
         Launch(Car,10); Workshop(Car);
         Check(LastGarage==10 && Run.profile.bank==Balance+3210 && !Run.pursuit && !Run.unbanked,TEXT("hideout-bank"));
-        OpenMap(false); Filter(6); RouteTo(Car);
+        Resume(Car); OpenMap(true); Filter(6); Enter(Car); Back(Car);
         Check(OnRoad() && GPS.Active() && GPS.goal>=RivWay::EventCount,TEXT("map-to-service"));
         Run.unbanked=1750;
         const int Bank=P.bank;
@@ -1789,8 +1821,9 @@ void FRivGame::CheckGame(APadCar& Car)
         OpenMap(true); SelectDestination(13);
         const auto From=Car.State;
         Enter(Car);
-        Check(OnRoad() && Run.phase==RivWay::Phase::Drive && GPS.goal==13 &&
+        Check(Page==PageId::Map && Run.phase==RivWay::Phase::Drive && GPS.goal==13 &&
             From.x==Car.State.x && From.y==Car.State.y,TEXT("event-gps-only"));
+        Back(Car);
         GPS={};
         RivWay::ScenarioBot Bot(2);
         for(int Frame=0;Frame<4000 && !Bot.done && Bot.game.cleared<2;++Frame) Bot.Drive();

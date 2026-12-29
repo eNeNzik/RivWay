@@ -172,6 +172,7 @@ struct MotionBuffer
         out.x=a.x+t*(b.x-a.x); out.y=a.y+t*(b.y-a.y);
         out.heading=Angle(a.heading,b.heading,t);
         out.wheelAngle=Angle(a.angle,b.angle,t);
+        out.rearOffset=Angle(a.rear,b.rear,t);
         out.steer=a.steer+t*(b.steer-a.steer);
         out.speed=a.speed+t*(b.speed-a.speed);
         out.slip=Angle(a.slip,b.slip,t);
@@ -335,6 +336,12 @@ struct Convoy
             first=false;
         }
         support.profile.police=s.profile.police;
+        if(support.health<=0)
+        {
+            support.EndCrash(pair.other);
+            peerBoost=false;
+            return;
+        }
         if(paused || s.phase==Phase::Intro || s.phase==Phase::Results) return;
         Input keys=pair.remote;
         if(pair.silence>.35) { keys={}; keys.brake=true; }
@@ -354,17 +361,16 @@ struct Convoy
                 support.crash.Advance(visitor,chassis,step);
                 if(!support.crash.Active()) support.EndCrash(visitor);
             }
-            if(support.health<=0) { support.boosting=false; break; }
             if(!support.crash.Sliding())
                 visitor.Update(step,keys.gas,keys.Steering(),keys.brake,
-                    support.Controls(step,keys.nitro,keys.gas,tune),keys.brake,keys.pedal,chassis);
+                    support.Controls(step,keys.nitro,keys.gas,tune),keys.handbrake,keys.pedal,chassis);
             const int before=s.busts;
             SwitchDriver(s);
             s.Collision(step,visitor);
             if(!s.crash.Sliding() && s.health>0) s.Service(visitor);
             SwitchDriver(s);
             if(s.busts>before) s.profile.Driver().busts+=s.busts-before;
-            if(support.health<=0) break;
+            if(support.health<=0) { support.EndCrash(visitor); break; }
             const ContactBody one(host,s.profile.selected,s.profile.police);
             const ContactBody two(visitor,support.profile.selected,support.profile.police);
             Contact contact;
@@ -382,11 +388,13 @@ struct Convoy
                 const double hp=session.health;
                 session.Damage(Contact::Damage(contact.closing,other.mass/(self.mass+other.mass)));
                 session.impact=.45;
-                if(session.health<=0 || hp-session.health>=session.profile.Specs().armour*.25)
+                if(session.health<=0) session.EndCrash(car);
+                else if(hp-session.health>=session.profile.Specs().armour*.25)
                     session.BeginCrash(car,contact.closing,self.velocity);
             };
             if(ram!=1) apply(s,host,one,two);
             if(ram!=-1) apply(support,visitor,two,one);
+            if(s.health<=0 || support.health<=0) break;
         }
         peerBoost=support.boosting;
     }
@@ -419,7 +427,8 @@ struct Convoy
         if(!waiting) local.clock+=dt;
         // A visitor's view can lose sight of their own vehicle independently
         // of the host. Only a physical impact may interrupt that local shot.
-        if(frame.crashTime>0)
+        if(local.health<=0) local.crash={};
+        else if(frame.crashTime>0)
         {
             local.crash.remaining=frame.crashTime; local.crash.force=frame.crashForce; local.crash.side=frame.crashSide;
             local.crash.roll=frame.roll; local.crash.lift=frame.lift;

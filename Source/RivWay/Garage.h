@@ -129,7 +129,7 @@ struct Career
         contract=lists.Card(cop,id).event;
         return true;
     }
-    int Rank(bool cop) const { return std::min(60,1+std::max(points/15000,lists.Completed(cop))); }
+    int Rank(bool cop) const { return 1+lists.Unlocked(cop); }
 };
 struct Preferences
 {

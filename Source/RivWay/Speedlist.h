@@ -19,6 +19,10 @@ struct Assignment
     int event;
     std::array<Target,3> goals;
     int reward;
+    // The map pin is a suggestion. Results anywhere in this discipline
+    // count, including higher difficulties and better medals.
+    int minimumMedal=1;
+    bool Accepts(int course,int medal) const;
 };
 struct Speedlist
 {
@@ -27,7 +31,7 @@ struct Speedlist
     std::array<Row,Count> counts{};
     // Freeze the route and the goal definitions of an accepted list. New
     // content must not reinterpret old progress or re-issue a reward.
-    static constexpr uint8_t Edition=3;
+    static constexpr uint8_t Edition=4;
     std::array<uint8_t,Count> accepted{};
     // -1 means the driver has completed the active list or has a legacy
     // contract. Completion is derived entirely from saved goal counters.
@@ -106,6 +110,36 @@ struct Speedlist
                                 (branch==0 ? racing : branch==1 ? pursuits : driving))[stage%5];
             task.goals={medal,theme.a,theme.b};
         }
+        if(edition>=4)
+        {
+            // Rank 1–6: easy, 7–13: medium, 14–20: hard. Keep the route
+            // ID out of the score so replays and other sites count equally.
+            constexpr int suggestions[2][Chapters][Choices]={
+                {{1,22,3},{79,28,25},{19,59,66},{52,73,67},{5,60,3},{53,74,25},
+                 {20,2,8},{81,4,26},{54,23,68},{55,75,69},{82,61,70},{56,76,8},{20,62,26},
+                 {7,24,27},{83,9,71},{57,63,72},{21,77,27},{84,64,71},{58,78,72},{21,65,27}},
+                {{13,33,14},{30,106,36},{85,107,96},{86,108,97},{87,33,98},{30,106,14},
+                 {31,15,18},{88,34,37},{89,109,99},{90,110,100},{91,111,101},{31,112,102},{88,34,18},
+                 {16,17,38},{32,35,39},{92,113,103},{93,114,104},{94,115,105},{95,17,38},{32,35,39}}
+            };
+            task.event=suggestions[int(cop)][stage][branch];
+            constexpr int medals[Chapters]={1,1,1,2,2,3, 1,1,1,2,2,2,3, 1,2,2,2,3,3,3};
+            constexpr int repeats[Chapters]={1,1,2,1,2,1, 1,2,3,1,2,3,1, 2,1,2,3,1,2,3};
+            task.minimumMedal=medals[stage];
+            const Target results{Medal,repeats[stage]};
+            const Target ram{Ram,1+stage/6},side{SideSlam,1+stage/9},power{NitroHit,1+stage/12};
+            const Target clean{Clean,220+stage*45},fast{HighSpeed,3+stage};
+            struct Pair { Target a,b; };
+            const Pair race[]={{peak,nitro},{distance,peak},{fast,gates},{clean,fast},{gates,nitro}};
+            const Pair patrol[]={{bust,pursued},{passes,bust},{pursued,distance},{fast,bust},{bust,peak}};
+            const Pair chase[]={{pursued,nitro},{ram,pursued},{fast,evasion},{pursued,evasion},{side,power}};
+            const Pair support[]={{ram,bust},{side,fast},{power,bust},{ram,passes},{side,power}};
+            const Pair solo[]={{clean,peak},{drift,distance},{fast,drift},{distance,clean},{drift,nitro}};
+            const auto pair=(branch==0 ? (cop ? patrol : race) : branch==1 ? (cop ? support : chase) : solo)[stage%5];
+            task.goals={results,pair.a,pair.b};
+            if(branch==2 && stage%3==0)
+                task.goals={drift,clean,stage%2 ? pass : distance};
+        }
         if(stage==Chapters-1) task.reward+=13000;
         return task;
     }
@@ -136,11 +170,11 @@ struct Speedlist
         return true;
     }
     enum class Change { None, Goal, List };
-    Change Report(bool cop,Objective kind,double value,int event=0)
+    Change Report(bool cop,Objective kind,double value,int event=0,int medal=0)
     {
         if(active<0 || active>=Count || value<=0 || !std::isfinite(value)) return Change::None;
         const auto task=Card(cop,active);
-        if(kind==Objective::Medal && event!=task.event) return Change::None;
+        if(kind==Objective::Medal && !task.Accepts(event,medal)) return Change::None;
         for(int i=0;i<3;++i)
         {
             const auto goal=task.goals[i];

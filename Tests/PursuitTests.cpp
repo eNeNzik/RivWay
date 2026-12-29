@@ -26,10 +26,16 @@ int main()
     second.body.speed=12;
     const int bank=cop.profile.bank;
     assert(!cop.Siren(player) && !cop.Suspects());
+    assert(cop.notice!=Notice::NoTarget);
     cop.Tick(1./60,player);
     assert(driver.caution>0 && driver.held<=cop.SpeedLimit(driver.body));
+    auto& helper=cop.bots[CivilCount+RivalCount];
+    helper.active=true;
+    helper.lane=line.Ahead(-100);
+    helper.lane.Place(helper.body,3.1);
     driver.body.speed=45;
     assert(cop.Siren(player) && cop.Suspect(nearby));
+    assert(helper.quarry==nearby && helper.memory>0);
     assert(cop.phase==Phase::Drive && cop.event==0 && cop.chaseBanner==1.);
     assert(cop.Suspects()==1 && cop.profile.bank==bank);
     cop.Tick(1./60,player);
@@ -74,15 +80,22 @@ int main()
     player.speed=43;
     roam.Tick(1./60,player);
     assert(!roam.pursuit && !Traffic::Visible(unit.body,player));
-    line.Ahead(-27).Place(player,2.1);
+    line.Ahead(-65).Place(player,2.1);
+    assert(Traffic::Visible(unit.body,player,true) && !Traffic::Visible(unit.body,player));
     roam.Tick(1./60,player);
     assert(roam.pursuit && unit.chasing && !roam.reacquired && roam.chaseBanner==1);
     line.Ahead(-80).Place(player,2.1);
     for(int t=0;t<90;++t) roam.Tick(1./60,player);
     assert(roam.EscapeProgress()>.25 && !roam.chaseBanner);
     line.Ahead(52).Place(player,2.1);
+    unit.decision=0;
+    player.speed=0;
     roam.Tick(1./60,player);
     assert(!roam.EscapeProgress() && roam.reacquired && roam.chaseBanner==1);
+    const auto seen=unit.seen;
+    line.Ahead(340).Place(player,2.1);
+    for(int i=0;i<120;++i) roam.Tick(1./60,player);
+    assert(unit.memory>0 && (unit.seen-seen).length()==0 && unit.held>10 && unit.body.speed>4);
     line.Ahead(52).Place(player,-2.1);
     player.speed=12;
     assert(Traffic::Violation(player));
@@ -97,6 +110,23 @@ int main()
     for(const auto& bot:roam.bots)
         if(bot.active && bot.Cop() && !bot.chasing) ++ahead;
     assert(ahead>=2);
+
+    RoadSession patrol;
+    patrol.profile.police=true;
+    patrol.Begin(13,player);
+    patrol.Tick(4,player);
+    auto& assisting=patrol.bots[CivilCount+RivalCount];
+    auto& target=patrol.bots[CivilCount];
+    assert(assisting.active && assisting.quarry==CivilCount);
+    for(auto& b:patrol.bots) if(&b!=&assisting && &b!=&target) { b.active=false; b.retired=60; }
+    assisting.lane=target.lane.Ahead(-7.);
+    assisting.lane.Place(assisting.body,target.lateral);
+    assisting.body.speed=assisting.held=target.body.speed=target.held=0;
+    assisting.decision=target.decision=12;
+    for(int i=0;i<300;++i) patrol.Tick(1./60,player);
+    assert(!patrol.busts && !target.arrested);
+    for(int i=0;i<70;++i) patrol.Tick(1./60,player);
+    assert(patrol.busts==1 && target.arrested && patrol.result.medal==3);
 
     RoadSession duel;
     duel.Begin(0,player);

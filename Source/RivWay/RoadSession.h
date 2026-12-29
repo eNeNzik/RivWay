@@ -181,6 +181,11 @@ constexpr Destination Events[]={
 };
 constexpr int EventCount=sizeof(Events)/sizeof(Destination);
 static_assert(EventCount==RecordCount);
+inline bool Assignment::Accepts(int course,int medal) const
+{
+    return course>0 && course<EventCount && medal>=minimumMedal &&
+        Events[course].kind==Events[event].kind && Events[course].tier>=Events[event].tier;
+}
 constexpr int EventTotal(bool police)
 {
     int count=0;
@@ -364,6 +369,7 @@ class RoadSession
     Point previous;
     void Spawn(int i,Lane lane,double lateral,double speed,bool rival=false);
     void FillRoad(const Car& player,bool initial);
+    void Arrival(const Car& player,double dt);
     void Think(int i,const Car& player,const Car* guest,int guestModel);
     void Patrol(int i);
     void MoveTraffic(double dt,const Car& player,const Car* guest,int guestModel);
@@ -386,6 +392,8 @@ class RoadSession
     void Say(Notice what,int value=0,double duration=2);
     void Award(int amount,Notice why);
 public:
+    static constexpr double IntroDuration=3.8;
+    static constexpr double OfficerArrestTime=3.2;
     Profile profile;
     std::array<Motorist,BotCount> bots{};
     RaceRoute route;
@@ -428,6 +436,11 @@ public:
     Event Kind() const { return Mission().kind; }
     bool Racing() const { return Kind()==Event::Race || Kind()==Event::Duel || Kind()==Event::Pursuit; }
     bool RacePolice() const { return Kind()==Event::Intercept || Kind()==Event::Sweep; }
+    bool Arriving(const Motorist& b) const
+    {
+        return phase==Phase::Intro && b.active && (b.competitor || (b.Cop() && (b.chasing || RacePolice())));
+    }
+    bool Concealed(const Motorist& b) const { return Arriving(b) && countdown>IntroDuration-.3; }
     int Position() const;
     void Offscreen(Car& player);
     bool Siren(const Car& player);
@@ -444,6 +457,7 @@ public:
     void Depart(int district,const Lane& lane,Car& player);
     void Begin(int id,Car& player,bool rolling=false,bool inPlace=false);
     void Cruise(Car& player);
+    void CoastAfterEvent(double dt,const Car& player);
     void Recover(Car& player);
     void Bank();
     void Activate(int which,const Car& player);

@@ -239,7 +239,7 @@ void Dash::Map()
         Stroke(Path,Fade(Turf,.88f),2.25);
     };
     const auto& Route=G.bMapFromRoad && S.event==View.pin && S.Mission().gates ? S.route : G.PreviewRoute;
-    if(Route.gates && View.pin<RivWay::EventCount && !View.atPlayer)
+    if(Route.gates && View.pin<RivWay::EventCount && !View.atPlayer && !(G.bMapFromRoad && G.GPS.goal==View.pin))
     {
         const double Total=Route.length*RivWay::Smooth(View.age/.68);
         Path.Reset();
@@ -257,7 +257,7 @@ void Dash::Map()
             Badge(Flag,End.X,End.Y-10,9,White);
         }
     }
-    else if(G.GPS.Active() && !G.Solo)
+    else if(G.bMapFromRoad && G.GPS.Active() && !G.Solo)
     {
         Path.Reset();
         for(const auto& Pt:G.GPS.path)
@@ -302,7 +302,7 @@ void Dash::Map()
             Dot(Centre.X,Centre.Y,1.75,Hue);
         }
         Glow(Pos.X,Pos.Y,R*2.1,R*1.9,Fade(Ink,.87f*Alpha));
-        if(Garage || Hover==I || D.contract==I || I==G.GPS.goal)
+        if(Garage || Hover==I || D.contract==I || (G.bMapFromRoad && I==G.GPS.goal))
         {
             Dot(Pos.X,Pos.Y,R+2,Fade(Ink,.61f*Alpha));
             Arc(Pos.X,Pos.Y,R+3.5,0,360,Fade(D.contract==I ? Gold : White,Alpha*(Hover==I ? 1.f : .38f)),1.25);
@@ -379,7 +379,7 @@ void Dash::Map()
         if(!View.atPlayer && !G.bPickSpawn) Hot(View.pin,Focus.X-R,Focus.Y-R,R*2,R*2);
         Badge(View.atPlayer || G.bPickSpawn ? Arrow : EventSymbol(View.pin,P.police),Focus.X,Focus.Y,14-2*Wide,
             View.atPlayer || G.bPickSpawn ? White : PointColor(View.pin,P.police),G.bPickSpawn ? 90+G.SpawnLane.Dir().heading()*180/RivWay::Pi : View.atPlayer ? 90+Player.State.heading*180/RivWay::Pi : 0);
-        const auto Action=View.atPlayer ? RIV_TEXT("Назад") : G.bMapFromRoad ? RIV_TEXT("Маршрут") : RIV_TEXT("Виїхати тут");
+        const auto Action=View.atPlayer ? RIV_TEXT("Назад") : G.bMapFromRoad ? (G.GPS.goal==View.pin ? RIV_TEXT("Прибрати мітку") : RIV_TEXT("Маршрут")) : RIV_TEXT("Виїхати тут");
         if(Centred)
         {
             if(!View.atPlayer && !G.bPickSpawn) MissionInfo(View.pin,Focus,Info);
@@ -411,8 +411,7 @@ void Dash::Map()
     Text(Types[View.filter],641,640,17,White,.5,198);
     Button(TEXT("End"),TEXT(""),764,640);
     if(!G.bMapFromRoad) Text(RIV_TEXT("Клацніть на карті, щоб вибрати найближчу дорогу"),640,681,16,White,.5);
-    if(!View.atPlayer && !G.bPickSpawn) Button(RIV_TEXT("Пробіл"),TEXT("GPS"),883,640);
-    Button(TEXT("Enter"),View.atPlayer ? RIV_TEXT("Назад") : G.bMapFromRoad ? RIV_TEXT("Маршрут") : RIV_TEXT("Виїхати тут"),1161,640,true);
+    Button(TEXT("Enter"),View.atPlayer ? RIV_TEXT("Назад") : G.bMapFromRoad ? (G.GPS.goal==View.pin ? RIV_TEXT("Прибрати мітку") : RIV_TEXT("Маршрут")) : RIV_TEXT("Виїхати тут"),1161,640,true);
     if(G.PageAge<.21) Fill(Fade(Ink,float(.65*(1-RivWay::Smooth(G.PageAge/.21)))));
 }
 }

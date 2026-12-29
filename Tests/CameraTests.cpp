@@ -5,6 +5,49 @@
 using namespace RivWay;
 int main()
 {
+    // An interceptor entering the zone at an angle should still see the
+    // single suspect approaching the opposite side of the road.
+    for(double side:{-1.,1.})
+    {
+        CameraRig::ArrivalFrame pack;
+        pack.Add({-1290.,side*1530.},80.);
+        pack.Add({630.,-side*700.},80.);
+        const auto view=CameraRig::Introduction(RoadSession::IntroDuration-1.2,true,pack.Target(),pack.Height());
+        const Point target={-1290.,side*1530.};
+        const auto error=std::remainder((target-view.eye).heading()*180./Pi-view.yaw,360.);
+        assert(std::abs(error)<view.fov/2.);
+    }
+    for(bool arrivals:{false,true}) for(double side:{-1.,1.})
+    {
+        const auto at=[&](double t)
+        {
+            return CameraRig::Introduction(RoadSession::IntroDuration-t,arrivals,
+                {-8000.+3000.*t,side*390.},80.);
+        };
+        // Opponents start outside the camera frustum. The first second
+        // frames the driver's car even if there is no pack to reveal.
+        assert(at(.3).yaw>=0 && at(.3).yaw<20.);
+        const auto low=at(arrivals ? .60 : .91);
+        assert(low.eye.y < -140. && low.height<65. && low.yaw>10.);
+        const auto pack=at(1.73);
+        if(arrivals)
+        {
+            assert(pack.yaw<-150 && pack.yaw>-210 && pack.height>200.);
+            assert((pack.yaw+180.)*side<0.);
+        }
+        else assert(pack.yaw>=0);
+        for(int frame=1;frame<=228;++frame)
+        {
+            const auto last=at((frame-1)/60.),view=at(frame/60.);
+            assert(std::abs(view.yaw-last.yaw)<12.);
+            assert(view.fov>48. && view.fov<=74.);
+            assert(view.height>=55. && view.eye.x<-400.);
+            if(!arrivals) assert(view.yaw>=0.);
+        }
+        const auto follow=at(RoadSession::IntroDuration);
+        assert(std::abs(follow.yaw)<.001 && std::abs(follow.roll)<.001);
+        assert(std::abs(follow.eye.y)<.001 && std::abs(follow.fov-74.)<.001);
+    }
     CrashShot shot;
     shot.force=65;
     for(bool tracking:{false,true})
@@ -44,5 +87,5 @@ int main()
             previous=apparent;
         }
     }
-    std::puts("Camera PASS: impact axis, roll, tracking shot and checkpoint perspective");
+    std::puts("Camera PASS: intro pan and handoff, solo, crash tracking and checkpoint perspective");
 }

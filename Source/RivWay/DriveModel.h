@@ -14,7 +14,7 @@ inline double Approach(double v, double target, double delta)
 struct Balance
 {
     double speed=1,armour=1,accel=1,brakes=1,steering=1,grip=1,handbrake=1,damage=1;
-    double speedLimit=1,escapeTime=5.5,arrestTime=3;
+    double speedLimit=1,escapeTime=5.5,arrestTime=6;
     double reverse=1,coast=1,lock=1,response=1,fade=1,drift=1,boost=1;
 };
 inline Balance balance{};
@@ -120,6 +120,10 @@ struct Car
     double driftSide=0,brakeWindow=0,coastWindow=0;
     double railSpeed=0;
     Point railIncoming{};
+    double rearOffset=0;
+    bool burnout=false;
+    bool Burnout() const { return burnout && std::abs(speed)<.03; }
+    double WheelAngle(int wheel) const { return wheelAngle+(wheel<2 ? 0. : rearOffset); }
     bool Drifting() const { return std::abs(driftSide)>.19 && std::abs(slip)>.065 && speed>10; }
     double Course() const { return heading+slip; }
     Point Direction() const { return {std::cos(Course()),std::sin(Course())}; }
@@ -159,8 +163,9 @@ struct Car
         for(int pass=0;pass<4;++pass)
         {
             const Point p{x,y};
-            const auto hit=RoadsideContact::Find(p-movement,p,axis,shape,mainRoad);
+            auto hit=RoadsideContact::Find(p-movement,p,axis,shape,mainRoad);
             if(!hit) return;
+            hit.SlideAlong(p,axis,Direction(),shape);
             movement={};
             const double push=hit.depth+.00035;
             x-=hit.normal.x*push; y-=hit.normal.y*push;
@@ -170,16 +175,19 @@ struct Car
 
     void Scrape(Point normal,double dt)
     {
-        // Only cancel closing motion. Keep glancing travel and steering.
+        // Measure closing speed against the face, not speed along it.
+        // Steering into a rail at grazing incidence loads the sidewall
+        // continuously. It must not register as a series of impacts.
         contact=true;
-        const Point velocity=Point{std::cos(heading+slip),std::sin(heading+slip)}*speed;
+        const Point velocity=Direction()*speed;
         const double into=velocity.dot(normal);
-        if(into>railSpeed)
+        if(into<=0) return;
+        const bool impact=into>4. && into>std::abs(speed)*.21;
+        if(impact && into>railSpeed)
         {
             railSpeed=into;
             railIncoming=velocity;
         }
-        if(into<=0) return;
         const Point tangent=velocity-normal*into;
         const double along=tangent.length();
         // The first 120 Hz step out of a standstill is often below .1 m/s.
@@ -190,8 +198,18 @@ struct Car
             return;
         }
         const double sign=speed<0 ? -1. : 1.;
-        speed=sign*std::max(0.,along*(1-.22*dt)-into*.12);
-        slip=std::remainder((tangent*sign).heading()-heading,2*Pi);
+        if(!impact)
+        {
+            speed=sign*along;
+            slip=std::remainder((tangent*sign).heading()-heading,2*Pi);
+            // The rail resists inward yaw; it never steers us away.
+            if(yawRate*tangent.normal().dot(normal)>0) yawRate=0;
+            return;
+        }
+        const double rebound=Limit((into-9.)*.05,0.,1.6);
+        const Point outgoing=tangent*std::max(0.,1-.22*dt-.12*into/along)-normal*rebound;
+        speed=sign*outgoing.length();
+        slip=std::remainder((outgoing*sign).heading()-heading,2*Pi);
         yawRate=Approach(yawRate,Limit(slip*4,-1.6,1.6),9*dt);
     }
 
@@ -287,6 +305,14 @@ struct Car
             speed=tune.Roll(speed,h,gas,brake || handbrake,pedal,gravity);
             if(handbrake)
                 speed=Approach(speed,0.,h*tune.brake*.88*balance.handbrake);
+            // Both pedals first brake normally. At rest the front axle
+            // holds the car while torque spins only the driven rear tyres.
+            burnout=brake && gas>0 && !handbrake && std::abs(speed)<.03;
+            if(burnout)
+            {
+                speed=yawRate=slip=driftSide=brakeWindow=coastWindow=0;
+                rearOffset=std::remainder(rearOffset+h*pedal*15./WheelRadius,2*Pi);
+            }
             if(tune.production)
             {
                 const double loss=std::abs(driftSide);
