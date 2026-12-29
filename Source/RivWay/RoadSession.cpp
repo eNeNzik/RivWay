@@ -429,7 +429,7 @@ void CrashShot::Advance(Car& player,Chassis chassis,double dt)
             player.speed=Approach(player.speed,0.,h*(drag+.002*player.speed*player.speed));
             const Point step=player.Direction()*(h*player.speed);
             player.x+=step.x; player.y+=step.y;
-            player.wheelAngle=std::remainder(player.wheelAngle+h*player.speed/WheelRadius,2*Pi);
+            player.RollWheels(h*player.speed,RollingRadius(chassis.model));
             player.mainRoad=DrivingRoad(at,player.mainRoad).main();
             player.Confine(h,chassis,step,lift==0);
         }

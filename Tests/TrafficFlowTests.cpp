@@ -514,6 +514,45 @@ void CivilRoster()
     std::puts("");
 }
 
+void WheelTravel()
+{
+    constexpr double dt=1./120;
+    for(int model=0;model<BodyCount;++model)
+    {
+        const double radius=RollingRadius(model);
+        Scene s(120);
+        auto& b=s.Bot(model<CarCount ? CivilCount : 0,0,3.,8.,8.);
+        b.model=model;
+        s.Tick();
+        Check(b.body.speed>0 && std::abs(b.body.wheelAngle*radius-b.body.speed*dt)<1.e-9,
+              "traffic wheels roll with the model radius");
+        if(model>=CarCount) continue;
+
+        const bool police=InGarage(true,model);
+        s.sim.profile.ChangeCareer(police);
+        s.sim.profile.selected=model;
+        s.sim.Begin(police ? 14 : 1,s.player);
+        s.player.speed=7.;
+        s.Tick();
+        const double travel=(7.+s.player.speed)*dt*.5;
+        Check(s.sim.phase==Phase::Intro && std::abs(s.player.wheelAngle*radius-travel)<1.e-9,
+              "rolling start uses player tyres");
+
+        for(double speed:{-6.,0.,12.})
+        {
+            Car car;
+            car.speed=speed;
+            const double start=car.x;
+            CrashShot shot;
+            shot.remaining=CrashShot::Duration;
+            shot.Advance(car,{model,police},dt);
+            Check(std::abs(car.wheelAngle*radius-(car.x-start))<1.e-9 &&
+                  (speed==0 ? car.wheelAngle==0 : car.wheelAngle*speed>0),
+                  "crash wheel rotation tracks signed travel");
+        }
+    }
+}
+
 void Parity()
 {
     for(int model=0;model<CarCount;++model)
@@ -591,6 +630,7 @@ int main()
         Ram(hz,true);
     }
     CivilRoster();
+    WheelTravel();
     Parity();
     HardGrid();
     FastPack();

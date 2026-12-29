@@ -33,6 +33,7 @@ struct Tuning
     double lateral=1, boost=0, axle=Wheelbase;
     bool production=false;
     double turnFactor=2;
+    double wheelRadius=WheelRadius;
 
     double SteeringLock(double v) const { return lock*Pi/180/(1+fade*.01*v); }
     double TurnRate(double speed,double rack) const { return turnFactor*speed*std::tan(rack)/axle; }
@@ -131,6 +132,10 @@ struct Car
     bool burnout=false;
     bool Burnout() const { return burnout && std::abs(speed)<.03; }
     double WheelAngle(int wheel) const { return wheelAngle+(wheel<2 ? 0. : rearOffset); }
+    void RollWheels(double distance,double radius)
+    {
+        wheelAngle=std::remainder(wheelAngle+distance/radius,2*Pi);
+    }
     bool Drifting() const { return std::abs(driftSide)>.19 && std::abs(slip)>.065 && speed>10; }
     double Course() const { return heading+slip; }
     Point Direction() const { return {std::cos(Course()),std::sin(Course())}; }
@@ -341,7 +346,7 @@ struct Car
             if(burnout)
             {
                 speed=yawRate=slip=driftSide=brakeWindow=coastWindow=0;
-                rearOffset=std::remainder(rearOffset+h*pedal*15./WheelRadius,2*Pi);
+                rearOffset=std::remainder(rearOffset+h*pedal*15./tune.wheelRadius,2*Pi);
             }
             if(tune.production)
             {
@@ -351,11 +356,14 @@ struct Car
                     const double scrub=tune.SlideLoss(v,!stopping && gas>0 ? pedal : 0.);
                     speed=std::max(0.,speed-h*loss*scrub);
                 }
-                Corner(h,turn,stopping,v,speed*h*incline,tune,handbrake);
+                // Track signed travel along the road before the contact solver
+                // changes speed. Only the horizontal displacement uses incline.
+                const double ds=speed*h;
+                Corner(h,turn,stopping,v,ds*incline,tune,handbrake);
+                RollWheels(std::copysign(ds,speed),tune.wheelRadius);
                 Confine(h,chassis,Point{x,y}-start);
                 lateralG+=(Limit(speed*yawRate/9.81,-2.4,2.4)-lateralG)*(1-std::exp(-9*h));
                 longitudinalG+=(Limit((speed-old)/(h*9.81),-1.7,1.35)-longitudinalG)*(1-std::exp(-10*h));
-                wheelAngle=std::remainder(wheelAngle+speed*h/WheelRadius,2*Pi);
                 continue;
             }
             const double steering=tune.SteeringLock(v);
@@ -379,7 +387,7 @@ struct Car
             Confine(h,chassis,Point{x,y}-start);
             lateralG+=(Limit(speed*yawRate/9.81,-1.4,1.4)-lateralG)*(1-std::exp(-9*h));
             longitudinalG+=(Limit((speed-old)/(h*9.81),-1.5,1.)-longitudinalG)*(1-std::exp(-10*h));
-            wheelAngle=std::remainder(wheelAngle+ds/WheelRadius,2*Pi);
+            RollWheels(ds,tune.wheelRadius);
         }
     }
 };
