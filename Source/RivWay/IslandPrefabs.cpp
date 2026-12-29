@@ -38,6 +38,12 @@ UInstancedStaticMeshComponent* RivScenery::Place(ARivPad& Pad,RivWay::Prefab Mod
     Group->SetupAttachment(Pad.GetRootComponent());
     if(Harbour::Floats(Model)) Group->ComponentTags.Add(TEXT("Floating"));
     if(Driver) Group->ComponentTags.Add(TEXT("LocalTraffic"));
+    // Cut lettering and inset colours are separate, millimetre-thin
+    // surfaces. Their coverage matters even when a sign is only 20 px.
+    if((Model>=Prefab::SignStop && Model<=Prefab::GantryWest) ||
+       (Model>=Prefab::Limit50 && Model<=Prefab::GuideTown) ||
+       Model==Prefab::Precinct || Model==Prefab::Fuel)
+        Group->ComponentTags.Add(TEXT("CutSign"));
     Group->SetMobility(Moves ? EComponentMobility::Movable : EComponentMobility::Static);
     Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Group->SetGenerateOverlapEvents(false);

@@ -459,8 +459,13 @@ def sign(m):
                         (0,-.184),(-.51,.069),(-.717,.308)]
                 for zoom,y,mat in ((1.016,-.059,white),(.914,-.067,blue)):
                     m.poly([(x*zoom,y,.398+(z-.398)*zoom) for x,z in emblem],mat,-Y)
-                m.poly([(sin(i*pi*.2)*(.347 if i%2==0 else .139),-.094,
-                         .469+cos(i*pi*.2)*(.347 if i%2==0 else .139)) for i in range(10)],white,-Y)
+                # The first three points of a concave star have opposite
+                # winding to the whole outline. Emit each sector facing the
+                # road so neither face of the beacon loses its white star.
+                star=[(sin(i*pi*.2)*r,-.094,.469+cos(i*pi*.2)*r)
+                      for i,r in enumerate((.347,.139)*5)]
+                for a,b in zip(star,star[1:]+star[:1]):
+                    m.poly([(0,-.094,.469),a,b],white,-Y)
                 m.sign((0,-.047,-.636),'POLICE',.419,white,2.171,bold=True)
                 m.sign((0,.084,-1.962),'UNIT 04',.198,ink,1.921,bold=True)
                 for i in range(10):

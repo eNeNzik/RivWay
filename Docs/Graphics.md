@@ -95,9 +95,12 @@ $bank = @('--size', '1920x1080', '--reel', 'Traverse@33x2+Traverse@41x1', '--fra
 python -I Tools/bench_graphics.py FullShadows @game @bank --set 'r.Shadow.CSMShadowDepthReuse 0' --set 'r.Nanite.MinPixelsPerEdgeHW 32'
 python -I Tools/bench_graphics.py NewShadows @game @bank
 python -I Tools/measure_clarity.py Saved/Tests/FullShadowsViews Saved/Tests/NewShadowsViews --lighting
+python -I Tests/CheckRoadSigns.py Saved/Tests/NewShadows.log
 ```
 
 Стовпці `brighter` і `darker` показують найбільшу за серію частку кадру, де середня яскравість околу змінилася більше ніж на 25 рівнів зі 255. На 1080p окіл має розмір 9 × 9 пікселів. `peak temporal error` показує найбільшу середню абсолютну зміну різниці двох зображень між сусідніми кадрами. Відкрий оригінали, щоб побачити, де виникає розбіжність.
+
+На тих самих ділянках `CheckRoadSigns.py` перевіряє знак «80», герб і напис POLICE на стелі мобільного поста під час руху зі швидкістю 233 км/год. Для цих контрольних кадрів важливі денне світло, 244 кроки й формат 16∶9 у 1080p або 1440p. Для дорожніх знаків, стел і колонок використовуються авторські рівні деталізації з групуванням HISM. У цих моделях дрібні символи й фон лежать на окремих поверхнях. Об’єднання трикутників Nanite приховувало частини цифр і літер.
 
 #### Час кадру за повну гонку
 
@@ -158,7 +161,7 @@ python -I Tools/frame_report.py TestDrive
 
 `--size desktop` перевіряє запуск без заданих розмірів вікна. Можна також вказати фізичні розміри, наприклад `--size 2560x1440`. Рядок `RivWay optics` у журналі містить розміри вікна й діючі параметри. З `--option RivWayRasterAudit` рушій додатково виводить розміри областей 3D-рендерингу в рядках `RivWay opaque view`. Серед менших областей можуть бути допоміжні камери та відбиття. Роздільність збережених PNG перевіряється окремо.
 
-`--percent 0` залишає фактичний масштаб вибраного профілю. За замовчуванням інструмент примусово встановлює 100%. У журналі перевір `percent=100`, `screen=100` і `FG=0`. Для випробування профілю **Власна** можна передати `--detail 4 --percent 0 --option RivWayAA=1 --option RivWayScale=2`. Це задає TSR і 80% для 3D-сцени у тесті. Для автоматичного масштабу на основі Ultra додай до тесту `--detail 4 --percent 0 --option RivWayAA=1 --option RivWayScale=7 --option RivWayDistance=3 --option RivWayShadows=3 --option RivWayWater=2 --option RivWayRasterAudit`. Для цього тесту передай `--adaptive` до `Tests/CheckRaster.py`. Реальні розміри рендерингу записуються в рядках `RivWay opaque view`.
+`--percent 0` залишає фактичний масштаб вибраного профілю. За замовчуванням інструмент примусово встановлює 100%. У журналі перевір `percent=100`, `screen=100` і `FG=0`. Для випробування профілю **Власна** можна передати `--detail 4 --percent 0 --option RivWayAA=1 --option RivWayScale=2`. Це задає TSR і 80% для 3D-сцени у тесті. Для автоматичного масштабу на основі Ultra додай до тесту `--detail 4 --percent 0 --option RivWayAA=1 --option RivWayScale=7 --option RivWayDistance=3 --option RivWayShadows=3 --option RivWayWater=2 --option RivWayRasterAudit`. Для цього тесту передай `--adaptive` до `Tests/CheckRaster.py`. Рядки `RivWay opaque view` показують усі розміри, включно з відбиттями. Рядки `RivWay raster` показують основну сцену за виміряні кадри, без прогріву. Параметр `--adjusted` додатково перевіряє, що відеокарта справді зменшила масштаб під навантаженням.
 
 | Серія | Що вимірюється |
 | --- | --- |
