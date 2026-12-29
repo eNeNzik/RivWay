@@ -124,7 +124,7 @@ struct ScenarioBot
                     double closest=1e6;
                     for(const auto& b:game.bots)
                     {
-                        if(!b.active || b.finished || b.chasing) continue;
+                        if(!b.active || b.finished || (b.chasing && game.Kind()!=Event::Race)) continue;
                         const auto d=b.Pos()-before;
                         const double along=d.dot(ahead);
                         const bool oncoming=b.lane.Dir().dot(ahead)<-.4;
@@ -136,7 +136,9 @@ struct ScenarioBot
                         const double side=(b.Pos()-reference.Centre()).dot(reference.Dir().normal());
                         if(std::abs(side)>4.4 || (reference.Road().main()!=b.body.mainRoad && DeckRise(before)>3)) continue;
                         closest=along;
-                        aimLane=side>0 ? -2.8 : 2.8;
+                        // A pursuing patrol can steer across the racing line during the pass.
+                        const double gap=b.chasing ? 4.2 : 2.8;
+                        aimLane=side>0 ? -gap : gap;
                         if(oncoming && std::abs(d.dot(ahead.normal()))<2.4 && along<25)
                             pace=std::min(pace,std::max(8.,along*1.45));
                     }
