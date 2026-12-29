@@ -1143,6 +1143,38 @@ def studio():
     output('EMISSIVE_COLOR',custom('Bay lights, ageing, rolled edges',"""
         float3 c=pow(saturate(Pigment),2.2);
         float3 loc=P*.01-float3(0,0,1500);
+        if(Aux.x < -.5) {
+            // The command unit has no powered fixtures. The lining is
+            // matte, with just a little blue spill below the windows.
+            float3 shade=float3(.0011,.00165,.0025);
+            if(Aux.x < -2.5) {
+                float2 q=abs(loc.xy);
+                float2 gap=max(0.,q-float2(1.77,.61));
+                float shadow=1.-.84*exp(-dot(gap,gap)*3.8);
+                float2 tyre=abs(q-float2(1.366,.834));
+                shadow*=1.-.76*exp(-dot(tyre,tyre)*24.);
+                float2 washUV=float2(.46*(abs(loc.x+.18*loc.y-.405)-2.63),.32*(loc.y-1.38));
+                float wash=exp(-dot(washUV,washUV));
+                float fade=1.-smoothstep(3.7,6.55,length(q));
+                return shade+shadow*fade*(c*(.32+.095*Grain.b)+float3(.005,.011,.023)*wash);
+            }
+            if(Aux.x < -1.5) {
+                float2 v=abs(WindowUV*2.-1.);
+                float edge=1.-smoothstep(.57,1.03,max(v.x,v.y));
+                float mist=.78+.22*sin(3.4*WindowUV.x+2.11*loc.x+.63*loc.y);
+                float sky=smoothstep(.13,.92,(loc.z-1.56)*2.);
+                return shade+c*(.147+edge*.24+.29*sky)*mist;
+            }
+            float height=loc.z-1.79;
+            float bounce=exp(-height*height*2.67);
+            float span=1.-smoothstep(.09,1.55,abs(loc.x-.405));
+            float side=smoothstep(2.06,2.66,loc.y);
+            float rear=1.-smoothstep(-4.51,-3.95,loc.x);
+            float window=bounce*(side*(1.-span)+rear*(1.-smoothstep(1.2,1.67,abs(loc.y))));
+            float foot=.54+.46*smoothstep(.08,1.,loc.z);
+            return shade+c*foot*(.266+.20*window+.021*Grain.b)
+                 +float3(.0008,.0035,.009)*window;
+        }
         float3 r=reflect(-V,Nrm);
         float rim=pow(1.-saturate(abs(dot(Nrm,V))),3.);
         float window=pow(saturate(dot(r,normalize(float3(-.69,.31,.21)))),11.);
@@ -1155,7 +1187,7 @@ def studio():
         return c*Aux.x+float3(.051,.039,.027)*haze + tint*groundAO*
             ((c*l+sheen*lerp(.244,c,Props.y))*(.22+.61*pool)*(.51+Grain.b));
     """,-117,Pigment=node('VertexColor',-1530,-705),Props=uv(1,-596),Aux=uv(2,389),
-            V=eye,P=pos,Nrm=normal,Grain=maps))
+            V=eye,P=pos,Nrm=normal,Grain=maps,WindowUV=st))
     finish()
 
 def coach():

@@ -22,6 +22,9 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 namespace
 {
@@ -31,6 +34,14 @@ enum : int { CaliperKit=2*FleetBodyCount,YokeKit,SteeringKit,PatrolKit,NudgeBarK
     PilotKit,CommuterKit,RaceLidKit,CapKit,UpperArmKit,ForearmKit,GloveKit,PointerKit,KitCount };
 constexpr auto& HalfLength=RivWay::HalfLengthCm;
 const FVector StudioOrigin(0,0,150000);
+
+bool FleetHasRenderData()
+{
+    // Match UStaticMesh::Serialize. Only a headless cooked process discards
+    // the LOD resources after reading them. Sockets and slots are retained.
+    return FApp::CanEverRender() || !FPlatformProperties::RequiresCookedData();
+}
+
 FLinearColor RGB(uint32 Hex)
 {
     return FLinearColor::FromSRGBColor(FColor(Hex>>16,(Hex>>8)&255,Hex&255));
@@ -312,13 +323,13 @@ public:
         Tint=-1;
         Glass=Shell->CreateDynamicMaterialInstance(Shell->GetMaterialIndex(TEXT("Glazing")),Library.CabinGlass.Get());
         const bool Civil=Id>=RivWay::CarCount;
-        Rear=Material(0xf20b16,.59f,.73f);
+        Rear=Material(0xf20b16,.59f,Room && Law ? .16f : .73f);
         const bool HighMark=Id==15 || Id==17 || Id==18 || Id==19;
         Enamel=Material(RivWay::Paints[Paint],.932f,0,.49f,Police ? (HighMark ? 5 : 4) : Stripe);
         Shell->SetMaterialByName(TEXT("Paint"),Enamel);
         const bool SealedBeam=Id==RivWay::CarCount+9;
         Shell->SetMaterialByName(TEXT("Ice"),Material(SealedBeam ? 0xffeab9 : 0xbde7ff,.86f,
-            Room ? (Id==9 ? 68.f : 22.f) : 3.11f));
+            !Room ? 3.11f : Law ? .28f : Id==9 ? 68.f : 22.f));
         Shell->SetMaterialByName(TEXT("Lamp"),Rear);
         constexpr uint32 RimPaint[]={0x8994a1,0x242932,0xb7bec9,0xb98446,0xe7ebed,0xba2421};
         const bool Black=Id==1 || Id==7 || Id==9 || Id==13 || Id==16 || Id==17 || Id==19;
@@ -454,7 +465,7 @@ public:
                 for(int I=0;I<2;++I)
                 {
                     const bool Active=(Step==I*3 || Step==I*3+2);
-                    Flashes[I]->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.8f,Active ? 11.f : .22f,float(Studio)));
+                    Flashes[I]->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.8f,Active ? 11.f : Studio ? .032f : .22f,float(Studio)));
                 }
             }
         }
@@ -508,6 +519,7 @@ void FFleetView::Create(APadCar& Player)
     TerrainMap.Reset(LoadObject<UTexture2D>(nullptr,TEXT("/Game/UI/T_IslandAtlas")));
     CabinGlass.Reset(LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_CabinGlass")));
     Finish.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_Enamel"))));
+    BayFocus.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_BayFocus"))));
     Box.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
     Jet.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cone.Cone")));
     auto* W=Player.GetWorld();
@@ -521,6 +533,9 @@ void FFleetView::Create(APadCar& Player)
     auto* Workshop=LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_Workshop")));
     Walls=UMaterialInstanceDynamic::Create(Workshop,Hangar);
     if(!ensure(Ready())) return;
+    UE_LOG(LogTemp,Display,TEXT("RivWay fleet | bodies=%d wheels=%d portraits=%d levels=%s"),
+        FleetBodyCount,FleetBodyCount,Thumbs.Num(),
+        FleetHasRenderData() ? TEXT("4") : TEXT("unavailable in cooked NullRHI"));
     auto Plane=[&](FVector Centre,FVector Size)
     {
         auto* B=Part(Hangar,Box.Get(),nullptr,Centre,Size*.01);
@@ -557,11 +572,9 @@ void FFleetView::Create(APadCar& Player)
         Key->RegisterComponent();
         return Key;
     };
-    DispatchKey=Strip({-135,93,252},FLinearColor(.69f,.83f,1.f),44.f,433.f,74.f);
-    DispatchKey->SetVisibility(false);
-    WorkshopKey=Strip({-498,-104,401},FLinearColor(1.f,.761f,.497f),57.f,349.f,163.f);
-    Strip({206,-464,267},FLinearColor(.58f,.812f,1.f),19.f,530.f,49.f);
-    Strip({61,345,524},FLinearColor(.82f,.96f,1.f),32.f,371.f,72.f);
+    WorkshopLights[0]=Strip({-498,-104,401},FLinearColor(1.f,.761f,.497f),57.f,349.f,163.f);
+    WorkshopLights[1]=Strip({206,-464,267},FLinearColor(.58f,.812f,1.f),19.f,530.f,49.f);
+    WorkshopLights[2]=Strip({61,345,524},FLinearColor(.82f,.96f,1.f),32.f,371.f,72.f);
     Camera=W->SpawnActor<ACameraActor>(StudioOrigin,FRotator::ZeroRotator);
     auto* Cam=Camera->GetCameraComponent();
     Cam->SetConstraintAspectRatio(false);
@@ -590,14 +603,21 @@ bool FFleetView::Ready() const
     if(!Tyres || !TerrainMap || !Finish || !Box || !Jet || !Showroom || !CommandPost || !Walls || Cars.Num()!=KitCount || Thumbs.Num()!=RivWay::CarCount) return false;
     for(const auto& Mesh:Cars) if(!Mesh) return false;
     for(const auto& Image:Thumbs) if(!Image) return false;
-    if(!CabinGlass) return false;
+    if(!CabinGlass || !BayFocus) return false;
+    const bool CheckLevels=FleetHasRenderData();
     for(int Index:{PilotKit,CommuterKit})
         for(const TCHAR* Joint:{TEXT("Neck"),TEXT("ShoulderL"),TEXT("ShoulderR")})
             if(!Cars[Index]->FindSocket(FName(Joint))) return false;
     for(int I=0;I<FleetBodyCount;++I)
     {
         const auto* Model=Cars[I].Get();
-        if(Model->GetNumLODs()!=4 || Cars[FleetBodyCount+I]->GetNumLODs()!=4) return false;
+        const auto* Rim=Cars[FleetBodyCount+I].Get();
+        if(CheckLevels && (Model->GetNumLODs()!=4 || Rim->GetNumLODs()!=4))
+        {
+            UE_LOG(LogTemp,Error,TEXT("RivWay fleet | %s expected four levels, found body=%d wheel=%d"),
+                *Model->GetName(),Model->GetNumLODs(),Rim->GetNumLODs());
+            return false;
+        }
         for(const TCHAR* Socket:{TEXT("Axle0"),TEXT("Axle1"),TEXT("Axle2"),TEXT("Axle3"),
             TEXT("Plate"),TEXT("Column"),TEXT("DriverSeat"),TEXT("Beacon"),TEXT("Pushbar"),TEXT("ExhaustL"),TEXT("ExhaustR"),
             TEXT("Tach"),TEXT("TachTip"),TEXT("Speed"),TEXT("SpeedTip"),
@@ -605,7 +625,6 @@ bool FFleetView::Ready() const
             if(!Model->FindSocket(FName(Socket))) return false;
         for(const TCHAR* Slot:{TEXT("Coach"),TEXT("Glazing"),TEXT("Paint"),TEXT("Ice"),TEXT("Lamp")})
             if(Model->GetMaterialIndex(FName(Slot))==INDEX_NONE) return false;
-        const auto* Rim=Cars[FleetBodyCount+I].Get();
         const auto* Seat=Rim->FindSocket(TEXT("BrakeOuter"));
         if(Rim->GetMaterialIndex(TEXT("Rim"))==INDEX_NONE || !Seat ||
            Seat->RelativeLocation.X<=0. || Seat->RelativeLocation.Y<=0.) return false;
@@ -632,7 +651,9 @@ void FFleetView::Destroy()
     Thumbs.Reset();
     Hangar=nullptr;
     WorkshopSet=MobileSet=nullptr;
-    WorkshopKey=DispatchKey=nullptr;
+    for(auto& Light:WorkshopLights) Light=nullptr;
+    BayFocus.Reset();
+    bStudio=bPolice=false;
     Camera=nullptr;
     Walls=nullptr;
 }
@@ -661,12 +682,10 @@ void FFleetView::Studio(APadCar& Player,const FRivGame& Game,double Dt)
     Camera->SetActorLocationAndRotation(Position,(Aim-Position).Rotation());
     Camera->GetCameraComponent()->SetFieldOfView(float(Fov));
     auto& Post=Camera->GetCameraComponent()->PostProcessSettings;
-    Post.bOverride_DepthOfFieldFstop=true;
-    Post.DepthOfFieldFstop=bPolice ? 3.2f : 1.45f;
+    // A focus plane through the centre blurred the bonnet on long cars.
+    // The garage pass uses the car's complete footprint instead.
     Post.bOverride_AutoExposureBias=true;
-    Post.AutoExposureBias=Paint ? -.32f : Home ? -.91f : -.68f;
-    Post.bOverride_DepthOfFieldFocalDistance=true;
-    Post.DepthOfFieldFocalDistance=float(Radius-100);
+    Post.AutoExposureBias=Paint ? -.32f : Home && !bPolice ? -.91f : -.68f;
     Camera->GetCameraComponent()->PostProcessBlendWeight=1;
     auto* PC=Player.GetWorld()->GetFirstPlayerController();
     if(PC && PC->GetViewTarget()!=Camera) PC->SetViewTarget(Camera);
@@ -897,9 +916,15 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         bPolice=Police;
         Hangar->SetActorHiddenInGame(!Room);
         WorkshopSet->SetVisibility(!Police);
-        WorkshopKey->SetVisibility(!Police);
+        for(auto* Light:WorkshopLights) Light->SetVisibility(Room && !Police);
         MobileSet->SetVisibility(Police);
-        DispatchKey->SetVisibility(Police);
+        auto* Lens=Camera->GetCameraComponent();
+        const bool Reference=!Game.Gallery.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("RivWayFocusReference"));
+        if(Room && !Reference) Lens->AddOrUpdateBlendable(BayFocus.Get());
+        else Lens->RemoveBlendable(BayFocus.Get());
+        Lens->PostProcessSettings.BloomIntensity=Room && Police ? .12f : 1.38f;
+        Lens->PostProcessSettings.VignetteIntensity=Room && Police ? .48f : .79f;
+        Lens->PostProcessSettings.SceneFringeIntensity=Room ? 0.f : .42f;
         const auto Tone=Police ? FLinearColor(.31f,.56f,.99f) : FLinearColor(1,.625f,.31f);
         Walls->SetVectorParameterValue(TEXT("Tone"),Tone);
     }
@@ -915,15 +940,17 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     if(Fragments && (!Impact || S.crash.tracking) && !Fragments->IsHidden()) Fragments->SetActorHiddenInGame(true);
     const FTransform Body=Room ? FTransform(StudioOrigin) : Impact ? Accident(Player,Game) : Player.GetActorTransform();
     Models[0]->Pose(Room ? RivWay::Car{} : Player.State,Body,
-                    Time,Room || Emergency || Game.bLights,!Room && S.boosting,true,S.crash.Sliding(),Cockpit,
+                    Time,!Room && (Emergency || Game.bLights),!Room && S.boosting,true,S.crash.Sliding(),Cockpit,
                     CabinReview ? 4250. : Game.Dials.rpm);
     if(!Game.Gallery.IsEmpty() && !CabinReview)
     {
         FrameScene(Player,Game.ShotEye,Game.ShotTarget,Game.ShotFov);
-        // The garage camera also acts as the survey camera. Switch off
-        // its studio exposure and vignette while examining the open road.
-        if(Camera && Game.Gallery!=TEXT("Cars") && Game.Gallery!=TEXT("Details"))
-            Camera->GetCameraComponent()->PostProcessBlendWeight=0;
+        // Measure both garages through the menu lens. Reels can switch
+        // between the studio and the open road without recreating the camera.
+        auto* Lens=Camera->GetCameraComponent();
+        Lens->PostProcessSettings.bOverride_AutoExposureBias=Room;
+        Lens->PostProcessSettings.AutoExposureBias=-.68f;
+        Lens->PostProcessBlendWeight=Room ? 1.f : 0.f;
     }
     else if(Room) Studio(Player,Game,Dt);
     else if(S.phase==RivWay::Phase::Intro) Introduction(Player,Game);

@@ -220,6 +220,25 @@ if(Params.z < .5) {
 // Long industrial windows and two banks of overhead soft boxes.
 float3 p=Pos*0.01-float3(0,0,1500);
 float3 inv=sign(r)/max(.001,abs(r));
+if(Params.z>1.5) {
+    // In the mobile post only the blue side ports and the door windows
+    // supply a reflection. Keep the livery legible without overhead lamps.
+    float3 wall=(float3(-4.49,2.55,2.78)-p)*inv;
+    float3 lit=float3(.31,.59,1.);
+    if(r.y>0. || r.x<0.) {
+        float t=min(r.x<0.?wall.x:1e5,r.y>0.?wall.y:1e5);
+        float3 port=p+t*r;
+        float sidestep=abs(port.x-.405);
+        float side=1.-smoothstep(.56,.78,abs(sidestep-1.935*clamp(round(sidestep/1.935),1.,2.)));
+        float rear=1.-smoothstep(.39,.57,abs(abs(port.y+.09)-.785));
+        lit*=smoothstep(0.,.19,.37-abs(port.z-1.805))*(t==wall.x ? rear : side);
+    } else lit=0.;
+    float rimLight=.134+.19*saturate(r.z)+.36*rim;
+    float3 env=.34*lit+float3(.159,.243,.36)*rimLight;
+    float key=.23+.28*saturate(dot(Norm,normalize(float3(.23,-.64,.91))));
+    return light+(.38+.62*smoothstep(.015,.69,p.z))*
+        (key*ColorIn+shine*(env*(.64+rim)+.12*rim));
+}
 float3 d=(sign(r)*float3(14,12,9)-p)*inv;
 float3 hit=p+r*max(0,min(d.x,min(d.y,d.z)));
 float a=lerp(hit.x,hit.y,step(d.x,d.y));
@@ -228,7 +247,7 @@ glass*=.28+.72*smoothstep(.024,.085,abs(frac(a*.94)-.5));
 glass*=.3+.7*smoothstep(.02,.13,abs(frac(hit.z*1.84)-.5));
 float boxes=(1-smoothstep(.52,.85,abs(abs(hit.y)-3.5)))*smoothstep(8.65,8.98,hit.z);
 boxes*=smoothstep(.018,.07,abs(frac(hit.x*.3)-.5));
-float3 warmth=Params.z>1.5?float3(.38,.69,1):float3(1,.63,.36);
+float3 warmth=float3(1,.63,.36);
 float sun=pow(saturate(dot(r,normalize(float3(-.93,-.208,.349)))),11.);
 float3 reflections=glass*warmth*(.287+1.23*sun)+boxes*float3(.9,.94,1)*.68;
 reflections+=.042*float3(.65,.8,1)*saturate(r.z+.2);
@@ -259,6 +278,8 @@ if os.environ.get('RIVWAY_TASK')!='Enamel':
     grit=tile_sample('Aggregate_ORM',surface,.00223,-724)
     stage=custom('Hangar and brushed concrete',"""
     float3 p=Pos*0.01-float3(0,0,1500);
+    // Beyond the open camera side of the truck there is no factory wall.
+    if(Tone.b>Tone.r) return float3(.0011,.00165,.0025);
     float2 tile=p.xy;
     float3 n=abs(Norm);
     float a=n.y>.5?p.x:p.y;
@@ -318,5 +339,42 @@ if os.environ.get('RIVWAY_TASK')!='Enamel':
     return max(.001,col);
     """,0,Pos=loc,Norm=normal,Tone=theme,Grain=grain,Layer=patch,Grit=grit)
     output(stage,prop.MP_EMISSIVE_COLOR)
+    save()
+
+if os.environ.get('RIVWAY_TASK','') in ('','Garage'):
+    # UE runs this pass on the tone-mapped scene, before Canvas/Slate.
+    # It is mounted on the garage camera only, never on the world volume.
+    mat=make_material('M_BayFocus',True)
+    set_props(mat,material_domain=u.MaterialDomain.MD_POST_PROCESS,
+              blendable_location=u.BlendableLocation.BL_SCENE_COLOR_AFTER_TONEMAPPING)
+    image=node('SceneTexture',y=-190,scene_texture_id=u.SceneTextureId.PPI_POST_PROCESS_INPUT0)
+    position=node('WorldPosition',y=190)
+    filtered=custom('Soft bay behind the car',"""
+    // The view can orbit either end of a short or long car. Focus in
+    // studio metres so the optics remain independent of the lens.
+    float3 q=abs(World*.01-float3(0,0,1500));
+    float border=max(q.x-2.84,max(q.y-1.21,q.z-1.94));
+    float blend=smoothstep(.04,1.14,border);
+    [branch] if(blend<=0.) return Frame.rgb;
+    const int src=PPI_PostProcessInput0;
+    float2 uv=GetDefaultSceneTextureUV(Parameters,src);
+    float2 pixel=GetSceneTextureBufferSize(src).zw*GetSceneTextureViewSize(src).y/1080.;
+    // Circular 13-tap footprint. Clamp for split viewports and resolutions
+    // whose post-tonemap buffer is bigger than the actual scene rectangle.
+    float3 total=Frame.rgb*.12;
+    float2 d=float2(1.,0.);
+    [unroll] for(int k=0;k<4;k++) {
+        float2 tangent=float2(-d.y,d.x);
+        float2 nearUV=uv+1.42*d*pixel;
+        float2 midUV=uv+1.63*(d+tangent)*pixel;
+        float2 farUV=uv+(3.03*d+.54*tangent)*pixel;
+        total+=SceneTextureLookup(ClampSceneTextureUV(nearUV,src),src,true).rgb*.11;
+        total+=SceneTextureLookup(ClampSceneTextureUV(midUV,src),src,true).rgb*.065;
+        total+=SceneTextureLookup(ClampSceneTextureUV(farUV,src),src,true).rgb*.045;
+        d=tangent;
+    }
+    return lerp(Frame.rgb,total,blend);
+    """,0,Frame=image,World=position)
+    output(filtered,prop.MP_EMISSIVE_COLOR)
     save()
 u.log('RIVWAY_MATERIAL_PASS')

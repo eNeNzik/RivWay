@@ -39,7 +39,7 @@ private:
     TArray<TStrongObjectPtr<UStaticMesh>> Cars;
     TArray<TStrongObjectPtr<UTexture2D>> Thumbs;
     TStrongObjectPtr<UTexture2D> TerrainMap;
-    TStrongObjectPtr<UMaterialInterface> Finish, CabinGlass;
+    TStrongObjectPtr<UMaterialInterface> Finish, CabinGlass, BayFocus;
     TStrongObjectPtr<UStaticMesh> Box;
     TStrongObjectPtr<UStaticMesh> Jet;
     TStrongObjectPtr<UStaticMesh> Showroom,CommandPost;
@@ -48,8 +48,7 @@ private:
     AActor* Hangar=nullptr;
     class UStaticMeshComponent* WorkshopSet=nullptr;
     class UStaticMeshComponent* MobileSet=nullptr;
-    class URectLightComponent* WorkshopKey=nullptr;
-    class URectLightComponent* DispatchKey=nullptr;
+    class URectLightComponent* WorkshopLights[3]{};
     AActor* Fragments=nullptr;
     AActor* Gate=nullptr;
     class UStaticMeshComponent* Beam=nullptr;
