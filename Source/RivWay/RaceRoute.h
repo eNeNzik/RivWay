@@ -30,6 +30,20 @@ struct Lane
         return l;
     }
     static Lane Under(const Car& c) { return From(DrivingRoad({c.x,c.y},c.mainRoad),c.heading); }
+    static Lane Aligned(const Car& c)
+    {
+        // On a junction the nearest centre line can run across our nose.
+        // Prefer the carriageway that actually continues in our direction.
+        const Point p{c.x,c.y},direction=c.Direction();
+        const auto hit=DrivingRoad(p,c.mainRoad);
+        auto lane=From(hit,direction.heading());
+        if(lane.Dir().dot(direction)>.995) return lane;
+        const auto alternative=Nearest(p,hit.segment->route,false,DeckRise(p)>4. ? int(c.mainRoad) : -1);
+        if(!alternative.segment || alternative.distance>alternative.halfWidth+.5) return lane;
+        const auto other=From(alternative,direction.heading());
+        if(other.Dir().dot(direction)>lane.Dir().dot(direction)+.06) lane=other;
+        return lane;
+    }
 
     const std::vector<int>& Options() const
     {
@@ -107,7 +121,7 @@ inline bool PassedPoint(Point before,const Car& c,const Lane& marker,double radi
 }
 struct RaceRoute
 {
-    static constexpr double Radius=14;
+    static constexpr double Radius=28;
     struct Span { double start; Lane lane; };
     std::vector<Span> spans;
     double length=0;
@@ -166,6 +180,28 @@ struct RaceRoute
     bool Crossed(Point before,const Car& c,int n) const
     {
         return n>0 && n<=gates && !spans.empty() && PassedPoint(before,c,At(Gate(n)),Radius);
+    }
+    // Fraction of the movement segment at the finish line. A shortcut
+    // can enter a free-route finish from either side of the same deck.
+    double FinishFraction(Point before,const Car& car,bool either=false) const
+    {
+        if(!Crossed(before,car,gates)) return 2.;
+        const auto line=At(length);
+        const auto from=before-line.Centre();
+        const auto motion=Point{car.x,car.y}-before;
+        const double gap=-from.dot(line.Dir()),step=motion.dot(line.Dir());
+        if(!either && step<=0.) return 2.;
+        if(std::abs(step)>1.e-8)
+        {
+            const double t=gap/step;
+            if(t>=0. && t<=1. && std::abs((from+motion*t).dot(line.Dir().normal()))<=Radius) return t;
+        }
+        if(either && std::abs(step)<.2*motion.length())
+        {
+            const double t=Limit(-from.dot(motion)/std::max(1.e-9,motion.dot(motion)),0.,1.);
+            if((from+motion*t).length()<=4.) return t;
+        }
+        return 2.;
     }
 };
 }

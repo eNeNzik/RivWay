@@ -49,6 +49,9 @@ void RoundTrip(int scenario)
         }
         else bot.Drive();
     }
+    if(bot.error || !bot.done || !checks)
+        std::fprintf(stderr,"Replay %d event %d frame %d failed: %s\n",scenario,bot.game.event,bot.frame,
+                     bot.error ? bot.error : "incomplete");
     assert(!bot.error && bot.done && checks);
     SaveBlob loaded;
     assert(Read(loaded,Save(bot,300).Encode()));

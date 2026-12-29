@@ -13,7 +13,7 @@ inline const FAction Actions[]={
     {EKeys::SpaceBar,TEXT("Ручне гальмо")},{EKeys::LeftShift,TEXT("Нітро")},
     {EKeys::C,TEXT("Змінити камеру")},{EKeys::B,TEXT("Огляд назад")},
     {EKeys::Tab,TEXT("Карта")},{EKeys::E,TEXT("Старт події або в’їзд у гараж")},
-    {EKeys::H,TEXT("Маячки поліції")},{EKeys::G,TEXT("GPS до гаража")},
+    {EKeys::H,TEXT("Маячки / дуель")},{EKeys::G,TEXT("GPS до гаража")},
     {EKeys::Up,TEXT("Газ")},{EKeys::Down,TEXT("Гальмо та задній хід")},
     {EKeys::Left,TEXT("Поворот ліворуч")},{EKeys::Right,TEXT("Поворот праворуч")}
 };

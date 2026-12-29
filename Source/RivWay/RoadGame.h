@@ -117,7 +117,10 @@ struct FRivGame
     double CardReveal[3]{};
     FString Note, Plate, Driver=TEXT("ВОДІЙ"), SteamId, SyncText;
     RivWay::IslandGuide Atlas;
-    RivWay::Guidance GPS;
+    RivWay::Guidance GPS,DuelGPS;
+    const RivWay::Guidance& Navigation() const { return Run.duel.Active() ? DuelGPS : GPS; }
+    void FollowFinish(const RivWay::Car& State,double Dt);
+    void Challenge(APadCar& Car);
     RivWay::Instruments Dials;
     RivWay::Car LastPose;
     bool bPanning=false,bPickSpawn=false;

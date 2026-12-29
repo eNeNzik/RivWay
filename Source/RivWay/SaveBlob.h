@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=16;
+    static constexpr uint32_t Version=17;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -316,6 +316,13 @@ private:
         wheel(car);
         for(auto& b:run.bots) wheel(b.body);
     }
+    template<class A> void DuelData(A& f)
+    {
+        auto& match=run.duel;
+        f(match.rival,match.offer,match.seconds,match.cooldown);
+        if(match.Active())
+            f(match.course.metres,match.lost,run.partner.previous.x,run.partner.previous.y);
+    }
     static bool ValidCar(const Car& c)
     {
         return std::abs(c.x)<25000 && std::abs(c.y)<25000 && std::abs(c.speed)<155 &&
@@ -383,6 +390,15 @@ private:
         if(s.crash.remaining<0 || s.crash.remaining>CrashShot::Duration || s.crash.force<0 ||
            s.crash.force>108 || std::abs(s.crash.side)!=1 || s.crash.immunity<0 || s.crash.immunity>2.4) return false;
         if(!ValidProfile(s.profile) || !ValidCar(car) || !ValidLane(start)) return false;
+        const auto& match=s.duel;
+        const auto racer=[](int i) { return i>=CivilCount && i<CivilCount+RivalCount; };
+        if(match.cooldown<0. || match.cooldown>360. || match.seconds<0. || match.seconds>DuelState::Window ||
+           (match.offer!=-1 && (!racer(match.offer) || match.seconds==0. || s.phase!=Phase::Drive)) ||
+           match.rival< -1) return false;
+        if(match.Active() && (s.event!=0 || !racer(match.rival) || s.grid!=1 || !driving ||
+           s.profile.police || (s.phase!=Phase::Running && s.phase!=Phase::Results) ||
+           !s.bots[match.rival].competitor || match.course.metres<250. || match.course.metres>16000. ||
+           s.partner.previous.length()>35000.)) return false;
         if(garage<0 || garage>=EventCount || Events[garage].kind!=Event::Cruise ||
            s.event<0 || s.event>=EventCount || !s.Mission().Available(s.profile.police)) return false;
         if(int(s.phase)<0 || s.phase>Phase::Results || int(s.notice)<0 || s.notice>Notice::NitroSide ||
@@ -393,7 +409,7 @@ private:
            s.heat<0 || s.heat>10 || s.unbanked<0 || s.unbanked>99999999 ||
            s.clock<0 || s.elapsed<0 || s.countdown<0 || s.countdown>RoadSession::IntroDuration || s.penalty<0 || s.busts<0 ||
            s.health<0 || s.health>475 || s.nitro<0 || s.nitro>10.01 ||
-           s.result.medal<0 || s.result.medal>3 || s.result.place<0 || s.result.place>RivalCount+1)
+           s.result.medal<0 || s.result.medal>3 || s.result.place<0 || s.result.place>RivalCount+2)
             return false;
         if(s.phase==Phase::Running && s.Kind()==Event::Cruise) return false;
         for(int item:s.ammo) if(item<0 || item>TechLimit+2) return false;
@@ -445,6 +461,7 @@ private:
         for(auto& career:run.profile.careers)
             for(auto& word:career.shortCourse) f(word);
         if(version>=16) ImpactData(f);
+        if(version>=17) DuelData(f);
         if(masks)
         {
             f(masks->vehicles,masks->completed[0],masks->completed[1]);
@@ -557,7 +574,33 @@ public:
                 if(Events[i].gates && career.bestMs[i]) career.shortCourse[i/32]|=1u<<(i%32);
         }
         if(version>=16) temp.ImpactData(f);
-        if(version<5 && temp.run.event==5 && temp.run.cleared>=0 && temp.run.cleared<=6)
+        if(version>=17)
+        {
+            temp.DuelData(f);
+            if(!f.good || !ValidLane(start)) return false;
+            if(temp.run.duel.Active())
+            {
+                temp.run.duel.course.start=start.Centre();
+                temp.run.duel.course.heading=start.Dir().heading();
+            }
+        }
+        // An old one-on-one in progress must not acquire several dozen
+        // missing gates and four extra cars when the pin becomes a race.
+        if(version<17 && temp.run.grid==1 &&
+           (temp.run.event==5 || (temp.run.event>=79 && temp.run.event<=84)))
+        {
+            if(!ValidLane(start)) return false;
+            const double distance=Events[temp.run.event].metres;
+            temp.run.duel.Set(CivilCount,start,distance);
+            temp.run.event=0;
+            temp.run.partner.previous=temp.run.bots[CivilCount].Pos();
+            if(temp.run.phase==Phase::Intro)
+            {
+                temp.run.phase=Phase::Running;
+                temp.run.countdown=0.;
+            }
+        }
+        if(version<5 && temp.run.duel.Active() && temp.run.cleared>=0 && temp.run.cleared<=6)
             temp.run.cleared=temp.run.cleared==6 ? 1 : 0;
         if(compact)
         {

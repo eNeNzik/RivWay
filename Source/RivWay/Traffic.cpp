@@ -59,6 +59,9 @@ void RoadSession::Spawn(int i,Lane lane,double lateral,double speed,bool rival)
     if(rival)
     {
         double pace=.875+.04*Mission().tier-.018*(i-CivilCount);
+        // New drivers see a rolling field, often in a much faster class.
+        // Leave room to catch it without altering the engine or the tyres.
+        if(Kind()==Event::Race && Mission().tier==1) pace*=.85;
         if(Kind()==Event::Intercept) pace=.73+.079*Mission().tier;
         else if(RacePolice()) pace*=.93;
         b.cruise=spec.top/3.6*(Mission().tier==3 ? 1. : pace);
@@ -804,6 +807,11 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         }
         if(b.competitor && !b.finished && b.progress>=route.length)
         {
+            // Keep the order of earlier finishers even once they have
+            // driven away from the finish and left the streaming radius.
+            int ahead=int(partner.finished);
+            for(const auto& other:bots) if(other.competitor && other.finished) ++ahead;
+            b.progress=route.length+RivalCount+2-ahead;
             b.finished=true;
             b.preferred=3.1;
         }

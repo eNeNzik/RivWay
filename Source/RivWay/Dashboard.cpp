@@ -1056,11 +1056,11 @@ void Dash::Finish()
     Gradient(156,174,484,1.25,Fade(White,0),Fade(White,.65f*A));
     Gradient(640,174,484,1.25,Fade(White,.65f*A),Fade(White,0));
     Badge(Result.busted ? (S.health<=0 ? Auto : Law) : Result.medal ? AwardMedal : Flag,640,152+Offset,41,Fade(Tone,A));
-    Text(Events[S.event],640,216+Offset,24,Light,.5);
+    Text(S.duel.Active() ? Kinds[int(RivWay::Event::Duel)] : Events[S.event],640,216+Offset,24,Light,.5);
     Text(Result.medal ? Medals[Result.medal] : RIV_TEXT("ЗАЇЗД ЗАВЕРШЕНО"),640,280+Offset,59,Fade(Tone,A),.5,935,false,.85);
     Line(640-307*Reveal,331,640+307*Reveal,331,Fade(White,.45f*Reveal));
     Text(Time(Result.seconds),640,372,35,Fade(White,Reveal),.5);
-    if(Result.place) Text(RivText::Format(TEXT("%d / %d   МІСЦЕ"),Result.place,S.grid+1),390,372,21,Fade(White,Reveal),.5);
+    if(Result.place) Text(RivText::Format(TEXT("%d / %d   МІСЦЕ"),Result.place,S.Entrants()),390,372,21,Fade(White,Reveal),.5);
     if(Result.record) Text(RIV_TEXT("ОСОБИСТИЙ РЕКОРД"),885,372,18,Fade(Mint,Reveal),.5);
     const int Value=FMath::RoundToInt((Result.busted ? Result.lost : Result.payout)*RivWay::Smooth((Age-.26)/.68));
     Text(FString(Result.busted ? TEXT("– ") : TEXT("+ "))+Money(Value),640,439,37,Fade(Result.busted ? Red : Gold,Reveal),.5);

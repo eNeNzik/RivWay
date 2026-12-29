@@ -614,10 +614,11 @@ void FRivGame::ReturnGarage(APadCar& Car)
 void FRivGame::Workshop(APadCar& Car)
 {
     const int Nearby=RivWay::NearbyGarage(Car.State,42,Run.profile.police);
-    if(!OnRoad() || Solo || Run.phase!=RivWay::Phase::Drive || Run.crash.Active() || Run.health<=0 || Nearby<0) return;
+    if(!OnRoad() || Solo || Run.phase==RivWay::Phase::Results || Run.crash.Active() || Run.health<=0 || Nearby<0) return;
     LastGarage=Nearby;
+    if(Run.phase!=RivWay::Phase::Drive) Run.Cruise(Car.State);
     Run.pursuit=false;
-    GPS={};
+    GPS={}; DuelGPS={}; bLights=false;
     if(Run.unbanked>0)
         Notify(RivText::Format(TEXT("На рахунок зараховано   +%d SP"),Run.unbanked),3.5);
     Run.Bank();
@@ -634,7 +635,7 @@ void FRivGame::Workshop(APadCar& Car)
 void FRivGame::GuideHome(APadCar& Car)
 {
     const auto& Pose=Car.State;
-    if((!Solo && Run.phase!=RivWay::Phase::Drive) || Run.crash.Active()) return;
+    if(Run.crash.Active() || Run.phase==RivWay::Phase::Results || Run.duel.Active()) return;
     if(Page==PageId::Pause) Navigate(PageId::Road);
     const int Id=RivWay::NearbyGarage(Pose,1.e9,Run.profile.police);
     if(Id<0 || !GPS.Build(RivWay::Lane::Under(Pose),Id,Run.profile.police))
@@ -1150,6 +1151,29 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
     MoveDir=Key;
 }
 
+void FRivGame::FollowFinish(const RivWay::Car& State,double Dt)
+{
+    if(!Run.duel.Active() || Run.phase!=RivWay::Phase::Running || Run.route.spans.empty())
+    {
+        DuelGPS={};
+        return;
+    }
+    const auto End=Run.route.At(Run.route.length);
+    if(!DuelGPS.Active() || DuelGPS.finishLane.edge!=End.edge || FMath::Abs(DuelGPS.finishLane.offset-End.offset)>.01)
+        DuelGPS.ToFinish(RivWay::Lane::Aligned(State),End);
+    else if(OnRoad()) DuelGPS.Update(State,Dt);
+}
+
+void FRivGame::Challenge(APadCar& Car)
+{
+    if(!Run.FreeToDuel()) return;
+    const int Rival=Run.DuelOpponent(Car.State);
+    if(Rival<0 || !Run.StartDuel(Car.State,Rival)) return;
+    FinishTime=NoteLife=0.;
+    Dials={};
+    FollowFinish(Car.State,0.);
+}
+
 void FRivGame::Drive(APadCar& Car,APlayerController* PC,float Dt,bool InputEnabled)
 {
     auto Press=[&](FKey K){
@@ -1159,6 +1183,12 @@ void FRivGame::Drive(APadCar& Car,APlayerController* PC,float Dt,bool InputEnabl
     };
     auto& State=Car.State;
     if(InputEnabled && !Run.crash.Sliding()) ReadCamera(Car,PC);
+    if(!Run.crash.Active() && Run.phase!=RivWay::Phase::Drive && Run.phase!=RivWay::Phase::Results &&
+       Press(EKeys::E) && RivWay::NearbyGarage(State,42,Run.profile.police)>=0)
+    {
+        Workshop(Car);
+        return;
+    }
     if(!Run.crash.Active() && Run.phase==RivWay::Phase::Drive)
     {
         if(Press(EKeys::G)) GuideHome(Car);
@@ -1182,9 +1212,10 @@ void FRivGame::Drive(APadCar& Car,APlayerController* PC,float Dt,bool InputEnabl
             if(Run.AtStart(Id,State) && Run.TooFastToStart(State)) Notify(StartSpeedHint(),1.2);
             else Notify(Run.AtStart(Id,State,false) ? RIV_TEXT("Розверніть авто") : RIV_TEXT("Під’їдьте до старту"));
         }
-        if(Press(EKeys::H) && Run.profile.police)
+        if(Press(EKeys::H))
         {
-            if(!Run.Siren(State)) bLights=!bLights;
+            if(!Run.profile.police) Challenge(Car);
+            else if(!Run.Siren(State)) bLights=!bLights;
             else bLights=Run.suspects!=0;
         }
     }
@@ -1298,6 +1329,7 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     AdvanceWorld(*this,Car,PC,Dt,Online,Live || bInputCheck,WasOnRoad && !Debug);
     if(bInputCheck) CheckInput(Car,PC);
     if(Live && !bSharedStep && Car.Lobby && Car.Lobby->Active()) CoDrive(Car,PC,Dt);
+    FollowFinish(Car.State,Dt);
     if(Page==PageId::Road || (Online && !InGarage()))
         Dials.Update(Dt,Car.State,Run.profile,Run.nitro,Run.health,Run.unbanked,Run.cleared,Run.noticeTime,Run.DriftMetres());
     if(Audio) Audio->Update(*this,Car);
@@ -1924,6 +1956,37 @@ void FRivGame::CheckGame(APadCar& Car)
         Check(Page==PageId::Map && Run.phase==RivWay::Phase::Drive && GPS.goal==13 &&
             From.x==Car.State.x && From.y==Car.State.y,TEXT("event-gps-only"));
         Back(Car);
+        P.ChangeCareer(false);
+        Launch(Car,0);
+        auto& Rival=Run.bots[RivWay::CivilCount];
+        Rival.active=true; Rival.role=RivWay::Role::Racer; Rival.health=125.;
+        Rival.lane=RivWay::Lane::Aligned(Car.State).Ahead(16.);
+        Rival.lane.Place(Rival.body,-2.);
+        Rival.body.speed=25.; Car.State.speed=22.;
+        const auto PreviousPin=GPS.goal;
+        const auto Entry=Car.State;
+        Challenge(Car);
+        Check(Run.duel.Active() && Run.Entrants()==2 && Run.route.gates==1 && DuelGPS.Active() &&
+              Car.State.x==Entry.x && Car.State.y==Entry.y,TEXT("duel-at-speed"));
+        if(Run.duel.Active())
+        {
+            const auto Goal=Run.route.At(Run.route.length).Centre();
+            Check(DuelGPS.Active() && (DuelGPS.path.back()-Goal).length()<.01,TEXT("duel-finish-route"));
+            RivWay::StartLine(3).Place(Car.State,2.1);
+            FollowFinish(Car.State,.8);
+            Check(DuelGPS.Active() && (DuelGPS.path.back()-Goal).length()<.01 &&
+                  (DuelGPS.path.front()-RivWay::Point{Car.State.x,Car.State.y}).length()<4.,TEXT("duel-detour"));
+            Run.Cruise(Car.State);
+            FollowFinish(Car.State,0.);
+            Check(!DuelGPS.Active() && GPS.goal==PreviousPin,TEXT("duel-preserves-pin"));
+        }
+        Launch(Car,2);
+        while(Run.phase==RivWay::Phase::Intro) Run.Tick(.1,Car.State);
+        RivWay::StartLine(10).Place(Car.State,1.7);
+        Check(Run.phase==RivWay::Phase::Running && Run.pursuit,TEXT("race-to-garage-setup"));
+        Workshop(Car);
+        Check(InGarage() && Run.phase==RivWay::Phase::Drive && !Run.pursuit && !Run.grid &&
+              !GPS.Active() && LastGarage==10,TEXT("garage-in-event-and-pursuit"));
         GPS={};
         RivWay::ScenarioBot Bot(2);
         for(int Frame=0;Frame<4000 && !Bot.done && Bot.game.cleared<2;++Frame) Bot.Drive();

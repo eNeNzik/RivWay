@@ -55,7 +55,7 @@ constexpr Destination Events[]={
     {Event::Pursuit,MapPosition(105,609),-.45,4600,14,2,0,15000},
     {Event::Trial,MapPosition(340,191),0,1950,7,1,36,8000},
     {Event::Escape,MapPosition(1350,704),Pi,0,0,2,23,11000},
-    {Event::Duel,MapPosition(1215,43),2.1,1750,1,1,0,6500,true},
+    {Event::Race,MapPosition(1215,43),2.1,1750,6,1,0,6500,true},
     {Event::Pursuit,MapPosition(410,850),-.45,44500,54,3,0,55000,true},
     {Event::Race,MapPosition(758,54),2.7,6900,18,3,0,19000,true},
     {Event::Trial,MapPosition(502,473),-.5,3300,10,2,82,12000},
@@ -141,13 +141,13 @@ constexpr Destination Events[]={
     {Event::Escape,MapPosition(330.137,380.967),-0.3066,0,0,3,26,13500},
     {Event::Escape,MapPosition(1342.427,619.839),2.8665,0,0,3,28,13500},
 
-    // 79 — Duel
-    {Event::Duel,MapPosition(377.393,106.043),-0.7531,1520,1,1,0,9000},
-    {Event::Duel,MapPosition(954.493,573.148),-1.6424,2080,1,1,0,10000},
-    {Event::Duel,MapPosition(1168.866,397.637),-0.4581,2760,1,2,0,13500},
-    {Event::Duel,MapPosition(667.182,594.617),0.1491,3020,1,2,0,14000},
-    {Event::Duel,MapPosition(75.388,673.853),-2.7189,3630,1,3,0,17000},
-    {Event::Duel,MapPosition(1436.688,583.314),3.0038,4980,1,3,0,19500},
+    // Keep existing career pin numbers. Duels now originate on the road.
+    {Event::Race,MapPosition(377.393,106.043),-0.7531,1520,5,1,0,9000},
+    {Event::Race,MapPosition(954.493,573.148),-1.6424,2080,7,1,0,10000},
+    {Event::Race,MapPosition(1168.866,397.637),-0.4581,2760,9,2,0,13500},
+    {Event::Race,MapPosition(667.182,594.617),0.1491,3020,10,2,0,14000},
+    {Event::Race,MapPosition(75.388,673.853),-2.7189,3630,12,3,0,17000},
+    {Event::Race,MapPosition(1436.688,583.314),3.0038,4980,16,3,0,19500},
 
     // 85 — Intercept
     {Event::Intercept,MapPosition(909.015,613.113),3.0885,3180,11,1,40,11500},
@@ -372,6 +372,35 @@ struct CrashShot
     void Advance(Car& player,Chassis chassis,double dt);
 };
 
+// A duel has no map ID and never owns a career record. The offer is
+// short-lived. Only an accepted race is persisted.
+struct DuelState
+{
+    static constexpr int Peer=BotCount;
+    static constexpr double Range=95.,Window=8.;
+    Destination course{Event::Duel,{},0.,0.,1,2,0,4500};
+    int rival=-1,offer=-1;
+    double seconds=0.,cooldown=85.;
+    bool lost=false,guestDriver=false;
+    bool Active() const { return rival>=0; }
+    bool Human() const { return rival==Peer; }
+    void Set(int slot,Lane origin,double length)
+    {
+        *this={};
+        rival=slot;
+        course.start=origin.Centre();
+        course.heading=origin.Dir().heading();
+        course.metres=length;
+    }
+};
+struct RacePartner
+{
+    bool active=false,finished=false;
+    int cleared=0;
+    double progress=0;
+    Point previous{};
+};
+
 class RoadSession
 {
     friend struct SaveBlob;
@@ -405,6 +434,8 @@ class RoadSession
     void Service(Car& player);
     void Awards(double dt,Car& player);
     void Finish(bool busted=false,bool failure=false);
+    void Invitations(double dt,const Car& player);
+    void UpdateDuel(Car& player,const Car* guest);
     void Refill();
     void Say(Notice what,int value=0,double duration=2);
     void Award(int amount,Notice why);
@@ -417,6 +448,8 @@ public:
     Profile profile;
     std::array<Motorist,BotCount> bots{};
     RaceRoute route;
+    DuelState duel;
+    RacePartner partner;
     Phase phase=Phase::Drive;
     Reward result;
     CrashShot crash;
@@ -454,7 +487,7 @@ public:
     double ServiceWait() const { return serviceDelay; }
     double DriftMetres() const { return drift; }
     Notice bonus=Notice::None;
-    const Destination& Mission() const { return Events[event]; }
+    const Destination& Mission() const { return duel.Active() ? duel.course : Events[event]; }
     Event Kind() const { return Mission().kind; }
     double StartMarkAlpha() const
     {
@@ -468,7 +501,13 @@ public:
         return phase==Phase::Intro && b.active && !b.intervening && (b.competitor || (b.Cop() && (b.chasing || RacePolice())));
     }
     bool Concealed(const Motorist& b) const { return Arriving(b) && countdown>IntroDuration-.3; }
-    int Position() const;
+    static constexpr int Driver=-1,Friend=-2;
+    int Position(int entrant=Driver) const;
+    int Entrants() const { return duel.Active() ? 2 : grid+1+int(partner.active); }
+    bool FreeToDuel() const { return phase==Phase::Drive && !profile.police && !crash.Active() && health>0; }
+    static bool Alongside(const Car& player,const Car& rival,double limit=DuelState::Range);
+    int DuelOpponent(const Car& player) const;
+    bool StartDuel(Car& player,int rival,const Car* guest=nullptr,bool visitor=false);
     void Offscreen(Car& player);
     bool Siren(const Car& player);
     bool Suspect(int id) const

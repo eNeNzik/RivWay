@@ -70,9 +70,16 @@ static void Start(RoadSession& game,Car& car,int id,double inset=3.)
     assert((current-at).dot(lane.Dir())>10. && (current-at).length()<22.);
     for(const auto& b:game.bots)
     {
-        if(b.competitor) assert((b.Pos()-current).dot(lane.Dir())>5 && b.body.speed>16);
+        if(b.competitor)
+        {
+            const auto d=b.Pos()-current;
+            // The first row reaches the rolling player at handoff. Further
+            // rows follow under their own power instead of gaining a head start.
+            assert(d.length()<35. && d.dot(lane.Dir())<8. && b.body.speed>=35.);
+            if(&b==&game.bots[CivilCount]) assert(d.length()<12.);
+        }
         if(b.active && b.Cop() && (game.RacePolice() || b.chasing))
-            assert((b.Pos()-current).dot(lane.Dir())< -15 && b.body.speed>0);
+            assert((b.Pos()-current).dot(lane.Dir())< -6 && b.body.speed>0);
     }
 }
 
@@ -177,7 +184,7 @@ int main()
         if(e.kind==Event::Escape) assert(s.pursuit && s.ActivePolice()==e.tier);
         if(e.kind==Event::Pursuit) assert(s.pursuit && s.ActivePolice()>=2 && s.grid==5);
         if(s.RacePolice())
-            for(auto& b:s.bots) if(b.competitor) assert(b.progress>40);
+            for(auto& b:s.bots) if(b.competitor) assert(b.progress<25 && b.body.speed>=35.);
         if(e.gold)
         {
             s.elapsed=e.TimeLimit();

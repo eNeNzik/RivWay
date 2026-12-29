@@ -99,6 +99,27 @@ int main()
     assert((route.Ahead(65)-Point{45,25}).length()<.001);
     assert((route.Ahead(160)-Point{15,90}).length()<.001);
     assert((route.Ahead(200)-Point{5,90}).length()==0);
+    for(int id:{1,3,9,17,42,83})
+    {
+        const auto departure=StartLine(id);
+        const auto finish=departure.Ahead(1920.125);
+        assert(route.ToFinish(departure,finish) && route.direct && route.goal==-1);
+        const auto destination=finish.Centre();
+        assert((route.path.back()-destination).length()<.001);
+        assert(route.length>50. && route.length<1921.);
+        // Take a different arm. Both clients must still reach precisely
+        // the same place, including when approaching it in reverse.
+        StartLine(id+1).Place(car,1.8);
+        route.Update(car,.75);
+        assert(route.Active() && (route.path.front()-Point{car.x,car.y}).length()<3.);
+        assert((route.path.back()-destination).length()<.001);
+        auto returnLane=finish.Ahead(9.);
+        returnLane.Reverse();
+        returnLane.Place(car,0.);
+        route.Update(car,.75);
+        assert(route.Active() && route.length<11.);
+        assert((route.Ahead(18.)-destination).length()<.001);
+    }
     for(bool police:{false,true}) for(int id=0;id<EventCount;++id)
     {
         if(Events[id].kind!=Event::Cruise) continue;
@@ -112,7 +133,7 @@ int main()
             assert((at.Centre()-other.Centre()).length()>410);
         for(int to=0;to<IslandGuide::Count;++to)
         {
-            assert(route.Build(at,to,police) && route.goal==to && route.Active());
+            assert(route.Build(at,to,police) && route.goal==to && route.Active() && !route.direct);
             const auto end=IslandGuide::At(to,police);
             assert((route.path.front()-at.Centre()).length()<.01);
             assert((route.path.back()-IslandGuide::Location(to,police)).length()<.01);

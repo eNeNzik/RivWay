@@ -226,7 +226,7 @@ void Dash::Map()
         Stroke(Path,Fade(Turf,.88f),2.25);
     };
     const auto& Route=G.bMapFromRoad && S.event==View.pin && S.Mission().gates ? S.route : G.PreviewRoute;
-    if(!View.freeAim && Route.gates && View.pin<RivWay::EventCount && !View.atPlayer && !(G.bMapFromRoad && G.GPS.goal==View.pin))
+    if(!S.duel.Active() && !View.freeAim && Route.gates && View.pin<RivWay::EventCount && !View.atPlayer && !(G.bMapFromRoad && G.GPS.goal==View.pin))
     {
         const double Total=Route.length*RivWay::Smooth(View.age/.68);
         Path.Reset();
@@ -244,15 +244,24 @@ void Dash::Map()
             Badge(Flag,End.X,End.Y-10,9,White);
         }
     }
-    else if(G.bMapFromRoad && G.GPS.Active() && !G.Solo)
+    else if(G.bMapFromRoad && G.Navigation().Active() && (!G.Solo || S.duel.Active()))
     {
         Path.Reset();
-        for(const auto& Pt:G.GPS.path)
+        for(const auto& Pt:G.Navigation().path)
         {
             const auto V=Project(Pt);
             if(!Path.Num() || (Path.Last()-V).SizeSquared()>5) Path.Add(V);
         }
         Ribbon();
+        if(S.duel.Active())
+        {
+            const auto End=Project(G.DuelGPS.path.back());
+            if(Visible(End))
+            {
+                Glow(End.X,End.Y,25,20,Fade(Mint,.5f));
+                Badge(Flag,End.X,End.Y-10,10,White);
+            }
+        }
     }
     double HoverDistance=1.e9;
     int Hover=-1;

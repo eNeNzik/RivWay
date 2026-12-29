@@ -174,7 +174,8 @@ int main()
     duel.Begin(0,player);
     player.speed=30;
     duel.ammo[0]=0; duel.health=123;
-    duel.Begin(5,player,true);
+    const int rival=duel.DuelOpponent(player);
+    assert(rival>=CivilCount && duel.StartDuel(player,rival));
     assert(duel.phase==Phase::Running && duel.grid==1 && duel.Mission().gates==1);
     assert(duel.ammo[0]==0 && duel.health==123 && player.speed==30);
     const auto end=duel.route.At(duel.route.length);

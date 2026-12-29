@@ -6,12 +6,189 @@
 
 namespace RivWay
 {
-int RoadSession::Position() const
+int RoadSession::Position(int entrant) const
 {
+    const auto ahead=[&](int slot) {
+        if(slot==Driver) return progress;
+        if(slot==Friend) return partner.finished ? std::max(route.length+.01,partner.progress) : partner.progress;
+        const auto& b=bots[slot];
+        return b.finished ? std::max(route.length+.01,b.progress) : b.progress;
+    };
+    if(entrant!=Driver && entrant!=Friend &&
+       (entrant<CivilCount || entrant>=CivilCount+RivalCount || !bots[entrant].competitor)) return 0;
+    if(entrant==Friend && !partner.active) return 0;
+    const double mine=ahead(entrant);
     int pos=1;
-    for(const auto& b:bots)
-        if(b.competitor && (b.finished || (b.active && b.progress>progress))) ++pos;
+    auto count=[&](int other)
+    {
+        if(other==entrant) return;
+        const double theirs=ahead(other);
+        if(theirs>mine || (theirs==mine && other<entrant)) ++pos;
+    };
+    count(Driver);
+    if(partner.active) count(Friend);
+    for(int i=CivilCount;i<CivilCount+RivalCount;++i)
+        if(bots[i].competitor && (bots[i].finished || bots[i].active)) count(i);
     return pos;
+}
+
+namespace
+{
+bool SharedApproach(const Car& driver,const Motorist& bot,Lane& start,double& offset)
+{
+    start=Lane::Aligned(driver);
+    const auto fits=[&] {
+        offset=(bot.Pos()-start.Centre()).dot(start.Dir());
+        const auto match=start.Ahead(offset);
+        return (bot.Pos()-match.Centre()).length()<=match.Road().startWidth+2.;
+    };
+    if(fits()) return true;
+    // The two front axles may already straddle the fork. Trace the
+    // other car's incoming arm before discarding a real neighbour.
+    const Point p{driver.x,driver.y};
+    for(int edge:Lane{bot.lane.edge^1}.Options())
+    {
+        start={edge^1};
+        if(start.Dir().dot(driver.Direction())<=.45) continue;
+        start.offset=Limit((p-start.Centre()).dot(start.Dir()),0.,start.Road().length);
+        if((start.Centre()-p).length()<start.Road().startWidth+2. && fits()) return true;
+    }
+    start=bot.lane.Ahead((p-bot.lane.Centre()).dot(bot.lane.Dir()));
+    return (start.Centre()-p).length()<start.Road().startWidth+2. &&
+           start.Dir().dot(driver.Direction())>.45 && fits();
+}
+}
+
+bool RoadSession::Alongside(const Car& driver,const Car& rival,double limit)
+{
+    if(!Traffic::WithinReach(driver,rival,limit) || driver.speed< -1. || rival.speed< -1.) return false;
+    const Point delta{rival.x-driver.x,rival.y-driver.y};
+    const auto f=driver.Direction(),other=rival.Direction();
+    return f.dot(other)>.45 && std::abs(delta.dot((f+other).normal()))<34.;
+}
+
+int RoadSession::DuelOpponent(const Car& player) const
+{
+    if(!FreeToDuel()) return -1;
+    int target=-1;
+    double nearest=DuelState::Range;
+    for(int i=CivilCount;i<CivilCount+RivalCount;++i)
+    {
+        const auto& b=bots[i];
+        if(!b.active || b.competitor || b.role!=Role::Racer || b.health<=0 ||
+           !Alongside(player,b.body,i==duel.offer ? DuelState::Range : nearest)) continue;
+        Lane approach;
+        double offset=0.;
+        if(!SharedApproach(player,b,approach,offset)) continue;
+        if(i==duel.offer && duel.seconds>0) return i;
+        nearest=(b.Pos()-Point{player.x,player.y}).length();
+        target=i;
+    }
+    return target;
+}
+
+void RoadSession::Invitations(double dt,const Car& player)
+{
+    if(duel.Active()) return;
+    duel.cooldown=std::max(0.,duel.cooldown-dt);
+    if(duel.offer>=0)
+    {
+        duel.seconds=std::max(0.,duel.seconds-dt);
+        const auto& b=bots[duel.offer];
+        if(!duel.seconds || !FreeToDuel() || pursuit || !b.active || !Alongside(player,b.body))
+        {
+            duel.seconds=0.;
+            duel.offer=-1;
+        }
+        return;
+    }
+    if(duel.cooldown>0. || !FreeToDuel() || pursuit || player.speed<7.) return;
+    const int candidate=DuelOpponent(player);
+    if(candidate<0 || std::abs(bots[candidate].body.speed-player.speed)>15. || unit()>.34)
+    {
+        duel.cooldown=14.+unit()*16.;
+        return;
+    }
+    duel.offer=candidate;
+    duel.seconds=DuelState::Window;
+    duel.cooldown=180.+unit()*180.;
+}
+
+bool RoadSession::StartDuel(Car& player,int rival,const Car* guest,bool visitor)
+{
+    const bool human=rival==DuelState::Peer;
+    if(!FreeToDuel() || ((visitor || human) && !guest) || (visitor && human)) return false;
+    if(!human && (rival<CivilCount || rival>=CivilCount+RivalCount || !bots[rival].active ||
+        bots[rival].health<=0 || bots[rival].competitor || bots[rival].role!=Role::Racer)) return false;
+    const auto& driver=visitor ? *guest : player;
+    const auto& other=human ? *guest : bots[rival].body;
+    if(!Alongside(driver,other)) return false;
+    Lane start=Lane::Aligned(driver);
+    const auto forward=driver.Direction();
+    double offset=(Point{other.x,other.y}-start.Centre()).dot(start.Dir());
+    if(!human && !SharedApproach(driver,bots[rival],start,offset)) return false;
+    // Select a real point on the outgoing road. Reject loops back to
+    // the start, then shorten the search if the road doubles back.
+    double length=1650.+double(Random()%2601);
+    for(int k=0;k<28;++k)
+    {
+        const Point ray=start.Ahead(length).Centre()-start.Centre();
+        if(ray.dot(forward)>std::max(90.,.18*ray.length()) && ray.length()>std::min(620.,length*.60)) break;
+        length=k<15 ? 1350.+double(Random()%2901) : 1320.-100.*(k-15);
+    }
+    if(length<250.) return false;
+    event=0;
+    phase=Phase::Running;
+    duel.Set(rival,start,length);
+    duel.guestDriver=visitor;
+    route.Build(start,length,1);
+    grid=human ? 0 : 1;
+    result={};
+    cleared=busts=0;
+    progress=elapsed=countdown=penalty=0.;
+    previous={driver.x,driver.y};
+    partner={};
+    partner.previous={other.x,other.y};
+    if(human)
+    {
+        partner.active=true;
+        partner.progress=std::max(0.,offset);
+    }
+    else
+    {
+        // Keep the chosen car, wear, upgrades, charge and actual motion.
+        auto& b=bots[rival];
+        b.competitor=true;
+        b.finished=false;
+        b.progress=offset;
+        b.lane=route.At(offset);
+        b.lateral=(b.Pos()-b.lane.Centre()).dot(b.lane.Dir().normal());
+        b.preferred=b.goal=Limit(b.lateral,-3.2,3.2);
+        b.cruise=b.Specs(profile).top/3.6;
+        b.decision=b.commit=0;
+    }
+    Say(Notice::Start);
+    dirty=true;
+    return true;
+}
+
+void RoadSession::UpdateDuel(Car& player,const Car* guest)
+{
+    if((duel.Human() || duel.guestDriver) && !guest) { Cruise(player); return; }
+    const auto& driver=duel.guestDriver ? *guest : player;
+    const auto& other=duel.Human() ? *guest : bots[duel.rival].body;
+    const double mine=route.FinishFraction(previous,driver,true);
+    const double theirs=route.FinishFraction(partner.previous,other,true);
+    previous={driver.x,driver.y};
+    partner.previous={other.x,other.y};
+    progress=route.Progress(driver,0);
+    if(duel.Human()) partner.progress=route.Progress(other,0);
+    const bool rivalOut=!duel.Human() && !bots[duel.rival].active && !bots[duel.rival].finished;
+    const bool rivalFinished=theirs<=1. || (!duel.Human() && bots[duel.rival].finished);
+    if(mine>1. && !rivalFinished && !rivalOut) return;
+    duel.lost=rivalFinished && (mine>1. || theirs<mine);
+    if(!duel.lost && !rivalOut) { cleared=1; progress=route.length; }
+    Finish(false,duel.lost);
 }
 int RoadSession::ActivePolice() const
 {
@@ -78,9 +255,8 @@ void RoadSession::Refill()
 void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
 {
     if(id<0 || id>=EventCount || !Events[id].Available(profile.police)) return;
-    // A rolling duel starts where the cars meet and retains the opponent.
-    const int rivalId=rolling ? NearbyRival(player,120) : -1;
-    const auto other=rivalId>=0 ? bots[rivalId] : Motorist{};
+    duel={};
+    partner={};
     const double carriedHealth=health,carriedNitro=nitro;
     const auto carriedAmmo=ammo;
     const bool pursued=inPlace && pursuit && !profile.police && Events[id].kind!=Event::Cruise;
@@ -124,34 +300,12 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
     chaseBanner=(pursuit || RacePolice()) && countdown==0 ? 1. : 0.;
     reacquired=false;
     // Build the course from the surveyed line. Move the grid, never the driver.
-    if(Racing()) grid=Kind()==Event::Duel ? 1 : 5;
+    if(Racing()) grid=RivalCount;
     if(RacePolice()) grid=Kind()==Event::Intercept ? 1 : 4;
     for(int n=0;n<grid;++n)
     {
-        double s=rolling ? 6 : 0;
-        double side=(n%2 ? 1 : -1)*2.4;
-        if(rolling && other.active)
-        {
-            const double ahead=route.Progress(other.body,0);
-            const auto at=route.At(ahead);
-            const auto delta=other.Pos()-at.Centre();
-            if(ahead>5 && ahead<125 && delta.length()<at.Road().startWidth-1.)
-            {
-                s=ahead;
-                side=delta.dot(at.Dir().normal());
-            }
-        }
-        Spawn(CivilCount+n,route.At(s),side,rolling ? std::max(10.,player.speed) : RacePolice() ? 13. : 0,true);
-        auto& b=bots[CivilCount+n];
-        b.progress=s;
-        if(rolling && other.active)
-        {
-            const double pace=b.cruise/b.Specs(profile).top;
-            b.model=other.model; b.paint=other.paint; b.upgradeFloor=other.upgradeFloor;
-            b.health=other.health; b.body.speed=other.body.speed;
-            b.nitro=other.nitro; b.recharge=other.recharge;
-            b.cruise=b.Specs(profile).top*pace;
-        }
+        const double side=(n%2 ? 1 : -1)*2.4;
+        Spawn(CivilCount+n,route.At(0.),side,0.,true);
     }
     FillRoad(player,true);
     if(pursued)
@@ -179,6 +333,7 @@ void RoadSession::Cruise(Car& player)
     event=0;
     phase=Phase::Drive;
     route={}; result={};
+    duel={}; partner={};
     progress=elapsed=countdown=penalty=0;
     cleared=grid=busts=0;
     suspects=0;
@@ -221,7 +376,7 @@ void RoadSession::Bank()
 void RoadSession::Recover(Car& player)
 {
     if(crash.Active()) return;
-    if(phase==Phase::Running && Mission().gates && !RacePolice())
+    if(phase==Phase::Running && Mission().gates && !RacePolice() && !duel.Active())
     {
         const double back=Limit(progress-12,route.Gate(cleared),route.Gate(cleared+1)-1);
         const auto dents=player.dents;
@@ -909,6 +1064,8 @@ void RoadSession::Awards(double dt,Car& player)
 void RoadSession::Finish(bool busted,bool failure)
 {
     if(phase==Phase::Results) return;
+    duel.offer=-1;
+    duel.seconds=0.;
     phase=Phase::Results;
     result.seconds=elapsed+penalty;
     result.place=Racing() ? Position() : 0;
@@ -924,6 +1081,23 @@ void RoadSession::Finish(bool busted,bool failure)
         unbanked=0; multiplier=1; pursuit=false; suspects=0;
         arrest=escape=lockOn=0;
         awardTime=taskTime=0;
+        dirty=true;
+        return;
+    }
+    if(duel.Active())
+    {
+        result.place=duel.lost || failure ? 2 : 1;
+        if(result.place==1)
+        {
+            result.medal=3;
+            result.payout=Mission().reward;
+            if(!duel.guestDriver)
+            {
+                ++driver.wins;
+                driver.points=std::min(999999999,driver.points+result.payout);
+                unbanked=std::min(99999999,unbanked+result.payout);
+            }
+        }
         dirty=true;
         return;
     }
@@ -1048,19 +1222,15 @@ void RoadSession::Tick(double dt,Car& player,const Car* guest,int guestModel)
     CopAI(dt,player);
     if(phase==Phase::Results) return;
     if(!crash.Sliding()) Awards(dt,player);
+    if(phase==Phase::Drive) Invitations(dt,player);
+    if(duel.Active()) { UpdateDuel(player,guest); return; }
     if(phase==Phase::Running && Mission().gates)
     {
         const auto passed=[&]()
         {
             if(cleared>=Mission().gates || !route.Crossed(previous,player,cleared+1)) return false;
             if(!Racing() || cleared+1<Mission().gates) return true;
-            // Rank both entrants at the line, not at the edge of the gate radius.
-            const auto line=route.At(route.length);
-            const auto from=previous-line.Centre();
-            const auto motion=Point{player.x,player.y}-previous;
-            const double gap=-from.dot(line.Dir()),step=motion.dot(line.Dir());
-            if(step<=0 || gap<0 || gap>step) return false;
-            return std::abs((from+motion*(gap/step)).dot(line.Dir().normal()))<=RaceRoute::Radius;
+            return route.FinishFraction(previous,player)<=1.;
         };
         if(passed())
         {

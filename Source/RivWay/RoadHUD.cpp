@@ -232,10 +232,10 @@ void Dash::Radar()
         }
         DrawGPS();
     }
-    else if(G.GPS.Active())
+    else if(G.Navigation().Active())
     {
         Vec Last(0,0);
-        for(const auto Pt:G.GPS.path)
+        for(const auto Pt:G.Navigation().path)
         {
             const auto Next=Transform(Pt);
             if(Last.SizeSquared()<(R+24)*(R+24) || Next.SizeSquared()<(R+24)*(R+24)) Trail(Last,Next,DrawGPS);
@@ -446,7 +446,7 @@ void Dash::Navigator()
     else if(S.Mission().gates)
     {
         Shade(101,395,119,75,.17,29);
-        if(S.Kind()==RivWay::Event::Duel) Text(RIV_TEXT("ВІЛЬНИЙ МАРШРУТ"),157,421,16,White,.5);
+        if(S.duel.Active()) Text(RIV_TEXT("До фінішу"),157,421,16,White,.5);
         else
         {
             Text(S.cleared+1==S.Mission().gates ? RIV_TEXT("ФІНІШ") : RIV_TEXT("КОНТРОЛЬНІ ТОЧКИ"),157,403,15,White,.5);
@@ -455,13 +455,15 @@ void Dash::Navigator()
         Line(97,443,216,443,Chrome);
         Badge(Place,117,460,9,Mint);
         const Point Driver{Player.State.x,Player.State.y};
-        const auto Gap=S.Kind()==RivWay::Event::Duel ? (S.route.At(S.route.length).Centre()-Driver).length() :
+        const auto Gap=S.duel.Active() ?
+            (G.DuelGPS.Active() ? G.DuelGPS.length : (S.route.At(S.route.length).Centre()-Driver).length()) :
             S.route.length-S.progress;
         Text(Distance(Gap),132,460,18,Mint);
         if(S.cleared<S.Mission().gates)
         {
-            Cue(S.route.At(S.Kind()==RivWay::Event::Duel ? S.route.length :
-                FMath::Min(S.progress+126,S.route.length)).Centre());
+            if(S.duel.Active() && G.DuelGPS.Active())
+                Cue(G.DuelGPS.Ahead(RivWay::Limit(44.+1.55*std::abs(Player.State.speed),44.,178.)));
+            else Cue(S.route.At(FMath::Min(S.progress+126,S.route.length)).Centre());
         }
     }
     else if(S.phase==RivWay::Phase::Drive)
@@ -509,6 +511,23 @@ void Dash::Navigator()
         }
         else if(P.police && !G.Solo && !G.bLights && S.NearbyRival(Player.State,125)>=0)
             Button(G.KeyLabel(EKeys::H),RIV_TEXT("Увімкнути сирену"),561,553);
+        else if(!G.Solo && !P.police && S.DuelOpponent(Player.State)>=0)
+        {
+            const bool Invited=S.duel.seconds>0.;
+            if(Invited)
+            {
+                Shade(499,496,282,74,.52,18);
+                Text(RIV_TEXT("ВИКЛИК НА ДУЕЛЬ"),640,514,19,Mint,.5);
+                Rect(522,562,236*S.duel.seconds/RivWay::DuelState::Window,2,Mint);
+            }
+            Button(G.KeyLabel(EKeys::H),Invited ? RIV_TEXT("Прийняти дуель") : RIV_TEXT("Викликати на дуель"),554,Invited ? 541 : 553);
+        }
+    }
+    if(S.phase==RivWay::Phase::Running && !G.Solo && !S.crash.Active() &&
+       RivWay::NearbyGarage(Player.State,42,P.police)>=0)
+    {
+        Shade(49,370,216,32,.45,13);
+        Button(G.KeyLabel(EKeys::E),P.police ? RIV_TEXT("У штаб") : RIV_TEXT("У гараж"),58,386);
     }
     TimeBoard();
 }
@@ -536,7 +555,7 @@ void Dash::TimeBoard()
         const auto PlaceNow=S.Position();
         const auto Tint=Medal(4-PlaceNow);
         Badge(Flag,Right-99,83,12,Tint);
-        Text(FString::Printf(TEXT("%d/%d"),PlaceNow,S.grid+1),Right,78,60,White,1,83,false,.86);
+        Text(FString::Printf(TEXT("%d/%d"),PlaceNow,S.Entrants()),Right,78,60,White,1,83,false,.86);
     }
     else if(S.RacePolice())
     {
@@ -555,8 +574,8 @@ void Dash::TimeBoard()
     }
     if(S.penalty>0) Text(RivText::Format(TEXT("+%.1f с"),S.penalty),Right,196,17,Red,1);
     Shade(Right-237,241,248,41,.24,22);
-    Badge(EventSymbol(S.event),Right-12,261,11.5,White);
-    Text(Events[S.event],Right-34,261,17,White,1,200);
+    Badge(S.duel.Active() ? Twin : EventSymbol(S.event),Right-12,261,11.5,White);
+    Text(S.duel.Active() ? Kinds[int(RivWay::Event::Duel)] : Events[S.event],Right-34,261,17,White,1,200);
 }
 void Dash::Score()
 {

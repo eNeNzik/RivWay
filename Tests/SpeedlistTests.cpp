@@ -134,6 +134,10 @@ static void DriveRace(ScenarioBot& race)
         }
         race.Drive();
     }
+    if(race.error || !game.result.medal)
+        std::fprintf(stderr,"Race %d case %d: %s place %d/%d, %d/%d gates, hp %.1f time %.1f\n",
+            game.event,race.number,race.error ? race.error : "no medal",game.result.place,game.Entrants(),
+            game.cleared,game.Mission().gates,game.health,game.elapsed);
     assert(!race.error && game.result.medal>0);
     assert(game.cleared==game.Mission().gates && !game.result.busted);
     std::printf("Race %d tier %d: place %d of %d, %d gates, medal %d\n",

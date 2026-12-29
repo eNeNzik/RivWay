@@ -214,16 +214,30 @@ struct Guidance
     std::vector<Point> path;
     int goal=-1;
     double length=0,refresh=0;
-    bool patrol=false;
+    bool patrol=false,direct=false;
+    Lane finishLane;
     bool Build(Lane origin,int destination,bool police=false)
     {
         patrol=police;
+        direct=false;
+        if(destination<0 || destination>=IslandGuide::Count) { *this={}; return false; }
+        return FindRoad(origin,IslandGuide::At(destination,patrol),destination);
+    }
+    // A free-roam finish is a lane coordinate, never a fake island pin.
+    bool ToFinish(Lane origin,Lane end)
+    {
+        patrol=false;
+        direct=true;
+        finishLane=end;
+        return FindRoad(origin,end,-1);
+    }
+private:
+    bool FindRoad(Lane origin,Lane end,int destination)
+    {
         path.clear();
         length=0;
         goal=-1;
-        refresh=1.4;
-        if(destination<0 || destination>=IslandGuide::Count) return false;
-        const auto end=IslandGuide::At(destination,patrol);
+        refresh=direct ? .72 : 1.4;
         const auto finish=end.Centre();
         const int count=int(Roads().size())*2;
         std::vector<int> parent(count,-1);
@@ -293,7 +307,8 @@ struct Guidance
         }
         return false;
     }
-    bool Active() const { return goal>=0 && path.size()>1; }
+public:
+    bool Active() const { return (direct || goal>=0) && path.size()>1; }
     // A turn cue follows the road ahead. A distant final destination may
     // lie on the other side of a mountain or beyond several switchbacks.
     Point Ahead(double metres) const
@@ -314,11 +329,11 @@ struct Guidance
         if(!Active()) return;
         refresh-=dt;
         const auto p=Point{driver.x,driver.y};
-        const auto end=IslandGuide::At(goal,patrol);
+        const auto end=direct ? finishLane : IslandGuide::At(goal,patrol);
         const bool bay=goal>=EventCount;
-        const double gapToEnd=(p-IslandGuide::Location(goal,patrol)).length();
-        if(bay ? Roadside()[GarageCount+goal-EventCount].AtPump(driver)
-               : gapToEnd<33 && (driver.mainRoad==end.Road().main() || DeckRise(p)<4))
+        const double gapToEnd=(p-(direct ? end.Centre() : IslandGuide::Location(goal,patrol))).length();
+        if(!direct && (bay ? Roadside()[GarageCount+goal-EventCount].AtPump(driver)
+               : gapToEnd<33 && (driver.mainRoad==end.Road().main() || DeckRise(p)<4)))
         {
             *this={};
             return;
@@ -333,7 +348,12 @@ struct Guidance
                 return;
             }
         }
-        if(refresh<=0) { Build(Lane::Under(driver),goal,patrol); return; }
+        if(refresh<=0)
+        {
+            if(direct) ToFinish(Lane::Aligned(driver),finishLane);
+            else Build(Lane::Under(driver),goal,patrol);
+            return;
+        }
         // Keep the ribbon attached to the road below the car between A* runs.
         // Search a short prefix only, so a later crossing cannot skip a loop.
         double nearest=20,used=0,walk=0;
@@ -355,6 +375,11 @@ struct Guidance
                 closest=q;
             }
             walk+=dist;
+        }
+        if(direct && nearest>=20. && refresh<.55)
+        {
+            ToFinish(Lane::Aligned(driver),finishLane);
+            return;
         }
         if(used>.001)
         {
