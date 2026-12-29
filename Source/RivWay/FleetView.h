@@ -50,7 +50,6 @@ private:
     class UStaticMeshComponent* WorkshopSet=nullptr;
     class UStaticMeshComponent* MobileSet=nullptr;
     class URectLightComponent* WorkshopLights[3]{};
-    AActor* Fragments=nullptr;
     AActor* Gate=nullptr;
     class UStaticMeshComponent* Beam=nullptr;
     class UWidgetComponent* Legend=nullptr;
@@ -59,7 +58,6 @@ private:
     bool bFramed=false;
     AActor* Rubber=nullptr;
     TSharedPtr<class FTyreEffects> Tyres;
-    TArray<class UStaticMeshComponent*> Debris;
     UMaterialInstanceDynamic* Walls=nullptr;
     double BrakePressure=-1.;
     bool bStudio=false, bPolice=false;

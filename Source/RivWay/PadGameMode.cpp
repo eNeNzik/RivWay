@@ -246,6 +246,7 @@ void ARivPad::Tick(float DeltaSeconds)
         const auto Picture=Driver->Game->Picture();
         ReflectionQuality=Picture.water;
         SetGraphics(Picture.distance,Driver->Game->bOptimizeRendering);
+        UpdateWeather(*Driver,*Controller,DeltaSeconds,Picture.distance);
         AnimateAir(*Driver,*Controller,DeltaSeconds,Picture.distance);
         auto Sample=Driver->State;
         const RivWay::Point Here{Sample.x,Sample.y};
@@ -292,7 +293,7 @@ void ARivPad::Tick(float DeltaSeconds)
     auto* Fog=FindComponentByClass<UExponentialHeightFogComponent>();
     const double Height=Eye.Z*.01-RivWay::Elevation({Eye.X*.01,Eye.Y*.01});
     const double Aerial=RivWay::Smooth((Height-75)/215);
-    Fog->SetFogDensity(float((.013-.006*Open)*(1-.59*Aerial)));
+    Fog->SetFogDensity(float((.013-.006*Open)*(1-.59*Aerial)*FogMultiplier));
     // Keep the upper spans' silhouettes on the ground as F4 pulls back.
     const bool OverJunction=Height>68 &&
         (RivWay::Point{Eye.X*.01,Eye.Y*.01}-RivWay::CityHub).length()<1550;
@@ -303,6 +304,8 @@ void ARivPad::OnConstruction(const FTransform& Xform)
 {
     Super::OnConstruction(Xform);
     FPadBuilder B;
+    RoadMaterials.Reset();
+    SeaMaterials.Reset();
     BuildSky(B.Meshes[3]);
     BuildSurface(B.Base);
     // Overlap the first asphalt reads with the assembly of the roadside

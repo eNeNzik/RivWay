@@ -27,9 +27,13 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
     };
     const int Step=ReplayFrame++-4;
     if(Step<0) return;
+    static const RivWay::Weather::Choice Initial=Atmosphere;
     static const FKey Sequence[]={EKeys::Gamepad_DPad_Down,EKeys::Gamepad_FaceButton_Bottom,
         EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,
-        EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Left,EKeys::Gamepad_FaceButton_Right,
+        EKeys::Gamepad_DPad_Up,EKeys::Gamepad_FaceButton_Bottom,
+        EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Right,EKeys::Gamepad_DPad_Left,
+        EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Right,EKeys::Gamepad_DPad_Left,EKeys::Gamepad_FaceButton_Right,
+        EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Left,EKeys::Gamepad_FaceButton_Right,
         EKeys::Gamepad_Special_Left,EKeys::Gamepad_FaceButton_Top,EKeys::Gamepad_FaceButton_Left,
         EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_RightShoulder,
         EKeys::Gamepad_RightShoulder,EKeys::Gamepad_RightShoulder,EKeys::Q,EKeys::Q,EKeys::Q,
@@ -48,25 +52,35 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
             case 3: Check(Row==8,TEXT("tint-row")); break;
             case 4: Check(Row==7,TEXT("optimization-row")); break;
             case 5: Check(Row==6,TEXT("graphics-row")); break;
-            case 6: Check(Row==5,TEXT("volume-row")); break;
-            case 7: Check(Run.profile.settings.effects==5,TEXT("volume-down")); break;
-            case 8: case 12: Check(Page==P::Garage,TEXT("back")); break;
-            case 9: Check(Page==P::Map,TEXT("map")); break;
-            case 10: Check(Atlas.filter==1 && !bInvite,TEXT("next-filter")); break;
-            case 11: Check(Atlas.filter==0 && !bLeave,TEXT("all-filter")); break;
-            case 13: case 17: Check(Page==P::Friends,TEXT("online-tab")); break;
-            case 14: case 16: Check(Page==P::Map,TEXT("map-tab")); break;
-            case 15: case 18: Check(Page==P::Garage,TEXT("garage-tab")); break;
-            case 20: Check(Home==6,TEXT("seven-rows-wrap")); break;
-            case 22: Check(Home==4,TEXT("skip-parked-rows")); break;
-            case 23: Check(Page==P::Performance,TEXT("garage-upgrades")); break;
-            case 24: Check(Page==P::Garage,TEXT("garage-back")); break;
-            case 25: Check(InGarage(),TEXT("space-stays-parked")); break;
-            case 26:
+            case 6: Check(bGraphicsPage && Row==0,TEXT("pad-graphics")); break;
+            case 7: Check(Row==FrontRow,TEXT("pad-weather-row")); break;
+            case 8: Check(Atmosphere.forecast==(Initial.forecast+1)%RivWay::Weather::ForecastCount &&
+                          Atmosphere.period==Initial.period,TEXT("pad-weather-change")); break;
+            case 9: Check(Atmosphere==Initial,TEXT("pad-weather-back")); break;
+            case 10: Check(Row==SunRow,TEXT("pad-sun-row")); break;
+            case 11: Check(Atmosphere.period==(Initial.period+1)%RivWay::Weather::PeriodCount &&
+                           Atmosphere.forecast==Initial.forecast,TEXT("pad-time-change")); break;
+            case 12: Check(Atmosphere==Initial,TEXT("pad-time-back")); break;
+            case 13: Check(Page==P::Settings && !bGraphicsPage && Row==6,TEXT("pad-graphics-back")); break;
+            case 14: Check(Row==5,TEXT("volume-row")); break;
+            case 15: Check(Run.profile.settings.effects==5,TEXT("volume-down")); break;
+            case 16: case 20: Check(Page==P::Garage,TEXT("back")); break;
+            case 17: Check(Page==P::Map,TEXT("map")); break;
+            case 18: Check(Atlas.filter==1 && !bInvite,TEXT("next-filter")); break;
+            case 19: Check(Atlas.filter==0 && !bLeave,TEXT("all-filter")); break;
+            case 21: case 25: Check(Page==P::Friends,TEXT("online-tab")); break;
+            case 22: case 24: Check(Page==P::Map,TEXT("map-tab")); break;
+            case 23: case 26: Check(Page==P::Garage,TEXT("garage-tab")); break;
+            case 28: Check(Home==6,TEXT("seven-rows-wrap")); break;
+            case 30: Check(Home==4,TEXT("skip-parked-rows")); break;
+            case 31: Check(Page==P::Performance,TEXT("garage-upgrades")); break;
+            case 32: Check(Page==P::Garage,TEXT("garage-back")); break;
+            case 33: Check(InGarage(),TEXT("space-stays-parked")); break;
+            case 34:
                 Check(Page==P::Map,TEXT("choose-departure"));
                 SelectDestination(LastGarage);
                 break;
-            case 27: Check(OnRoad(),TEXT("free-drive")); break;
+            case 35: Check(OnRoad(),TEXT("free-drive")); break;
         }
         return;
     }

@@ -32,6 +32,7 @@ public:
     void SetGraphics(int Level,bool Optimize);
     void BuildSky(UStaticMesh* Dome);
     void BindWater();
+    void BindFoliageWind(class UMaterialInstanceDynamic* Material);
     void BindYards(class UMaterialInstanceDynamic* Material);
     void ReflectScene(float DeltaSeconds,const class APlayerController& Player);
 
@@ -43,6 +44,12 @@ private:
     TSharedPtr<struct FRivDisplayGroups> DisplayGroups;
     TSharedPtr<struct FSeaSwell> Moorings;
     double ClimateTime=0;
+    TSharedPtr<struct FRivAtmosphere> WeatherScene;
+    TWeakObjectPtr<class UMaterialInstanceDynamic> SkyMaterial;
+    TArray<TWeakObjectPtr<class UMaterialInstanceDynamic>> RoadMaterials,SeaMaterials,WindMaterials;
+    void UpdateWeather(const class APadCar& Car,const class APlayerController& Controller,double Dt,int Quality);
+    float FogMultiplier=1.f,AirFlow=1.f;
+    double RotorTime=0.;
     RivWay::Point StreamPoint{};
     bool bHadStreamPoint=false;
     TSharedPtr<struct FRivShaftSet> WindRotors,FarmRotors,JetFans,Beacons,Rotunda;

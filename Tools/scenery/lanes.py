@@ -353,7 +353,8 @@ float2 layer=lerp(Asphalt.xy,Race.xy,Dress.x);
 layer=lerp(layer,Pad.xy,Dress.y);
 float2 wear=Bond.xy*(.94-.38*Wet)*(1.-.793*Dress.y);
 fine=fine*(.789-.267*Dress.y)+layer*(.854-.489*gloss)*(1.-.734*Ink.a);
-return normalize(float3((fine+wear)*(1.-.83*Hardware.b)-slope,1.));
+float2 road=(fine+wear)*(1.-.83*Hardware.b)-slope;
+return normalize(float3(lerp(road*(1.-.224*Pool.x),road*.056+Pool.zw,Pool.y),1.));
 """
 
 STONE=r"""
@@ -396,5 +397,7 @@ float beads=.93+fine*.981+low*.568-.191*Wet;
 beads+=broken*.816;
 float3 stripe=(float3(.792,.759,.683)*Ink.r+float3(.899,.467,.063)*Ink.g+float3(.184,.791,.613)*Ink.b);
 float strength=(1.-Hardware.a);
-return (slab*(1.-Ink.a*strength)+stripe*beads*strength)*Hardware.r;
+// Wet asphalt absorbs more diffuse light. Painted markings retain contrast.
+float3 solid=slab*(1.-.425*Pool.x)*(1.-.346*Pool.y);
+return (solid*(1.-Ink.a*strength)+stripe*beads*strength*(1.-.164*Pool.x))*Hardware.r;
 """

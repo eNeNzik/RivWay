@@ -53,11 +53,17 @@ void FRivGame::InspectScenery(APadCar& Car)
     const int Step=ReviewOffset+ReplayFrame/Hold,Frame=ReplayFrame%Hold;
     FString Label;
     WindSample=false;
+    bWeatherSample=bWeatherReview && Frame==Hold-6;
     WindPlate=-1;
     auto End=[&] {
         UE_LOG(LogTemp,Display,TEXT("RivWay gallery %s PASS | views=%d"),*Reel,Step-ReviewOffset);
         if(Following.IsEmpty()) FPlatformMisc::RequestExit(false);
-        else { Gallery=Following; ReplayFrame=0; }
+        else
+        {
+            if(Reel==TEXT("Climate")) RestoreReviewWeather();
+            Gallery=Following;
+            ReplayFrame=0;
+        }
     };
     if(LimitViews>0 && Step-ReviewOffset>=LimitViews) { End(); return; }
     auto View=[&](Point Anchor,Point Forward,bool Main,FVector Eye,FVector Aim,double Angle)
@@ -856,6 +862,157 @@ void FRivGame::InspectScenery(APadCar& Car)
         case 8: Label=TEXT("Grove"); View({0,0},{1,0},true,{28,2,2.1},{-50,6,4.53},68); break;
         default: End(); return;
         }
+    }
+    else if(Reel==TEXT("Climate"))
+    {
+        namespace W=RivWay::Weather;
+        struct Snapshot { const TCHAR* Name; Point At; double Side; int Period,Forecast; double Stamp; };
+        static constexpr Snapshot Shots[]={
+            {TEXT("ClearValley"),{1171,563}, 1,W::Afternoon,W::Clear,63.},
+            {TEXT("Downpour"),{1171,563}, 1,W::Afternoon,W::Showers,134.},
+            {TEXT("WetNight"),{1171,563}, 1,W::Night,W::Showers,144.},
+            {TEXT("HarvestMoon"),{1171,563}, 1,W::Night,W::Clear,192.},
+            {TEXT("Rye"),{1171,563}, 1,W::Morning,W::Windy,59.},
+            {TEXT("HillWind"),{311.77,278.28},-1,W::Afternoon,W::Windy,321.},
+            {TEXT("PassRain"),{316,654},-1,W::Afternoon,W::Showers,152.},
+            {TEXT("VioletPass"),{316,654},-1,W::Night,W::Clear,232.},
+            {TEXT("CrossSand"),{1088,196}, 1,W::Afternoon,W::Windy,57.},
+            {TEXT("RainShadow"),{1088,196}, 1,W::Afternoon,W::Showers,152.},
+            {TEXT("RedDusk"),{1088,196},-1,W::Sundown,W::Windy,49.},
+            {TEXT("RainPool"),{1171,563},1,W::Afternoon,W::Showers,175.},
+            {TEXT("DryPool"),{1171,563},1,W::Afternoon,W::Clear,175.},
+            {TEXT("WestLight"),{1171,563},1,W::Sundown,W::Clear,233.},
+            {TEXT("BlueHour"),{1171,563},1,W::Night,W::Clear,328.},
+            {TEXT("ColdFront"),{1171,563},1,W::Afternoon,W::Showers,162.},
+            {TEXT("AfterRain"),{1171,563},1,W::Afternoon,W::Variable,248.},
+            {TEXT("BayRain"),{0,0},1,W::Afternoon,W::Showers,157.},
+            {TEXT("InsideBore"),{0,0},1,W::Afternoon,W::Showers,153.},
+            {TEXT("CommandSunrise"),{772,756},1,W::Morning,W::Clear,87.},
+            {TEXT("Sodium"),{1088,196},1,W::Night,W::Clear,88.},
+            {TEXT("LampRain"),{316,654},-1,W::Night,W::Showers,139.}
+        };
+        if(Step>=int(std::size(Shots))) { End(); return; }
+        const auto& S=Shots[Step];
+        Label=S.Name;
+        bWeatherReview=true;
+        bWeatherSample=Frame==Hold-6;
+        Atmosphere={S.Period,S.Forecast};
+        WeatherStamp=S.Stamp;
+        if(Frame==0)
+        {
+            auto& P=Run.profile;
+            P.ChangeCareer(false);
+            P.selected=Step<5 ? 4 : Step<8 ? 1 : 0;
+            P.Current().owned=true;
+            P.Current().paint=Fleet[P.selected].paint;
+            Launch(Car,0);
+            Run.bots={};
+        }
+        auto Road=Nearest(MapPosition(S.At.x,S.At.y));
+        auto D=Road.dir*S.Side,At=Road.centre+D.normal()*2.48;
+        if(Step==17)
+        {
+            const auto& Bay=ServiceBays()[0];
+            At=Bay.Pump();
+            Road=Nearest(Bay.origin);
+            D=Bay.forward;
+        }
+        if(Step==18) for(const auto& T:Roads()) if(T.tunnel()==6)
+        {
+            At=(T.a+T.b)*.5;
+            Road=Nearest(At);
+            D=T.dir;
+            if(Nearest(At-D*12.).segment->tunnel()) break;
+        }
+        const bool Low=Step==11 || Step==12;
+        const bool Vault=Step>=13 && Step<=16;
+        if(Vault)
+        {
+            const auto Sun=W::Illumination::At(W::Hour(S.Stamp,S.Period));
+            const auto Yaw=(Sun.azimuth+(Step==14 ? 182. : 4.))*Pi/180.;
+            D={std::cos(Yaw),std::sin(Yaw)};
+        }
+        const auto Pos=Low || Vault ? At-D*15. : At;
+        Car.State={Pos.x,Pos.y,D.heading()};
+        Car.State.mainRoad=Road.main();
+        if(Low) View(At,D,Road.main(),{-3.53,.26,.289},{4.8,1.83,.514},72.);
+        else if(Vault)
+        {
+            ShotEye=FVector(At.x,At.y,Surface(At,Road.main())+36.)*100.;
+            ShotTarget=ShotEye+FVector(D.x,D.y,Step==14 ? .536 : .212)*10000.;
+            ShotFov=82.;
+        }
+        else View(At,D,Road.main(),{-6.11,0.,1.852},{8.,0.,.47},74.);
+    }
+    else if(Reel==TEXT("Strikes"))
+    {
+        // Positions from a survey of the real fitted guard faces. Move
+        // through the regular correction and observer, never inject sparks.
+        struct Target { const TCHAR* Name; Point Origin; double Yaw; };
+        constexpr Target Targets[]={
+            {TEXT("SteelRail"),{-7900.34302647,-1073.03992612},0.84697276426},
+            {TEXT("TwoCars"),{0,0},0},
+            {TEXT("Masonry"),{-1042.32429883,594.21641175},-1.73610781263},
+            {TEXT("Timber"),{-5358.55990625,1287.70494260},-.73836740023},
+            {TEXT("EarthBank"),{-8109.50582299,-904.33202518},0.73762223883},
+            {TEXT("GreenBank"),{-1861.07501637,1004.60697926},-2.5361955845},
+            {TEXT("SandBank"),{8206.96375659,-4228.28707934},-2.05375451022},
+            {TEXT("CrashDrum"),{-3747.93597685,1225.57915573},-1.98328930785},
+            {TEXT("WorkZone"),{-1650.03566599,817.16667448},-2.13396399275},
+        };
+        if(Step>=int(std::size(Targets))) { End(); return; }
+        const auto& Mark=Targets[Step];
+        const bool Pair=Step==1;
+        if(!Frame)
+        {
+            auto& P=Run.profile;
+            P.ChangeCareer(false);
+            P.selected=0;
+            P.Current().owned=true;
+            P.Current().paint=2;
+            Launch(Car,0);
+            Run.bots={};
+            Visuals->ResetTrails();
+        }
+        Label=Mark.Name;
+        const auto Mid=Nearest(MapPosition(1171.,563.));
+        const Point D=Pair ? Mid.dir : Point{std::cos(Mark.Yaw),std::sin(Mark.Yaw)};
+        const int Stamp=Frame-FMath::Max(2,Hold-17);
+        const double T=FMath::Min(Stamp,0)/60.;
+        constexpr int Rival=1;
+        const double Front=Body::Outline({0,false},.5).reach[0];
+        const Point Site=Pair ? Mid.centre : Mark.Origin+D*(Front-.13);
+        const auto At=(Pair ? Site-D*(Front-.105) : Mark.Origin)+D*(T*33.);
+        const bool Main=Pair && Mid.main();
+        Car.State={At.x,At.y,D.heading(),33.};
+        Car.State.mainRoad=Main;
+        if(Pair)
+        {
+            auto& Other=Run.bots[0];
+            const double Nose=Body::Outline({Rival,false},.5).reach[0];
+            const auto Approach=Site+D*(Nose-.102-17.*T);
+            Other.model=Rival;
+            Other.role=Role::Racer;
+            Other.active=true;
+            Other.paint=4;
+            Other.body={Approach.x,Approach.y,D.heading()+Pi,17.};
+            Other.body.mainRoad=Main;
+            if(Stamp>=0)
+            {
+                Contact::PairImpact(Car.State,0,Other.body,Rival,1./60.);
+                Other.impact=.41;
+                Run.hitFlash=.46;
+            }
+        }
+        else if(Stamp>=0)
+        {
+            Car.State.Confine(1./60.,{0,false},D*(33./60.),false);
+            if(Stamp>0) { Car.State.contact=false; Car.State.railSpeed=0.; }
+        }
+        View(Site,D,Main,Pair ? FVector(-1.02,-7.31,2.12) : FVector(-2.12,-5.72,1.96),
+              {-.85,0.,.722},Pair ? 72. : 61.);
+        if(Frame==Hold-6)
+            UE_LOG(LogTemp,Display,TEXT("RivWay strike %s %s"),*Label,*Visuals->TrailSummary());
     }
     else if(Reel==TEXT("Wildlife"))
     {

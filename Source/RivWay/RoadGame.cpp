@@ -220,7 +220,13 @@ void FRivGame::ChangeOption(APadCar& Car,int Direction)
     SelectionAge=0;
     if(bGraphicsPage)
     {
-        if(Display.Change(Options.graphics,Row,Direction))
+        if(Row==SunRow || Row==FrontRow)
+        {
+            if(Row==SunRow) Atmosphere.period=Cycle(Atmosphere.period,Direction,RivWay::Weather::PeriodCount);
+            else Atmosphere.forecast=Cycle(Atmosphere.forecast,Direction,RivWay::Weather::ForecastCount);
+            StoreRendering();
+        }
+        else if(Display.Change(Options.graphics,Row,Direction))
         {
             ApplyRendering();
             StoreRendering();
@@ -515,7 +521,7 @@ void FRivGame::Move(int Direction,int Vertical)
             Row=Cycle(Row,Vertical ? Vertical : Direction*(Bindings.Num()/2),Bindings.Num());
             break;
         case PageId::Developer: Row=Cycle(Row,Step,RivWay::RecoveryRow+int(bDiagnostics)); break;
-        case PageId::Settings: Row=Cycle(Row,Step,bGraphicsPage ? RivWay::Graphics::OptionCount : OptionCount); break;
+        case PageId::Settings: Row=Cycle(Row,Step,bGraphicsPage ? PictureRows : OptionCount); break;
         case PageId::Friends:
             if(bBrowse && Friends.Num()) Choice=Cycle(Choice,Step,Friends.Num());
             else Row=Cycle(Row,Step,5);
@@ -1789,6 +1795,23 @@ void FRivGame::CheckGame(APadCar& Car)
         Row=RivWay::Graphics::SceneScale;
         ChangeOption(Car,-1);
         Check(Picture().scale==1,TEXT("scene-scale"));
+        const auto SavedWeather=Atmosphere;
+        Row=SunRow;
+        for(int I=1;I<=RivWay::Weather::PeriodCount;++I)
+        {
+            ChangeOption(Car,1);
+            Check(Atmosphere.period==(SavedWeather.period+I)%RivWay::Weather::PeriodCount,TEXT("time-of-day"));
+        }
+        Move(0,1);
+        Check(Row==FrontRow,TEXT("weather-settings"));
+        for(int I=1;I<=RivWay::Weather::ForecastCount;++I)
+        {
+            ChangeOption(Car,-1);
+            Check(Atmosphere.forecast==(SavedWeather.forecast+RivWay::Weather::ForecastCount-I)%
+                RivWay::Weather::ForecastCount,TEXT("weather-front"));
+        }
+        Move(0,1);
+        Check(Row==0 && Atmosphere==SavedWeather && Picture().scale==1,TEXT("independent-weather"));
         Back(Car);
         Check(!bGraphicsPage && Row==6 && Page==PageId::Settings,TEXT("graphics-back"));
         for(int I=0;I<RivWay::Graphics::ProfileCount && GraphicsMode()!=SavedLevel;++I) ChangeOption(Car,-1);

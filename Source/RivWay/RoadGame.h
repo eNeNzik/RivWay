@@ -4,6 +4,7 @@
 #include "IslandGuide.h"
 #include "IslandPhoto.h"
 #include "RenderSetup.h"
+#include "WeatherCycle.h"
 #include "Instruments.h"
 #include "DriveLobby.h"
 #include "InputCoreTypes.h"
@@ -70,10 +71,17 @@ struct FRivGame
     bool bOptimizeRendering=false,bRTX=false;
     bool bGraphicsPage=false;
     RivWay::Graphics::Setup Display;
+    static constexpr int SunRow=RivWay::Graphics::OptionCount,FrontRow=SunRow+1,PictureRows=FrontRow+1;
+    RivWay::Weather::Choice Atmosphere;
+    // Captures may request a fixed instant without changing saved preferences.
+    double WeatherStamp=-1.;
+    bool bWeatherReview=false,bWeatherSample=false;
+    float RoadRain=0.f,WorldLight=1.f;
     RivWay::RoadSession Run;
     int GraphicsMode() const { return Display.Mode(Run.profile.settings.graphics); }
     RivWay::Graphics::Options Picture() const { return Display.Active(Run.profile.settings.graphics); }
     void OpenRendering();
+    void RestoreReviewWeather();
     void ApplyRendering();
     void StoreRendering();
     void CloseRendering();

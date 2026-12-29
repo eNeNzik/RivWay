@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "TyreSurface.h"
+#include "ImpactSurface.h"
 
 class UProceduralMeshComponent;
 class UMaterialInterface;
@@ -16,16 +17,16 @@ public:
     bool Create(AActor* Owner,UMaterialInterface* Material);
     void RearAxle(int Index,const FTransform& Body,const FVector& Left,const FVector& Right);
     void Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
-                const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal);
+                const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight);
     const RivWay::WheelFX::Film& BodyFilm(int Index) const { return Axles[Index].Observer.film; }
 private:
-    static constexpr int Segments=1024,Particles=336;
+    static constexpr int Segments=1024,Paths=336,Shards=256,Particles=Paths+Shards;
     // Separate U intervals on M_TyreFX. V is continuous in metres for a
     // ribbon and in [0,1] for a billboard.
     enum class EKind : uint8
     {
         Rubber=0, Smoke=2, Spark=4, Sand=6, Loam=8, Shingle=10,
-        Chip=12, Chaff=14, Haze=16, Rut=18
+        Chip=12, Chaff=14, Haze=16, Rut=18, Fragment=20, Splinter=22, Glass=24, Leaf=26, Strip=28, Mist=30
     };
     struct FTread
     {
@@ -38,6 +39,8 @@ private:
         FVector Centre,Velocity,Step;
         double Life=0,Age=0,Size=0,Opacity=0,Angle=0,Spin=0,Base=0;
         FColor Shade;
+        uint8 Bounces=0;
+        bool Upper=false;
         EKind Kind=EKind::Smoke;
     };
     struct FWheel
@@ -64,9 +67,11 @@ private:
     FAxle Axles[RivWay::BotCount+2]{};
     FTread Marks[Segments]{};
     FEmission Puffs[Particles]{};
-    int Start=0,Dust=0,Quads=0;
+    int Start=0,Dust=0,Debris=Paths,Quads=0;
     bool Drawing=false,LocalMarks=false;
-    double Hit=0;
+    double Wet=0.,Light=1.;
+    int LastMaterial=-1;
+    RivWay::ImpactFX::Witnesses Events;
     FRandomStream Noise{481516};
     UProceduralMeshComponent* Mesh=nullptr;
     TArray<FVector> Points;
@@ -76,7 +81,7 @@ private:
     void Trail(FWheel& Wheel,const RivWay::WheelFX::Patch& Surface,EKind Kind,
                RivWay::Point Across,double Alpha,bool Main);
     void Spray(const RivWay::WheelFX::Trace& Path,int Wheel,double Velocity,double Smoke,
-               double Dirt,double Haze,bool Grit,const FVector& Step);
-    void Burst(const RivWay::Car& State,int Model);
+               double Dirt,double Haze,double Water,bool Grit,const FVector& Step);
+    void Burst(const RivWay::ImpactFX::Strike& Impact);
     void Quad(FVector A,FVector B,FVector C,FVector D,FColor Color,double X,double Y=0,double H=1);
 };

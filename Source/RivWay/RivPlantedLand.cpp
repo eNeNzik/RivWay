@@ -250,6 +250,7 @@ void FRivPlantedLand::Build(ARivPad& Pad,float WindStrength,bool Source)
     Mat->SetTextureParameterValue(TEXT("PlantSurvey"),Atlas);
     Pad.BindYards(Mat);
     Mat->SetScalarParameterValue(TEXT("WindStrength"),WindStrength);
+    Pad.BindFoliageWind(Mat);
     const auto Planted=FPlatformTime::Seconds();
     int32 Count=0,Missing=0;
     for(int I=0;I<int(Type::Count);++I)

@@ -66,7 +66,7 @@ void RivScenery::FBreeze::Bind(UInstancedStaticMeshComponent* Group,float WindSc
 {
     if(!Group->ComponentHasTag(TEXT("IslandBreeze"))) return;
     Group->SetEvaluateWorldPositionOffset(WindScale>0.f);
-    if(WindScale<=0.f || WindScale==1.f) return;
+    if(WindScale<=0.f) return;
     for(int Slot=0;Slot<Group->GetNumMaterials();++Slot)
     {
         auto* Parent=Group->GetMaterial(Slot);
@@ -76,6 +76,7 @@ void RivScenery::FBreeze::Bind(UInstancedStaticMeshComponent* Group,float WindSc
         {
             Motion=UMaterialInstanceDynamic::Create(Parent,Group->GetOwner());
             Motion->SetScalarParameterValue(TEXT("WindStrength"),WindScale);
+            if(auto* Pad=Cast<ARivPad>(Group->GetOwner())) Pad->BindFoliageWind(Motion);
         }
         Group->SetMaterial(Slot,Motion);
     }
@@ -327,6 +328,11 @@ void ARivPad::BuildScenery()
     UE_LOG(LogTemp,Display,TEXT("RivWay prefabs | groups=%d placements=%d missing=%d"),Groups,Count,Missing);
 }
 
+void ARivPad::BindFoliageWind(UMaterialInstanceDynamic* Material)
+{
+    if(Material) WindMaterials.AddUnique(Material);
+}
+
 void ARivPad::BindWind()
 {
     Moorings=MakeShared<FSeaSwell>();
@@ -375,6 +381,7 @@ void ARivPad::UpdateWind(float DeltaSeconds)
     if(Commuters) Commuters->Update(WindTime);
     if(WindScale<=0.f) return;
     if(Moorings) Moorings->Update(WindTime,WindScale);
-    if(WindRotors) WindRotors->Spin(WindTime,WindScale,Motor::Wind);
-    if(FarmRotors) FarmRotors->Spin(WindTime*1.73,WindScale,Motor::Wind);
+    RotorTime+=DeltaSeconds*std::sqrt(AirFlow);
+    if(WindRotors) WindRotors->Spin(RotorTime,WindScale,Motor::Wind);
+    if(FarmRotors) FarmRotors->Spin(RotorTime*1.73,WindScale,Motor::Wind);
 }

@@ -568,8 +568,8 @@ void ARivPad::AnimateAir(const APadCar& Car,const APlayerController& Controller,
     else Dt=Game.bDemo ? 1./60. : FMath::Clamp(Dt,0.,.133);
     W.Clock+=Dt;
     W.Grove.Bind(*this,Quality);
-    W.Grove.Update(Car,W.Batch,Eye,Forward,W.Clock,Dt,WindScale,W.Seeds);
-    W.Brush.Update(Car,Eye,Forward,W.Clock,Dt,WindScale,W.Dry,Photo);
+    W.Grove.Update(Car,W.Batch,Eye,Forward,W.Clock,Dt,WindScale*AirFlow,W.Seeds);
+    W.Brush.Update(Car,Eye,Forward,W.Clock,Dt,WindScale*AirFlow,W.Dry,Photo);
     W.Flock.Update(W.Batch,Eye,Forward,FMath::Abs(Car.State.speed),Dt,W.Wings,Photo);
     if(Photo==8 && W.Brush.Visible) Car.Game->WindFocus=W.Brush.Bush->GetComponentLocation();
     else if(Photo>=4 && Photo<=7 && !W.Flock.Birds.IsEmpty()) Car.Game->WindFocus=W.Flock.LeadPosition;
@@ -586,6 +586,12 @@ void ARivPad::AnimateAir(const APadCar& Car,const APlayerController& Controller,
         UE_LOG(LogTemp,Display,TEXT("RivWay airborne %d level=%d sources=%d/%d live=%d leaves=%d needles=%d petals=%d brush=%d birds=%d quads=%d"),
             Photo,Quality,W.Grove.Trees.Num(),W.Grove.Plants.Num(),W.Grove.Fragments.Num(),Leaves,Needles,Petals,
             int(W.Brush.Visible),W.Flock.Birds.Num(),W.Batch.Used/4);
+    }
+    if(Game.WorldLight<.999f)
+    {
+        const double Light=.13+.87*Game.WorldLight;
+        for(int I=0;I<W.Batch.Used;++I)
+            W.Batch.Tint[I]=RivFlight::Gradation(W.Batch.Tint[I],Light);
     }
     W.Batch.Upload();
 }

@@ -897,7 +897,6 @@ void FFleetView::Destroy()
     for(auto& Mesh:Models) Mesh->Destroy();
     Models.Reset();
     if(IsValid(Hangar)) Hangar->Destroy();
-    if(IsValid(Fragments)) Fragments->Destroy();
     if(IsValid(Gate)) Gate->Destroy();
     for(const auto& Start:Entrances)
     {
@@ -908,11 +907,9 @@ void FFleetView::Destroy()
     Gate=nullptr;
     Beam=nullptr;
     Legend=nullptr;
-    Fragments=nullptr;
     Tyres.Reset();
     if(IsValid(Rubber)) Rubber->Destroy();
     Rubber=nullptr;
-    Debris.Reset();
     if(IsValid(Camera)) Camera->Destroy();
     Cars.Reset();
     Thumbs.Reset();
@@ -986,8 +983,6 @@ FTransform FFleetView::Accident(APadCar& Player,const FRivGame& Game)
 {
     const auto& Shot=Game.Run.crash;
     const auto Source=Player.GetActorTransform();
-    const double Seconds=FMath::Clamp(Shot.Time(),0.,RivWay::CrashShot::Duration);
-    const double Speed=RivWay::Limit(Shot.force/90.,.23,1.);
     // Translation and yaw come from simulation. Roll about the centre of
     // mass and leave enough ground clearance for the flank on touchdown.
     const double HalfHeight=RivWay::Fleet[Game.Model()].roof*50.;
@@ -1024,49 +1019,7 @@ FTransform FFleetView::Accident(APadCar& Player,const FRivGame& Game)
     Lens->PostProcessSettings.bOverride_AutoExposureBias=false;
     auto* PC=World->GetFirstPlayerController();
     if(PC && PC->GetViewTarget()!=Camera) PC->SetViewTarget(Camera);
-    if(Shot.tracking) return Body;
-    if(!Fragments)
-    {
-        Fragments=Rig(World);
-        auto* Metal=UMaterialInstanceDynamic::Create(Finish.Get(),Fragments);
-        Metal->SetVectorParameterValue(TEXT("Color"),RGB(0x323944));
-        Metal->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.78f,0,0));
-        auto* Spark=UMaterialInstanceDynamic::Create(Finish.Get(),Fragments);
-        Spark->SetVectorParameterValue(TEXT("Color"),RGB(0xffa026));
-        Spark->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.47f,13.f,0));
-        for(int I=0;I<72;++I)
-        {
-            auto* Shard=Part(Fragments,Box.Get());
-            Shard->SetMaterial(0,I<24 ? Metal : Spark);
-            Shard->SetCastShadow(I<24);
-            Debris.Add(Shard);
-        }
-    }
-    Fragments->SetActorHiddenInGame(false);
-    const FVector Origin(Shot.origin.x,Shot.origin.y,RivWay::Pavement::Height(Shot.origin,Player.State.mainRoad));
-    Fragments->SetActorLocationAndRotation(Origin*100.,FRotator(0,Degrees*Shot.incoming.heading(),0));
-    for(int I=0;I<Debris.Num();++I)
-    {
-        auto* PartMesh=Debris[I];
-        const bool Ember=I>=24;
-        const double A=2.3999632*I;
-        const double SpeedXY=(240+(I*193)%606)*(Ember ? 1.22 : .88)*(.53+Speed);
-        const double Momentum=Shot.incoming.length()*(4.+.75*(I%11));
-        const double Up=(Ember ? 158 : 297)+(I*113)%525;
-        const double Travel=Seconds*(Ember ? 1.3 : 1.);
-        const double Land=(Up+std::sqrt(Up*Up+2*981*68))/981.;
-        const double Step=FMath::Min(Travel,Land);
-        const double Fall=FMath::Max(0.,Travel-Land);
-        const double Range=Step+.14*(1-std::exp(-3*Fall));
-        const double Vertical=68+Up*Step-490.5*Step*Step+FMath::Max(0.,Fall*(Up*.26-490.5*Fall));
-        const FVector P(125.+Range*(Momentum+SpeedXY*std::cos(A)),Range*SpeedXY*std::sin(A),Vertical+2);
-        PartMesh->SetVisibility(!Ember || Travel<Land);
-        const auto Rot=Ember ? FVector(Momentum+SpeedXY*std::cos(A),SpeedXY*std::sin(A),Up-981*Travel).Rotation() :
-            FRotator(204*Step*std::sin(A),96*I+Step*532,413*Step*std::cos(A));
-        PartMesh->SetRelativeLocationAndRotation(P,Rot);
-        PartMesh->SetRelativeScale3D(Ember ? FVector(.105,.009,.009) :
-            FVector(.04+.019*(I%7),.025+.013*(I%5),.015));
-    }
+    // Surface-specific fragments and hot trails share the tyre draw call.
     return Body;
 }
 void FFleetView::CheckFraming(APadCar& Player,FRivGame& Game)
@@ -1226,7 +1179,6 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     const bool Cockpit=CabinReview || (!Room && !Busted && !Impact && Game.CameraMode==3 && !Game.bLookBack &&
         S.phase!=RivWay::Phase::Intro && Game.Gallery.IsEmpty());
     const double Time=Room ? Game.Clock : S.clock;
-    if(Fragments && (!Impact || S.crash.tracking) && !Fragments->IsHidden()) Fragments->SetActorHiddenInGame(true);
     const FTransform Body=Room ? FTransform(StudioOrigin) : Impact ? Accident(Player,Game) : Player.GetActorTransform();
     Models[0]->BodyWear(Player.State,Room ? 1. : S.health/S.profile.Specs().armour);
     Models[0]->Pose(Room ? RivWay::Car{} : Player.State,Body,
@@ -1292,7 +1244,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     if(Tyres)
     {
         Tyres->Update(S,Player.State,Other,Other ? Player.Lobby->Style().model : 0,
-                      Game.bWorldPaused ? 0 : Dt,!Room,BrakePressure);
+                      Game.bWorldPaused ? 0 : Dt,!Room,BrakePressure,Game.RoadRain,Game.WorldLight);
         Models[0]->Grime(Tyres->BodyFilm(0));
         Peer.Grime(Tyres->BodyFilm(1));
         for(int I=0;I<RivWay::BotCount;++I) Models[I+1]->Grime(Tyres->BodyFilm(I+2));

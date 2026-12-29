@@ -46,6 +46,32 @@ alpha = custom("Rubber, displaced soil, dust and debris", """
 float u=frac(UV.x);
 float2 q=float2(u,UV.y)*2.-1.;
 float2 width=fwidth(q);
+if (UV.x>19.5 && UV.x<29.5) {
+    float a=fwidth(q.x)+fwidth(q.y);
+    float edge;
+    if (UV.x<21.5) {
+        // chipped stone and flaked paint
+        edge=max(max(abs(q.x+.213*q.y)-.861,abs(q.y-.191*q.x)-.71),
+                 abs(q.y)+.641*abs(q.x)-1.);
+    } else if(UV.x<23.5) {
+        // narrow torn fibres
+        edge=max(abs(q.x)-.902,abs(q.y-.271*q.x)+.579*abs(q.x)-.72);
+        edge+=.087*sin(q.y*23.+q.x);
+    } else if(UV.x<25.5) {
+        edge=max(max(q.y-.831,-q.x-.726),.813*q.x-.53*q.y-.318);
+    } else if(UV.x<27.5) {
+        float p=atan2(q.y+.00001,q.x+.00001);
+        edge=length(q)-(.648+.169*cos(p*5.));
+    } else {
+        edge=max(abs(q.x)-.846,abs(q.y-.349*sin(3.1*q.x))-.418);
+    }
+    return OpacityIn*(1.-smoothstep(-.017,clamp(.318*a,.016,.213),edge));
+}
+if (UV.x>29.5) {
+    float mist=1.-dot(q,q);
+    float curl=.623+.138*sin(3.31*q.x+11.14*q.y)+.092*cos(11.3*q.x-7.1*q.y);
+    return OpacityIn*SurfaceFade*saturate(mist)*saturate(mist)*curl;
+}
 if (UV.x < 1.5 || UV.x > 17.5) {
     // Four raised bands of tread, sipes at the edge, and breaks where
     // coarse asphalt shows through. All high frequencies have a fade.
@@ -82,8 +108,21 @@ return OpacityIn*SurfaceFade*plume*noise;
 """, 170, u.CustomMaterialOutputType.CMOT_FLOAT1, {
     "UV": (uv, ""), "OpacityIn": (color, "A"), "SurfaceFade": (contact, "")})
 light = custom("Dust albedo and glowing sparks", """
+if(UV.x>19.5) {
+    float2 p=float2(frac(UV.x),UV.y)*2.-1.;
+    if (UV.x>29.5) return Tint*(.59+.157*p.y);
+    if (UV.x<21.5) return Tint*(.267+.18*step(.122,p.x+p.y));
+    if (UV.x<23.5) return Tint*(.531+.124*sin(19.*p.y-5.*p.x));
+    if (UV.x<25.5) return Tint*(.213+.331*step(0.,p.x-.319*p.y)
+        +1.41*(1.-smoothstep(.03,.19,abs(.817*p.x-.53*p.y-.261))));
+    if (UV.x<27.5) return Tint*(.49+.31*(1.-smoothstep(.01,.109,abs(p.y))));
+    return Tint*(.394+.286*abs(p.y)+.23*p.x);
+}
 if(UV.x<1.5 || UV.x>17.5) return Tint*.24;
-if(UV.x>3.5 && UV.x<5.5) return Tint*8.;
+if(UV.x>3.5 && UV.x<5.5) {
+    float core=1.-smoothstep(.015,.312,abs(frac(UV.x)-.5));
+    return Tint*(5.72+7.14*core);
+}
 float2 q=float2(frac(UV.x),UV.y)*2.-1.;
 if(UV.x>11.5 && UV.x<15.5) return Tint*(.21+.33*saturate(.44+q.y-.41*q.x));
 return Tint*(UV.x>5.5 ? .51 : .81)*(.93-.17*dot(q,q));

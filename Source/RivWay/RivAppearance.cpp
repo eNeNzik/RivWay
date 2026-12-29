@@ -119,6 +119,13 @@ void Values(const Options& o,const Support& gpu,bool optimize,bool restore=false
         optimize ? 1.67f : 1.f, optimize ? 96.f : 128.f,
         optimize ? 1.f : -1.f,optimize ? 10.f : 8.f
     };
+    // Schedule Nanite shadow work alongside graphics on hardware that
+    // exposes async compute. Keep the desktop override out of editor views.
+    if(auto* ShadowQueue=IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.AsyncRasterization.ShadowDepths")))
+    {
+        if(restore || !optimize) ShadowQueue->Unset(ECVF_SetByGameOverride,Tag);
+        else ShadowQueue->Set(1,ECVF_SetByGameOverride,Tag);
+    }
     static_assert(UE_ARRAY_COUNT(Desired)==UE_ARRAY_COUNT(Parameters));
     for(int32 Index=0;Index<UE_ARRAY_COUNT(Parameters);++Index)
     {
@@ -142,6 +149,8 @@ void FRivGame::OpenRendering()
     auto& Manual=Display.manual;
     if(Storage && GConfig && !bCheck && !bCapture && !bDemo)
     {
+        GConfig->GetInt(Section,TEXT("TimeOfDay"),Atmosphere.period,GGameUserSettingsIni);
+        GConfig->GetInt(Section,TEXT("Weather"),Atmosphere.forecast,GGameUserSettingsIni);
         GConfig->GetBool(Section,TEXT("Optimize"),bOptimizeRendering,GGameUserSettingsIni);
         GConfig->GetBool(Section,TEXT("Custom"),Display.custom,GGameUserSettingsIni);
         GConfig->GetBool(Section,TEXT("Edited"),Display.edited,GGameUserSettingsIni);
@@ -162,10 +171,24 @@ void FRivGame::OpenRendering()
             const FString Key=FString(TEXT("RivWay"))+Item.Key+TEXT("=");
             FParse::Value(Args,*Key,Manual.*(Item.Field));
         }
+    if(bDemo || bCheck || bCapture) RestoreReviewWeather();
+    Atmosphere.Validate();
     Manual.Validate(Display.gpu);
     UE_LOG(LogTemp,Display,TEXT("RivWay GPU | %s RTX=%d optimized=%d supportsReflex=%d supportsDLSS=%d supportsFG=%d"),
         *GRHIAdapterName,int(bRTX),int(bOptimizeRendering),int(Display.gpu.reflex),int(Display.gpu.dlss),int(Display.gpu.frames));
     ApplyRendering();
+}
+
+void FRivGame::RestoreReviewWeather()
+{
+    const TCHAR* Args=FCommandLine::Get();
+    WeatherStamp=-1.;
+    bWeatherSample=false;
+    Atmosphere={RivWay::Weather::Afternoon,RivWay::Weather::Clear};
+    bWeatherReview=FParse::Value(Args,TEXT("RivWayTimeOfDay="),Atmosphere.period);
+    bWeatherReview|=FParse::Value(Args,TEXT("RivWayWeather="),Atmosphere.forecast);
+    bWeatherReview|=FParse::Value(Args,TEXT("RivWayWeatherTime="),WeatherStamp);
+    Atmosphere.Validate();
 }
 
 void FRivGame::ApplyRendering()
@@ -196,6 +219,8 @@ void FRivGame::StoreRendering()
 {
     using namespace RivRendering;
     if(!Storage || !GConfig || bDemo || bCheck || bCapture) return;
+    GConfig->SetInt(Section,TEXT("TimeOfDay"),Atmosphere.period,GGameUserSettingsIni);
+    GConfig->SetInt(Section,TEXT("Weather"),Atmosphere.forecast,GGameUserSettingsIni);
     GConfig->SetBool(Section,TEXT("Optimize"),bOptimizeRendering,GGameUserSettingsIni);
     GConfig->SetBool(Section,TEXT("Custom"),Display.custom,GGameUserSettingsIni);
     GConfig->SetBool(Section,TEXT("Edited"),Display.edited,GGameUserSettingsIni);

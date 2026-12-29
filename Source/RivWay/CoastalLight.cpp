@@ -40,6 +40,7 @@ void ARivPad::BuildSky(UStaticMesh* Shape)
     auto* Light=FindComponentByClass<UDirectionalLightComponent>();
     auto* Dome=UMaterialInstanceDynamic::Create(Clouds,Sky);
     Dome->SetVectorParameterValue(TEXT("Solar"),Channel(-Light->GetForwardVector()));
+    SkyMaterial=Dome;
     Sky->SetMaterial(0,Dome);
     Sky->RegisterComponent();
 }
