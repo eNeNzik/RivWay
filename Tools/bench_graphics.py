@@ -33,14 +33,32 @@ def stats(path):
                     continue
     return points
 
+def preflight(driver,flags):
+    # Query the same adapter as the running sampler before creating the
+    # game process. Do not infer idle load from a dip during a loading screen.
+    try:
+        result=sp.run([driver,'--query-gpu=utilization.gpu,memory.used',
+                       '--format=csv,noheader,nounits','-i','0'],
+                      stdout=sp.PIPE,stderr=sp.DEVNULL,check=True,timeout=5,creationflags=flags)
+        gpu,mib=map(int,result.stdout.split(b','))
+    except (OSError,sp.SubprocessError,ValueError):
+        return b''
+    if not 0<=gpu<=100 or mib<0:
+        return b''
+    return f'RivWay adapter before launch gpu={gpu} usedMiB={mib}\n'.encode('ascii')
+
 def process(log,trace):
     records={}
+    # Keep the original sample even when regenerating an old report.
+    before=re.search(r'^RivWay adapter before launch gpu=(\d+) usedMiB=(\d+)\s*$',log,re.M)
     for line in log.splitlines():
         hit=re.search(r'\[(\d{4}\.\d{2}\.\d{2}-\d\d\.\d\d\.\d\d:\d+)\].*RivWay (meter|load|pool) (\S+) (.*)$',line)
         if not hit:
             continue
         utc,event,scene,values=hit.groups()
         data=records.setdefault(scene,dict(scene=scene))
+        if before:
+            data.update(beforeGpu=int(before[1]),beforeMiB=int(before[2]))
         data.update((k,float(v)) for k,v in re.findall(r'(\w+)=(-?[\d.]+)',values))
         if event=='meter':
             end=datetime.strptime(utc,'%Y.%m.%d-%H.%M.%S:%f').replace(tzinfo=timezone.utc).timestamp()
@@ -75,6 +93,8 @@ def capture(args,root):
     flags=getattr(sp,'CREATE_NO_WINDOW',0)
     with (OUT/(args.name+'.gpu')).open('wb') as file,(OUT/(args.name+'.log')).open('wb') as log:
         if driver:
+            log.write(preflight(driver,flags))
+            log.flush()
             probe=sp.Popen([driver,'--query-gpu=timestamp,utilization.gpu,memory.used,clocks.gr',
                             '--format=csv,noheader,nounits','-i','0','-lms','160'],
                            stdout=file,stderr=sp.DEVNULL,creationflags=flags)

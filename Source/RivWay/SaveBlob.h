@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=13;
+    static constexpr uint32_t Version=14;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -179,20 +179,64 @@ private:
         f(c.x,c.y,c.heading,c.speed,c.steer,c.wheelAngle,c.contact,c.slip,c.yawRate,
           c.lateralG,c.longitudinalG,c.mainRoad);
     }
-    template<class A> void Visit(A& f,Lane& start)
+    template<class A> static void GarageData(A& f,Profile& profile,int first)
     {
-        f(account,stamp,token,parent,number,driving,resume,highView,garage);
-        auto& s=run;
-        auto& p=s.profile;
-        f(p.bank,p.selected,p.police);
-        for(auto& c:p.cars)
+        for(int i=first;i<first+ModelsPerCareer;++i)
         {
+            auto& c=profile.cars[i];
             f(c.owned,c.paint,c.rims,c.stripe);
             for(auto& v:c.levels) f(v);
             for(auto& v:c.tech) f(v);
             for(auto& v:c.slots) f(v);
             for(auto& v:c.plate) f(v);
         }
+    }
+    template<class A> void PostData(A& f)
+    {
+        f(run.profile.standby);
+        GarageData(f,run.profile,FirstCar(true));
+    }
+    // The shared garage persisted through the handling-only v13. A paid entitlement stays
+    // with the active job at its original price tier. No free duplicate
+    // hypercars or extra SP are awarded when switching roles.
+    bool MigrateFleet(uint32_t version)
+    {
+        auto& p=run.profile;
+        if(!InGarage(false,p.selected) || !p.Current().owned) return false;
+        if(version==1 && !driving && p.selected==9 && p.cars[0].owned &&
+           p.Current().levels==Setup{}.levels && p.Current().tech==Setup{}.tech)
+        {
+            p.selected=0;
+            p.cars[9].owned=false;
+            run.health=p.Specs().armour;
+            run.nitro=p.Specs().nitro;
+        }
+        if(p.police)
+        {
+            const Profile fresh;
+            p.standby=0;
+            p.selected+=ModelsPerCareer;
+            for(int i=0;i<ModelsPerCareer;++i)
+            {
+                p.cars[i+ModelsPerCareer]=p.cars[i];
+                p.cars[i]=fresh.cars[i];
+            }
+        }
+        // Old traffic IDs 10..12 used to follow the sole sports list.
+        for(auto& b:run.bots)
+        {
+            if(b.model<0 || b.model>=ModelsPerCareer+(b.role==Role::Civilian ? 3 : 0)) return false;
+            if(b.model>=ModelsPerCareer || b.Cop()) b.model+=ModelsPerCareer;
+        }
+        return true;
+    }
+    template<class A> void Visit(A& f,Lane& start)
+    {
+        f(account,stamp,token,parent,number,driving,resume,highView,garage);
+        auto& s=run;
+        auto& p=s.profile;
+        f(p.bank,p.selected,p.police);
+        GarageData(f,p,0);
         for(auto& d:p.careers)
         {
             f(d.points,d.medals,d.wins,d.busts,d.escapes,d.contract,d.bestSpeed,d.bestZone);
@@ -282,7 +326,8 @@ private:
         if(p.settings.language<0 || p.settings.language>2) return false;
         if(!Graphics::Valid(p.settings.graphics)) return false;
         if(p.settings.effects<0 || p.settings.effects>10) return false;
-        if(p.bank<0 || p.bank>999999999 || p.selected<0 || p.selected>=CarCount || !p.Current().owned) return false;
+        if(p.bank<0 || p.bank>999999999 || !InGarage(p.police,p.selected) || !InGarage(!p.police,p.standby) ||
+           !p.Current().owned || !p.cars[p.standby].owned || !p.cars[0].owned || !p.cars[FirstCar(true)].owned) return false;
         for(const auto& setup:p.cars)
         {
             if(setup.paint<0 || setup.paint>=PaintCount || setup.rims<0 || setup.rims>=6 ||
@@ -348,7 +393,7 @@ private:
             if(b.memory>60 || b.caution>60 || b.seen.length()>35000 || b.seenVelocity.length()>155) return false;
             if(!ValidLane(b.lane) || !ValidCar(b.body) || int(b.role)<0 || b.role>Role::Enforcer ||
                 b.paint<0 || b.paint>=PaintCount || b.model<0 ||
-                b.model>=CarCount+(b.role==Role::Civilian ? 3 : 0) || std::abs(b.lateral)>24 ||
+                b.model>=CarCount+(b.role==Role::Civilian ? CivilModels : 0) || std::abs(b.lateral)>24 ||
                 b.progress<0 || b.progress>s.Mission().metres+300 ||
                 (b.quarry!=-1 && (!b.Cop() || b.quarry<CivilCount || b.quarry>=CivilCount+RivalCount))) return false;
             if(b.active && ((i<CivilCount)!=(b.role==Role::Civilian) ||
@@ -383,6 +428,7 @@ private:
         f(prefs.graphics);
         DrivingData(f);
         HandlingData(f);
+        PostData(f);
         if(masks)
         {
             f(masks->vehicles,masks->completed[0],masks->completed[1]);
@@ -462,7 +508,6 @@ public:
         if(version>=10) temp.TrafficData(f);
         if(version>=11) f(temp.run.profile.settings.graphics);
         if(version>=12) temp.DrivingData(f);
-        if(version>=13) temp.HandlingData(f);
         else
         {
             temp.camera=int(temp.highView);
@@ -470,6 +515,18 @@ public:
             s.shield=s.jammer=s.pulse=s.turbo=s.disabled=s.lockOn=0;
             s.traps={}; s.ammo={}; s.cooldown={};
         }
+        if(!f.good) return false;
+        // Two independent v13 releases appended different data after v12.
+        // Handling added one double per car and one flag per bot, whereas
+        // the second garage added integers only. The cloud bitmap includes
+        // all doubles, even those elided because they are zero.
+        constexpr size_t handlingReals=1+BotCount;
+        const bool handlingOnly=version==13 && (compact ?
+            f.maskSize==(f.bit+handlingReals+7)/8 :
+            f.size-f.offset==handlingReals*sizeof(double)+BotCount);
+        if(version>=14 || handlingOnly) temp.HandlingData(f);
+        if(version>=13 && !handlingOnly) temp.PostData(f);
+        else if(!f.good || !temp.MigrateFleet(version)) return false;
         if(version<5 && temp.run.event==5 && temp.run.cleared>=0 && temp.run.cleared<=6)
             temp.run.cleared=temp.run.cleared==6 ? 1 : 0;
         if(compact)
@@ -521,17 +578,6 @@ public:
                 b.health=Limit(b.health/prior,0.,1.)*specs.armour;
                 b.nitro=specs.nitro;
             }
-        }
-        // Earlier builds issued a free Veneno. Open an untouched old garage
-        // on the Cayman. Keep purchases, upgrades and active events intact.
-        auto& p=temp.run.profile;
-        if(version==1 && !temp.driving && p.selected==9 && p.cars[0].owned &&
-           p.Current().levels==Setup{}.levels && p.Current().tech==Setup{}.tech)
-        {
-            p.selected=0;
-            p.cars[9].owned=false;
-            temp.run.health=p.Specs().armour;
-            temp.run.nitro=p.Specs().nitro;
         }
         const auto& e=temp.run.Mission();
         if(e.gates) temp.run.route.Build(start,e.metres,e.gates);

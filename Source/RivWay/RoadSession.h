@@ -314,7 +314,10 @@ struct Motorist
     {
         // Civil meshes have no garage entry. Use the driver's performance
         // profile and constrain the driver behaviour in traffic instead.
-        return model<CarCount ? BuildPerformance(model,driver.Current()) : driver.Specs();
+        if(model<CarCount) return BuildPerformance(model,driver.Current());
+        auto performance=driver.Specs();
+        performance.tune.axle=AxleSpacing(model);
+        return performance;
     }
     bool Cop() const { return role!=Role::Racer && role!=Role::Civilian; }
     bool Responding() const { return chasing || quarry>=0; }

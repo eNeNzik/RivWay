@@ -1,5 +1,6 @@
 #include "../Source/RivWay/ScenarioBot.h"
-#include "../Source/RivWay/SaveBlob.h"
+#include "../Source/RivWay/TrafficPlanner.h"
+#include "LegacyFleet.h"
 #include <cassert>
 #include <cstdio>
 #include <set>
@@ -112,8 +113,25 @@ static void AlternativeVenues()
         career.points=900000;
         assert(career.Rank(false)==1 && career.Choose(false,0));
         assert(race.game.event!=career.contract);
-        while(!race.done) race.Drive();
+        while(!race.done)
+        {
+            // The general replay driver deliberately leaves a large grip
+            // reserve. On higher tiers, use the rivals' corner-speed plan
+            // between its traffic checks. Drive still handles every input.
+            const auto& game=race.game;
+            if(game.phase==Phase::Running && game.Mission().tier>1 && race.think>1./race.frequency)
+            {
+                Motorist driver;
+                driver.role=Role::Racer;
+                driver.body=race.player;
+                driver.lane=game.route.At(game.progress);
+                const auto specs=game.profile.Specs();
+                race.pace=Traffic::Preview(driver,specs,specs.top/3.6+8.,nullptr,0,game.Mission().tier).pace;
+            }
+            race.Drive();
+        }
         assert(!race.error && race.game.result.medal>0);
+        assert(race.game.cleared==race.game.Mission().gates && !race.game.result.busted);
         assert(career.lists.counts[0][0]==1);
         assert(career.lists.Done(false,0) && career.Rank(false)==2);
         assert(career.contract==0 && career.Choose(false,3));
@@ -138,7 +156,7 @@ static void PreviousEdition()
     assert(b.counts[2][1]==1 && !b.Done(true,2));
     for(bool compact:{true,false})
     {
-        auto bytes=data.Encode();
+        auto bytes=Fixtures::LegacyFleet(data);
         // v6 used fixed-width Cloud fields followed by three restore
         // masks. Leave the vehicle data intact and recover completed card 0.
         bytes.resize(9231);
@@ -180,7 +198,7 @@ static void ExistingRoute()
     assert(c.Choose(false,8));
     c.lists.Report(false,Objective::Slide,15.375);
     const int old=c.lists.Card(false,8).event;
-    auto bytes=data.Encode();
+    auto bytes=Fixtures::LegacyFleet(data);
     bytes.resize(9363);
     bytes[4]=7;
     const auto check=Archive::Check(bytes.data(),bytes.size()-4);
@@ -197,7 +215,7 @@ static void CleanDrive()
 {
     RoadSession s;
     Car car;
-    s.profile.police=true;
+    s.profile.ChangeCareer(true);
     s.Begin(0,car);
     for(auto& b:s.bots) { b.retired=100; b.active=false; }
     auto& career=s.profile.Driver();

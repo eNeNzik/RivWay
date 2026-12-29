@@ -107,6 +107,8 @@ struct FRivGame
     double ProbeSpeed=0;
     int ProofSheet=0;
     FString Gallery;
+    int WindPlate=-1;
+    bool WindSample=false;
     FVector ShotEye=FVector::ZeroVector,ShotTarget=FVector::ZeroVector;
     double ShotFov=62;
     void InspectScenery(APadCar& Car);

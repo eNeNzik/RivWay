@@ -199,6 +199,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     using namespace RivWay;
     YardAtlas.Reset();
     constexpr uint32 GroundKey=0x1000000,PaverKey=0x1000001,GravelKey=0x1000002,BankKey=0x2000000;
+    constexpr uint32 ApronKey=BankKey|0x8000000|0xffffff;
     auto* Batter=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_LandMargin.M_LandMargin"));
     auto* SoilMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_BankSoil.M_BankSoil"));
     auto* Paving=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Pavers.M_Pavers"));
@@ -223,7 +224,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         // shadows. Cars and props still cast fine contact shadows on it.
         Tile->SetCastContactShadow(!Sections.Contains(GroundKey));
         auto Physical=[&](uint32 Color) {
-            return Asphalt || (WheelPhysics && (Color==GravelKey || Color==PaverKey || (Color&BankKey)));
+            return Asphalt || (WheelPhysics && Color!=ApronKey &&
+                (Color==GravelKey || Color==PaverKey || (Color&BankKey)));
         };
         bool Solid=Asphalt;
         for(const auto& Entry:Sections) Solid|=Physical(Entry.Key);
@@ -268,7 +270,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         int Route=-1;
         for(const auto& S:Roads())
         {
-            if(S.bridge()!=Elevated) continue;
+            if(HasBridgeDeck(S)!=Elevated) continue;
             // A single triangle collider for the full 17 km island loses
             // precision when cooked. Keep collision and culling local.
             if(Count>=112 || Route!=S.route)
@@ -374,7 +376,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     {
         // Keep the near shoulders and bridge side faces locally cullable.
         if(SpanCount++%160==0) Flush();
-        if(S.bridge())
+        if(HasBridgeDeck(S))
         {
             const auto A=RoadVertex(S.edge(-1,false),-.015,S.main());
             const auto B=RoadVertex(S.edge(1,false),-.015,S.main());
@@ -537,16 +539,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 }
             }
             const OuterSlope Slope(S,Side);
-            for(bool End:{false,true}) OuterSlope::EndCap(S,Side,End,[&](OuterSlope::Vertex W,
-                OuterSlope::Vertex X,OuterSlope::Vertex Y,OuterSlope::Vertex Z,Point Facing)
-            {
-                const auto At=[](OuterSlope::Vertex V){ return FVector(V.p.x,V.p.y,V.z); };
-                auto& Face=Sections.FindOrAdd(0x4000000|0x766f5c);
-                const auto P=At(W),Q=At(X),R=At(Y),T=At(Z);
-                const auto N=(R-P)^(Q-P);
-                if(N.X*Facing.x+N.Y*Facing.y>0) Face.Strip(P,Q,R,T);
-                else Face.Strip(P,T,R,Q);
-            });
+
             auto Join=[&](OuterSlope::Vertex V,int Row)
             {
                 const double F=OuterSlope::Ring[Row];
@@ -566,6 +559,25 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 else Fill.Face(L,R1,R,Side);
                 L=L1; R=R1;
             }
+            // Join the closure to the existing slope vertices, so both
+            // halves share lighting and world-space gravel. In the wheel
+            // test mode only, keep the visual apron out of the collision
+            // mesh. Inserting a section can invalidate Fill, so do it last.
+            for(bool End:{false,true}) OuterSlope::EndCap(S,Side,End,[&](OuterSlope::Vertex W,
+                OuterSlope::Vertex X,OuterSlope::Vertex Y,OuterSlope::Vertex Z,Point Facing)
+            {
+                auto& Fan=Sections.FindOrAdd(WheelPhysics ? ApronKey : BankKey|0xffffff);
+                auto Knot=[&](OuterSlope::Vertex V)
+                {
+                    const double Cut=Smooth((V.z-Ground(V.p))*.58);
+                    return Fan.Knot({V.p.x,V.p.y,V.z},0.,Cut);
+                };
+                const int32 P=Knot(W),Q=Knot(X),R0=Knot(Y),T=Knot(Z);
+                const auto N=(Fan.Positions[R0]-Fan.Positions[P])^(Fan.Positions[Q]-Fan.Positions[P]);
+                const int Sign=N.X*Facing.x+N.Y*Facing.y>0 ? 1 : -1;
+                Fan.Face(P,Q,R0,Sign);
+                Fan.Face(P,R0,T,Sign);
+            });
         }
     }
     Flush();
@@ -575,7 +587,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     // Bake signed depth at each corner of the same triangles used for
     // the bed. No camera-space depth estimate, including at steep shores.
     auto* SurfaceMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Water.M_Water"));
-    UMaterialInstanceDynamic* WaterMaterials[3]{};
+    UMaterialInstanceDynamic* WaterMaterials[2]{};
     constexpr int N=Horizon::Cells;
     FIslandSection Water[3];
     // Project each LOD 0 waterline through its own socket frame. Most
@@ -598,29 +610,35 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                   {},S.X,S.Y,S.Z});
     }
     using FCorner=Breakers::Water;
-    auto AddWave=[](FIslandSection& Mesh,FCorner A,FCorner B,FCorner C,Breakers::Pair Mask)
+    Breakers::SurfaceIndex Surfaces[3];
+    int32 WaterCorners=0,WaterVertices=0;
+    auto AddWave=[&](int Body,FCorner A,FCorner B,FCorner C,Breakers::Pair Mask)
     {
+        auto& Mesh=Water[Body];
+        const auto Position=[](FCorner Q){ return FVector(Q.p.x,Q.p.y,Q.z); };
+        const FVector P=Position(A);
+        const FVector N=((Position(C)-P)^(Position(B)-P)).GetSafeNormal();
         auto Corner=[&](FCorner Q) {
-            const Point U=Mask.First(Q.p),V=Mask.Second(Q.p);
-            Mesh.Coordinates.Emplace(Q.depth,double(Mask.Code()));
-            Mesh.Widths.Emplace(U.x,U.y);
-            Mesh.Shoulders.Emplace(V.x,V.y);
-            return FVector(Q.p.x,Q.p.y,Q.z);
+            return Surfaces[Body].Corner(Q,Mask,[&]() {
+                const Point U=Mask.First(Q.p),V=Mask.Second(Q.p);
+                Mesh.Coordinates.Emplace(Q.depth,double(Mask.Code()));
+                Mesh.Widths.Emplace(U.x,U.y);
+                Mesh.Shoulders.Emplace(V.x,V.y);
+                Mesh.Normals.Add(N);
+                return Mesh.Positions.Add(Position(Q)*100.);
+            });
         };
-        // Attributes in the vertex arrays must be appended in this order.
-        const FVector P=Corner(A);
-        const FVector Q=Corner(B);
-        const FVector R=Corner(C);
-        Mesh.Triangle(P,Q,R);
+        Mesh.Indices.Append({Corner(A),Corner(B),Corner(C)});
     };
     Breakers::Tile Contact;
-    auto Wet=[&](int Body,FVector A,FVector B,FVector C,double ZA,double ZB,double ZC)
+    auto Wet=[&](int Body,FVector A,FVector B,FVector C,double ZA,double ZB,double ZC,
+                 int IA=-1,int IB=-1,int IC=-1)
     {
         if(FMath::Max3(ZA-A.Z,ZB-B.Z,ZC-C.Z)<=0.) return;
         auto Write=[&](FCorner U,FCorner V,FCorner W,Breakers::Pair Mask){
-            AddWave(Water[Body],U,V,W,Mask);
+            AddWave(Body,U,V,W,Mask);
         };
-        const FCorner U{{A.X,A.Y},ZA,ZA-A.Z},V{{B.X,B.Y},ZB,ZB-B.Z},W{{C.X,C.Y},ZC,ZC-C.Z};
+        const FCorner U{{A.X,A.Y},ZA,ZA-A.Z,IA},V{{B.X,B.Y},ZB,ZB-B.Z,IB},W{{C.X,C.Y},ZC,ZC-C.Z,IC};
         if(Contact.close.empty()) Write(U,V,W,{});
         else Contact.Slice(Body,U,V,W,Write);
     };
@@ -629,6 +647,9 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         {
             auto& Mesh=Water[Body];
             if(Mesh.Positions.IsEmpty()) continue;
+            WaterCorners+=Mesh.Indices.Num();
+            WaterVertices+=Mesh.Positions.Num();
+            Surfaces[Body].index.clear();
             auto* Tile=NewObject<UProceduralMeshComponent>(this);
             Tile->CreationMethod=EComponentCreationMethod::UserConstructionScript;
             Tile->SetupAttachment(GetRootComponent());
@@ -641,12 +662,16 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Tile->ComponentTags.Add(Body==0 ? FName(TEXT("Ocean")) : Body==1 ? FName(TEXT("Lake")) : FName(TEXT("River")));
             Tile->CreateMeshSection(0,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,
                 Mesh.Widths,Mesh.Shoulders,{},{},{},false);
-            if(!WaterMaterials[Body])
+            // One capture projects through both halves of the tidal
+            // channel. The lake remains independent at its own elevation.
+            const int Basin=Body==1 ? 1 : 0;
+            if(!WaterMaterials[Basin])
             {
-                WaterMaterials[Body]=UMaterialInstanceDynamic::Create(SurfaceMat ? SurfaceMat : Base,this);
-                WaterMaterials[Body]->SetScalarParameterValue(TEXT("Body"),float(Body));
+                WaterMaterials[Basin]=UMaterialInstanceDynamic::Create(SurfaceMat ? SurfaceMat : Base,this);
+                WaterMaterials[Basin]->SetScalarParameterValue(TEXT("Body"),float(Basin));
+                WaterMaterials[Basin]->SetScalarParameterValue(TEXT("TideHeight"),float(SeaLevel*100.));
             }
-            Tile->SetMaterial(0,WaterMaterials[Body]);
+            Tile->SetMaterial(0,WaterMaterials[Basin]);
             Tile->RegisterComponent();
             Mesh=FIslandSection{};
         }
@@ -707,7 +732,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         if(OpenSea)
         {
             auto Deep=[&](FCorner A,FCorner B,FCorner C,Breakers::Pair Mask){
-                AddWave(Water[0],A,B,C,Mask);
+                AddWave(0,A,B,C,Mask);
             };
             Contact.Shelf(Low,N*Grid,Deep);
             PublishWater();
@@ -758,14 +783,12 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 const int B=Vertex(I,J,Cell,Face.b);
                 const int C=Vertex(I,J,Cell,Face.c);
                 const FVector P=Soil.Positions[A]*.01,Q=Soil.Positions[B]*.01,R=Soil.Positions[C]*.01;
-                Wet(0,P,Q,R,SeaLevel,SeaLevel,SeaLevel);
                 if(FMath::Min3(P.Z,Q.Z,R.Z)<SeaLevel+1.2) Span.keep=true;
                 const bool Seabed=FMath::Max3(P.Z,Q.Z,R.Z)<SeaLevel;
                 if(!Seabed) Soil.Indices.Append({A,B,C});
-                else if(!Stream) return;
                 const Point Mid{(P.X+Q.X+R.X)/3.,(P.Y+Q.Y+R.Y)/3.};
-                if(LakeBed && LakeDistance(Mid)<LakeRadius+120.)
-                    Wet(1,P,Q,R,LakeLevel,LakeLevel,LakeLevel);
+                if(!Seabed && LakeBed && LakeDistance(Mid)<LakeRadius+120.)
+                    Wet(1,P,Q,R,LakeLevel,LakeLevel,LakeLevel,A,B,C);
                 if(Stream && RiverDistance(Mid)<162.)
                 {
                     auto Flow=[](FVector V) { return RiverLevel({V.X,V.Y}); };
@@ -774,8 +797,14 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                     // it meets the sea, even when all three corners are wet.
                     const double FA=Flow(P),FB=Flow(Q),FC=Flow(R);
                     if(FMath::Max3(FA,FB,FC)>SeaLevel)
+                    {
                         Wet(2,P,Q,R,FA,FB,FC);
+                        return;
+                    }
                 }
+                // The final river triangles already reach mean tide.
+                // A second plane below them would fight at shared edges.
+                Wet(0,P,Q,R,SeaLevel,SeaLevel,SeaLevel,A,B,C);
             });
             Span.end=Soil.Indices.Num();
         }
@@ -807,6 +836,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         if(Merge && Child) MemberTiles.Add(Child);
     }
     PublishParent();
+    UE_LOG(LogTemp,Display,TEXT("RivWay water mesh | corners=%d vertices=%d savedCPUVertexMiB=%.2f"),
+           WaterCorners,WaterVertices,(WaterCorners-WaterVertices)*double(sizeof(FProcMeshVertex))/1048576.);
     UE_LOG(LogTemp,Display,TEXT("RivWay terrain HLOD | parents=%d children=%d source=%d distant=%d"),
            Proxies,Members,FullFaces,ProxyFaces);
 }

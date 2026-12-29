@@ -1,6 +1,7 @@
 #include "../Source/RivWay/SaveBlob.h"
 #include "../Source/RivWay/ScenarioBot.h"
 #include "../Source/RivWay/VehicleContact.h"
+#include "../Source/RivWay/SharedRoad.h"
 #include <cassert>
 #include <cstdio>
 using namespace RivWay;
@@ -33,7 +34,7 @@ struct Scene
         b={};
         b.active=true;
         b.role=index<CivilCount ? Role::Civilian : index<CivilCount+RivalCount ? Role::Racer : Role::Interceptor;
-        b.model=index<CivilCount ? CarCount : 0;
+        b.model=index<CivilCount ? CarCount : b.Cop() ? FirstCar(true)+6 : FirstCar(false);
         b.lane=road.Ahead(metres);
         if(reverse) b.lane.Reverse();
         b.preferred=b.lateral=b.goal=side;
@@ -61,7 +62,8 @@ void LeaveRail(int hz,int index,double sign)
     Scene s(hz);
     s.road=Lane::From(Nearest({-1894.,-7150.}),2.1);
     s.Park(-100,3.);
-    auto& b=s.Bot(index,0,sign*6.5,32,52);
+    // Civil traffic is capped at CivilMax, even on the first physics step.
+    auto& b=s.Bot(index,0,sign*6.5,index<CivilCount ? CivilMax : 32.,index<CivilCount ? CivilMax : 52.);
     b.preferred=sign*2.4;
     auto& car=b.body;
     car.heading+=sign*.39;
@@ -78,7 +80,12 @@ void LeaveRail(int hz,int index,double sign)
     }
     std::printf("Rail %d Hz index %d side %.0f initial %.2f touching %d cost %.2f final %.2f along %.2f\n",
                 hz,index,sign,start,touching,contact,b.lateral,s.Along(b));
-    Check(touching && contact<.35 && std::abs(b.lateral)<start-.5 && s.Along(b)>22.,
+    // The corner of a yawed car sticks out past its straight-line width.
+    // Measure the half metre from the actual hull after it straightens.
+    const Point nose{std::cos(car.heading),std::sin(car.heading)};
+    const auto outward=b.lane.Dir().normal()*(sign*.5);
+    const auto blocked=RoadsideContact::Find(b.Pos(),b.Pos()+outward,nose,{b.model,b.Cop()},car.mainRoad);
+    Check(touching && contact<.35 && !blocked && std::abs(b.lateral)<start && s.Along(b)>22.,
           "countersteer off the guardrail and rejoin under power");
 }
 
@@ -357,19 +364,40 @@ void HardGrid()
     {
         RoadSession sim;
         Car player;
+        const bool police=InGarage(true,selected);
+        sim.profile.ChangeCareer(police);
         sim.profile.selected=selected;
-        sim.profile.Current().levels.fill(selected%6);
-        sim.Begin(7,player);
+        sim.profile.Current().owned=true;
+        sim.profile.Current().levels.fill(selected%(MaxLevel+1));
+        sim.Begin(police ? 17 : 6,player);
+        Check(sim.grid==(police ? 3 : RivalCount),"hard pursuit grid size");
         bool used[CarCount]{};
         used[selected]=true;
-        for(int i=CivilCount;i<CivilCount+RivalCount;++i)
+        for(int i=CivilCount;i<CivilCount+sim.grid;++i)
         {
             const auto& b=sim.bots[i];
-            Check(b.competitor && b.model>=CarCount-RivalCount-1 && !used[b.model],"hard grid class and variety");
+            Check(b.competitor && b.role==Role::Racer && InGarage(false,b.model) &&
+                  b.model>=ModelsPerCareer-RivalCount-1 && !used[b.model],"hard grid class and variety");
             used[b.model]=true;
             const auto spec=BuildPerformance(b.model,sim.profile.Current());
             Check(b.health==spec.armour && b.nitro==spec.nitro && b.cruise==spec.top/3.6,
                   "hard rivals start with garage limits");
+        }
+        int patrols=0;
+        for(int i=CivilCount+RivalCount;i<BotCount;++i)
+        {
+            const auto& b=sim.bots[i];
+            if(!b.active) continue;
+            ++patrols;
+            Check(b.Cop() && InGarage(true,b.model) && TrafficPose::Pack(b).Valid(i),"police fleet and packet");
+        }
+        Check(patrols>0,"pursuit includes patrols");
+        if(police)
+        {
+            sim.Begin(16,player);
+            const auto& target=sim.bots[CivilCount];
+            Check(sim.grid==1 && target.competitor && target.model==ModelsPerCareer-1 &&
+                  target.cruise==target.Specs(sim.profile).top/3.6,"hard intercept uses top racer");
         }
     }
 }
@@ -448,23 +476,63 @@ double TimedDuel(int event,int hz)
     return sim.elapsed;
 }
 
+void CivilRoster()
+{
+    std::array<int,CivilModels> seen{};
+    int total=0;
+    for(int seed=1;seed<=64;++seed)
+    {
+        RoadSession run;
+        run.SetSeed(seed*9779u);
+        Car driver;
+        run.Begin(0,driver);
+        for(int slot=0;slot<CivilCount;++slot)
+        {
+            auto& bot=run.bots[slot];
+            if(!bot.active) continue;
+            const int id=bot.model-CarCount;
+            Check(id>=0 && id<CivilModels && bot.role==Role::Civilian,"traffic model range");
+            if(id<0 || id>=CivilModels) continue;
+            ++seen[id];
+            ++total;
+            Check(bot.cruise<=CivilMax && bot.paint>=0 && bot.paint<PaintCount,"traffic appearance and speed");
+            auto pose=TrafficPose::Pack(bot);
+            Check(pose.Valid(slot),"traffic packet");
+            Motorist remote;
+            pose.Apply(remote,1./60,false);
+            Check(remote.model==bot.model && remote.paint==bot.paint && remote.active,"traffic identity");
+            pose.model=BodyCount;
+            Check(!pose.Valid(slot),"traffic upper bound");
+        }
+    }
+    std::printf("Civil fleet %d spawns:",total);
+    for(int count:seen)
+    {
+        std::printf(" %d",count);
+        Check(count>0 && count*CivilModels*3>=total,"civil model underrepresented");
+    }
+    std::puts("");
+}
+
 void Parity()
 {
     for(int model=0;model<CarCount;++model)
     {
         Scene s(60);
         auto& p=s.sim.profile;
+        p.ChangeCareer(InGarage(true,model));
         p.selected=model;
         p.Current().levels.fill(model%2 ? 4 : 0);
         const auto stats=p.Specs();
         auto& racer=s.Bot(CivilCount,0,3.,0,stats.top/3.6);
         racer.model=model;
         racer.health=racer.Specs(p).armour;
-        for(const int id:{0,model,CarCount,CarCount+1,CarCount+2})
+        for(int id=0;id<BodyCount;++id)
         {
             Motorist b;
             b.model=id;
             const auto result=b.Specs(p);
+            Check(result.tune.axle==AxleSpacing(id) && RollingRadius(id)>.25,"model axle and rolling radius");
             const auto reference=id<CarCount ? BuildPerformance(id,p.Current()) : stats;
             for(int part=0;part<StatCount;++part) Check(result.Stat(part)==reference.Stat(part),"six stats parity");
         }
@@ -522,6 +590,7 @@ int main()
         Ram(hz,false);
         Ram(hz,true);
     }
+    CivilRoster();
     Parity();
     HardGrid();
     FastPack();
@@ -540,6 +609,6 @@ int main()
         Check(!bot.error,"traffic replay");
     }
     if(!ok) return 1;
-    std::puts("Traffic flow PASS: yielding, queue recovery, opposing traffic, free lanes, six stats and 10 accelerations");
+    std::puts("Traffic flow PASS: yielding, queue recovery, opposing traffic, free lanes, six stats and all production accelerations");
     return 0;
 }

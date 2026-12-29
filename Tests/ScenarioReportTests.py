@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 tools = run_path(str(Path(__file__).resolve().with_name("ScenarioReport.py")))
 report = tools["report"]
 events, cars = tools["catalogue"]()
-assert len(events) == 116 and len(cars) == 10
+assert len(events) == 116 and len(cars) == 20
 assert sum(free for _, _, free in events) == 16
 assert events[0] == ("ПОРТОВА ДАМБА", "Вільна їзда", True)
 assert events[10] == ("ОЗЕРНА СТАНЦІЯ", "Вільна їзда", True)
@@ -14,10 +14,10 @@ assert events[13][0] == "ПЕРЕХОПЛЕННЯ НА ДАМБІ" and not event
 assert events[51][0] == "ЧОВНОВА СТАНЦІЯ" and events[51][2]
 assert not events[-1][2]
 header = "case,event,model,hz,medal,result,distance_m,civilian_kmh,contacts,crashes\n"
-won = "51,1,Cayman,60,3,PASS,1234,72,1,0\n"
-lost = "52,1,GTS,45,0,PASS,500,54,1,1\n"
-cruise = "53,0,P1,120,0,PASS,650,65,0,0\n"
-bug = "54,6,R8,30,0,skipped_gate,900,63,0,0\n"
+won = "51,1,Challenger,60,3,PASS,1234,72,1,0\n"
+lost = "52,1,M4,45,0,PASS,500,54,1,1\n"
+cruise = "53,0,Chiron,120,0,PASS,650,65,0,0\n"
+bug = "54,6,RS5,30,0,skipped_gate,900,63,0,0\n"
 
 
 with TemporaryDirectory() as folder:
@@ -30,7 +30,7 @@ with TemporaryDirectory() as folder:
     content, failures = run(cruise + lost + bug + won)
     assert failures == 1
     assert "Test-Scenarios.cmd 1 54" in content and "skipped_gate" in content
-    assert "КОЛО ОСТРОВА" in content and "Audi R8 V10 plus" in content
+    assert "КОЛО ОСТРОВА" in content and "Audi RS 5 Sportback Competition" in content
     assert "| 1 | ГОРИЗОНТ | Гонка | 2 | 1 | 1 | 52 / 51 |" in content
     assert "З медаллю завершено 1 з 2 " in content and "2,4 км" in content
     assert run(won + lost + cruise + bug) == (content, 1)

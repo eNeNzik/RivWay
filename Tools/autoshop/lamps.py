@@ -12,10 +12,14 @@ orange=finish(0xe15e12,.223,.193,.178)
 
 def projector(p,x,y,rx,ry,halo=False,fog=False,z=.013):
     c=p.c
+    if not fog and not hasattr(p,'emitter'):
+        # Refer to the first actual projection lens on the glass, not a
+        # generic bumper position. Ignore the coarse LOD anti-z-fight bias.
+        p.emitter=p(x,y,z+.023-p.lift)
     if not c.middle:
         p.patch(oval(x,y,rx,ry,8),ice,z+.004,cuts=1)
         return
-    n=24 if c.near else 12
+    n=40 if c.near else 12
     def rim(t):
         return oval(x,y,rx*t,ry*t,n)
     p.patch(rim(1),satin,z,cuts=1,bands=1,seam=(.0062,cut) if c.near else None)
@@ -24,11 +28,20 @@ def projector(p,x,y,rx,ry,halo=False,fog=False,z=.013):
     p.patch(rim(.654),clear,z+.007,cuts=1,bands=2,dome=.0064)
     p.patch(rim(.526),ice if not halo else refl,z+.012,cuts=1,bands=2,dome=.0046)
     if c.near:
+        # Faceted reflector segments backed by a recessed anodised ring.
+        # Each wedge has its own normal, visible through the curved lens.
+        for j in range(20):
+            a=j*pi*.1
+            def edge(k,s,h):
+                return p(x+cos(k)*rx*s,y+sin(k)*ry*s,z+h)
+            inner=[edge(a+t,.699,.0066) for t in (.023,.13,.289)]
+            outer=[edge(a+t,.831,.0097) for t in (.023,.13,.289)]
+            p.m.sheet([inner,outer],lambda i,k:iridium if k else chrome,p.axis,smooth=False)
         if not halo:
             p.line(rim(.576),.0032,smoke,z+.011,True,cuts=1)
         if not fog:
             p.patch(rim(.31),violet,z+.017,cuts=1,bands=1,dome=.0031)
-            p.line(rim(.433)[4:10],.0033,pearl,z+.018,cuts=1)
+            p.line(rim(.433)[7:16],.0033,pearl,z+.018,cuts=1)
         p.patch(rim(.956),lens,z+.013,cuts=1,bands=3,dome=.0121)
 
 def housing(p,outline,rounded=.1,red=False,pivot=None):
@@ -42,9 +55,18 @@ def housing(p,outline,rounded=.1,red=False,pivot=None):
             p.patch(outline,lens,.022,rounded,dome=.0231,pivot=pivot)
 
 def strip(p,points,r=.008,z=.02,mat=ice):
-    if p.c.near:
-        p.line(points,r+.0034,chrome if mat==ice else oxblood,z-.0046)
-    p.line(points,r,mat,z)
+    if not p.c.near:
+        p.line(points,r,mat,z)
+        return
+    line=p.path(points)
+    for radius,lift,coat in ((r+.0034,z-.0046,chrome if mat==ice else oxblood),(r,z,mat)):
+        centres=p.ring(line,lift)
+        first=(centres[0]-centres[1]).normalized()
+        last=(centres[-1]-centres[-2]).normalized()
+        arc=[centres[0]+first*(a*radius) for a in (.94,.62)]
+        arc+=centres+[centres[-1]+last*(a*radius) for a in (.62,.94)]
+        widths=[.33,.794]+[1.]*len(centres)+[.794,.33]
+        p.m.tube(arc,[r0*radius for r0 in widths],coat,12)
 
 def bulbs(p,a,b,n,r=.006,z=.022,mat=ice):
     if not p.c.near:
@@ -59,6 +81,20 @@ def return_light(c,k,u,h,span,reach):
     # A common x/y/z section prevents isolated side pieces or open corners.
     m=c.m
     steps=c.steps(9,6,4)
+    if c.pressed:
+        # Length, upsweep, half-height and relative height of the light
+        # guide, separately for the head and tail ends.
+        reach,rise,span,guide={
+            'Clio':   ((.419,.142,.058,.35),(.346,.044,.059,.291)),
+            'Leaf':   ((.626,.173,.07,-.23),(.614,.157,.081,.19)),
+            'Golf':   ((.343,.08,.053,-.23),(.393,.052,.079,.37)),
+            'Soul':   ((.394,.081,.039,.44),(.363,.117,.049,-.14)),
+            'CRV':    ((.412,.098,.068,.11),(.373,.131,.068,.16)),
+            'Corolla':((.521,.117,.051,.38),(.57,.103,.056,.277)),
+            'Octavia':((.352,.07,.048,-.38),(.484,.088,.064,.019)),
+            'E450':   ((.486,.096,.07,.28),(.392,.091,.059,.317)),
+        }[c.name][k<0]
+        steps=c.steps(17,9,5)
     rows=[]
     bright=[]
     dark=[]
@@ -70,6 +106,15 @@ def return_light(c,k,u,h,span,reach):
         ceiling=c.height(x,v)
         y=mix(h,min(ceiling-.061,h+.023),inward)
         half=min(span,ceiling-y-.009)*(.986-.696*inward**3)
+        if c.pressed:
+            # Rails on the hatch and saloon are cut to different lengths
+            # on each wing. The final millimetres taper into the swage.
+            taper=smooth((inward-.38)/.62)
+            fall=.784 if c.name in ('Clio','Leaf','Corolla','E450') else .535
+            half=span*(1.-fall*taper)
+            low=c.arcs(x)
+            y=clamp(h+rise*inward**1.63,low+half+.009,ceiling-half-.008)
+            half=max(.008,min(half,y-low-.006,ceiling-y-.005))
         def pt(delta,out):
             z=y+delta*half
             if i<0:
@@ -80,138 +125,185 @@ def return_light(c,k,u,h,span,reach):
             return base+V((k*cos(a),sin(a),0.))*(out+(0,.003,.009,.017)[c.lod])
         rows.append([pt(q,d) for q,d in [(-1,.002),(-.87,.013),(-.439,.016),
                                          (.478,.018),(.897,.014),(1,.002)]])
-        bright.append(pt(.278,.023))
-        dark.append(pt(-.228,.021))
+        bright.append(pt(guide if c.pressed else .278,.023))
+        dark.append(pt((-.483 if guide>0 else .437) if c.pressed else -.228,.021))
     m.sheet(rows,lambda i,j: piano if j in (0,4) else ruby if k<0 else shroud,
             Y+X*k,smooth=True)
-    m.tube(bright,.0087,lamp if k<0 else ice,c.steps(7,5,4))
+    if c.pressed:
+        # The guide sits inside a slightly domed outer lens.
+        if c.near:
+            m.sheet([[a,bs+Y*.003,d+Y*.006,e+Y*.007,f+Y*.004,g]
+                     for a,bs,d,e,f,g in rows],lens,Y+X*k)
+        m.tube(bright,[mix(.012,.004,smooth((i/steps-1.436)/.564))
+                       for i in range(len(bright))],lamp if k<0 else ice,c.steps(8,6,4))
+    else:
+        m.tube(bright,.0087,lamp if k<0 else ice,c.steps(7,5,4))
     if c.near:
         m.tube(dark[1:-3],.0054,refl if k<0 else indicator,5)
 
 def headlamp(c,side):
+    # All optical parts are in local panel coordinates. Keep the same
+    # physical lens centre at distance even when its reflector is omitted.
     n=c.name
-    hood=Panel(c,'hood')
-    face=Panel(c,'nose')
-    p=hood
-    if n=='Cayman':
-        shell=[(.059,.627),(.086,.559),(.219,.552),(.373,.617),(.476,.741),
-               (.453,.819),(.314,.887),(.132,.869),(.061,.774)]
-        housing(p,shell,.394)
-        projector(p,.297,.736,.095,.093)
-        projector(p,.154,.671,.062,.061)
-        strip(p,bezier((.112,.798),(.192,.853),(.349,.826),(.39,.79),c.steps(13,7,3)),.0072)
-        bulbs(p,(.145,.819),(.264,.849),7,.0041,mat=refl)
-        strip(p,[(.093,.71),(.13,.78)],.0059,mat=clear)
-        strip(face,[(.554,.394),(.821,.404),(.92,.426)],.0118,.031)
-    elif n=='Hybrid':
-        shell=[(.111,.618),(.172,.559),(.335,.6),(.607,.764),(.521,.877),
-               (.423,.916),(.226,.894),(.107,.793)]
-        housing(p,shell,.297)
-        projector(p,.312,.761,.108,.099)
-        for u,v in [(.183,.694),(.208,.857),(.407,.694),(.426,.845)]:
-            strip(p,[(u-.013,v-.013),(u+.044,v+.002)],.0141)
-        if c.near:
-            p.line([(.167,.631),(.233,.612),(.46,.713)],.0059,satin,.018)
-        strip(face,[(.546,.331),(.723,.358),(.887,.399)],.0112,.031)
-    elif n in ('Spider','GTO'):
-        if n=='Spider':
-            shell=[(.082,.598),(.189,.552),(.366,.68),(.506,.724),(.804,.754),(.837,.813),
-                   (.446,.875),(.194,.861),(.084,.782)]
-            housing(p,shell,.142,pivot=(.396,.764))
-            projector(p,.227,.723,.102,.097)
-            strip(p,[(.329,.749),(.401,.753),(.787,.784)],.0114)
-            bulbs(p,(.361,.791),(.779,.798),9,.011)
+    hood,face=Panel(c,'hood'),Panel(c,'nose')
+    h=c.style.nose-.136
+    p=face
+    if n=='Challenger':
+        h=.713
+        for u in (.595,.804):
+            housing(p,oval(u,h,.112,.102,36),0.)
+            projector(p,u,h,.098,.087,True,z=.026)
             if c.near:
-                for x in seq(7,.354,.693):
-                    p.line([(x,.778),(x+.051,.834)],.0069,steel,.015)
-            p.line([(.091,.665),(.126,.755)],.0087,refl,.019)
+                p.line(oval(u,h,.082,.076,32),.003,ice,.039,True,cuts=1)
+                bulbs(p,(u-.042,h-.047),(u+.042,h-.047),7,.004,.036,indicator)
+        strip(p,[(.622,.323),(.796,.323)],.009,.037)
+    elif n in ('M4','M5','Charger','RS6','RS5'):
+        # Twin laser notches, segmented Audi blades or a wrapped DRL.
+        inner={'M4':.391,'M5':.452,'RS5':.54,'RS6':.553,'Charger':.457}[n]
+        skew=.047 if n in ('M4','RS6') else .033
+        housing(p,[(inner,h+.04),(.702,h+.078),(.95,h+.094),(.937,h-.031),
+                   (.829,h-.059),(inner+.053,h-.064)],.109)
+        if n in ('M4','M5'):
+            for u in (inner+.103,.772):
+                v=h+.015+(u-.68)*.091
+                projector(p,u,v,.065,.045,z=.019)
+                strip(p,[(u-.071,v+.014),(u-.043,v-.042),(u+.031,v-.044),(u+.082,v+.024)],
+                      .0082,.043)
+                if c.near:
+                    p.line([(u-.041,v+.018),(u+.037,v+.028)],.0048,violet,.046)
+            strip(p,[(inner+.014,h+.036),(.921,h+.084)],.0048,.034,chrome)
+        elif n=='Charger':
+            projector(p,.799,h+.006,.084,.062,z=.02)
+            projector(p,.615,h+.001,.069,.042,z=.019)
+            strip(p,[(.488,h+.034),(.891,h+.079),(.929,h+.054),(.896,h-.028),(.778,h-.045),(.518,h-.047)],.0097,.038)
+            bulbs(p,(.569,h-.039),(.758,h-.039),11,.005,.039)
         else:
-            shell=[(.061,.614),(.101,.534),(.247,.565),(.496,.713),(.578,.836),
-                   (.456,.897),(.253,.884),(.123,.807)]
-            housing(p,shell,.324)
-            projector(p,.318,.764,.108,.084)
-            projector(p,.166,.677,.071,.067)
-            strip(p,[(.131,.606),(.244,.619),(.414,.725)],.0064,mat=clear)
-            bulbs(p,(.217,.815),(.431,.858),7,.0084)
-            if c.near:
-                p.line([(.423,.739),(.492,.801)],.0119,indicator,.02)
-    elif n in ('Aventador','Veneno'):
-        if n=='Veneno':
-            shell=[(.028,.41),(.071,.394),(.304,.57),(.766,.698),(.873,.926),(.324,.866),(.169,.624)]
-            housing(p,shell,.049,pivot=(.338,.715))
-            strip(p,[(.062,.439),(.258,.626),(.509,.725),(.816,.879)],.0131)
-            strip(p,[(.267,.624),(.374,.801),(.67,.852)],.0114)
-            projector(p,.481,.768,.063,.054,True)
-            bulbs(p,(.531,.748),(.73,.853),7,.0056)
-            if c.near:
-                p.line([(.413,.627),(.674,.712),(.774,.861)],.0052,satin,.016)
-        else:
-            shell=[(.052,.394),(.098,.395),(.497,.62),(.553,.902),(.292,.842),(.187,.572)]
-            housing(p,shell,.041,pivot=(.347,.659))
-            projector(p,.406,.762,.082,.078)
-            strip(p,[(.114,.468),(.294,.626),(.471,.673)],.0101)
-            strip(p,[(.294,.626),(.314,.766),(.432,.833)],.0117)
-            bulbs(p,(.314,.578),(.467,.674),6,.006)
-            if c.near:
-                p.line([(.498,.707),(.518,.842)],.0065,indicator,.017)
-    elif n=='P1':
-        shell=[(.092,.411),(.167,.416),(.37,.526),(.535,.685),(.521,.845),
-               (.434,.912),(.22,.834),(.166,.762),(.221,.644)]
-        housing(p,shell,.187,pivot=(.313,.64))
-        strip(p,bezier((.122,.439),(.234,.471),(.47,.575),(.485,.777),c.steps(19,9,5)),.0123)
-        strip(p,[(.485,.777),(.44,.85),(.218,.787)],.0127)
-        projector(p,.334,.723,.088,.081,True)
-        bulbs(p,(.235,.779),(.413,.822),7,.0073)
+            projector(p,.792,h-.002,.063,.038,z=.014)
+            projector(p,.663,h-.007,.052,.035,z=.015)
+            strip(p,[(inner+.023,h+.018),(.689,h+.02),(.738,h+.052),(.933,h+.082)],.0092,.039)
+            for j in range(7):
+                u=.714+.031*j
+                strip(p,[(u,h+.064+skew*(u-.72)),(u+.011,h+.051+skew*(u-.72))],.0046,.041)
+            strip(p,[(.628,h-.047),(.829,h-.037),(.876,h-.019)],.005,.032,indicator)
+    elif n=='Chiron':
+        # Four independent square projectors across each recessed fascia.
+        h=.533
+        brow=[(.373,.574),(.736,.62),(.903,.609),(.887,.534),(.799,.521),(.426,.484)]
+        housing(p,brow,.111)
+        for j in range(4):
+            u=.464+j*.111
+            z=h+.013*j
+            projector(p,u,z,.041,.034,z=.016)
+            p.line([(u-.043,z+.03),(u+.043,z+.032),(u+.041,z-.03),(u-.041,z-.03)],
+                   .0057,ice,.038,True,.153)
+        strip(p,[(.834,.506),(.886,.509),(.921,.52)],.0058,.037,indicator)
     else:
-        p=face
-        if n=='GTS':
-            shell=[(.413,.706),(.714,.724),(.961,.689),(.902,.566),
-                   (.727,.516),(.526,.531),(.452,.554)]
-            housing(p,shell,.233)
-            for u,h,r in [(.581,.614,.065),(.763,.627,.071)]:
-                projector(p,u,h,r/.754,r,True)
-            strip(p,[(.471,.689),(.741,.708),(.919,.687)],.0061)
-            strip(p,[(.848,.588),(.897,.662)],.0114,mat=indicator)
-        elif n=='SLS':
-            shell=[(.666,.469),(.703,.618),(.879,.669),(.96,.633),
-                   (.944,.405),(.851,.348),(.774,.36)]
-            housing(p,shell,.119)
-            projector(p,.827,.521,.099,.077)
-            strip(p,[(.91,.607),(.901,.419),(.832,.393),(.789,.416)],.0114)
-            bulbs(p,(.746,.481),(.786,.396),4,.009)
-            if c.middle:
-                p.patch([(.714,.581),(.734,.656),(.891,.655),(.911,.579)],shroud,.019)
-                p.line([(.752,.627),(.873,.633)],.0091,ice,.024)
-                bulbs(p,(.767,.61),(.853,.611),5,.0067,.022)
-        elif n=='R8':
-            shell=[(.431,.537),(.924,.578),(.959,.529),(.873,.417),
-                   (.582,.408),(.504,.431)]
-            housing(p,shell,.073)
-            projector(p,.784,.495,.075,.05)
-            strip(p,[(.496,.521),(.895,.552),(.915,.519),(.859,.439),(.578,.429),(.531,.457)],.0092)
-            bulbs(p,(.558,.477),(.685,.483),5,.0081)
+        p=hood
+        if n in ('GT3','Panamera'):
+            x,u,rx,ry=(.3,.726,.188,.151) if n=='GT3' else (.328,.705,.209,.166)
+            shell=oval(x,u,rx,ry,34,.028) if n=='GT3' else [
+                (.113,.596),(.188,.55),(.416,.556),(.553,.714),(.423,.868),(.172,.839)]
+            housing(p,shell,.244)
+            projector(p,x,u,.089,.083,z=.015)
+            for a in (-1,1):
+                for b in (-1,1):
+                    i=x+a*.082
+                    j=u+b*.069
+                    strip(p,[(i-.012,j-.016),(i+.019,j+.012)],.012,.037)
+            if n=='GT3':
+                p.line(shell,.007,chrome,.021,True,cuts=1)
+            strip(face,[(.53,.355),(.716,.371),(.882,.384)],.009,.033)
+        elif n in ('Huayra','Utopia'):
+            u=.717
+            x=.35 if n=='Huayra' else .299
+            housing(p,oval(x,u,.234,.129,30,.038),0.)
+            projector(p,x+.049,u+.029,.099,.084,n=='Utopia',z=.016)
+            projector(p,x-.1,u-.021,.064,.059,True,z=.017)
+            strip(p,[(x-.152,u-.073),(x-.059,u-.089),(x+.041,u-.077),(x+.162,u-.019)],.006,.036)
+            bulbs(p,(x-.135,u+.028),(x-.031,u+.075),6,.005,.033)
+        elif n in ('M750','Senna'):
+            shell=[(.081,.417),(.176,.488),(.428,.629),(.493,.83),(.426,.918),
+                   (.212,.906),(.078,.823),(.042,.659)]
+            housing(p,shell,.172)
+            projector(p,.293,.744,.09,.068,z=.02)
+            projector(p,.225,.621,.068,.056,z=.018)
+            if n=='M750':
+                strip(p,bezier((.085,.466),(.23,.576),(.499,.766),(.361,.886),c.steps(24,10,6)),.012,.043)
+                strip(p,[(.104,.683),(.167,.823),(.295,.884)],.0057,.031,refl)
+            else:
+                strip(p,[(.116,.507),(.235,.742),(.394,.856),(.441,.858)],.011,.04)
+                bulbs(p,(.271,.732),(.375,.837),6,.009,.047)
+            face.well([(.598,.262),(.927,.235),(.948,.426),(.786,.391)],.129)
+        elif n=='Divo':
+            x=.184
+            housing(p,[(x-.097,.384),(x-.013,.889),(x+.137,.902),(x+.066,.413)],.103)
+            for j in range(4):
+                u=.488+j*.107
+                d=x+.019*j
+                projector(p,d,u,.042,.043,z=.017)
+                p.line([(d-.031,u-.041),(d+.043,u-.04),(d+.041,u+.039),(d-.032,u+.039)],
+                       .0067,ice,.039,True,.116)
+            strip(p,[(.081,.443),(.089,.741),(.152,.902),(.439,.952)],.012,.043)
+            strip(face,[(.948,.445),(.942,.327),(.88,.231)],.011,.039)
+        elif c.sharp:
+            if n=='Revuelto':
+                shell=[(.045,.401),(.327,.545),(.586,.811),(.568,.926),(.328,.874),(.146,.707)]
+                housing(p,shell,.055)
+                projector(p,.389,.729,.077,.067,z=.019)
+                projector(p,.479,.82,.064,.047,z=.018)
+                strip(p,[(.058,.411),(.259,.723),(.439,.893)],.014,.046)
+                strip(p,[(.263,.724),(.142,.889)],.013,.045)
+                strip(face,[(.898,.404),(.739,.311),(.601,.232)],.012,.041)
+            else:
+                housing(p,[(.072,.496),(.351,.599),(.61,.904),(.394,.912),(.165,.798)],.053)
+                projector(p,.39,.761,.083,.071,z=.017)
+                for j in range(2):
+                    x=.162+.098*j
+                    u=.615+.094*j
+                    strip(p,[(x-.03,u-.061),(x+.064,u+.055),(x+.045,u+.141)],.0098,.041)
+                    strip(p,[(x+.065,u+.055),(x+.14,u+.068)],.0098,.04)
         else:
-            h=c.style.nose-.151
-            roof=.12 if n=='Wagon' else .095
-            shell=[(.422,h+.013),(.496,h+.078),(.941,h+roof),(.913,h-.052),
-                   (.752,h-.121),(.53,h-.089)]
-            housing(p,shell,.217 if n=='Hatch' else .09)
-            projector(p,.639,h,.087,.067)
-            projector(p,.814,h+.021,.076,.061)
-            strip(p,[(.532,h-.059),(.755,h-.096),(.894,h-.038)],.0078)
-            bulbs(p,(.881,h-.013),(.906,h+.078),4,.0097,mat=indicator)
-            if n=='Hatch':
-                projector(face,.786,.334,.062,.046,False,True,.027)
+            # Distinct C7 and C8 diagonal optics, a short F8 return,
+            # and the longer leading strip of the front-engined V12.
+            shapes={
+                'Stingray':[(.047,.402),(.134,.459),(.535,.816),(.619,.933),(.295,.864),(.121,.659)],
+                'ZR1':[(.065,.494),(.132,.478),(.431,.699),(.577,.862),(.228,.847),(.114,.671)],
+                'F8':[(.039,.443),(.145,.477),(.371,.709),(.486,.932),(.211,.859),(.064,.687)],
+                'F812':[(.064,.517),(.218,.524),(.459,.689),(.616,.895),(.312,.838),(.119,.701)]}
+            housing(p,shapes[n],.083)
+            x,u={'F8':(.24,.718),'F812':(.329,.695),'Stingray':(.31,.741),'ZR1':(.273,.681)}[n]
+            projector(p,x,u,.076,.064,z=.018)
+            projector(p,x-.105,u-.088,.045,.042,z=.021)
+            if n in ('Stingray','ZR1'):
+                strip(p,[(.107,.525),(.166,.694),(.29,.816),(.516,.873)],.011,.042)
+                if n=='Stingray':
+                    strip(p,[(.145,.543),(.252,.634),(.427,.804)],.006,.04)
+                bulbs(p,(.196,.737),(.319,.827),9,.004,.045)
+            else:
+                strip(p,[(.076,.505),(.13,.678),(.267,.794),(.422,.877)],.008,.037)
+                bulbs(p,(x+.021,u+.059),(x+.117,u+.132),8,.0068,.041)
+                if n=='F8':
+                    strip(p,[(.069,.48),(.116,.649),(.26,.783)],.006,.043)
+        if c.middle:
+            # The opening below the outer lens continues down the bumper.
+            strip(face,[(.773,.252),(.824,.254),(.889,.271)],.005,.036,indicator)
     if c.middle:
         # Amber reflector and lamp surround wrap onto the return.
         start=c.L-min(c.L-c.a-c.arch-.037,.291 if p==hood else .343)
         sidepanel=Panel(c,'side')
         t=.776 if p==hood else .514
         if p==face:
-            h=c.style.nose-(.121 if n=='SLS' else .096 if n=='GTS' else .093 if n=='R8' else .142)
-            return_light(c,1,.868,h,.062 if n=='R8' else .079,.291 if c.civil else .234)
-        sidepanel.line([(start+.041,t-.017),(start+.134,t-.039)],.0112,orange,.012)
-    c.m.socket('HeadR' if side>0 else 'HeadL',c.face(1,.742*face.w,c.style.nose-.012,.046))
+            if n not in ('Challenger','Chiron'):
+                return_light(c,1,.868,h,.071,.291 if c.civil else .234)
+        sidepanel.patch(oval(start+.086,t-.031,.072,.035,16,-.017),rubber,.003,bands=1,cuts=1)
+        sidepanel.patch(oval(start+.086,t-.031,.063,.025,16,-.014),orange,.005,
+                        dome=.0027,bands=2,cuts=1)
+        if c.near:
+            for j in range(-3,4):
+                u=start+.086+j*.014
+                v=t-.031-j*.0031
+                sidepanel.line([(u-.002,v-.014),(u+.002,v+.014)],.0014,indicator,.007,cuts=1)
+    c.m.socket('HeadR' if side>0 else 'HeadL',p.emitter)
 
 def round_tail(p,u,h,r,ring=True):
     c=p.c
@@ -234,81 +326,113 @@ def round_tail(p,u,h,r,ring=True):
 def taillamp(c,side):
     p=Panel(c,'tail')
     n=c.name
-    d=c.style.deck
-    h=d-.122
-    if n in ('Spider','GTO'):
-        h=d-.103
-        u=.753 if n=='Spider' else .756
-        round_tail(p,u,h,.103 if n=='Spider' else .107)
-        if c.near:
-            bulbs(p,(u-.084,h-.144),(u+.11,h-.125),7,.0062,.038,refl)
-    elif n in ('Aventador','Veneno'):
-        h=d-.126
-        shell=[(.302,h+.031),(.357,h+.077),(.963,h+.033),(.904,h-.073),(.412,h-.061)]
-        housing(p,shell,.05,True)
-        count=3 if n=='Aventador' else 4
-        for i in range(count):
-            du=.531/count
-            u=.376+i*du
-            v=h+.009-i*.007
-            strip(p,[(u,v+.038),(u+du*.42,v),(u+du*.963,v)],.0107,.032,lamp)
-            strip(p,[(u,v-.038),(u+du*.42,v)],.0102,.032,lamp)
-        if c.near:
-            p.line([(.455,h-.069),(.848,h-.08)],.0054,clear,.035)
-    elif n=='P1':
-        h=d-.163
-        arch=bezier((.213,h+.062),(.74,h+.153),(1.061,h+.079),(.841,h-.171),c.steps(22,12,6))
-        strip(p,arch,.021,.034,piano)
-        strip(p,arch,.013,.051,lamp)
-        strip(p,[(.841,h-.171),(.699,h-.201),(.542,h-.147)],.013,.045,lamp)
-        if c.near:
-            bulbs(p,(.482,h-.024),(.827,h-.01),10,.0063,.034,clear)
-    elif n=='R8':
-        shell=[(.377,h+.04),(.942,h+.064),(.914,h-.062),(.478,h-.06)]
-        housing(p,shell,.127,True)
-        p.line([(.433,h+.028),(.899,h+.045),(.867,h-.043),(.498,h-.042)],.0111,lamp,.027,True,.172)
-        if c.middle:
-            p.line([(.523,h-.014),(.822,h-.001)],.0096,refl,.024)
-    elif n=='SLS':
-        h=d-.134
-        shell=[(.35,h+.047),(.897,h+.087),(.977,h+.035),(.857,h-.081),(.507,h-.076)]
-        housing(p,shell,.226,True)
-        for y in (-.041,.004,.035):
-            strip(p,[(.453,h+y*.744),(.624,h+y),(.893,h+y+.023)],.0096,.024,lamp if y else refl)
-    elif n in ('Cayman','Hybrid'):
-        h=d-(.114 if n=='Cayman' else .142)
-        shell=[(.334,h+.043),(.839,h+.08),(.96,h+.047),(.957,h-.027),
-               (.806,h-.082),(.461,h-.07)]
-        housing(p,shell,.16,True)
-        strip(p,[(.412,h+.026),(.883,h+.054),(.899,h+.007),(.826,h-.039),(.493,h-.042)],.013,.024,lamp)
-        if n=='Hybrid':
-            strip(p,[(.499,h-.009),(.67,h-.007),(.818,h+.011)],.0087,.028,lamp)
+    h=c.style.deck-.127
+    if n in ('F8','F812','Huayra','Utopia'):
+        if n in ('F8','F812'):
+            for j,u in enumerate((.527,.785)):
+                round_tail(p,u,h+j*.009,.095 if n=='F8' else .088,j==0)
         else:
-            p.line([(.452,h+.003),(.783,h+.016)],.0131,clear,.021)
-            bulbs(p,(.509,h-.036),(.802,h-.031),10,.0064,.031,lamp)
+            h-=.03
+            if n=='Utopia':
+                round_tail(p,.724,h+.046,.098)
+                round_tail(p,.741,h-.113,.057,False)
+            else:
+                for j,(u,y) in enumerate(((.628,-.034),(.763,.035),(.825,-.081))):
+                    round_tail(p,u,h+y,.052,j!=2)
+    elif n in ('Challenger','Charger'):
+        start=.051 if n=='Challenger' else 0.
+        h-=.048
+        shell=[(start,h+.087),(.744,h+.104),(.937,h+.088),(.953,h-.068),(.81,h-.109),(start,h-.112)]
+        housing(p,shell,.124,True)
+        path=[(start+.027 if start else 0.,h+.057),(.729,h+.071),(.871,h+.057),
+              (.919,h+.017),(.871,h-.056),(.773,h-.07),(start+.027 if start else 0.,h-.077)]
+        if start:
+            path.extend([(.065,h-.049),(.067,h+.032),(.079,h+.056)])
+        strip(p,path,.013,.043,lamp)
+        p.line([(.526,h-.006),(.847,h-.001)],.018,clear,.034)
+        if c.near:
+            bulbs(p,(.172,h-.068),(.761,h-.062),23,.004,.052,lamp)
+    elif n in ('Stingray','ZR1'):
+        h-=.029
+        for u in (.479,.748):
+            r=.116 if n=='ZR1' else .153
+            tilt=.087 if n=='Stingray' else .019
+            path=[(u-r,h+.043),(u-r+.047,h+.077),(u+r,h+.058+tilt*.36),
+                  (u+r-.031,h-.054),(u+r-.079,h-.073),(u-r+.052,h-.053)]
+            housing(p,path,.117,True)
+            ring=[(u+(a-u)*.807,h+(b-h)*.687) for a,b in path]
+            p.line(ring,.014,lamp,.045,True,.12)
+            p.line([(u-.058,h+.002),(u+.077,h+.02)],.009,clear,.041)
+            bulbs(p,(u-.043,h-.033),(u+.047,h-.031),6,.005,.045,lamp)
+        p.line([(.92,h+.082),(.88,h-.109),(.772,h-.198)],.032,piano,.021)
+    elif n in ('GT3','Panamera','Chiron','Divo','M750','Senna'):
+        h+=.028 if n!='Senna' else -.013
+        width=.038 if n in ('GT3','Chiron','M750') else .077
+        if n in ('Senna','M750'):
+            path=[(.336,h-.021),(.488,h+.014),(.841,h+.031),(.919,h+.017),(.953,h-.035)]
+        elif n=='Chiron':
+            path=[(0,h+.018),(.499,h+.021),(.947,h+.003)]
+        elif n=='Divo':
+            path=[(0,h+.052),(.583,h+.038),(.909,h+.05)]
+        else:
+            path=[(0,h+.016),(.449,h+.008),(.623,h+.016),(.871,h+.032),(.946,h+.002)]
+        p.line(path,width,shroud,.019)
+        strip(p,path,.0105,.047,lamp)
+        if n in ('GT3','Panamera'):
+            for j in range(4):
+                u=.597+.067*j
+                strip(p,[(u,h-.019),(u+.043,h-.013),(u+.068,h+.007)],.0078,.046,lamp)
+            strip(p,[(.437,h-.031),(.787,h-.05),(.909,h-.015)],.006,.037,ruby)
+        elif n=='Divo':
+            # Offset blocks sit proud of the black honeycomb, getting
+            # taller and more widely spaced towards the corner.
+            for j in range(14 if c.middle else 7):
+                u=.403+j*(.037 if c.middle else .074)
+                for i in range(3 if c.middle else 1):
+                    y=h-.018-.028*i+.019*sin(9*u+i*.43)
+                    c.m.box(p(u-i*.012,y,.04+.013*cos(i+j)),(.021,.022,.016),
+                            lamp if (j+i)%4 else ruby,.003 if c.near else 0)
+        elif n=='Senna':
+            bulbs(p,(.421,h+.004),(.832,h+.03),17,.007,.052,lamp)
+    elif c.sharp:
+        h+=.017
+        shell=[(.278,h+.076),(.681,h+.096),(.93,h+.082),(.941,h-.013),
+               (.781,h-.082),(.336,h-.059)]
+        housing(p,shell,.086,True)
+        count=1 if n=='Revuelto' else 3
+        for j in range(count):
+            u=.344+.162*j
+            k=.406 if count==1 else .111
+            strip(p,[(u,h-.012),(u+k,h+.014),(u+1.39*k,h+.062)],.011,.046,lamp)
+            strip(p,[(u+k,h+.014),(u+1.4*k,h-.047)],.011,.046,lamp)
+        if n=='Revuelto':
+            strip(p,[(.301,h+.044),(.667,h+.061),(.768,h+.088)],.006,.04,lamp)
     else:
-        h=d-.148
-        height=.184 if n=='Wagon' else .154 if n=='Hatch' else .116
-        if n=='Wagon':
-            shell=[(.637,h+.124),(.944,h+.074),(.936,h-height),(.704,h-height),(.639,h-.11)]
-        else:
-            shell=[(.339,h+.068),(.658,h+.095),(.953,h+.083),(.93,h-height),
-                   (.637,h-height),(.514,h-.043),(.38,h-.036)]
-        housing(p,shell,.084,True)
-        if n=='GTS':
-            for j in (-.03,.002,.035):
-                strip(p,[(.415,h+j+.021),(.653,h+j+.031),(.67,h+j-.06),(.889,h+j-.036)],.0094,.028,lamp)
-            p.line([(.718,h+.039),(.897,h+.051)],.013,clear,.027)
-        elif n=='Wagon':
+        h-=.026
+        outline=[(.369,h+.035),(.629,h+.078),(.944,h+.069),(.934,h-.092),(.752,h-.113),(.594,h-.041),(.419,h-.039)]
+        if c.wagon and c.civil:
+            outline=[(.619,h+.136),(.941,h+.094),(.934,h-.187),(.696,h-.184),(.622,h-.105)]
+        housing(p,outline,.126,True)
+        if n in ('M4','M5'):
+            for j in range(3):
+                strip(p,[(.421,h+.024-j*.018),(.663,h+.056-j*.021),(.776,h+.021-j*.033),
+                         (.921,h+.03-j*.036)],.0077,.043,lamp)
+            strip(p,[(.651,h-.012),(.7,h-.061),(.867,h-.074)],.008,.046,lamp)
+        elif n in ('RS5','RS6'):
+            strip(p,[(.401,h+.026),(.641,h+.05),(.833,h+.042),(.917,h+.002)],.012,.039,lamp)
+            for i in range(8):
+                u=.542+i*.044
+                strip(p,[(u,h+.011),(u+.037,h-.028-i*.003)],.008,.043,lamp)
+            if n=='RS6': p.line([(0,h+.044),(.574,h+.038)],.009,chrome,.028)
+        elif c.wagon:
             for v in (-.122,-.031,.06):
                 strip(p,[(.692,h+v),(.891,h+v-.011)],.021,.031,refl if v==-.031 else lamp)
         else:
-            strip(p,[(.413,h+.046),(.836,h+.056),(.881,h-.057),(.666,h-.087)],.017,.03,lamp)
-            p.line([(.653,h-.013),(.822,h-.018)],.015,clear,.027)
-        if c.near:
-            bulbs(p,(.811,h-.081),(.916,h-.087),5,.0068,.03,orange)
-    if n not in ('Spider','GTO','P1') and c.lod<3:
-        return_light(c,-1,.848 if n=='SLS' else .889,h,.063,.281 if c.long else .197)
+            strip(p,[(.413,h+.026),(.836,h+.046),(.881,h-.057),(.666,h-.087)],.014,.038,lamp)
+            p.line([(.653,h-.013),(.822,h-.018)],.014,clear,.036)
+        bulbs(p,(.789,h-.068),(.913,h-.069),5,.006,.042,orange)
+    if n not in ('F8','F812','Utopia','Huayra','Divo','Chiron') and c.lod<3:
+        return_light(c,-1,.89,h,.056,.243 if c.long else .19)
     c.m.socket('TailR' if side>0 else 'TailL',c.face(-1,.761*p.w,h,.062))
 
 def lighting(c):

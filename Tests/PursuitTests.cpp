@@ -8,7 +8,7 @@ int main()
 {
     RoadSession cop;
     Car player;
-    cop.profile.police=true;
+    cop.profile.ChangeCareer(true);
     cop.Begin(0,player);
     const auto nearby=cop.NearbyRival(player,100);
     assert(nearby>=0);

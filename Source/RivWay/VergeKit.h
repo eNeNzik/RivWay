@@ -49,7 +49,7 @@ void Landform(const Segment& s,int side,Point a,Point b,const Margin::Profile& f
         const auto toe=p+n*offset+f*r.between(-1.84,1.84);
         const double height=(alpine ? 1.327 : 1.112)+.57*wall+.517*signal+r.between(-.272,.385);
         const double z=Surface(toe,s.main())+r.between(-1.452,.087);
-        const double wide=(len+6.121)/(type>=Schist && type<=LavaRock ? 16.19 : 13.2);
+        const double wide=(len+6.121)/RockSpan(type);
         const double angle=f.heading()+r.between(-.116,.116);
         emit(Placement{type,toe,z,angle,along*.648,
                        wide*r.between(.906,1.22),r.between(.752,1.29),std::max(.46,height)});
@@ -174,7 +174,15 @@ template<class Emit> void Build(Emit& emit)
             const auto shift=tilt*(.625/std::sqrt(1.+tilt.dot(tilt)));
             if(const auto* gate=TownPlan::Settlements().Access(s,side); gate && gate->Split(a,b))
             {
-                emit(Placement{gate->model,centre+shift,(za+zb)*.5+shift.dot(tilt),forward.heading(),
+                double datum=(za+zb)*.5;
+                if(gate->model==Prefab::GardenGate || gate->model==Prefab::LodgeGate)
+                {
+                    // The pedestrian doors were modelled over a kerb.
+                    // On an unpaved verge they follow the actual sill too.
+                    const Threshold ramp(*gate,s,side);
+                    datum=(ramp.rows[0][0].z+ramp.rows[0][1].z)*.5-.224;
+                }
+                emit(Placement{gate->model,centre+shift,datum+shift.dot(tilt),forward.heading(),
                                tilt,std::hypot(1.,(zb-za)/span),1.,1.,centre,(za+zb)*.5});
                 return;
             }

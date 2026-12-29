@@ -103,12 +103,9 @@ void FRivAudio::Update(const FRivGame& Game,const APadCar& Car)
     const bool SameEvent=bDriving && LastEvent==Session.event;
     if(Driving)
     {
-        constexpr int Cylinders[]={6,8,8,10,8,12,12,8,8,12};
-        constexpr double Resonance[]={1.13,1.05,.84,.96,1.18,.9,.83,1.09,1.16,.92};
-        static_assert(UE_ARRAY_COUNT(Cylinders)==CarCount && UE_ARRAY_COUNT(Resonance)==CarCount);
-        const int Model=Session.profile.selected;
-        F.cylinders=Cylinders[Model];
-        F.tone=Resonance[Model];
+        const auto& CarSpec=Fleet[Session.profile.selected];
+        F.cylinders=CarSpec.cylinders;
+        F.tone=CarSpec.resonance;
         F.rpm=Crashed ? 1000. : Game.Dials.rpm;
         F.engine=Crashed ? .26 : Session.disabled>0 ? .35 : 1.;
         F.speed=std::abs(State.speed)*(Crashed ? .36 : 1.);

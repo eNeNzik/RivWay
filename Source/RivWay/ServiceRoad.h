@@ -12,6 +12,29 @@ inline const Margin::Profile& EdgeOf(const Segment& s,int side)
     return all[&s-Roads().data()][side>0];
 }
 
+// Keep route type, lane painting, surface and existing barriers unchanged.
+// Let the water through under an ordinary local road where its subgrade
+// crosses the channel. An apron, cut hillside or tunnel needs solid fill.
+inline bool HasBridgeDeck(const Segment& s)
+{
+    if(s.bridge()) return true;
+    if(s.kind!=RoadKind::Local) return false;
+    const auto p=(s.a+s.b)*.5;
+    if(!NearChannel(p) || RiverDistance(p)>96. || s.tunnel()) return false;
+    // The spring ends under a T junction at the tunnel, with no through
+    // channel beyond the road. The rock portal needs its original footing.
+    if((p-MapPosition(River[0].x,River[0].y)).length()<170.) return false;
+    const double flood=RiverLevel(p);
+    if(Ground(p)>flood+2.9 || Surface(p,false)<flood+10.) return false;
+    if(ServiceAt(s) || DrivewayAt(s)) return false;
+    for(int side:{-1,1})
+    {
+        const auto& edge=EdgeOf(s,side);
+        if(edge.Loose() || edge.Raised() || (edge.kind!=Margin::Kind::Steel && edge.kind!=Margin::Kind::Coast)) return false;
+    }
+    return true;
+}
+
 inline Point MarginEdge(const Segment& s,int side,bool end)
 {
     return BayEdge(s,side,end)+(end ? s.rightJoin : s.leftJoin)*(side*EdgeOf(s,side).Run(end ? 1. : 0.));

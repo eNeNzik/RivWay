@@ -40,75 +40,172 @@ void FTyreEffects::Quad(FVector A,FVector B,FVector C,FVector D,FColor Color,dou
     for(int J=0;J<4;++J) Tint[I+J]=Color;
 }
 
-void FTyreEffects::RearAxle(int Index,const FTransform& Body,const FVector& Left,const FVector& Right,double HalfWidth)
+void FTyreEffects::Trail(FWheel& Wheel,const RivWay::WheelFX::Patch& Surface,EKind Kind,
+                         RivWay::Point Across,double Alpha,bool Main)
 {
-    // Use the same sockets as the wheel meshes, including civilian bodies.
+    if(Alpha<.023) { Wheel.Writing=false; return; }
+    auto Edge=[&](RivWay::Point P)
+    {
+        const auto Layer=RivWay::Pavement::Mesh().Find(P,Main);
+        const double Z=Layer && FMath::Abs(Layer.height-Surface.z)<.21 ? Layer.height : Surface.z;
+        return FVector(P.x,P.y,Z+.009)*100;
+    };
+    const FVector A=Edge(Surface.centre-Across),B=Edge(Surface.centre+Across);
+    const bool Linked=Wheel.Writing && Wheel.Kind==Kind;
+    const double Length=Linked ? (A-Wheel.A).Size()*.01 : 0.;
+    if(Linked && Length<.31) return;
+    if(Linked && Length<8. && FMath::Abs(A.Z-Wheel.A.Z)<45.+Length*39.)
+    {
+        // Don't bridge a broken verge, a ramp seam or a respawn.
+        const FVector Middle=(A+B+Wheel.A+Wheel.B)*.0025;
+        const auto Mid=RivWay::Pavement::Mesh().Find({Middle.X,Middle.Y},Main);
+        const bool Loose=Mid && Mid.surface->kind==RivWay::Pavement::Kind::Gravel;
+        if(Mid && Loose==(Kind==EKind::Rut) && FMath::Abs(Mid.height-Middle.Z)<.083)
+        {
+            Marks[Start]={Wheel.A,Wheel.B,B,A,Alpha,Wheel.Travel,0.,Kind};
+            Start=(Start+1)%Segments;
+            Wheel.Travel=FMath::Fmod(Wheel.Travel+Length,100.);
+        }
+    }
+    else Wheel.Travel=0.;
+    Wheel.A=A;
+    Wheel.B=B;
+    Wheel.Kind=Kind;
+    Wheel.Writing=true;
+}
+
+void FTyreEffects::Spray(const RivWay::WheelFX::Trace& Path,int Wheel,double Velocity,double Smoke,
+                         double Dirt,double Haze,bool Grit,const FVector& Step)
+{
+    using RivWay::WheelFX::Cover;
+    const auto& Pad=Path.wheel[Wheel];
+    const FVector Ground=FVector(Pad.centre.x,Pad.centre.y,Pad.z)*100;
+    const FVector Along(Path.forward.x,Path.forward.y,0);
+    const FVector Side=FVector(-Along.Y,Along.X,0)*(Wheel%2 ? 1. : -1.);
+    const double SideSpeed=Noise.FRandRange(11,112)+Path.slide*164.;
+    auto Seed=[&](EKind Kind,FColor Color,double Size,double Life,double Strength)->FEmission&
+    {
+        auto& P=Puffs[Dust];
+        Dust=(Dust+1)%Particles;
+        P.Kind=Kind; P.Shade=Color; P.Age=0.; P.Size=Size; P.Life=Life; P.Opacity=Strength;
+        P.Base=Ground.Z;
+        P.Step=Step;
+        P.Angle=Noise.FRandRange(-PI,PI);
+        P.Spin=Noise.FRandRange(-.63f,.63f);
+        return P;
+    };
+    if(Dirt>.01 || Smoke>.01)
+    {
+        const bool Sand=Pad.bed==Cover::Sand;
+        const bool Earth=Pad.bed==Cover::Soil;
+        const bool Loose=Pad.Loose();
+        const auto Type=!Loose ? EKind::Smoke : Sand ? EKind::Sand : Earth ? EKind::Loam : EKind::Shingle;
+        const auto Shade=!Loose ? FColor(188,198,209) : Sand ? FColor(213,172,116) :
+                         Earth ? FColor(137,102,70) : FColor(162,149,130);
+        // Give powder a dense low base and a second, lofted component. Its
+        // rise needs to clear the grass without throwing pebbles into the sky.
+        const double Lift=Loose ? Noise.FRandRange(.88f,1.98f)*RivWay::Smooth(Path.speed/23.) : 0.;
+        const double Radius=Loose ? Noise.FRandRange(47,73)*(Sand ? 1.12 : 1.) : Noise.FRandRange(35,51);
+        auto& P=Seed(Type,Shade,Radius,Noise.FRandRange(.52f,.84f)*(Loose ? 1.47 : 1.),
+                     Loose ? Dirt*(Earth ? .78 : .69) : Smoke*.30);
+        P.Centre=Ground-Step*.32+FVector(0,0,14+Lift*12.)+Side*Noise.FRandRange(-5,11);
+        P.Velocity=Along*(Velocity*(Loose ? 11. : 16.))+Side*SideSpeed+
+                   FVector(Noise.FRandRange(-42,50),Noise.FRandRange(-34,48),Noise.FRandRange(71,147)+Lift*97.);
+        if(!Loose || !Grit || Dirt<.12) return;
+        // Fine, light grains follow the plume. Larger crumbs and grass
+        // fragments spin separately, under gravity, close to the tyre.
+        const int Count=Sand && Noise.FRand()<.64 ? 2 : 1;
+        for(int I=0;I<Count;++I)
+        {
+            const bool Straw=Earth && Noise.FRand()<.21;
+            auto& Chip=Seed(Straw ? EKind::Chaff : EKind::Chip,Straw ? FColor(160,148,64) :
+                Sand ? FColor(226,184,116) : Earth ? FColor(92,65,44) : FColor(109,103,97),
+                Noise.FRandRange(1.2f,3.45f)*(Sand ? .69 : 1.),Noise.FRandRange(.31f,.73f),Dirt*.96);
+            Chip.Spin=Noise.FRandRange(-17,17);
+            Chip.Centre=Ground+FVector(0,0,5)+Side*Noise.FRandRange(-9,8);
+            Chip.Velocity=Along*(Velocity*Noise.FRandRange(-8,14))+Side*Noise.FRandRange(51,243)+
+                FVector(0,0,Noise.FRandRange(126,396)*(Straw ? 1.1 : 1.));
+        }
+        return;
+    }
+    if(Haze<.01) return;
+    // A light, wide wake of road dust at high speed. Kept low and faint
+    // on clean pavement so it reads separately from a lock-up.
+    auto& Wake=Seed(EKind::Haze,FColor(170,169,157),Noise.FRandRange(29,44),.68,Haze*.147);
+    Wake.Centre=Ground-Step*.32+Side*6.+FVector(0,0,14);
+    Wake.Velocity=Along*(Velocity*17.)+Side*Noise.FRandRange(56,133)+FVector(0,0,41);
+}
+
+void FTyreEffects::RearAxle(int Index,const FTransform& Body,const FVector& Left,const FVector& Right)
+{
+    // In a roll or on a cambered road, the chassis transforms the actual
+    // wheel sockets differently from a flat projection of its heading.
     auto& Slot=Axles[Index];
-    Slot.Patch[0]=Body.TransformPosition(FVector(Left.X,Left.Y,0.));
-    Slot.Patch[1]=Body.TransformPosition(FVector(Right.X,Right.Y,0.));
-    Slot.Across=Body.GetUnitAxis(EAxis::Y)*HalfWidth;
+    for(int I=0;I<2;++I)
+    {
+        const auto& Hub=I ? Right : Left;
+        const auto P=Body.TransformPosition(FVector(Hub.X,Hub.Y,0.));
+        Slot.Rear[I]={P.X*.01,P.Y*.01};
+    }
     Slot.Placed=true;
 }
 
-void FTyreEffects::Track(int Index,const RivWay::Car& State,double Dt,double Skid)
+void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt,double Pedal,double Skid)
 {
     auto& Slot=Axles[Index];
-    const double Speed=std::abs(State.speed);
-    const bool Burning=State.Burnout();
-    if(!Slot.Placed || (!Burning && Speed<2.))
-    {
-        Slot.Sliding=Slot.Marked=false;
-        return;
-    }
-    const RivWay::Point Pos{State.x,State.y};
-    const auto Road=RivWay::DrivingRoad(Pos,State.mainRoad);
-    const double Soil=RivWay::ShoulderLoad(Road,Pos)*RivWay::Smooth((Speed-5.)/22.);
-    const double Sideways=FMath::Abs(std::sin(State.slip))*Speed;
-    const double Slide=FMath::Max(Skid,FMath::Max(State.Drifting() ? .56 : 0.,RivWay::Smooth((Sideways-.9)/6.)));
-    const double Energy=Burning ? 1. : FMath::Max(Slide,Soil);
-    if(Energy<.026)
-    {
-        Slot.Sliding=Slot.Marked=false;
-        return;
-    }
-    const RivWay::Point Nose{std::cos(State.heading),std::sin(State.heading)};
-    FVector Edge[4];
+    auto Path=Slot.Observer.Read(State,Model,Dt,Pedal,Index==0);
+    const bool Burn=State.Burnout();
+    const double Forced=Burn ? 1. : State.Drifting() ? .56 : Path.speed>=2. ? Skid : 0.;
+    // The surface observer skips slow, steady traffic, including a moving
+    // starting grid and stationary burnouts. Sample the rear tyres there too.
+    if(Slot.Placed && (Forced>0. || Path.slide>0.))
+        for(int I=0;I<2;++I)
+            Path.wheel[I+2]=RivWay::WheelFX::Sample(Slot.Rear[I],State.mainRoad);
     for(int I=0;I<4;++I)
     {
-        Edge[I]=Slot.Patch[I/2]+Slot.Across*(I%2 ? 1. : -1.);
-        Edge[I].Z=100.*RivWay::Pavement::Height({Edge[I].X*.01,Edge[I].Y*.01},State.mainRoad)+1.4;
-    }
-    const double Length=Slot.Sliding ? (Edge[0]-Slot.Edge[0]).Size()*.01 : 0.;
-    if(!Burning && Slot.Sliding && Length<.35) return;
-    // Do not bridge a respawn, a garage exit or a network correction.
-    Slot.Marked=Length>=.35 && Length<FMath::Min(8.,1.+1.7*Speed*Dt) && Slide>.025 && Soil<.22;
-    if(Slot.Marked)
-    {
-        for(int I:{0,2})
+        auto& Tire=Slot.Wheels[I];
+        const auto& Patch=Path.wheel[I];
+        if(!Path.continuous) { Tire.Writing=false; Tire.Delay=0.; }
+        if(Patch.bed==RivWay::WheelFX::Cover::Void)
         {
-            Marks[Start]={Slot.Edge[I],Slot.Edge[I+1],Edge[I+1],Edge[I],.19+.73*Energy,Slot.Travel,0};
-            Start=(Start+1)%Segments;
+            Tire.Writing=false;
+            Tire.Delay=0.;
+            continue;
         }
-        Slot.Travel+=Length;
-    }
-    else Slot.Travel=0;
-    Slot.Sliding=true;
-    for(int I=0;I<4;++I) Slot.Edge[I]=Edge[I];
-    // A stationary burnout emits on a timer, with no distance travelled.
-    Slot.LastPuff-=Burning ? Dt : FMath::Max(Dt,Length/Speed);
-    if(Slot.LastPuff>0) return;
-    Slot.LastPuff=.024+.019*(1-Energy);
-    for(int I:{0,2})
-    {
-        auto& P=Puffs[Dust++%Particles];
-        P.Centre=(Edge[I]+Edge[I+1])*.5+FVector(0,0,19);
-        P.Velocity=FVector(Nose.x,Nose.y,0)*(Burning ? -185. : State.speed*16)+
-            FVector(Noise.FRandRange(-90,90),Noise.FRandRange(-90,90),Noise.FRandRange(83,146));
-        P.Life=Noise.FRandRange(.55f,.95f)+(Burning ? .55 : 0.);
-        P.Age=0; P.Size=Noise.FRandRange(38,65);
-        P.Opacity=(Soil>.15 ? .447 : .335)*Energy;
-        P.Spark=false;
-        P.Gravel=Soil>.15;
+        const double Streak=FMath::Max(Path.Rubber(I),I>=2 && !Patch.Loose() ? Forced : 0.);
+        const double Dirt=Path.LooseDust(I);
+        const double Rut=I>=2 ? Dirt*.58 : 0.;
+        const double Alpha=Patch.Loose() ? Rut : Streak*.91;
+        if(Alpha>.023)
+        {
+            const double A=State.heading+(I<2 ? State.steer : 0.);
+            const auto Across=RivWay::Point{-std::sin(A),std::cos(A)}*RivWay::WheelFX::TreadHalfWidth(Model);
+            const int Before=Start;
+            Trail(Tire,Patch,Patch.Loose() ? EKind::Rut : EKind::Rubber,Across,Alpha,State.mainRoad);
+            if(Index==0 && Streak>.023 && Start!=Before) LocalMarks=true;
+        }
+        else Tire.Writing=false;
+        const double Wake=I>=2 ? Path.wake : 0.;
+        if(FMath::Max3(Streak,Dirt,Wake)<.035) { Tire.Delay=0.; continue; }
+        const bool Sweep=Tire.Delay>0. && Tire.Source.bed==Patch.bed;
+        Tire.Delay-=Dt;
+        if(Tire.Delay>0.) continue;
+        const bool Loose=Patch.Loose();
+        double Interval=(Loose ? (I>=2 ? .031 : .069) : Streak>.035 ? .042 : .079)*(Index<2 ? 1. : 1.48);
+        if(!Loose && Streak>.035 && Path.speed>0.)
+        {
+            // At motorway speeds, crossing two metres takes less than a
+            // normal emission interval. Sample more often during skids only.
+            Interval=FMath::Clamp((Index<2 ? 1.94 : 2.45)/Path.speed,Index<2 ? .023 : .032,Interval);
+        }
+        Tire.Delay=FMath::Max(Tire.Delay,-.85*Interval)+Interval;
+        // Travel between emissions, including on a bend or in a slide. Never
+        // stretch a plume across a teleport, a surface change or a long hitch.
+        const auto Delta=Patch.centre-Tire.Source.centre;
+        const FVector Step=Sweep ? (FVector(Delta.x,Delta.y,Patch.z-Tire.Source.z)*100.).GetClampedToMaxSize(375.) :
+                                   FVector::ZeroVector;
+        Tire.Source=Patch;
+        Spray(Path,I,State.speed,Streak,Dirt,Wake,I>=2 && (Index<2 || Noise.FRand()<.6),Step);
     }
 }
 
@@ -121,52 +218,79 @@ void FTyreEffects::Burst(const RivWay::Car& State,int Model)
     const auto Dir=State.Direction();
     for(int I=0;I<18;++I)
     {
-        auto& P=Puffs[Dust++%Particles];
+        auto& P=Puffs[Dust];
+        Dust=(Dust+1)%Particles;
         P.Centre=FVector(At.x,At.y,RivWay::Pavement::Height(At,State.mainRoad)+.49)*100;
         P.Velocity=FVector(Dir.x,Dir.y,0)*State.speed*51+
             FVector(Noise.FRandRange(-650,650),Noise.FRandRange(-650,650),Noise.FRandRange(-190,432));
         P.Life=Noise.FRandRange(.13f,.44f);
         P.Age=0; P.Size=Noise.FRandRange(.76f,1.65f);
         P.Opacity=.99;
-        P.Spark=true;
+        P.Base=P.Centre.Z-49.;
+        P.Kind=EKind::Spark;
+        P.Shade=FColor(255,121,15);
     }
 }
 
+void FTyreEffects::Clear(bool Clean)
+{
+    if(Drawing) Mesh->SetVisibility(false);
+    Drawing=false; LocalMarks=false; Hit=0;
+    for(auto& Axle:Axles) Axle.Stop(Clean);
+    for(auto& P:Puffs) P.Life=0;
+    for(auto& M:Marks) M.Alpha=0;
+    Start=Dust=0;
+    Noise.Reset();
+}
+
+FString FTyreEffects::Summary() const
+{
+    int Rubber=0,Ruts=0,Live=0,DustCloud=0,Chips=0;
+    for(const auto& M:Marks) if(M.Alpha>0) (M.Kind==EKind::Rut ? Ruts : Rubber)++;
+    for(const auto& P:Puffs) if(P.Age<P.Life)
+    {
+        ++Live;
+        DustCloud+=P.Kind==EKind::Sand || P.Kind==EKind::Loam || P.Kind==EKind::Shingle;
+        Chips+=P.Kind==EKind::Chaff || P.Kind==EKind::Chip;
+    }
+    return FString::Printf(TEXT("rubber=%d ruts=%d particles=%d dust=%d debris=%d film=%.3f sand=%.3f bot=%.3f"),
+        Rubber,Ruts,Live,DustCloud,Chips,BodyFilm(0).amount,BodyFilm(0).sand,BodyFilm(2).amount);
+}
+
 void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
-                          const RivWay::Car* Friend,double Dt,bool Visible)
+                          const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal)
 {
     if(!Mesh) return;
     if(!Visible)
     {
-        if(Drawing) Mesh->SetVisibility(false);
-        Drawing=false; Hit=0;
-        for(auto& Axle:Axles) Axle={};
-        for(auto& P:Puffs) P.Life=0;
-        for(auto& M:Marks) M.Alpha=0;
+        Clear(true);
         return;
     }
     const auto* PC=Mesh->GetWorld()->GetFirstPlayerController();
     if(!PC || !PC->PlayerCameraManager) return;
     const FRotationMatrix View(PC->PlayerCameraManager->GetCameraRotation());
     const auto Right=View.GetUnitAxis(EAxis::Y),Up=View.GetUnitAxis(EAxis::Z);
+    const auto Eye=PC->PlayerCameraManager->GetCameraLocation();
     if(Dt>0)
     {
+        LocalMarks=false;
         const auto& Shot=Game.crash;
-        // A rolling chassis can touch the ground with its roof or side.
-        // Start a new strip only when the tyres are back on the tarmac.
+        const bool Intro=Game.phase==RivWay::Phase::Intro;
+        // Break the ribbon in mid-air and while resting on a side or roof.
         if(Shot.Sliding() && (Shot.lift>.001 || std::cos(Shot.roll)<.995))
-            Axles[0].Sliding=Axles[0].Marked=false;
-        else Track(0,Local,Dt,Shot.Sliding() ? .82 : Shot.tracking ? .47 :
-                   Game.phase==RivWay::Phase::Intro ? .35 : 0.);
-        if(Friend) Track(1,*Friend,Dt); else Axles[1].Sliding=false;
+            Axles[0].Stop(false);
+        else Track(0,Local,Game.profile.selected,Dt,Pedal,
+                   Shot.Sliding() ? .82 : Shot.tracking ? .47 : Intro ? .35 : 0.);
+        if(Friend) Track(1,*Friend,FriendModel,Dt); else Axles[1].Stop(true);
         for(int I=0;I<RivWay::BotCount;++I)
         {
             const auto& B=Game.bots[I];
-            if(B.active && !Game.Concealed(B) && (B.Pos()-RivWay::Point{Local.x,Local.y}).length()<105)
-                Track(I+2,B.body,Dt,Game.phase==RivWay::Phase::Intro && B.competitor ? .35 : 0.);
-            else Axles[I+2].Sliding=false;
+            if(B.active && !Game.Concealed(B) && (B.Pos()-RivWay::Point{Local.x,Local.y}).length()<140)
+                Track(I+2,B.body,B.model,Dt,-1.,Intro && B.competitor ? .35 : 0.);
+            else Axles[I+2].Stop(!B.active && !B.Wreck());
         }
-        if(Game.hitFlash>Hit && Local.speed>8) Burst(Local,Game.profile.selected);
+        if(Game.hitFlash>Hit && FMath::Abs(Local.speed)>8 && !Game.crash.Active())
+            Burst(Local,Game.profile.selected);
     }
     for(auto& Axle:Axles) Axle.Placed=false;
     Hit=Game.hitFlash;
@@ -176,34 +300,70 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
     {
         if(!M.Alpha) continue;
         M.Age+=Dt;
-        if(M.Age>=7.) { M.Alpha=0; continue; }
-        const double Opacity=M.Alpha*RivWay::Smooth((7.-M.Age)*.62);
-        Quad(M.A,M.B,M.C,M.D,FColor(8,10,12,uint8(Opacity*255)),0,M.Travel,(M.A-M.D).Size()*.01);
+        const bool Rut=M.Kind==EKind::Rut;
+        const double Duration=Rut ? 5.4 : 9.;
+        if(M.Age>=Duration) { M.Alpha=0; continue; }
+        if(FVector::DistSquared(M.A,Eye)>20000.*20000.) continue;
+        const double Opacity=M.Alpha*RivWay::Smooth((Duration-M.Age)*.55);
+        auto Ink=Rut ? FColor(61,42,28) : FColor(8,10,12);
+        Ink.A=uint8(Opacity*255);
+        Quad(M.A,M.B,M.C,M.D,Ink,double(M.Kind),M.Travel,(M.A-M.D).Size()*.01);
     }
     for(auto& P:Puffs)
     {
         if(P.Age>=P.Life) continue;
-        P.Centre+=P.Velocity*Dt;
         P.Age+=Dt;
-        const double Age=FMath::Min(1.,P.Age/P.Life);
-        const uint8 A=uint8(255*P.Opacity*(1-RivWay::Smooth(Age)));
-        FVector X,Y;
-        if(P.Spark)
+        if(P.Age>=P.Life) continue;
+        const double Age=P.Age/P.Life;
+        const bool Grain=P.Kind==EKind::Chip || P.Kind==EKind::Chaff;
+        const bool Spark=P.Kind==EKind::Spark;
+        if(Grain || Spark)
         {
-            P.Velocity.Z-=981*Dt;
+            P.Velocity.Z-=981.*Dt;
+            if(P.Kind==EKind::Chaff) P.Velocity*=std::exp(-Dt*2.7);
+            P.Centre+=P.Velocity*Dt;
+            if(P.Centre.Z<P.Base) { P.Life=0; continue; }
+        }
+        else
+        {
+            const double Drag=std::exp(-Dt*(P.Kind==EKind::Smoke ? 1.72 : 2.29));
+            P.Centre+=P.Velocity*(Dt*(1.+Drag)*.5);
+            P.Velocity*=Drag;
+        }
+        const auto C=P.Centre;
+        const double RangeSq=FVector::DistSquared(C,Eye);
+        if(RangeSq>(Grain ? 5500.*5500. : 17200.*17200.)) continue;
+        const double Near=Grain || Spark ? 1. : RivWay::Smooth((RangeSq-2500.)/21000.);
+        P.Shade.A=uint8(255*P.Opacity*Near*(1.-RivWay::Smooth(Age)));
+        if(!P.Shade.A) continue;
+        FVector X,Y;
+        if(Spark)
+        {
             X=(P.Velocity^View.GetUnitAxis(EAxis::X)).GetSafeNormal()*P.Size;
             Y=P.Velocity*.013;
         }
         else
         {
-            const double Size=P.Size*(.73+2.8*Age);
-            X=Right*Size;
-            Y=Up*Size*.84;
-            P.Velocity*=std::exp(-Dt*1.9);
+            const double Size=Grain ? P.Size : P.Size*(.71+3.06*Age);
+            const double Angle=P.Angle+P.Age*P.Spin;
+            const double Cos=std::cos(Angle)*Size,Sin=std::sin(Angle)*Size;
+            X=Right*Cos+Up*Sin;
+            Y=(Up*Cos-Right*Sin)*(P.Kind==EKind::Chaff ? .26 : Grain ? .71 : .93);
+            if(!Grain)
+            {
+                // Stretch only on the projected travel axis. A side view gets a
+                // continuous wake, a chase camera still sees two narrow plumes.
+                const auto Sweep=Right*(Right|P.Step)+Up*(Up|P.Step);
+                const double Length=Sweep.Size();
+                if(Length>1.)
+                {
+                    const double K=.74*(1.-Age)*(1.-Age)/(Size*Length);
+                    X+=Sweep*((Sweep|X)*K);
+                    Y+=Sweep*((Sweep|Y)*K);
+                }
+            }
         }
-        const auto C=P.Centre;
-        Quad(C-X-Y,C+X-Y,C+X+Y,C-X+Y,P.Spark ? FColor(255,121,15,A) :
-             P.Gravel ? FColor(181,147,108,A) : FColor(184,198,208,A),P.Spark ? 4 : 2);
+        Quad(C-X-Y,C+X-Y,C+X+Y,C-X+Y,P.Shade,double(P.Kind));
     }
     if((Quads>0)!=Drawing)
     {

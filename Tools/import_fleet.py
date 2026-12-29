@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import re
 import unreal as u
 
 root=Path(os.environ.get('RIVWAY_ASSETS',Path(__file__).resolve().parents[1]))
@@ -14,10 +15,23 @@ source=root/'Saved/Scenery'
 dest='/Game/Models/Vehicles/Fleet'
 tools=u.AssetToolsHelpers.get_asset_tools()
 editor=u.get_default_object(u.StaticMeshEditorSubsystem)
+# Only import models in the live roster. FBX intermediates in Saved/
+# can outlive a vehicle replacement or be shared by selective exports.
+garage=(root/'Source/RivWay/Garage.h').read_text(encoding='utf-8')
+playable=re.findall(r'^\s*\{"[^"]+","[^"]+","(\w+)",\d{4},',garage,re.M)
+assert len(set(playable))==len(playable)==20
+civil=(root/'Source/RivWay/CivilFleet.h').read_text(encoding='utf-8')
+traffic=re.findall(r'^\s*\{"[^"]+","[^"]+","(\w+)",\d{4},',civil,re.M)
+assert len(set(traffic))==len(traffic)==10 and set(playable).isdisjoint(traffic)
+roster=playable+traffic
+components='Caliper Yoke Steering Pointer Patrol NudgeBar Pilot Commuter RaceLid Cap Glove UpperArm Forearm'.split()
+fleet=roster+['Wheel'+model for model in roster]+components
 task=os.environ.get('RIVWAY_TASK','')
 only_previews=task=='Portraits' or '-RivWayPreviewsOnly' in u.SystemLibrary.get_command_line()
 if not only_previews and task!='Verify':
-    os.environ['RIVWAY_TASK']='Vehicles'
+    targets=task.split()[1:] or fleet
+    assert set(targets)<=set(fleet),set(targets)-set(fleet)
+    os.environ['RIVWAY_TASK']='Vehicles '+' '.join(targets)
     runpy.run_path(str(root/'Tools/scenery/import_world.py'),run_name='__main__')
 
 def configure(obj,**settings):
@@ -26,8 +40,8 @@ def configure(obj,**settings):
     return obj
 
 def portraits():
-    images=sorted((source/'Portraits').glob('T_*.png'))
-    assert len(images)==10
+    images=[source/'Portraits'/('T_'+name+'.png') for name in playable]
+    assert all(p.is_file() for p in images)
     tasks=[configure(u.AssetImportTask(),filename=str(p),destination_name=p.stem,
                      destination_path=dest,automated=True,save=False,replace_existing=True,
                      replace_existing_settings=True) for p in images]
@@ -44,8 +58,9 @@ def portraits():
     u.log(f'RIVWAY PORTRAITS IMPORT PASS {len(images)}')
 
 def audit():
-    items=sorted(p for p in (source/'Vehicles').glob('SM_*.json') if '_LOD' not in p.stem)
-    assert len(items)==38,len(items)
+    items=[source/'Vehicles'/('SM_'+name+'.json') for name in fleet]
+    assert all(p.is_file() for p in items)
+    rendered=0
     bodies=[]
     wheels=[]
     for path in items:
@@ -61,10 +76,20 @@ def audit():
             assert mat and mat.get_name()==target,(key,i,name,mat)
         lods=[data]+[json.loads(p.read_text()) for p in sorted(path.parent.glob(key+'_LOD*.json'))]
         assert editor.get_lod_count(shape)==len(lods),key
-        previous=float('inf')
+        # Interchange warns about suffixed FBX names. Inspect the built
+        # render data in the saved mesh, not just the source sidecars.
+        sizes=list(editor.get_lod_screen_sizes(shape))
+        assert len(sizes)==len(lods) and abs(sizes[0]-1.)<.0001,(key,sizes)
+        assert all(a>b>0 for a,b in zip(sizes,sizes[1:])),(key,sizes)
+        triangles=[]
         for idx,row in enumerate(lods):
-            assert 0<row['tris']<previous,(key,idx,row['tris'],previous)
-            previous=row['tris']
+            count=shape.get_num_triangles(idx)
+            # FBX import can discard degenerate triangles along small bevels.
+            assert row['tris']*.98<=count<=row['tris'],(key,idx,count,row['tris'])
+            assert not triangles or count<triangles[-1],(key,idx,count,triangles)
+            assert shape.get_num_sections(idx)==len(row['slots']),(key,idx)
+            triangles.append(count)
+            rendered+=1
             assert editor.get_num_uv_channels(shape,idx)>=3,key
             for section,slot in enumerate(row['slots']):
                 actual=editor.get_lod_material_slot(shape,idx,section)
@@ -73,6 +98,7 @@ def audit():
         if 'Column' in sockets:
             assert len(lods)==4
             assert set(sockets)=={'Axle0','Axle1','Axle2','Axle3','HeadL','HeadR',
+                                  'Tach','TachTip','Speed','SpeedTip',
                                   'TailL','TailR','Pushbar','Beacon','DriverSeat','ExhaustL','ExhaustR','Column','Plate'}
             assert set(slot_names)=={'Paint','Coach','Glazing','Lamp','Ice'}
             for name,pos in sockets.items():
@@ -87,6 +113,9 @@ def audit():
             bodies.append(key)
         elif key.startswith('SM_Wheel'):
             assert len(lods)==4 and set(slot_names)=={'Coach','Rim'}
+            outer=shape.find_socket('BrakeOuter').get_editor_property('relative_location')
+            for a,b in zip(sockets['BrakeOuter'],[outer.x,outer.y,outer.z]):
+                assert abs(a-b)<.001,(key,outer,sockets)
             wheels.append(key)
         else:
             if key in ('SM_Pilot','SM_Commuter'):
@@ -94,15 +123,14 @@ def audit():
                 for name in sockets:
                     assert shape.find_socket(name)
             assert len(lods)==2
-        u.log('RIV FLEET '+key+' '+str([row['tris'] for row in lods]))
-    assert len(bodies)==len(wheels)==13
-    for name in bodies:
-        suffix={'SM_Cayman':'','SM_GTS':'GT'}.get(name,name[3:])
-        assert 'SM_Wheel'+suffix in wheels
-    u.log('RIVWAY FLEET AUDIT PASS 13 bodies, 13 wheels, 5 attachments, 7 driver parts')
+        u.log(f'RIV FLEET {key} render={triangles} screen={sizes}')
+    assert set(bodies)=={'SM_'+model for model in roster}
+    assert set(wheels)=={'SM_Wheel'+model for model in roster}
+    u.log(f'RIVWAY FLEET RENDER PASS {rendered} LODs')
+    u.log(f'RIVWAY FLEET AUDIT PASS {len(bodies)} bodies, {len(wheels)} wheels, {len(components)} attachments')
 
 if not only_previews:
     audit()
-if task!='Verify':
+if task.split(' ',1)[0] not in ('Verify','Meshes'):
     portraits()
 u.log('RIVWAY_FLEET_IMPORT_PASS')

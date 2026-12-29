@@ -7,7 +7,7 @@ using namespace RivWay;
 
 static void Start(RoadSession& game,Car& car,int id,double inset=3.)
 {
-    game.profile.police=Events[id].Police();
+    game.profile.ChangeCareer(Events[id].Police());
     const auto lane=StartLine(id);
     game.Depart(0,lane,car);
     assert(game.phase==Phase::Drive && game.AtStart(id,car));
@@ -80,7 +80,7 @@ static void CoastingStart()
     {
         RoadSession s;
         Car car;
-        s.profile.police=Events[id].Police();
+        s.profile.ChangeCareer(Events[id].Police());
         s.Depart(0,StartLine(id),car);
         car.speed=speed;
         const Point entry{car.x,car.y};

@@ -75,7 +75,7 @@ inline Color Medal(int N) { return N>=3 ? Gold : N==2 ? White : N==1 ? Amber : M
 inline FString Vehicle(int Id)
 {
     const auto& F=RivWay::Fleet[Id];
-    return FString(ANSI_TO_TCHAR(F.make))+TEXT(" ")+ANSI_TO_TCHAR(F.model);
+    return FString(ANSI_TO_TCHAR(F.make))+TEXT(" ")+UTF8_TO_TCHAR(F.model);
 }
 inline FString Time(double Seconds)
 {

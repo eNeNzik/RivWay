@@ -1,0 +1,85 @@
+#pragma once
+#include "../Source/RivWay/SaveBlob.h"
+#include <cassert>
+
+namespace RivWay::Fixtures
+{
+// Only three civilian IDs were encodable through v12. Use the same
+// three base shapes when constructing an expected migrated snapshot.
+inline void ClassicTraffic(SaveBlob& snapshot)
+{
+    for(auto& b:snapshot.run.bots)
+        if(b.role==Role::Civilian && b.model>=CarCount)
+            b.model=CarCount+(b.model-CarCount)%3;
+}
+
+enum class Layout { Shared12, Handling13, Garage13 };
+// Reconstruct both v13 layouts and their shared v12 prefix. The two
+// extensions are disjoint, so each can be removed independently.
+inline Archive::Bytes LegacyFleet(SaveBlob old,bool compact=false,Layout layout=Layout::Shared12)
+{
+    auto& p=old.run.profile;
+    if(layout!=Layout::Garage13) {
+        ClassicTraffic(old);
+        if(p.police) {
+            for(int i=0;i<ModelsPerCareer;++i) std::swap(p.cars[i],p.cars[i+ModelsPerCareer]);
+            p.selected-=ModelsPerCareer;
+        }
+        for(auto& b:old.run.bots) if(b.model>=ModelsPerCareer) b.model-=ModelsPerCareer;
+    }
+    if(layout!=Layout::Handling13) {
+        // Keep the removed floating fields out of the packed real stream.
+        old.car.spinOut=0;
+        for(auto& b:old.run.bots) b.body.driftSide=0;
+    }
+    auto bytes=compact ? old.ForCloud() : old.Encode();
+    Archive::Writer extra;
+    extra.packed=compact;
+    extra(p.standby);
+    for(int i=ModelsPerCareer;i<CarCount;++i) {
+        auto& c=p.cars[i];
+        extra(c.owned,c.paint,c.rims,c.stripe);
+        for(auto& v:c.levels) extra(v);
+        for(auto& v:c.tech) extra(v);
+        for(auto& v:c.slots) extra(v);
+        for(auto& v:c.plate) extra(v);
+    }
+    size_t end=bytes.size()-4;
+    if(compact) {
+        uint32_t positions=0;
+        size_t realCount=1196; // v12 with no active vehicle
+        for(int i=0;i<BotCount;++i) {
+            auto& b=old.run.bots[i];
+            if(!b.active) continue;
+            realCount+=5;
+            const auto pos=b.lane.At(b.lateral);
+            if(pos.x==b.body.x && pos.y==b.body.y) positions|=1u<<i;
+        }
+        Archive::Writer mask;
+        mask.packed=true;
+        mask(positions);
+        uint16_t bits=0,values=0;
+        std::memcpy(&bits,bytes.data()+end-4,2);
+        std::memcpy(&values,bytes.data()+end-2,2);
+        end-=4+bits+values;
+        assert(bits==(realCount+1+BotCount+7)/8);
+        if(layout!=Layout::Handling13) {
+            const uint16_t oldBits=uint16_t((realCount+7)/8);
+            bytes.erase(bytes.begin()+end+oldBits,bytes.begin()+end+bits);
+            std::memcpy(bytes.data()+bytes.size()-8,&oldBits,2);
+        }
+        end-=mask.bytes.size()+2*sizeof(uint64_t);
+    }
+    const size_t first=end-extra.bytes.size();
+    assert(std::equal(extra.bytes.begin(),extra.bytes.end(),bytes.begin()+first));
+    if(layout!=Layout::Garage13) bytes.erase(bytes.begin()+first,bytes.begin()+end);
+    if(layout!=Layout::Handling13) {
+        const size_t handling=BotCount+(compact ? 0 : sizeof(double)*(1+BotCount));
+        bytes.erase(bytes.begin()+first-handling,bytes.begin()+first);
+    }
+    bytes[4]=layout==Layout::Shared12 ? 12 : 13;
+    const auto crc=Archive::Check(bytes.data(),bytes.size()-4);
+    std::memcpy(bytes.data()+bytes.size()-4,&crc,4);
+    return bytes;
+}
+}

@@ -22,7 +22,9 @@ static void Stream(int n)
     Convoy owner(750,true),peer(750,false);
     RoadSession mirror;
     Car car;
-    mirror.profile.selected=(n+3)%CarCount;
+    mirror.profile.ChangeCareer(s.profile.police);
+    mirror.profile.selected=FirstCar(s.profile.police)+(n+3)%ModelsPerCareer;
+    mirror.profile.Current().owned=true;
     auto& setup=mirror.profile.Current();
     setup.levels[2]=4; setup.rims=3; setup.paint=6;
     const auto packet=peer.SendKeys(mirror,car,{});
@@ -216,7 +218,7 @@ static void RollingStart()
     Convoy host(19,true),client(19,false);
     RoadSession session,mirror;
     Car player,guest;
-    session.profile.police=true;
+    session.profile.ChangeCareer(true);
     session.Begin(15,player);
     assert(host.ReadKeys(client.SendKeys(mirror,guest,{})));
     for(int k=0;k<230;++k)
@@ -310,8 +312,43 @@ static void AnalogDrive()
     }
     std::puts("Pedals PASS: analog acceleration, braking, drift threshold, deadzone and guest replication");
 }
+static void ChangeGarage()
+{
+    RoadSession host,local;
+    Car leader,visitor;
+    host.Begin(0,leader);
+    Convoy owner(761,true),peer(761,false);
+    auto& guest=local.profile;
+    guest.bank=180000;
+    assert(guest.Select(5) && guest.Improve(0));
+    assert(owner.ReadKeys(peer.SendKeys(local,visitor,{})));
+    owner.HostStep(host,leader,.01,true);
+    assert(owner.friendStyle.model==5);
+    host.profile.ChangeCareer(true);
+    owner.HostStep(host,leader,.01,true);
+    assert(owner.friendStyle.model==FirstCar(true) && owner.friendStyle.Look().levels[0]==0);
+    // A late packet from the previous garage cannot steal the new selection.
+    assert(owner.ReadKeys(peer.SendKeys(local,visitor,{})));
+    assert(owner.friendStyle.model==FirstCar(true));
+    assert(peer.ReadWorld(owner.SendWorld(host,leader,true)));
+    peer.GuestStep(local,visitor,{},.01);
+    assert(guest.police && guest.selected==FirstCar(true) && !guest.cars[15].owned);
+    assert(guest.Select(14));
+    assert(owner.ReadKeys(peer.SendKeys(local,visitor,{})));
+    assert(owner.friendStyle.model==14 && owner.friendStyle.Look().levels[0]==0);
+    assert(guest.Select(11) && owner.ReadKeys(peer.SendKeys(local,visitor,{})));
+    assert(owner.friendStyle.model==14);
+    host.profile.ChangeCareer(false);
+    owner.HostStep(host,leader,.01,true);
+    assert(peer.ReadWorld(owner.SendWorld(host,leader,true)));
+    peer.GuestStep(local,visitor,{},.01);
+    assert(!guest.police && guest.selected==5 && guest.Current().levels[0]==1);
+    assert(owner.ReadKeys(peer.SendKeys(local,visitor,{})));
+    assert(owner.friendStyle.model==5 && owner.friendStyle.Look().levels[0]==1);
+}
 int main()
 {
+    ChangeGarage();
     AnalogDrive();
     PeerCollision();
     RollingStart();

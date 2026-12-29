@@ -8,6 +8,7 @@ import csv
 import argparse
 import json
 import html
+import math
 import re
 import struct
 
@@ -17,45 +18,76 @@ NAMES={
     'ChalkBank':'Крейдяний схил','Meadow':'Луки','Conifers':'Хвойний ліс',
     'Highway':'Шосе','Estuary':'Узбережжя',
 }
-def read(label):
+def read(label,traffic=False):
     if not re.fullmatch('[a-zA-Z0-9_-]+',label):
         raise ValueError(label)
     data={}
+    levels=set()
+    anchors={}
+    if traffic:
+        log=(HERE/(label+'.log')).read_text(encoding='utf8',errors='replace')
+        holds=set(re.findall(r'RivWayGalleryHold=(\d+)',log))
+        if len(holds)!=1 or not re.search(r'RivWay gallery Traverse PASS \| views=48\b',log):
+            raise ValueError(f'{label}: need a complete Traverse recording')
+        hold=int(holds.pop())
+        headings=dict(re.findall(r'RivWay detail frame (\w+) error=[-.\d]+ heading=([-.\d]+)',log))
+        for name,x,y,model in re.findall(r'RivWay traverse (\w+) x=([-.\d]+) y=([-.\d]+) model=(\d+)',log):
+            if name in anchors or name not in headings:
+                raise ValueError('Missing heading or duplicate start: '+name)
+            anchors[name]=(x,y,model,headings[name],hold)
+        if len(anchors)!=48:
+            raise ValueError(f'{label}: expected 48 driving locations')
     with (HERE/(label+'.csv')).open(newline='',encoding='utf8') as file:
         for row in csv.DictReader(file):
             scene=row.pop('scene')
-            m=re.fullmatch(r'(Rolling|View)(\d+)_(\w+)',scene)
-            if not m or m[3] not in NAMES:
+            m=re.fullmatch(r'(Rolling|View|Traffic|Route)([0-4])_(\w+)',scene)
+            if not m:
                 continue
+            drive=m[1] in ('Traffic','Route')
+            if drive and not traffic:
+                continue
+            if scene in data or (drive and scene not in anchors):
+                raise ValueError('Duplicate or unverified scene: '+scene)
+            levels.add(m[2])
+            if m[1]=='Route':
+                if not re.fullmatch('[0-3][0-9]',m[3]):
+                    raise ValueError('Unexpected route: '+scene)
+                name='Ділянка '+m[3]
+            else:
+                name=NAMES[m[3]]
             path=HERE/(label+'Views')/(scene+'.png')
             with path.open('rb') as f:
                 h=f.read(24)
             if h[:4]!=b'\x89PNG' or struct.unpack('>II',h[16:])!=(1920,1080):
                 raise ValueError(path)
             sample={k:float(v) for k,v in row.items() if v}
-            if sample.get('overBudget') or sample['screen']!=100 or sample['frames']<24:
+            if traffic and sample['frames']!=hold-6-hold//3:
+                raise ValueError(f'{scene}: frame count does not match the recording')
+            if (not all(map(math.isfinite,sample.values())) or sample.get('overBudget') or
+                sample['screen']!=100 or sample['frames']<24 or sample['wall']<=0 or sample['fps']<=0):
                 raise ValueError('Not a native run or over budget: '+scene)
             data[scene]=dict(sample,img=path.relative_to(HERE).as_posix(),
-                             name=NAMES[m[3]],rolling=m[1]=='Rolling')
-    if len(data)!=2*len(NAMES):
-        raise ValueError(f'{label}: expected the full RoadViews+Rolling sweep')
+                             name=name,anchor=anchors.get(scene),
+                             mode='traffic' if drive else 'move' if m[1]=='Rolling' else 'still')
+    if len(data)!=2*len(NAMES)+len(anchors) or len(levels)!=1:
+        raise ValueError(f'{label}: expected a complete sweep at a single graphics level')
     return data
 
-def combine(before,after):
-    first=read(before)
-    second=read(after)
+def combine(before,after,traffic=False):
+    first=read(before,traffic)
+    second=read(after,traffic)
     if first.keys()!=second.keys():
         raise ValueError('Use the same world profile for both sweeps')
     for k,a in first.items():
         b=second[k]
-        if a['frames']!=b['frames']:
-            raise ValueError(f'{k}: the drive must have the same length in frames')
+        if a['frames']!=b['frames'] or a['anchor']!=b['anchor']:
+            raise ValueError(f'{k}: use the same track, car and drive length')
     return [dict(a=first[k],b=second[k]) for k in first]
 
 def device(label):
     log=(HERE/(label+'.log')).read_text(encoding='utf8',errors='replace')
     gpu=re.search(r'RivWay GPU \| (.+?) RTX=',log)
-    if not gpu or ' FG=1' in log:
+    if not gpu or ' FG=1' in log or ' FG=0' not in log:
         raise ValueError('Need the original log and real frames: '+label)
     return gpu[1].strip()
 
@@ -64,10 +96,11 @@ def main():
     p.add_argument('before')
     p.add_argument('after')
     p.add_argument('--output',default='Graphics')
+    p.add_argument('--traffic',action='store_true',help='Also compare all 48 Traverse drives')
     args=p.parse_args()
     if not re.fullmatch('[a-zA-Z0-9_-]+',args.output):
         p.error('invalid report name')
-    pairs=combine(args.before,args.after)
+    pairs=combine(args.before,args.after,args.traffic)
     gpu=device(args.before)
     if gpu!=device(args.after):
         p.error('Use two recordings on the same graphics adapter')
@@ -76,13 +109,15 @@ def main():
                     .replace('@@BEFORE@@',args.before).replace('@@AFTER@@',args.after).replace('@@GPU@@',html.escape(gpu)),encoding='utf8')
     print(path)
     for key in ('a','b'):
-        for moving in (False,True):
-            rows=[pair[key] for pair in pairs if pair[key]['rolling']==moving]
+        for mode in ('still','move','traffic'):
+            rows=[pair[key] for pair in pairs if pair[key]['mode']==mode]
+            if not rows:
+                continue
             frames=sum(r['frames'] for r in rows)
             fps=1000*frames/sum(r['wall']*r['frames'] for r in rows)
             slow=sum(r['over16'] for r in rows)
             peak=max(r['peakMiB'] for r in rows)
-            print(f'{key} {"rolling" if moving else "still"} {fps:.2f} FPS, worst {min(r["fps"] for r in rows):.2f}, '
+            print(f'{key} {mode} {fps:.2f} FPS, worst {min(r["fps"] for r in rows):.2f}, '
                   f'{slow:.0f}/{frames:.0f} > 16.67 ms, peak {peak:.0f} MiB')
 
 PAGE="""<!doctype html>
@@ -134,9 +169,9 @@ footer{font-size:13px;color:var(--dim);margin-top:25px}
 <main>
 <header><strong>RIVWAY &nbsp; / &nbsp; ГРАФІКА</strong><small>@@GPU@@ &nbsp; · &nbsp; 1920 × 1080 &nbsp; · &nbsp; 100% масштабу сцени</small></header>
 <h1>Графіка до й після оптимізації</h1>
-<p>Однакові ракурси на восьми ділянках карти. Без генерації кадрів. Перетягни білу лінію або скористайся стрілками.</p>
-<nav><div class="tags"><button id="still">З місця</button><button id="move">У русі</button></div>
-<select id="place" aria-label="Ділянка карти"></select></nav>
+<p>Однакові ракурси й маршрути без генерації кадрів. Перетягни білу лінію або скористайся стрілками.</p>
+<nav><div class="tags"><button id="still">З місця</button><button id="move">У русі</button><button id="traffic" hidden>З трафіком</button></div>
+<div class="tags"><button id="slow">Найбільше затримок</button><select id="place" aria-label="Ділянка карти"></select></div></nav>
 <figure><img id="after" alt="Після оптимізації"><img id="before" alt="До оптимізації">
 <span>ДО</span><span>ПІСЛЯ</span><div id="bar"></div>
 <input type="range" min="0" max="100" value="50" class="drag" aria-label="Межа порівняння" id="slider"></figure>
@@ -151,34 +186,40 @@ footer{font-size:13px;color:var(--dim);margin-top:25px}
 <script>
 const pairs=@@DATA@@, el=id=>document.getElementById(id);
 const format=(v,d=1)=>Number(v).toLocaleString('uk-UA',{minimumFractionDigits:d,maximumFractionDigits:d});
-let moving=true, scene='Хвойний ліс';
-const all=pairs.filter(p=>p.a.rolling);
-for(const {a} of all)el('place').add(new Option(a.name,a.name));
+const modes=['still','move','traffic'];
+const hasTraffic=pairs.some(p=>p.a.mode==='traffic');
+el('traffic').hidden=!hasTraffic;
+let mode=hasTraffic?'traffic':'move',scene='Хвойний ліс';
+const subset=()=>pairs.filter(p=>p.a.mode===mode);
 const gpu=v=>v.gpuPercent==null?'—':format(v.gpuPercent)+'%';
 const mem=v=>format(v.peakMiB/1024,2)+' ГіБ';
 function display(){
- const set=pairs.filter(p=>p.a.rolling===moving),pair=set.find(p=>p.a.name===scene);
+ const set=subset(),pair=set.find(p=>p.a.name===scene)||set[0];
  const {a,b}=pair;
+ scene=a.name;
+ if(el('place').dataset.mode!==mode){
+  el('place').replaceChildren(...set.map(p=>new Option(p.a.name,p.a.name)));
+  el('place').dataset.mode=mode;
+ }
  el('place').value=scene;
- el('still').setAttribute('aria-pressed',!moving);
- el('move').setAttribute('aria-pressed',moving);
+ for(const id of modes)el(id).setAttribute('aria-pressed',id===mode);
  el('before').src=el('rawA').href=a.img;
  el('after').src=el('rawB').href=b.img;
  el('stats').innerHTML=[['Середня частота, FPS',format(a.fps),format(b.fps)],['P95, мс',format(a.p95),format(b.p95)],
  ['GPU',gpu(a),gpu(b)],['Пік VRAM',mem(a),mem(b)]].map(([t,x,y])=>'<div class="stat"><small>'+t+'</small><b>'+x+' → <em>'+y+'</em></b></div>').join('');
- el('heading').textContent=(moving?'У русі':'З місця')+' · '+b.frames+' кадрів на ділянку';
+ el('heading').textContent=el(mode).textContent+' · '+set.length+' ділянок';
  const results=side=>{
   const group=set.map(p=>p[side]),n=group.reduce((s,r)=>s+r.frames,0);
   return [format(n*1000/group.reduce((s,r)=>s+r.wall*r.frames,0)),group.reduce((s,r)=>s+r.over16,0),n];
  };
  const [fpsA,slowA]=results('a'),[fpsB,slowB,n]=results('b');
- el('average').textContent='Усі вісім ділянок · середня частота '+fpsA+' → '+fpsB+' FPS · довше за 16,67 мс '+slowA+' → '+slowB+' із '+n+' кадрів';
+ el('average').textContent='Середня частота '+fpsA+' → '+fpsB+' FPS · довше за 16,67 мс '+slowA+' → '+slowB+' із '+n+' кадрів';
  el('rows').replaceChildren();
  for(const {a,b} of set){
    const tr=document.createElement('tr'),diff=(b.fps/a.fps-1)*100;
    tr.setAttribute('aria-current',a.name===scene);
    const button=document.createElement('button');
-   button.textContent=a.name;button.onclick=()=>{scene=a.name;display()};
+   button.textContent=a.name;button.onclick=()=>{scene=a.name;display();el('place').scrollIntoView({block:'start'})};
    tr.insertCell().append(button);
    for(const value of [format(a.fps),format(b.fps),(diff>=0?'+':'')+format(diff,0)+'%',format(b.p95),format(b.p99),b.over16+' / '+b.frames,gpu(b),mem(b)])tr.insertCell().textContent=value;
    el('rows').append(tr);
@@ -186,8 +227,11 @@ function display(){
 }
 el('slider').oninput=e=>document.querySelector('figure').style.setProperty('--pos',e.target.value+'%');
 el('place').onchange=e=>{scene=e.target.value;display()};
-el('still').onclick=()=>{moving=false;display()};
-el('move').onclick=()=>{moving=true;display()};
+for(const id of modes)el(id).onclick=()=>{mode=id;display()};
+el('slow').onclick=()=>{
+ const [worst]=subset().sort((x,y)=>y.b.over16-x.b.over16||y.b.p99-x.b.p99);
+ scene=worst.b.name;display();
+};
 display();
 </script></html>"""
 

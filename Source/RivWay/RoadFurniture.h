@@ -80,12 +80,9 @@ struct Survey
     {
         const auto& s=lane.Road();
         const int side=Shoulder(lane);
-        const bool deck=s.bridge();
-        const bool board=type>=Prefab::BoardFuel && type<=Prefab::BoardPolice;
-        if(s.tunnel() || s.carriageway() || (deck && !board)) return false;
-        // Some service entries are immediately beyond a flyover. Bolt the
-        // approach sign to the concrete parapet instead of hanging in air.
-        if(deck) offset=0.;
+        // A 1.572 m service board overhangs the lane on a bridge even
+        // with both feet on the parapet. Move it up the approach instead.
+        if(s.tunnel() || s.carriageway() || HasBridgeDeck(s)) return false;
         if(const auto* bay=ServiceAt(s); bay && bay->side==side) return false;
         if(const auto* drive=DrivewayAt(s); drive && drive->side==side) return false;
         const double t=side==1 ? lane.offset/s.length : 1-lane.offset/s.length;
@@ -96,7 +93,7 @@ struct Survey
         // slope move the site along the road before burying the uphill foot.
         const bool guide=type>=Prefab::GuideLake && type<=Prefab::GuideTown;
         if(edge.Natural() && guide && edge.Rise(t)>1.4) return false;
-        if(edge.Natural() && !deck) offset=std::min(offset,guide ? 2.78 : type==Prefab::LinePole ? 2.6 : 1.27);
+        if(edge.Natural()) offset=std::min(offset,guide ? 2.78 : type==Prefab::LinePole ? 2.6 : 1.27);
         const double shoulder=edge.Run(t);
         const Point p=lane.At(s.startWidth+(s.endWidth-s.startWidth)*t+shoulder+offset);
         const auto road=Nearest(p);
@@ -105,7 +102,7 @@ struct Survey
            other.distance<other.halfWidth+room+1. || WithinSite(p,room) ||
            TownPlan::Settlements().Occupied(p,std::min(room,2.4))) return false;
         const double z=edge.Natural() ? BankSurface(s,side,p).height :
-            Surface(p,s.main())+(deck ? .43 : edge.Height(t,offset));
+            Surface(p,s.main())+edge.Height(t,offset);
         if(!Clear(p,z,room)) return false;
         // Plant upright signposts on cambers. Furniture with a wide base
         // follows the running gradient so the stairs and cones stay seated.
@@ -166,7 +163,7 @@ struct Survey
                     if(prior.Road().route==s.route && Stand(prior,CautionTunnel,1.46,3.7)) break;
                 }
             }
-            if(!s.bridge() && lane.Ahead(s.length*.54).Road().bridge())
+            if(!HasBridgeDeck(s) && HasBridgeDeck(lane.Ahead(s.length*.54).Road()))
                 Approach(lane,CautionNarrow,108.,1.46,4.9);
             if(lane.Options().size()>=2)
             {
@@ -194,7 +191,7 @@ struct Survey
         {
             ++i;
             const Point centre=(s.a+s.b)*.5;
-            const bool raised=s.bridge() && (centre-CityHub).length()<650;
+            const bool raised=HasBridgeDeck(s) && (centre-CityHub).length()<650;
             if(raised && i%3==0)
             {
                 const int layer=DeckRise(centre)>4 ? int(s.main()) : -1;
@@ -211,7 +208,7 @@ struct Survey
                 }
                 continue;
             }
-            if(s.bridge() || s.tunnel()) continue;
+            if(HasBridgeDeck(s) || s.tunnel()) continue;
             const auto* area=TownPlan::Neighbourhood(centre);
             const bool mainStreet=TownPlan::BuiltUp(centre);
             if(mainStreet || (area && area->kind==TownPlan::Kind::Peak))
@@ -274,7 +271,7 @@ struct Survey
             if(route!=s.route) { route=s.route; candidate=false; run=0.; }
             const auto p=(s.a+s.b)*.5;
             const auto* area=TownPlan::Neighbourhood(p);
-            if(s.bridge() || s.tunnel() || s.kind==RoadKind::Ramp || s.kind==RoadKind::Circle ||
+            if(HasBridgeDeck(s) || s.tunnel() || s.kind==RoadKind::Ramp || s.kind==RoadKind::Circle ||
                s.kind==RoadKind::Pass || s.carriageway() || TownPlan::BuiltUp(p) ||
                (!area && s.route!=0 && std::sin(p.x*.0017+p.y*.004)<.07))
             {
@@ -315,7 +312,7 @@ struct Survey
             const bool town=TownPlan::BuiltUp(p);
             const bool pass=s.kind==RoadKind::Pass;
             const bool coast=s.route==0;
-            if(s.bridge() || s.tunnel() || s.carriageway()) continue;
+            if(HasBridgeDeck(s) || s.tunnel() || s.carriageway()) continue;
             if(s.kind==RoadKind::Ramp || s.kind==RoadKind::Circle)
             {
                 if(i%11==0) Stand(Facing(s,i%2 ? -1 : 1),CautionMerge,1.53,5.6);
@@ -365,7 +362,7 @@ struct Survey
                 items.push_back({RoadStud,q,Pavement::Height(q,s.main())+.002,s.dir.heading(),
                                  Pavement::Grade(q,s.main()),.95,.95,.49});
             }
-            if(s.bridge() || s.tunnel()) continue;
+            if(HasBridgeDeck(s) || s.tunnel()) continue;
             if(i%103==0) Stand(Facing(s,i%2 ? -1 : 1),Hotline,1.58,3.91);
             if(i%49==0 && s.route==0) Stand(Facing(s,1),WindCone,1.92,5.73);
             if(i%127==0 && s.route!=0) Stand(Facing(s,i%2 ? -1 : 1),ConeCluster,1.39,3.32);

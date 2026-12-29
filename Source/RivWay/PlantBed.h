@@ -15,6 +15,10 @@ inline double RootSpread(Prefab plant)
     if(plant>=Poppy && plant<=Fireweed) return .604;
     if(plant==Yucca) return .141;
     if(plant==Fern || plant==WoodFern) return .187;
+    // The gravel scatter and the long axis of driftwood also need a
+    // supporting plane where a beach crosses several terrain triangles.
+    if(plant==Shingle) return .887;
+    if(plant==Driftwood) return 1.235;
     return .377;
 }
 

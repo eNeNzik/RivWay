@@ -6,6 +6,7 @@
 #include "VergeKit.h"
 #include "Harbour.h"
 #include "SiteGardens.h"
+#include "FrontGardens.h"
 #include "SiteFoundations.h"
 
 namespace RivWay
@@ -53,7 +54,7 @@ template<class Emit> void BuildFixedIsland(Emit& emit)
         optic.sz=p.sz*scale;
         emit(optic);
     };
-    BuildTowns(waterSide);
+    BuildTowns(waterSide,Gardens::PathLevel);
     const auto& circulation=Civic::LocalTraffic();
     for(const auto& p:Civic::District().parts)
     {
@@ -70,5 +71,6 @@ template<class Emit> void AssembleIsland(const LayoutSettings& layout,Emit emit)
     BuildFixedIsland(emit);
     PlantIsland(layout,emit);
     Gardens::Borders(layout,emit);
+    Gardens::Fronts(layout,emit);
 }
 }

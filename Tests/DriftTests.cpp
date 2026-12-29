@@ -29,8 +29,15 @@ Reading Turn(int fps,int dir,bool catchIt,int model)
         if(i==fps*15/10) r.settled=std::abs(c.slip);
         if(i==fps*2) assert(!c.Drifting() && std::abs(c.slip)<.025);
     }
-    assert(dir*r.bearing>.69 && r.angle>=46 && r.angle<=62);
-    assert(r.speed>42 && r.speed<52);
+    // The 1.21 g Senna takes a tighter line even with the earlier drift entry.
+    if(Fleet[model].handling>1.20)
+        assert(dir*r.bearing>.92 && r.angle>47. && r.angle<49.5);
+    else
+        assert(dir*r.bearing>.69 && r.angle>=46 && r.angle<=62);
+    // Chiron and Divo retain more thrust at 200 km/h. All models must
+    // scrub speed despite full throttle throughout the slide.
+    if(Fleet[model].top>=380) assert(r.speed>52. && r.speed<53.5);
+    else assert(r.speed>49. && r.speed<52.);
     return r;
 }
 void TapAndHold(int hz,int model,bool hand)
@@ -130,18 +137,21 @@ int main()
     grip.Update(.18,1,1,false,tune);
     assert(!grip.Drifting() && std::abs(grip.slip)<.05);
     RoadSession s;
-    s.profile.selected=9; s.profile.Current().levels.fill(5);
+    // Keep the reference run's powertrain independent of garage ordering.
+    Tuning referenceTune=BuildPerformance(0,{}).tune;
+    referenceTune.top=(355.+6.*5.)*balance.speed;
+    referenceTune.acceleration=(100./3.6)/(2.8*.80)*balance.accel;
     Car launch{start.x,start.y};
     s.nitro=8;
     // Approximate speedometer readings every 0.2 s from the supplied capture
     // at 04:25.55. Isolate launch and boost on a flat bridge.
     constexpr int reference[]={6,13,20,26,37,48,62,73,85,95,104,114,121,128,135,140,144,145,147,150,154,157,158,159,163};
     double error=0;
-    std::printf("Veneno boost, mph:");
+    std::printf("Reference boost, mph:");
     for(int i=1;i<=120*5;++i)
     {
         launch.x=start.x; launch.y=start.y;
-        launch.Update(1./120,1,0,false,s.Controls(1./120,i>82 && i<=420,1,s.profile.Specs().tune));
+        launch.Update(1./120,1,0,false,s.Controls(1./120,i>82 && i<=420,1,referenceTune));
         if(!(i%24))
         {
             const double mph=launch.speed/.44704;
@@ -152,5 +162,5 @@ int main()
     }
     std::printf("  RMSE %.2f mph",std::sqrt(error/25));
     assert(std::sqrt(error/25)<2.6);
-    std::puts("\nDrift PASS: brake taps, lift and hold, counter-steer, loss of grip, handbrake, double yaw, 10 cars and 30/60/120 Hz");
+    std::puts("\nDrift PASS: brake taps, lift and hold, counter-steer, loss of grip, handbrake, double yaw, 20 cars and 30/60/120 Hz");
 }

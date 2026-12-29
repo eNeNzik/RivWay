@@ -161,7 +161,7 @@ template<class Emit> void Shoulders(Emit&& emit)
 {
     for(const auto& s:Roads()) for(int side:{-1,1})
     {
-        if(s.bridge() || s.tunnel()) continue;
+        if(HasBridgeDeck(s) || s.tunnel()) continue;
         const auto& form=EdgeOf(s,side);
         const auto mid=(s.a+s.b)*.5;
         const auto [x,y]=Plan(mid);

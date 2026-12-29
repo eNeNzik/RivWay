@@ -75,6 +75,7 @@ def veneer(m,name,tone,width,seed):
     phase=rng.random()*pi*2.
     upper=rng.uniform(-1.07,1.26)
     sandstone=name in ('Mesa','DuneRock','SandCut','Banded')
+    natural=name in ('SlateCut','SandCut','PaleCut')
     laminated=nz>=9
     scale=width/16.19
     # Limit the total area of thin triangles on the inside of a spur.
@@ -90,8 +91,17 @@ def veneer(m,name,tone,width,seed):
         q=.5+.5*sin(.29*X+phase)
         back=max(.0,(z-3.68)/5.9)
         Z=z+dip*X+fold*(.84*sin(.531*X+phase+.13*z)+.345*sin(.917*X-.066*z))
-        Z+=back*back*(1.512*q+.617*cos(X*1.314+phase)+.34*sin(X*2.84)-.829-
-                      2.419*abs(x/8.63)**3)
+        if natural:
+            # At a natural skyline the larger beds erode as a group.
+            # A low saddle and unequal shoulders carry across many joints.
+            # Keep the profile identical all the way to the distant mesh.
+            saddle=exp(-((X-2.65*cos(phase))*.39)**2)
+            crown=1.29*q-.475-.97*saddle+.183*cos(.782*X+phase)
+            crown-=1.73*abs(x/8.63)**3
+            Z+=back*back*crown
+        else:
+            Z+=back*back*(1.512*q+.617*cos(X*1.314+phase)+.34*sin(X*2.84)-.829-
+                          2.419*abs(x/8.63)**3)
         return X*scale,Z
     for index,ring in enumerate(partition(spec,seed)):
         r=Random(607*seed+31*index)

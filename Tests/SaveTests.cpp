@@ -1,5 +1,5 @@
 #include "../Source/RivWay/ScenarioBot.h"
-#include "../Source/RivWay/SaveBlob.h"
+#include "LegacyFleet.h"
 #include <cassert>
 #include <cstdio>
 
@@ -57,7 +57,29 @@ void RoundTrip(int scenario)
 int main()
 {
     ScenarioBot bot(5);
+    {
+        static_assert(CivilCount>=CivilModels);
+        auto traffic=Save(bot,76);
+        for(int i=0;i<CivilModels;++i)
+        {
+            auto& vehicle=traffic.run.bots[i];
+            vehicle.role=Role::Civilian;
+            vehicle.model=CarCount+i;
+            vehicle.paint=CivilFleet[i].paint;
+        }
+        SaveBlob copy;
+        assert(Read(copy,traffic.Encode()));
+        assert(Read(copy,traffic.ForCloud()) && copy.Encode()==traffic.Encode());
+        for(int i=0;i<CivilModels;++i)
+        {
+            assert(copy.run.bots[i].model==CarCount+i);
+            assert(copy.run.bots[i].paint==CivilFleet[i].paint);
+        }
+        traffic.run.bots[0].model=BodyCount;
+        assert(!Read(copy,traffic.Encode()));
+    }
     auto saved=Save(bot,77);
+    Fixtures::ClassicTraffic(saved);
     auto bytes=saved.Encode();
     std::printf("Snapshot data %zu bytes\n",bytes.size());
     assert(bytes.size()<SaveBlob::MaxBytes);
@@ -92,7 +114,7 @@ int main()
     for(auto& b:old.run.bots) if(b.active) b.health=b.role==Role::Enforcer ? 125 : b.Cop() ? 85 : 75;
     for(int version=1;version<=9;++version)
     {
-        auto legacy=old.Encode();
+        auto legacy=Fixtures::LegacyFleet(old);
         const size_t length[]={0,7440,7464,7496,9212,9224,9235,9363,10579,10583};
         legacy.resize(length[version]);
         legacy[4]=static_cast<unsigned char>(version);
@@ -103,11 +125,10 @@ int main()
     // Local v12 appends two integers, two flags, twelve doubles and AI memory.
     constexpr int extras=12+6*BotCount;
     static_assert(extras==162); // 1034 -> 1196 floating-point presence bits in the empty cloud fixture.
-    constexpr int handling=8+9*BotCount;
     for(int version:{10,11,12})
     {
-        auto legacy=bytes;
-        legacy.resize(legacy.size()-handling-(version<12 ? 8*extras+10+BotCount : 0)-(version==10 ? 4 : 0));
+        auto legacy=Fixtures::LegacyFleet(saved);
+        legacy.resize(legacy.size()-(version<12 ? 8*extras+10+BotCount : 0)-(version==10 ? 4 : 0));
         legacy[4]=static_cast<unsigned char>(version);
         const auto check=Archive::Check(legacy.data(),legacy.size()-4);
         std::memcpy(legacy.data()+legacy.size()-4,&check,4);
@@ -120,15 +141,15 @@ int main()
     {
         auto empty=saved;
         for(auto& botState:empty.run.bots) botState.active=false;
-        auto legacy=empty.ForCloud();
+        auto legacy=Fixtures::LegacyFleet(empty,true);
         uint16_t mask=0,reals=0;
         std::memcpy(&mask,legacy.data()+legacy.size()-8,2);
         std::memcpy(&reals,legacy.data()+legacy.size()-6,2);
         // This fixture's added reals are all zero. Strip their mask bits
         // and the compact v12 flags/integers to reconstruct older payloads.
         const size_t tail=legacy.size()-8-mask-reals;
-        const size_t at=tail-17-2-(4+2*BotCount);
-        constexpr auto addedMask=(1196+1+BotCount+7)/8-(1034+7)/8;
+        const size_t at=tail-17-2-(4+BotCount);
+        constexpr auto addedMask=(1196+7)/8-(1034+7)/8;
         legacy.erase(legacy.begin()+tail+mask-addedMask,legacy.begin()+tail+mask);
         legacy.erase(legacy.begin()+at+2,legacy.begin()+tail-17);
         mask-=addedMask;
@@ -146,6 +167,62 @@ int main()
         std::memcpy(legacy.data()+legacy.size()-4,&check,4);
         assert(Read(recovered,legacy) && recovered.Encode()==empty.Encode());
     }
+    // A v12 purchase survives on its original job, even for police players.
+    for(bool onDuty:{false,true}) {
+        auto single=saved;
+        auto& p=single.run.profile;
+        p=Profile{};
+        p.ChangeCareer(onDuty);
+        p.bank=250000;
+        const int slot=FirstCar(onDuty)+4,other=FirstCar(!onDuty)+4;
+        assert(p.Select(slot) && p.Improve(2));
+        p.Current().plate={'S','T','A','R',0,0,0,0};
+        // The shared garage is available in both jobs, unlike a racer-only event.
+        single.run.Begin(0,single.car);
+        // Both v13 writers used the same magic. Verify non-default fields
+        // from each branch, both careers and live traffic on disk and cloud.
+        for(auto layout:{Fixtures::Layout::Handling13,Fixtures::Layout::Garage13}) {
+            auto oldSave=single;
+            auto& profile=oldSave.run.profile;
+            auto& career=profile.Driver();
+            career.lists.accepted[0]=layout==Fixtures::Layout::Garage13 ? 3 : 5;
+            assert(career.Choose(onDuty,0));
+            career.lists.counts[0][1]=.5f;
+            career.bestMs[42]=12345;
+            oldSave.camera=3;
+            if(layout==Fixtures::Layout::Handling13) {
+                Fixtures::ClassicTraffic(oldSave);
+                oldSave.car.spinOut=1.25;
+                oldSave.run.bots[CivilCount].body.driftSide=-.6;
+                oldSave.run.bots[CivilCount+RivalCount].intervening=true;
+            } else {
+                profile.ChangeCareer(!onDuty);
+                assert(profile.Select(other) && profile.Improve(4));
+                profile.ChangeCareer(onDuty);
+                oldSave.run.bots[0].model=BodyCount-1;
+            }
+            for(bool compact:{false,true}) {
+                auto prior=Fixtures::LegacyFleet(oldSave,compact,layout);
+                assert(prior[4]==13 && Read(recovered,prior));
+                assert(recovered.Encode()==oldSave.Encode());
+                assert(Read(recovered,recovered.ForCloud()) && recovered.Encode()==oldSave.Encode());
+            }
+        }
+        for(auto& b:single.run.bots) b.active=false;
+        for(bool compact:{false,true}) {
+            assert(Read(recovered,Fixtures::LegacyFleet(single,compact)));
+            auto& restored=recovered.run.profile;
+            assert(restored.selected==slot && restored.bank==p.bank);
+            assert(restored.Current().levels[2]==1 && restored.Current().plate==p.Current().plate);
+            assert(!restored.cars[other].owned && restored.standby==FirstCar(!onDuty));
+            restored.ChangeCareer(!onDuty);
+            assert(restored.Select(other) && restored.Current().levels[2]==0 && restored.Improve(3));
+            auto both=recovered;
+            assert(Read(recovered,both.ForCloud()) && recovered.Encode()==both.Encode());
+            assert(Read(recovered,both.Encode()) && recovered.run.profile.standby==slot);
+        }
+    }
+    std::puts("Migration PASS: v12, handling v13, garage v13, both jobs, disk and cloud");
     for(int level=-1;level<=Graphics::Count;++level)
     {
         auto choice=saved;
@@ -240,6 +317,10 @@ int main()
     auto sliding=saved; sliding.car.driftSide=-.82; sliding.car.coastWindow=.18;
     assert(Read(recovered,sliding.Encode()) && recovered.car.driftSide==-.82 && recovered.car.coastWindow==.18);
     auto bad=saved; bad.run.profile.selected=CarCount;
+    assert(!Read(recovered,bad.Encode()));
+    bad=saved; bad.run.profile.standby=bad.run.profile.selected;
+    assert(!Read(recovered,bad.ForCloud()));
+    bad=saved; bad.run.profile.cars[FirstCar(true)].owned=false;
     assert(!Read(recovered,bad.Encode()));
     bad=saved; bad.run.bots[0].lane.edge=999999;
     assert(!Read(recovered,bad.Encode()));

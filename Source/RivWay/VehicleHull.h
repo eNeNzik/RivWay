@@ -4,7 +4,7 @@
 
 // A support value is measured from the exact rig origin to a plane just
 // touching a tyre or panel. Consecutive planes bound one bumper corner.
-// All 13 bodies have separate low, door and mirror-height silhouettes.
+// All bodies have separate low, door and mirror-height silhouettes.
 namespace RivWay
 {
 struct Chassis

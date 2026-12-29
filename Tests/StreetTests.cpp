@@ -26,9 +26,7 @@ int main()
         const bool raised=p.model==HighLamp || p.model==GantryEast || p.model==GantryWest;
         Point n;
         const auto gap=Clearance(lane,point,n);
-        const bool mounted=p.model>=BoardFuel && p.model<=BoardPolice && lane.segment->bridge();
         const bool clear=p.model==CrashDrum ? std::abs(gap+.24)<.04 && ServiceAt(*lane.segment) :
-            mounted ? std::abs(gap)<.4 && std::abs(p.height-Surface(point,lane.main())-.43)<.1 :
             raised ? std::abs(gap)<.4 && std::abs(p.height-Surface(point,lane.main()))<.1 :
             gap<-.484 && !WithinSite(point);
         if(!clear)
@@ -41,7 +39,9 @@ int main()
         {
             ++approach;
             const auto sign=Point{std::cos(p.heading),std::sin(p.heading)};
-            assert(sign.normal().dot(point-lane.centre)>lane.halfWidth-(mounted ? .41 : 0.));
+            assert(!HasBridgeDeck(*lane.segment));
+            // The face extends 786 mm inboard of the signpost.
+            assert(sign.normal().dot(point-lane.centre)>lane.halfWidth+.786);
             if(lane.main()) ++mainRoute;
         }
     }

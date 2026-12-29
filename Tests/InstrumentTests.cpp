@@ -12,6 +12,7 @@ int main()
         {
             const double dt=1./fps;
             Profile p;
+            p.ChangeCareer(InGarage(true,id));
             p.cars[id].owned=true;
             p.selected=id;
             const auto spec=p.Specs();
@@ -53,7 +54,10 @@ int main()
                 sample(0,0,0,0);
                 assert(c.Burnout() && !c.speed && !c.wheelAngle && c.x==-34 && c.y==0);
             }
-            assert(d.gear==1 && d.rpm>6300 && std::abs(c.WheelAngle(2))>.5);
+            // The new garages include V8s with a 6,400 rpm redline.
+            // Burnout holds the same fraction of each engine's rev range.
+            const double expected=900.+.84*(Fleet[id].redline-900.);
+            assert(d.gear==1 && std::abs(d.rpm-expected)<1. && std::abs(c.WheelAngle(2))>.5);
             c.Update(dt,1,0,false,spec.tune);
             assert(!c.Burnout() && c.speed>0);
         }

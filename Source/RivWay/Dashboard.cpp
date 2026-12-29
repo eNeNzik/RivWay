@@ -588,7 +588,7 @@ void Dash::Cards()
 {
     const bool VehicleList=G.Page==Page::Cars, TechList=G.Page==Page::Equipment;
     const bool Upgrade=G.Page==Page::Performance;
-    const int Count=VehicleList ? RivWay::CarCount : TechList ? RivWay::GadgetCount : Upgrade ? RivWay::StatCount :
+    const int Count=VehicleList ? RivWay::ModelsPerCareer : TechList ? RivWay::GadgetCount : Upgrade ? RivWay::StatCount :
         G.Row==0 ? RivWay::PaintCount : G.Row==1 ? 6 : G.Row==2 ? 4 : 1;
     constexpr uint32 Rims[]={0x56606d,0x242932,0xb7bec9,0xb98446,0xe7ebed,0xba2421};
     const double Ready=RivWay::Smooth((G.SelectionAge-.135)/.155);
@@ -599,7 +599,9 @@ void Dash::Cards()
         const double Offset=I-2+G.Slide;
         const double Opacity=(1-RivWay::Smooth((std::abs(Offset)-2.)/.87))*Rise;
         if(Opacity<=.002) continue;
-        const int Id=(G.Choice+I-2+Count*3)%Count;
+        const int Card=G.Choice+I-2;
+        if(VehicleList && !RivWay::InGarage(P.police,Card)) continue;
+        const int Id=VehicleList ? Card : (Card+Count*3)%Count;
         const double X=116+213*(I+G.Slide);
         const bool Selected=I==2;
         const double Active=Selected ? Ready : 0;
@@ -684,6 +686,8 @@ void Dash::Cards()
     if(VehicleList)
     {
         Title=Vehicle(G.Choice);
+        Text(FString::Printf(TEXT("%02d  /  %02d"),G.Choice-RivWay::FirstCar(P.police)+1,
+            RivWay::ModelsPerCareer),640,473,16,Fade(White,LabelFade*.84f),.5);
         Action=G.Price() ? Money(G.Price()) : G.Choice==P.selected ? RIV_TEXT("Вибрано") : RIV_TEXT("У гаражі");
     }
     else if(Upgrade || TechList)

@@ -161,10 +161,20 @@ def arm(m,lower):
 
 def glove(m):
     n=12 if not m.lod else 8
-    m.ellipse((-.023,.021,0),(.048,.031,.059),suede,n,7)
-    m.ellipse((-.056,.014,0),(.032,.037,.043),textile,n,7)
+    def pad(centre,radii,cloth,steps):
+        # At hand scale a ring at the very tip collapses on FBX import.
+        # Close the rounded palm on a single vertex at either end.
+        a,b,h=radii
+        profile=[(h*sin(t),a*cos(t)) for t in seq(steps,-pi*.5,pi*.5)[1:-1]]
+        rings=m.lathe(centre,Z,profile,cloth,n,oval=b/a,radial=X)
+        for sign,rim in ((-1,rings[0]),(1,rings[-1])):
+            tip=m.points([V(centre)+Z*(sign*h)])[0]
+            for j,v in enumerate(rim):
+                m.face([rim[j-1],v,tip],cloth,sign*Z,smooth=True)
+    pad((-.023,.021,0),(.048,.031,.059),suede,7)
+    pad((-.056,.014,0),(.032,.037,.043),textile,7)
     if m.lod:
-        m.ellipse((.017,.011,0),(.023,.033,.043),suede,n,6)
+        pad((.017,.011,0),(.023,.033,.043),suede,6)
         return
     for i in range(4):
         z=-.037+i*.024

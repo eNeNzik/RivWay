@@ -1,5 +1,5 @@
 """Generate the RivWay fleet, including component rigs and four body LODs.
-Run Blender in the background. Pass -- Cayman Wheel for a single car / rim.
+Run Blender in the background. Pass -- Challenger WheelChallenger for a single car / rim.
 All intermediate files are kept beneath Saved/Scenery/Vehicles.
 """
 from functools import partial
@@ -12,10 +12,11 @@ from coach import Coach,FRAMES
 from shell import hull,canopy
 from occupants import torso,full_face,town_head,arm,glove
 from aero import aero
+from commuter import finish_body
 from vents import vents
 from fascia import fascia
 from lamps import lighting
-from cabin import interior,steering
+from cabin import interior,steering,pointer
 from rims import wheel,brake,police_light,police_guard
 
 def body(m,name):
@@ -23,19 +24,22 @@ def body(m,name):
     hull(c)
     canopy(c)
     interior(c)
+    if c.civil:
+        finish_body(c)
+        return
     lighting(c)
     fascia(c)
     vents(c)
     aero(c)
 
 def wheel_id(name):
-    return {'Cayman':'Wheel','GTS':'WheelGT'}.get(name,'Wheel'+name)
+    return 'Wheel'+name
 
 def models():
     recipes={n:(partial(body,name=n),4) for n in FRAMES}
     recipes.update({wheel_id(n):(partial(wheel,name=n),4) for n in FRAMES})
     recipes.update({'Caliper':(brake,2),'Yoke':(partial(steering,race=True),2),
-                    'Steering':(partial(steering,race=False),2),
+                    'Steering':(partial(steering,race=False),2),'Pointer':(pointer,2),
                     'Patrol':(police_light,2),'NudgeBar':(police_guard,2)})
     recipes.update({'Pilot':(partial(torso,race=True),2),'Commuter':(partial(torso,race=False),2),
                     'RaceLid':(full_face,2),'Cap':(town_head,2),'Glove':(glove,2),

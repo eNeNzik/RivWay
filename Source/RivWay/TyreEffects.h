@@ -1,51 +1,82 @@
 #pragma once
 #include "CoreMinimal.h"
-#include "RoadSession.h"
+#include "TyreSurface.h"
 
 class UProceduralMeshComponent;
 class UMaterialInterface;
 
-// All marks, plumes and brief impact sparks share one depth-tested dynamic
-// draw. No decals, particles or actors are spawned per frame.
+// One depth-tested draw for all 27 vehicles. The two circular pools have
+// independent budgets so an impact or a plume cannot erase tyre tracks.
 class FTyreEffects
 {
 public:
-    bool HasTracks() const { return Drawing && Axles[0].Marked; }
+    void Clear(bool Clean);
+    FString Summary() const;
+    bool HasTracks() const { return Drawing && LocalMarks; }
     bool Create(AActor* Owner,UMaterialInterface* Material);
-    void RearAxle(int Index,const FTransform& Body,const FVector& Left,const FVector& Right,double HalfWidth);
+    void RearAxle(int Index,const FTransform& Body,const FVector& Left,const FVector& Right);
     void Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
-                const RivWay::Car* Friend,double Dt,bool Visible);
+                const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal);
+    const RivWay::WheelFX::Film& BodyFilm(int Index) const { return Axles[Index].Observer.film; }
 private:
-    static constexpr int Segments=1024,Particles=144;
+    static constexpr int Segments=1024,Particles=336;
+    // Separate U intervals on M_TyreFX. V is continuous in metres for a
+    // ribbon and in [0,1] for a billboard.
+    enum class EKind : uint8
+    {
+        Rubber=0, Smoke=2, Spark=4, Sand=6, Loam=8, Shingle=10,
+        Chip=12, Chaff=14, Haze=16, Rut=18
+    };
     struct FTread
     {
         FVector A,B,C,D;
         double Alpha=0,Travel=0,Age=0;
+        EKind Kind=EKind::Rubber;
     };
     struct FEmission
     {
-        FVector Centre,Velocity;
-        double Life=0,Age=0,Size=0,Opacity=0;
-        bool Spark=false,Gravel=false;
+        FVector Centre,Velocity,Step;
+        double Life=0,Age=0,Size=0,Opacity=0,Angle=0,Spin=0,Base=0;
+        FColor Shade;
+        EKind Kind=EKind::Smoke;
+    };
+    struct FWheel
+    {
+        FVector A,B;
+        RivWay::WheelFX::Patch Source{};
+        double Travel=0,Delay=0;
+        bool Writing=false;
+        EKind Kind=EKind::Rubber;
     };
     struct FAxle
     {
-        FVector Patch[2],Across,Edge[4];
-        double Travel=0,LastPuff=0;
-        bool Sliding=false,Marked=false,Placed=false;
+        RivWay::WheelFX::Observer Observer;
+        FWheel Wheels[4];
+        RivWay::Point Rear[2]{};
+        bool Placed=false;
+        void Stop(bool Clean)
+        {
+            Observer.Break(Clean);
+            Placed=false;
+            for(auto& Wheel:Wheels) { Wheel.Writing=false; Wheel.Delay=0; }
+        }
     };
     FAxle Axles[RivWay::BotCount+2]{};
     FTread Marks[Segments]{};
     FEmission Puffs[Particles]{};
     int Start=0,Dust=0,Quads=0;
-    bool Drawing=false;
+    bool Drawing=false,LocalMarks=false;
     double Hit=0;
     FRandomStream Noise{481516};
     UProceduralMeshComponent* Mesh=nullptr;
     TArray<FVector> Points;
     TArray<FVector2D> UV;
     TArray<FColor> Tint;
-    void Track(int Index,const RivWay::Car& State,double Dt,double Skid=0.);
+    void Track(int Index,const RivWay::Car& State,int Model,double Dt,double Pedal=-1.,double Skid=0.);
+    void Trail(FWheel& Wheel,const RivWay::WheelFX::Patch& Surface,EKind Kind,
+               RivWay::Point Across,double Alpha,bool Main);
+    void Spray(const RivWay::WheelFX::Trace& Path,int Wheel,double Velocity,double Smoke,
+               double Dirt,double Haze,bool Grit,const FVector& Step);
     void Burst(const RivWay::Car& State,int Model);
     void Quad(FVector A,FVector B,FVector C,FVector D,FColor Color,double X,double Y=0,double H=1);
 };

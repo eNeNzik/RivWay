@@ -321,7 +321,7 @@ def motor(m,name,tint):
     # Assemble measured civilian rigs on their own axles. The street cars
     # are drawn in one section including all tyres, glazing and paint.
     sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-    from fleet import FRAMES,body,wheel
+    from fleet import FRAMES,body,wheel,brake
     lod=m.lod
     m.lod+=1
     f=FRAMES[name]
@@ -329,8 +329,17 @@ def motor(m,name,tint):
     for i in range(4):
         pos=V(m.sockets['Axle'+str(i)])*.01
         t=f.tyre/.34
-        with m.local(pos,scale=(t,t if i%2 else -t,t)):
+        outside=t if i%2 else -t
+        with m.local(pos,scale=(outside,outside,t)):
             wheel(m,name)
+        # The wheel is baked into the parked car. Consume its transformed
+        # hub before assembling the next one. The caliper remains behind
+        # the axle on both sides while the left tyre turns through 180°.
+        seat=V(m.sockets.pop('BrakeOuter'))*.01
+        if lod==0:
+            carrier=abs(seat.x-pos.x)/.2
+            with m.local((pos.x,seat.y,pos.z),scale=(carrier,outside,carrier)):
+                brake(m)
     m.lod=lod
     m.sockets={}
     for k,(mat,smooth,uv,weights) in enumerate(m.data):
@@ -343,9 +352,9 @@ def motor(m,name,tint):
         m.data[k]=(mat._replace(slot='Civil',treatment=3),smooth,uv,weights)
 
 ASSETS={**MODELS,
-    'CivicHatch':(partial(motor,name='Hatch',tint=0xb9361d),3),
-    'CivicWagon':(partial(motor,name='Wagon',tint=0x284759),3),
-    'CivicSaloon':(partial(motor,name='Saloon',tint=0xd7d3c6),3),
+    'CivicHatch':(partial(motor,name='Clio',tint=0xb9361d),3),
+    'CivicWagon':(partial(motor,name='Octavia',tint=0x284759),3),
+    'CivicSaloon':(partial(motor,name='Corolla',tint=0xd7d3c6),3),
     'CivicCircle':(ring,3),'CivicSpiral':(helix,3),
     'CivicAvenue':(linear,3),'CivicParking':(partial(linear,parking=True),3),
     'CivicCrossing':(partial(crossing,mask=15),3),'CivicFork':(partial(crossing,mask=7),3),

@@ -1,4 +1,4 @@
-"""Hardy scrub and farm implements. All pivots are at the ground.
+"""Hardy scrub and farm implements. Plant roots sit at grade. Detached saltwort rolls about its centre.
 Regenerate via Blender, then import_world.py Rural. Metres, local +X
 follows the furrow or stone course and Z is the natural vertical.
 """
@@ -596,7 +596,81 @@ def windwheel(m):
                 anchor=out*1.428+chord*(.131*s)
                 m.tube([anchor+Y*.038,anchor-Y*(.046-.102*s)],.018,iron,6)
 
+def tumbleweed(m):
+    """Dry saltwort after the root breaks. The pivot is the centre of
+    the rolling envelope, not a point at the base like a standing bush.
+    Preserve the outer ribs on every LOD so rotation doesn't change size.
+    """
+    stem=coat(0xbd8d58,.935,slot='Thatch',tile=.36)
+    thick=steps(m,1.,1.22,1.79,2.2)
+    root=V((-.023,.027,-.267))
+    m.tube([root-Z*.127-X*.028,root,root+Z*.062],
+           [.0133,.018,.0136],shade(stem,.58),steps(m,10,7,6,4))
+    for k in range(23):
+        rng=Random(42701+893*k)
+        angle=ANGLE*k+rng.uniform(-.22,.22)
+        d=V((cos(angle),sin(angle),0))
+        lateral=Z.cross(d)
+        pitch=1.39-1.96*((k+.5)/23)
+        reach=unit(d*cos(pitch)+Z*sin(pitch))
+        tip=reach*rng.uniform(.381,.463)
+        bend=lateral*rng.uniform(-.118,.119)+d*rng.uniform(.057,.161)
+        # The primary stems cup outwards from a common stalk.
+        def rib(t):
+            return root.lerp(tip,t)+sin(pi*t)*bend+lateral*(.014*sin(t*TAU*2))
+        colour=shade(stem,rng.uniform(.63,.947))
+        n=steps(m,9,6,4,3)
+        m.tube([rib(j/n) for j in range(n+1)],
+               [.0058*thick*(1-.79*j/n) for j in range(n+1)],colour,steps(m,6,5,4,3))
+        for i in range(7):
+            if (m.lod==3 and i%2) or (m.lod==2 and i%3==1): continue
+            r=Random(11061+k*147+i)
+            frac=.2+.103*i
+            base=rib(frac)
+            sign=(-1)**i
+            sway=sign*lateral*r.uniform(.205,.48)
+            vane=unit(reach.cross(lateral))
+            far=unit(reach+sway+r.uniform(-.24,.31)*vane)*r.uniform(.388,.475)
+            elbow=base.lerp(far,.53)+vane*r.uniform(-.053,.056)
+            twig=shade(stem,r.uniform(.763,1.173))
+            m.tube([base,elbow,far],[.0032*thick,.0027*thick,.00116*thick],twig,steps(m,4,3,3,3))
+            if m.lod>=2: continue
+            for j in range(4 if m.lod==0 else 2):
+                p=elbow.lerp(far,(.11,.66,.366,.82)[j])
+                aim=(1 if j%2 else -1)*(vane*r.uniform(.29,.89)+lateral*r.uniform(-.81,.83))
+                bud=p+unit(unit(far-elbow)+aim)*r.uniform(.043,.096)
+                if bud.length>.481: bud=unit(bud)*.481
+                half=p.lerp(bud,.39)+lateral*r.uniform(-.021,.021)
+                m.tube([p,half,bud],[.00184*thick,.00145*thick,.00067*thick],shade(twig,.965),3)
+                if m.lod: continue
+                # Paired papery bracts and the short barb at the leaf base.
+                tangent=unit(bud-half)
+                cross=unit(tangent.cross(Z if abs(tangent.z)<.85 else X))
+                for side in (-1,1):
+                    width=unit(cross.cross(tangent))*.0038
+                    start=half.lerp(bud,r.uniform(.17,.59))
+                    edge=start+tangent*.016+side*cross*.008
+                    ridge=(edge+start)*.5+side*cross*.003
+                    bract=shade(twig,r.uniform(.93,1.3))
+                    m.poly([start,ridge-width,edge],bract)
+                    m.poly([edge,ridge+width,start],bract)
+    assert .38<max(v.length for v in m.vertices)<.508
+    if not m.lod:
+        # Support radius for a wheel-like rotation about local Y. Keep
+        # every sample in millimetres so dry tips meet a graded road even
+        # when the centre of mass is off-axis.
+        support=[]
+        for i in range(128):
+            a=TAU*i/128
+            support.append(round(1000*max(v.x*sin(a)-v.z*cos(a) for v in m.vertices)))
+        assert min(support)>329 and max(support)<508
+        rows=['// Contact below the tumbleweed centre in millimetres. Tools/scenery/rangeland.py']
+        rows+=['    '+','.join(map(str,support[n:n+16]))+',' for n in range(0,128,16)]
+        path=Path(__file__).resolve().parents[2]/'Source/RivWay/TumbleContact.inl'
+        path.write_text('\n'.join(rows)+'\n',encoding='utf-8')
+
 STOCK={
+    'Tumbleweed':(tumbleweed,4),
     'WindPump':(wind_pump,4),
     'PumpRotor':(windwheel,3),
     'HayRoll':(bale,3),

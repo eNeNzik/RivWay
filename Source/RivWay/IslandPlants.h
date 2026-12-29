@@ -24,6 +24,13 @@ inline double GroveCover(Point p)
 }
 
 
+// Wide rock modules also used on road cuts have a longer strike. Fit
+// both kits to the same measured footprint before sampling their bases.
+inline double ShelfWidth(Prefab rock)
+{
+    return RockSpan(rock)/RockSpan(Prefab::SlateCut);
+}
+
 // Long shelves straddle several triangles. A high anchor alone is not
 // enough: near a ridge the opposite end might stick out into empty space.
 // Check across the entire buried base, including the uphill return. Try
@@ -36,7 +43,7 @@ inline bool SeatShelf(Placement& rock)
     for(double span:{1.,.777,.57,.413})
     {
         double z=rock.height;
-        const double w=rock.sx*span;
+        const double w=rock.sx*span*ShelfWidth(rock.model);
         const double d=rock.sy*span;
         for(int i=-7;i<=7;++i)
         {
@@ -52,7 +59,7 @@ inline bool SeatShelf(Placement& rock)
         if(crest-Ground(base+normal*(2.5*d))<2.32) continue;
         rock.height=z;
         rock.base=z;
-        rock.sx=w;
+        rock.sx*=span;
         rock.sy=d;
         return true;
     }
@@ -69,7 +76,11 @@ template<class Emit> void Outcrops(unsigned seed,Emit& emit)
         const Point p=Point{x+r.between(-.87,.87),y+r.between(-.87,.87)}*32.;
         const auto soil=SampleGround(p);
         const double slope=soil.grade.length();
-        if(slope<.772 || soil.height>1135 || soil.height<SeaLevel+12.) continue;
+        if(slope<.772 || soil.height<SeaLevel+12.) continue;
+        // The snow line is not a horizontal cut through the rock. Leave
+        // the gentle bowls clear, but keep crags on the steep upper ribs.
+        const double alpine=Smooth((soil.height-615.)/346.);
+        if(soil.height>1070. && slope<.85+Smooth((soil.height-1070.)/351.)*.66) continue;
         const double sig=std::sin(p.x/122+p.y/164)+std::cos(p.y/198-p.x/74);
         if(slope+sig*.312<r.between(.834,1.368) || !FreeSoil(p,61)) continue;
         const Point normal=soil.grade*(1/slope);
@@ -83,25 +94,73 @@ template<class Emit> void Outcrops(unsigned seed,Emit& emit)
         const double reach=r.between(1.94,3.831);
         const double lift=r.between(1.167,2.094)*std::min(1.62,slope);
         const int count=1+int(r.noise()*2.6);
+        // Strata dip across a mountain instead of following a contour
+        // like a row of steps. Neighbouring blocks share a local strike.
+        Scatter rock(seed+294u,(y+250)*601+x+293);
+        const double fold=Relief::Noise(p*(1./218.)+Point{15.6,-26.3});
+        const double broken=.48+.52*alpine;
+        const double dip=broken*(.29*fold+(fold<0 ? -.22 : .22));
+        const auto strike=normal.normal()+normal*dip;
+        Scatter faults(seed+1701u,(y+250)*601+x+293);
+        Prefab previous=Prefab::Count;
         for(int i=-count;i<=count;++i)
         {
-            const auto step=normal.normal()*(reach*10.63*i);
-            const auto q=p+step+normal*r.between(-6,4);
+            const auto step=strike*(reach*10.63*i);
+            const auto q=p+step+normal*(r.between(-6,4)+broken*rock.between(-5.3,5.3));
             const auto sub=SampleGround(q);
             const double gradient=sub.grade.length();
             if(gradient>3.424 || sub.grade.dot(normal)<.572 || !FreeSoil(q,52)) continue;
-            const double angle=sub.grade.heading()-Pi*.5+r.between(-.134,.134);
+            const double angle=sub.grade.heading()-Pi*.5+r.between(-.134,.134)-dip*.452;
             const double taper=1.-.437*std::abs(i)/count;
             // Make room for a real dip slope on the far side of the
             // ledge. A steep canyon exposes higher and narrower faces.
             // Preserve the bedding direction around neighbouring spurs.
             const double depth=reach*Limit(1.117-.172*gradient,.57,.941);
             const double cover=2.61*gradient*depth;
-            const double face=lift*(5.247*taper)*r.between(.747,1.409);
+            const double face=lift*(5.247*taper)*r.between(.747,1.409)*(1.+broken*rock.between(-.28,.54));
             const double h=Limit((cover+face)/6.314,1.216,4.83);
-            Placement shelf{ledge,q,sub.height-h*1.749,angle,{},reach,depth,h};
+            auto type=!warm && alpine>.5 && rock.noise()<.32 ?
+                (ledge==Prefab::SlateCut ? Prefab::PaleCut : Prefab::SlateCut) : ledge;
+            // Keep a related mineral palette across each run but avoid
+            // stamping the same skyline twice in succession.
+            if(type==previous || faults.noise()<.36)
+            {
+                using enum Prefab;
+                type=warm ? faults.choose({Mesa,Banded,DuneRock}) :
+                     ledge==BasaltCut ? faults.choose({LavaRock,Fold,Gneiss}) :
+                     fold<.12 ? faults.choose({Gneiss,Schist,Fold}) :
+                                faults.choose({Chalk,Gneiss,Fold});
+            }
+            const double width=reach*(1.+broken*rock.between(-.22,.268));
+            const double liftZ=h*(1.-.18*alpine*faults.noise());
+            Placement shelf{type,q,sub.height-liftZ*1.749,angle,{},width/ShelfWidth(type),depth,liftZ};
             if(!SeatShelf(shelf)) continue;
+            previous=type;
             emit(shelf);
+            if(alpine>.05)
+            {
+                // Intermittent fans of broken rock settle along the fall
+                // line. Bury the centre and check support at both ends of
+                // the longest axis before accepting a boulder.
+                const int stones=int(alpine*rock.between(1.3,5.2));
+                const auto drift=normal.normal()*rock.between(-8.,8.);
+                for(int k=0;k<stones;++k)
+                {
+                    const double s=rock.between(3.05,7.3)*taper/(1.+.28*k);
+                    const auto toe=q+drift-normal*rock.between(3.,10.+k*6.)+
+                        normal.normal()*rock.between(-7.-k,7.+k);
+                    if(!FreeSoil(toe,4.+s*2.8)) continue;
+                    const auto foot=SampleGround(toe);
+                    const double rise=foot.grade.length();
+                    if(rise>2.45) continue;
+                    const double heading=foot.grade.heading()+Pi*.5+rock.between(-.25,.25);
+                    const auto ray=Point{std::cos(heading),std::sin(heading)}*(1.38*s);
+                    const double base=std::min({foot.height,Ground(toe+ray),Ground(toe-ray)});
+                    if(base<foot.height-s*.58) continue;
+                    emit(Placement{warm ? Prefab::RedRock : Prefab::Granite,toe,base-.31*s,heading,
+                        foot.grade*(.72/std::max(1.,rise)),s*1.36,s,s*rock.between(.87,1.81)});
+                }
+            }
             for(int j=0;j<2;++j)
             {
                 const auto toe=q+normal.normal()*r.between(-14,14)-normal*r.between(1.,13.);
@@ -399,6 +458,7 @@ template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& output)
         if(Civic::District().Occupied(p.position,p.model<=Prefab::Palm ? 2. : .89)) return;
         PlantScale(p);
         const double room=p.model<=Prefab::Palm ? Radius(p.model).leaves*p.sx :
+            p.model>=Prefab::Schist && p.model<=Prefab::LavaRock ? p.sx*10.5 :
             p.model>=Prefab::Granite && p.model<=Prefab::BasaltCut ? p.sx*2.6 :
             p.model>=Prefab::BentGrass && p.model<=Prefab::Fireweed ? CrownSpread(p.model)*p.sx : .23*p.sx;
         if((p.model<=Prefab::Palm || room>2.4) && Wayside::Layout().high.Blocked(p.position,room)) return;
@@ -433,7 +493,7 @@ template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& output)
     for(const auto& s:Roads())
     {
         ++index;
-        if(s.bridge() || s.tunnel() || DeckRise(s.a)>1) continue;
+        if(HasBridgeDeck(s) || s.tunnel() || DeckRise(s.a)>1) continue;
         for(int side:{-1,1})
         {
             Scatter r(layout.seed,index*2+(side>0));

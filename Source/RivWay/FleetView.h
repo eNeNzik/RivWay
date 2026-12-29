@@ -23,6 +23,12 @@ public:
     UTexture2D* IslandAtlas() const { return TerrainMap.Get(); }
     bool Ready() const;
     bool Skidding() const;
+    void ResetTrails();
+    FString TrailSummary() const;
+    void Brakes(int Gas,double Pedal,bool Hand,double Speed)
+    {
+        BrakePressure=Hand ? 1. : Gas*Speed<0. ? Pedal : 0.;
+    }
 private:
     friend class FRivMesh;
     void Studio(APadCar& Player,const FRivGame& Game,double Dt);
@@ -34,13 +40,16 @@ private:
     TArray<TStrongObjectPtr<UStaticMesh>> Cars;
     TArray<TStrongObjectPtr<UTexture2D>> Thumbs;
     TStrongObjectPtr<UTexture2D> TerrainMap;
-    TStrongObjectPtr<UMaterialInterface> Finish, CabinGlass;
+    TStrongObjectPtr<UMaterialInterface> Finish, CabinGlass, BayFocus;
     TStrongObjectPtr<UStaticMesh> Box;
     TStrongObjectPtr<UStaticMesh> Jet;
-    TStrongObjectPtr<UStaticMesh> Showroom;
+    TStrongObjectPtr<UStaticMesh> Showroom,CommandPost;
     TArray<TSharedPtr<FRivMesh>> Models;
     ACameraActor* Camera=nullptr;
     AActor* Hangar=nullptr;
+    class UStaticMeshComponent* WorkshopSet=nullptr;
+    class UStaticMeshComponent* MobileSet=nullptr;
+    class URectLightComponent* WorkshopLights[3]{};
     AActor* Fragments=nullptr;
     AActor* Gate=nullptr;
     class UStaticMeshComponent* Beam=nullptr;
@@ -52,6 +61,7 @@ private:
     TSharedPtr<class FTyreEffects> Tyres;
     TArray<class UStaticMeshComponent*> Debris;
     UMaterialInstanceDynamic* Walls=nullptr;
+    double BrakePressure=-1.;
     bool bStudio=false, bPolice=false;
     int Tint=60;
     double Angle=-.82, Radius=720, Elevation=147, Focus=67, Pan=54, Fov=44;

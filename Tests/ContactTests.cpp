@@ -13,7 +13,7 @@ static void Empty(RoadSession& s)
 static void Place(RoadSession& s,int id,Car c)
 {
     auto& b=s.bots[id];
-    b={}; b.role=Role::Civilian; b.active=true; b.model=10;
+    b={}; b.role=Role::Civilian; b.active=true; b.model=CarCount;
     b.body=c; b.lane=Lane::Under(c);
     b.lateral=(b.Pos()-b.lane.Centre()).dot(b.lane.Dir().normal());
     b.cruise=b.held=c.speed;
@@ -31,7 +31,7 @@ static void Boxes()
     a={CityHub.x,CityHub.y,0,42}; b=a; b.mainRoad=!a.mainRoad;
     assert(!Contact::PairImpact(a,1,b,9,.016));
     // Sweep all pairs, including trucks and hatchbacks, in both directions.
-    for(int i=0;i<13;++i) for(int j=0;j<13;++j) for(int n=0;n<16;++n)
+    for(int i=0;i<BodyCount;++i) for(int j=0;j<BodyCount;++j) for(int n=0;n<16;++n)
     {
         const double angle=n*Pi/8;
         a={pad.x,pad.y,angle,92};
@@ -43,12 +43,13 @@ static void Boxes()
         assert(Contact::PairImpact(a,i,b,j,1./30.));
         assert(!Contact::Sweep(ContactBody(a,i),ContactBody(b,j),0));
     }
-    std::puts("Body contact PASS: 2704 oriented impacts, low FPS sweep, scrape and bridge separation");
+    std::printf("Body contact PASS: %d oriented impacts, low FPS sweep, scrape and bridge separation\n",
+                16*BodyCount*BodyCount);
 }
 static void MeasuredContact()
 {
     int bumpers=0,pods=0,below=0;
-    for(int i=0;i<13;++i) for(int j=0;j<13;++j)
+    for(int i=0;i<BodyCount;++i) for(int j=0;j<BodyCount;++j)
     {
         const auto& nose=Body::Outline({i,false},.5);
         const auto& guard=Body::Outline({i,true},.5);
@@ -107,14 +108,15 @@ static void MeasuredContact()
         }
     }
     assert(pods+below==bumpers*2 && below>0);
-    Car a{pad.x,pad.y,0},b{pad.x+4.04,pad.y+1.77,0};
-    // Rectangles overlap by 34 cm, but the curved rear and front corners
-    // still have daylight between the panels.
+    Car a{pad.x,pad.y,0},b{pad.x+4.50,pad.y+2.05,0};
+    // The two Challengers' rectangular bounds overlap, but the curved
+    // rear and front corners still have daylight between the panels.
+    assert(ContactBody(a,0).halfLength*2>b.x-a.x && ContactBody(a,0).halfWidth*2>b.y-a.y);
     assert(!Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0));
-    b.x-=.18; b.y-=.12;
+    b.x-=.03; b.y-=.13;
     auto corner=Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0);
     assert(corner && std::abs(corner.normal.dot(Body::Plane[3])-1.)<1.e-8 && corner.depth<.06);
-    b.x+=.14; b.y-=.15;
+    b.x+=.32; b.y-=.186;
     corner=Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0);
     assert(corner && std::abs(corner.normal.dot(Body::Plane[2])-1.)<1.e-8 && corner.depth<.12);
     // A glancing, rearward-moving pass across the entire minor axis.
@@ -227,7 +229,12 @@ static void RailPressure()
     for(double speed:{14.,40.,80.})
     {
         Car c{0.,side*9.95,.025*side,speed};
-        const auto tune=BuildPerformance(model,{}).tune;
+        // The stock Challenger and Charger cannot sustain 288 km/h.
+        // Keep the same test speed and isolate rail drag from the limiter.
+        Setup setup;
+        if(Fleet[model].top<speed*3.6) setup.levels[0]=MaxLevel;
+        const auto tune=BuildPerformance(model,setup).tune;
+        assert(tune.top>=speed*3.6);
         int contacts=0;
         for(int i=0;i<hz*3/2;++i)
         {
@@ -313,7 +320,7 @@ static void Traffic()
         s.Tick(1./60,car);
         auto& a=s.bots[0]; auto& b=s.bots[1];
         assert(a.active && b.active && a.body.speed<=CivilMax && b.body.speed<=CivilMax);
-        assert(Contact::Sweep(ContactBody(a.body,10),ContactBody(b.body,10),0).depth<.01);
+        assert(Contact::Sweep(ContactBody(a.body,a.model),ContactBody(b.body,b.model),0).depth<.01);
     }
     assert(s.bots[0].health<initial && s.bots[1].health<initial && !s.unbanked);
     s.health=.5; s.unbanked=3200; s.multiplier=4;
@@ -328,7 +335,7 @@ static void Wrecks()
     for(int id:{0,1,2,13,14,15})
     {
         RoadSession s; Car car;
-        s.profile.police=Events[id].Police();
+        s.profile.ChangeCareer(Events[id].Police());
         s.Begin(id,car);
         while(s.phase==Phase::Intro) s.Tick(.1,car);
         const int bank=s.profile.bank;
@@ -381,10 +388,15 @@ static void Strikes()
         Place(s,id,{pad.x+(side ? .62 : 3.95),pad.y,0,18});
         auto& rival=s.bots[id];
         if(!civilian) { rival.role=Role::Racer; rival.model=1; }
+        // A full-strength hit from the heavier Challenger can destroy a
+        // 100 HP placeholder before we can measure its lateral movement.
+        const double armour=rival.Specs(s.profile).armour;
+        rival.health=armour;
         s.boosting=boost;
         s.Tick(.005,car);
         assert(rival.impact>0 && (s.health<s.profile.Specs().armour)==civilian);
-        if(civilian) assert(!s.unbanked && !s.lastAward && rival.health>0 && rival.health<100);
+        assert(rival.active && rival.health>0 && rival.health<armour);
+        if(civilian) assert(!s.unbanked && !s.lastAward);
         else
         {
             assert(s.lastAward==(side ? 250 : 175)+(boost ? 175 : 0));

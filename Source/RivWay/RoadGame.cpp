@@ -353,6 +353,7 @@ void FRivGame::CoDrive(APadCar& Car,APlayerController* PC,float Dt)
         ReadCamera(Car,PC);
         Keys=Controls(PC,*this);
     }
+    if(Solo) Visuals->Brakes(Keys.gas,Keys.pedal,Keys.brake,Car.State.speed);
     Car.Lobby->Play(Run,Car.State,Keys,Dt,InGarage());
     if(Solo && !Car.Lobby->Visiting()) Restore(Car);
     else if(Solo && !Car.Lobby->Waiting() && Run.health<=0 && !Run.crash.Active())
@@ -499,7 +500,9 @@ FString FRivGame::Prompt() const
 }
 void FRivGame::Move(int Direction,int Vertical)
 {
-    const int Step=Vertical ? Vertical : Direction;
+    int Step=Vertical ? Vertical : Direction;
+    if(Page==PageId::Cars && Ask==AskId::Nothing)
+        Step=RivWay::BrowseCar(Run.profile.police,Choice,Step)-Choice;
     if(!Step) return;
     SelectionAge=0;
     if(Ask!=AskId::Nothing) { bYes=!bYes; return; }
@@ -531,7 +534,7 @@ void FRivGame::Move(int Direction,int Vertical)
             if(Atlas.pin<RivWay::EventCount) SelectDestination(Atlas.pin);
             else PreviewRoute={};
             break;
-        case PageId::Cars: Choice=Cycle(Choice,Step,RivWay::CarCount); break;
+        case PageId::Cars: Choice+=Step; break;
         case PageId::Equipment:
             if(Vertical)
             {
@@ -708,7 +711,9 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
                 case HomeItem::Performance: Navigate(PageId::Performance); break;
                 case HomeItem::Online: ReturnTo=PageId::Garage; Navigate(PageId::Friends); break;
                 case HomeItem::SwitchRole:
-                    P.police=!P.police;
+                    P.ChangeCareer(!P.police);
+                    Run.health=P.Specs().armour;
+                    Run.nitro=P.Specs().nitro;
                     // Switching careers from a banked workshop session uses
                     // the district's other entrance on the next departure.
                     FinishTime=0;
@@ -1172,6 +1177,7 @@ void FRivGame::Drive(APadCar& Car,APlayerController* PC,float Dt,bool InputEnabl
     }
     const auto Tune=Run.profile.Specs().tune;
     const auto Keys=InputEnabled ? Controls(PC,*this) : RivWay::Input{};
+    Visuals->Brakes(Keys.gas,Keys.pedal,Keys.brake,State.speed);
     bSharedStep=Car.Lobby && Car.Lobby->Hosting() && Car.Lobby->Other();
     const int Steps=bSharedStep ? FMath::Max(1,FMath::CeilToInt(Dt*60.)) : 1;
     for(int I=0;I<Steps;++I)
@@ -1342,7 +1348,7 @@ void FRivGame::Showcase(APadCar& Car)
             case 13: ReturnTo=PageId::Garage; Navigate(PageId::Help); break;
             case 14:
             {
-                Run.profile.police=false;
+                Run.profile.ChangeCareer(false);
                 Launch(Car,1);
                 while(Run.phase==RivWay::Phase::Intro) Run.Tick(.1,Car.State);
                 // Position this demonstration between the grid and first
@@ -1390,7 +1396,7 @@ void FRivGame::Showcase(APadCar& Car)
                 break;
             }
             case 22:
-                Park(); Run.profile.police=false;
+                Park(); Run.profile.ChangeCareer(false);
                 Menu(HomeItem::Drive); SelectDestination(1); Atlas.Magnify(1.63); NoteLife=0;
                 break;
             case 23:
@@ -1454,11 +1460,11 @@ void FRivGame::Showcase(APadCar& Car)
                 Navigate(PageId::Results);
                 break;
             case 32:
-                Park(); Run.profile.police=false; Menu(HomeItem::Settings); NoteLife=0;
+                Park(); Run.profile.ChangeCareer(false); Menu(HomeItem::Settings); NoteLife=0;
                 break;
             case 33: Menu(HomeItem::Online); Notify(RIV_TEXT("Список оновлено")); break;
             case 48: case 73: case 74:
-                Run.profile.police=false;
+                Run.profile.ChangeCareer(false);
                 Launch(Car,Step==48 ? 1 : Step==73 ? 0 : 2);
                 if(Step!=73) Run.phase=RivWay::Phase::Running;
                 Run.elapsed=42; Run.unbanked=12800; Run.health=0;
@@ -1479,7 +1485,7 @@ void FRivGame::Showcase(APadCar& Car)
             case 40: Park(); Menu(HomeItem::Settings); ChangeOption(Car,-1); Row=2; NoteLife=0; break;
             case 41: Row=0; ChangeOption(Car,1); Navigate(PageId::Help); break;
             case 42:
-                Run.profile.police=false;
+                Run.profile.ChangeCareer(false);
                 Run.profile.settings={};
                 Menu(HomeItem::Drive); SelectDestination(65); NoteLife=0;
                 break;
@@ -1498,7 +1504,7 @@ void FRivGame::Showcase(APadCar& Car)
                 break;
             }
             case 46:
-                Park(); Run.profile.police=true;
+                Park(); Run.profile.ChangeCareer(true);
                 Menu(HomeItem::Drive); SelectDestination(91);
                 Atlas.Magnify(.24); Atlas.Pan((768-Atlas.target.x)*Atlas.zoom,(512-Atlas.target.y)*Atlas.zoom);
                 break;
@@ -1531,7 +1537,7 @@ void FRivGame::Showcase(APadCar& Car)
             case 51: case 52: case 53: case 54:
                 if(Step==51)
                 {
-                    Park(); Run.profile.police=false; Menu(HomeItem::Settings);
+                    Park(); Run.profile.ChangeCareer(false); Menu(HomeItem::Settings);
                     Row=6;
                     Display.SelectProfile(Run.profile.settings.graphics,RivWay::Graphics::Low);
                     ApplyRendering();
@@ -1567,13 +1573,13 @@ void FRivGame::Showcase(APadCar& Car)
                 for(int I=0;I<1500 && Run.phase!=RivWay::Phase::Results;++I) Run.Drive(Car.State,1./67,0,0,true,false,Run.profile.Specs().tune);
                 bCheckOK&=Run.result.busted; Navigate(PageId::Results); break;
             case 21:
-                Run.profile.police=true;
+                Run.profile.ChangeCareer(true);
                 Launch(Car,0);
                 Run.Siren(Car.State);
                 for(int I=0;I<160;++I) Run.Drive(Car.State,1./60,1,0,false,true,Run.profile.Specs().tune);
                 break;
             case 75: case 86:
-                Run.profile.police=false;
+                Run.profile.ChangeCareer(false);
                 Launch(Car,0);
                 Run.Depart(0,RivWay::StartLine(1),Car.State);
                 if(Step==86) Car.State.heading+=RivWay::Pi;
@@ -1581,7 +1587,7 @@ void FRivGame::Showcase(APadCar& Car)
                 Car.State.y-=std::sin(Car.State.heading)*28;
                 break;
             case 76: case 77: case 78:
-                Run.profile.police=Step==78;
+                Run.profile.ChangeCareer(Step==78);
                 Launch(Car,Step==78 ? 33 : 1);
                 for(int I=0;I<(Step==76 ? 72 : Step==77 ? 188 : 144);++I) Run.Tick(1./60,Car.State);
                 break;
@@ -1623,7 +1629,7 @@ void FRivGame::Showcase(APadCar& Car)
                 OpenMap(true);
                 Atlas.Aim(1,.45,.29);
                 break;
-            case 79: case 80: Run.profile.police=false; [[fallthrough]];
+            case 79: case 80: Run.profile.ChangeCareer(false); [[fallthrough]];
             case 19: case 20:
             {
                 Launch(Car,1);
@@ -1760,10 +1766,13 @@ void FRivGame::CheckGame(APadCar& Car)
     if(N<10) Choice=N;
     else if(N==10)
     {
-        Choice=9;
+        Choice=0; Move(-1,0);
+        Check(Choice==0,TEXT("garage-first-model"));
+        Move(RivWay::ModelsPerCareer+3,0); Move(1,0);
+        Check(Choice==9,TEXT("garage-last-model"));
         Enter(Car);
         Check(P.bank==25000 && P.selected==0 && !P.cars[9].owned && Page==PageId::Cars &&
-              Ask==AskId::Nothing,TEXT("starter-veneno-locked"));
+              Ask==AskId::Nothing,TEXT("starter-flagship-locked"));
     }
     else if(N==11)
     {
@@ -1840,7 +1849,7 @@ void FRivGame::CheckGame(APadCar& Car)
         Check(InGarage() && Run.health>0,TEXT("arrest-to-garage"));
         Launch(Car,0); Workshop(Car);
         Menu(HomeItem::SwitchRole);
-        Check(P.police && P.bank==3000 && P.Driver().contract==13,TEXT("police"));
+        Check(P.police && P.selected==RivWay::FirstCar(true) && P.standby==2 && P.bank==3000 && P.Driver().contract==13,TEXT("police"));
         Launch(Car,LastGarage);
         Check(RivWay::NearbyGarage(Car.State,42,true)==0 && RivWay::NearbyGarage(Car.State)<0,TEXT("post-spawn"));
         Workshop(Car);
@@ -1851,7 +1860,7 @@ void FRivGame::CheckGame(APadCar& Car)
     else if(N>=16 && N<16+RivWay::EventCount)
     {
         const int Id=N-16;
-        P.police=RivWay::Events[Id].Police();
+        P.ChangeCareer(RivWay::Events[Id].Police());
         Launch(Car,Id);
         Check(Run.event==Id && OnRoad() && Run.health==P.Specs().armour,TEXT("start"));
     }

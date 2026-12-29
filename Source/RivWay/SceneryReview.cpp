@@ -1,9 +1,12 @@
 #include "RoadGame.h"
+#include "VehicleContact.h"
 #include "PadGameMode.h"
 #include "Scenery.h"
+#include "Waterline.h"
 #include "RivFrameMeter.h"
 #include "RivSurfaceTile.h"
 #include "CrownReview.h"
+#include "FleetView.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
@@ -48,6 +51,8 @@ void FRivGame::InspectScenery(APadCar& Car)
     const int ReviewOffset=FMath::Clamp(First,0,4095);
     const int Step=ReviewOffset+ReplayFrame/Hold,Frame=ReplayFrame%Hold;
     FString Label;
+    WindSample=false;
+    WindPlate=-1;
     auto End=[&] {
         UE_LOG(LogTemp,Display,TEXT("RivWay gallery %s PASS | views=%d"),*Reel,Step-ReviewOffset);
         if(Following.IsEmpty()) FPlatformMisc::RequestExit(false);
@@ -74,8 +79,12 @@ void FRivGame::InspectScenery(APadCar& Car)
             if(Step>=CarCount*2) { End(); return; }
             const bool Rear=Step%2!=0;
             Choice=Step/2;
-            const double Zoom=(Choice==9 ? 1.09 : Choice==0 ? .96 : 1.);
-            ShotEye=Origin+Zoom*(Rear ? FVector(-571,-462,177) : FVector(582,-477,191));
+            Run.profile.ChangeCareer(RivWay::InGarage(true,Choice));
+            const double Zoom=FMath::Max(1.,HalfLengthCm[Choice]/232.);
+            // A rear camera outside the deployed pod can look through the
+            // near corner of its rear bulkhead on wide cars.
+            const auto Back=Run.profile.police ? FVector(-387,-624,177) : FVector(-571,-462,177);
+            ShotEye=Origin+Zoom*(Rear ? Back : FVector(582,-477,191));
             ShotTarget=Origin+FVector(0,0,62);
             ShotFov=44.;
             Label=FString(ANSI_TO_TCHAR(Fleet[Choice].mesh))+(Rear ? TEXT("Rear") : TEXT("Nose"));
@@ -87,23 +96,23 @@ void FRivGame::InspectScenery(APadCar& Car)
                 {TEXT("Cluster"),0,{-18,-26,100},{59,-21,63},85},
                 {TEXT("Cockpit"),4,{133,-59,187},{24,0,64},67},
                 {TEXT("Wheel"),1,{163,-169,52},{135,-77,35},56},
-                {TEXT("Airfoil"),9,{-383,-173,211},{-155,1,83},63},
-                {TEXT("RoofScoop"),8,{-329,-203,242},{-64,-8,86},52},
-                {TEXT("Engine"),3,{-168,7,219},{-114,0,79},67},
-                {TEXT("Roadster"),7,{-304,225,196},{-46,4,71},57},
+                {TEXT("Airfoil"),2,{-383,-173,211},{-155,1,83},63},
+                {TEXT("RoofScoop"),7,{-329,-203,242},{-64,-8,86},52},
+                {TEXT("Engine"),4,{-168,7,219},{-114,0,79},67},
+                {TEXT("Roadster"),5,{-304,225,196},{-46,4,71},57},
                 {TEXT("Patrol"),1,{481,-413,145},{0,2,67},52,true},
                 {TEXT("Interceptor"),6,{334,-556,162},{0,0,66},52,true},
-                {TEXT("LightBar"),0,{-244,296,249},{-4,0,107},51,true},
+                {TEXT("LightBar"),0,{-244,-296,249},{-4,0,107},51,true},
                 {TEXT("Emergency"),4,{345,-416,168},{0,-1,63},58,true}
             };
             if(Step>=int(std::size(Shots))) { End(); return; }
             const auto& D=Shots[Step];
-            Choice=D.Id;
+            Choice=FirstCar(D.Police)+D.Id;
             Label=D.Name;
             ShotEye=Origin+D.Eye;
             ShotTarget=Origin+D.Aim;
             ShotFov=D.Angle;
-            Run.profile.police=D.Police;
+            Run.profile.ChangeCareer(D.Police);
         }
         Run.profile.cars[Choice].paint=Fleet[Choice].paint;
     }
@@ -116,6 +125,11 @@ void FRivGame::InspectScenery(APadCar& Car)
             {TEXT("Carrera"),7,{629,-409,137},{0,0,63},46},
             {TEXT("Detail"),3,{-424,-398,115},{0,0,62},51},
             {TEXT("Trooper"),1,{521,-511,162},{0,0,57},45,true},
+            {TEXT("Deployment"),0,{436,-470,182},{-96,72,108},69,true},
+            {TEXT("Dispatch"),3,{46,-109,185},{-102,245,152},67,true},
+            {TEXT("MobileDoors"),8,{-119,-166,159},{-437,-29,124},77,true},
+            {TEXT("MobileSide"),6,{-117,-912,156},{-58,14,56},39,true},
+            {TEXT("MobileRear"),9,{-381,-480,152},{0,2,67},52,true},
             {TEXT("WetFloor"),4,{25,-495,41},{-28,0,42},64},
             {TEXT("Gantry"),5,{834,-815,304},{-34,191,172},86},
             {TEXT("Tools"),6,{-594,-468,141},{-987,103,172},78}
@@ -123,8 +137,8 @@ void FRivGame::InspectScenery(APadCar& Car)
         if(Step>=int(std::size(Shots))) { End(); return; }
         const auto& D=Shots[Step];
         Page=ERivPage::Cars;
-        Choice=D.Model;
-        Run.profile.police=D.Cop;
+        Choice=FirstCar(D.Cop)+D.Model;
+        Run.profile.ChangeCareer(D.Cop);
         Run.profile.cars[Choice].paint=Fleet[Choice].paint;
         Label=D.Name;
         ShotEye=FVector(0,0,150000)+D.Eye;
@@ -383,10 +397,10 @@ void FRivGame::InspectScenery(APadCar& Car)
         if(Frame==0)
         {
             auto& Profile=Run.profile;
-            Profile.selected=D.Model;
-            Profile.police=D.Patrol;
+            Profile.ChangeCareer(D.Patrol);
+            Profile.selected=FirstCar(D.Patrol)+D.Model;
             Profile.Current().owned=true;
-            Profile.Current().paint=Fleet[D.Model].paint;
+            Profile.Current().paint=Fleet[Profile.selected].paint;
             Launch(Car,0);
             Run.bots={};
             const auto Into=F.normal()*std::cos(D.Angle)+F*std::sin(D.Angle);
@@ -604,7 +618,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             {TEXT("Drain"),DeckEdge,Shore,{2.733,3.421,-2.317},{-.75,.28,-.874},64.},
             {TEXT("PierLift"),PierSteps,Shore,{-4.879,7.145,-4.785},{.685,.137,-1.025},69.},
             {TEXT("Scour"),TideMark,Shore,{-4.376,7.386,1.39},{0,0,1.111},67.},
-            {TEXT("WestSeat"),Abutment,MapPosition(334,191),{12.69,22.33,-2.239},{-1.112,6.974,-.429},52.},
+            {TEXT("WestSeat"),Abutment,MapPosition(334,191),{8.71,13.26,2.32},{-1.112,6.974,-.429},66.},
             {TEXT("Retaining"),SoilWall,MapPosition(499,191),{11.77,9.479,-1.192},{.195,0,-1.931},60.},
             {TEXT("RiverCrossing"),PierCap,Water,{-43.29,41.112,-6.479},{-1.66,0,-6.114},68.},
             {TEXT("Stack"),PierCap,CityHub+Point{65.77,17.21},{38.231,49.46,-19.17},{-21,0,-16.138},76.},
@@ -787,7 +801,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             {Daymark,false,1,{-3.25,-2.05,13.339},{0,0,12.752},47,TEXT("Beacon")},
             {ChannelBuoy,true,0,{2.51,2.72,2.742},{.114,0,1.801},52,TEXT("Spar")},
             {SeaArch,false,1,{4,-27,1.477},{-1,3,6.422},67,TEXT("UnderArch")},
-            {SeaArch,false,2,{26,-215,68},{0,17,21},72,TEXT("Cape")}
+            {SeaArch,false,2,{-23,131,46},{0,0,12},64,TEXT("Cape")}
         };
         if(Step>=int(std::size(Samples))) { End(); return; }
         const auto& D=Samples[Step];
@@ -842,20 +856,178 @@ void FRivGame::InspectScenery(APadCar& Car)
         default: End(); return;
         }
     }
+    else if(Reel==TEXT("Wildlife"))
+    {
+        // At 192 frames the thermal and saltwort samples are centred
+        // near the lens. The foliage sites use the cooked island stands.
+        static constexpr const TCHAR* Samples[]={TEXT("OrchardFall"),TEXT("ConiferSeeds"),TEXT("WaysideSilk"),
+            TEXT("DryWind"),TEXT("Gulls"),TEXT("Rooks"),TEXT("Swifts"),TEXT("Hawk"),TEXT("Saltwort")};
+        if(Step>=int(std::size(Samples))) { End(); return; }
+        WindPlate=Step;
+        WindSample=Frame==Hold-6;
+        Label=Samples[Step];
+        if(!Frame) { Launch(Car,0); Run.bots={}; }
+        if(Step<3)
+        {
+            constexpr Point Bank[]={{-482.53338,-2943.58469},{-2616.66192,-710.66131},{475.86693,-3223.63408}};
+            constexpr Point Axis[]={{.999677,.0254133},{.7179565,-.6960879},{.9974366,-.0715554}};
+            const auto Focus=Bank[Step],D=Axis[Step],Away=Focus-D*52.;
+            Car.State={Away.x,Away.y,D.heading()};
+            Car.State.mainRoad=false;
+            if(Step==2) View(Focus,D,false,{-1.,.81,.69},{4.,5.7,1.01},45.);
+            else View(Focus,D,false,{-3.7,-.34,1.45},{4.38,9.65,5.45},48.);
+        }
+        else if(Step==3 || Step==8)
+        {
+            const auto Road=Nearest({2398.1933,-4220.0139});
+            const auto Middle=Road.centre,D=Road.dir;
+            const Point Away=Middle-D.normal()*25.;
+            Car.State={Away.x,Away.y,D.heading()};
+            Car.State.mainRoad=Road.main();
+            if(Step==3) View(Middle,D,Road.main(),{-7.91,-.36,1.16},{.51,.04,.81},54.);
+            else View(Middle,D,Road.main(),{3.84,.73,.71},{0,.11,.56},43.);
+        }
+        else
+        {
+            const auto At=Step==4 ? Lake : Step==7 ? MapPosition(1081,282) : MapPosition(1091,565);
+            const auto Level=Step==4 ? LakeLevel+61. : Ground(At)+94.;
+            ShotEye=FVector(At.x,At.y,Level)*100.;
+            ShotTarget=ShotEye+FVector(1800.,-926.,567.);
+            ShotFov=Step==6 ? 13. : 19.;
+        }
+    }
+    else if(Reel==TEXT("Tracks") || Reel==TEXT("WheelPass"))
+    {
+        // Real collision triangles. The two straight run-outs can take
+        // over 400 m of continuous travel without a lane change. Record
+        // 240 frames per shot to compare a dirty vehicle to its wash pass.
+        static constexpr const TCHAR* Shots[]={TEXT("CleanRun"),TEXT("Lockup"),TEXT("Rotation"),
+            TEXT("FarmlandDust"),TEXT("DuneDust"),TEXT("ConvoyDust"),TEXT("PatrolSlide"),
+            TEXT("PassingWake"),TEXT("MudClose"),TEXT("Washed"),TEXT("SandClose"),TEXT("SplitTyres")};
+        // Pairs from a broadside camera at 82 m/s reveal gaps between
+        // emissions that would be hidden in a normal chase view.
+        static constexpr const TCHAR* Passes[]={TEXT("FreeRoll"),TEXT("SlideBy"),
+            TEXT("PatrolRoll"),TEXT("PatrolBy")};
+        const bool Fast=Reel==TEXT("WheelPass");
+        if(Step>=int(Fast ? std::size(Passes) : std::size(Shots))) { End(); return; }
+        Label=Fast ? Passes[Step] : Shots[Step];
+        const int Shot=Fast ? (Step<2 ? 2 : 6) : Step;
+        const bool Wash=Shot==9;
+        const bool Side=Shot>=8 && Shot<=10;
+        const bool Bot=Shot==5 || Shot==6;
+        const bool Sliding=Fast ? (Step%2==1) : Shot==2 || Shot==6;
+        const bool Sand=Shot==4 || Shot==10;
+        const bool Soft=Sand || Shot==3 || Shot==5 || Shot==8 || Wash || Shot==11;
+        const int Id=Shot==2 ? 2 : Shot==4 || Shot==10 ? 1 : 0;
+        if(!Frame)
+        {
+            auto& P=Run.profile;
+            P.ChangeCareer(false);
+            P.selected=Id;
+            P.Current().owned=true;
+            P.Current().paint=Shot==10 || Shot==4 ? 6 : Shot>=8 ? 5 : 0;
+            Launch(Car,0);
+            Run.bots={};
+            Visuals->ResetTrails();
+        }
+        const Point Station=Sand ? Point{2397.738815,-4447.177403} :
+                            Soft ? Point{4950.883794,-1107.746795} : Point{-3998.250261,1359.696387};
+        Point D=Sand ? Point{.06777573,-.99770058} :
+                Soft ? Point{-.99968433,-.02512466} : Point{.87242178,-.48875376};
+        // Put both close-ups at exactly the same inspection point. Only
+        // the second replay traverses the actual repair trigger.
+        const double V=Fast ? 82. : Side ? 52. : Shot==7 ? 68. : Shot==5 ? 21. : 33.;
+        const double T=(Frame-Hold+6)/60.;
+        const double Span=Soft ? 194. : 228.;
+        double Speed=V;
+        double Advance=FMath::Fmod(T*V,Span);
+        if(Shot==1 && T>-.85)
+        {
+            const double Seconds=T+.85;
+            Advance-=5.7*Seconds*Seconds;
+            Speed-=11.4*Seconds;
+        }
+        bool Main=Sand;
+        auto At=Station+D*Advance;
+        if(Shot==11)
+        {
+            const auto Lane=DrivingRoad(At,Main);
+            At=Lane.centre-D.normal()*Lane.halfWidth;
+        }
+        if(Side && T>-.91)
+        {
+            const auto& Pump=Roadside()[GarageCount+3];
+            D=Pump.bay->forward;
+            Main=Pump.lane.Road().main();
+            const double Approach=Wash ? FMath::Min(11.,-10.+40.*(T+.91)) : -10.;
+            At=Pump.Centre()+D*Approach;
+            Speed=Wash && Approach<11. ? 40. : 0.;
+            if(T>-.37)
+            {
+                D={.87242178,-.48875376};
+                At={-3998.250261,1359.696387};
+                Speed=0.;
+                Main=false;
+            }
+        }
+        const double Slip=Sliding ? .29*Smooth((T+1.)/.51) : 0.;
+        auto& TestCar=Bot ? Run.bots[0].body : Car.State;
+        TestCar={At.x,At.y,D.heading()-Slip};
+        TestCar.mainRoad=Main;
+        TestCar.speed=Speed;
+        TestCar.slip=Slip;
+        TestCar.steer=Slip*.69;
+        if(Shot==1 && T>-.85) TestCar.longitudinalG=-1.16;
+        if(Bot)
+        {
+            auto& Vehicle=Run.bots[0];
+            Vehicle.model=Shot==5 ? CarCount : FirstCar(true)+1;
+            Vehicle.paint=Shot==5 ? 3 : 5;
+            Vehicle.role=Shot==5 ? Role::Civilian : Role::Patrol;
+            Vehicle.active=true;
+            const Point Local=At-D*35.+D.normal()*3.3;
+            Car.State={Local.x,Local.y,D.heading()};
+            Car.State.mainRoad=Main;
+        }
+        if(Fast) View(At,D,Main,{-8.1,-10.8,2.67},{-4.75,0,.63},70.);
+        else if(Side) View(At,D,Main,{-3.8,-4.94,1.16},{-.38,0,.58},47.);
+        else if(Shot==7 || Shot==0) View(At,D,Main,{-6.2,0,2.1},{1.5,0,.91},70.);
+        else View(At,D,Main,{-9.34,Soft ? 4.1 : -3.21,2.37},{-1.51,0,.46},56.);
+        if(Frame==Hold-6)
+            UE_LOG(LogTemp,Display,TEXT("RivWay %s %s %s"),Fast ? TEXT("wheelpass") : TEXT("tracks"),
+                *Label,*Visuals->TrailSummary());
+    }
     else if(Reel==TEXT("MotorPool"))
     {
         struct RoadModel { const TCHAR* Name; int Id,Paint; double X,Y,H; bool Police=false; };
         const RoadModel Shots[]={
-            {TEXT("Hatch"),11,8,4.88,-4.64,1.71},
-            {TEXT("Saloon"),10,3,-5.88,-4.64,1.63},
-            {TEXT("Wagon"),12,6,5.85,-5.28,2.5},
+            {TEXT("RoadMaverickNose"),CarCount+3,2,6.18,-5.31,1.92},
+            {TEXT("RoadMaverickTail"),CarCount+3,2,-6.34,-5.33,1.92},
+            {TEXT("RoadClioNose"),CarCount+1,1,4.94,-4.25,1.58},
+            {TEXT("RoadClioTail"),CarCount+1,1,-5.07,-4.26,1.58},
+            {TEXT("RoadE450Nose"),CarCount+4,8,6.01,-5.17,1.61},
+            {TEXT("RoadE450Tail"),CarCount+4,8,-6.16,-5.19,1.61},
+            {TEXT("RoadOctaviaNose"),CarCount+2,5,5.72,-4.91,1.61},
+            {TEXT("RoadOctaviaTail"),CarCount+2,5,-5.86,-4.94,1.61},
+            {TEXT("RoadCorollaNose"),CarCount+0,8,5.65,-4.85,1.58},
+            {TEXT("RoadCorollaTail"),CarCount+0,8,-5.79,-4.87,1.58},
+            {TEXT("RoadCRVNose"),CarCount+5,4,5.62,-4.83,1.86},
+            {TEXT("RoadCRVTail"),CarCount+5,4,-5.76,-4.85,1.86},
+            {TEXT("RoadLeafNose"),CarCount+6,1,5.45,-4.68,1.73},
+            {TEXT("RoadLeafTail"),CarCount+6,1,-5.59,-4.70,1.73},
+            {TEXT("RoadGolfNose"),CarCount+7,9,5.19,-4.45,1.62},
+            {TEXT("RoadGolfTail"),CarCount+7,9,-5.32,-4.47,1.62},
+            {TEXT("RoadSoulNose"),CarCount+8,0,5.11,-4.39,1.76},
+            {TEXT("RoadSoulTail"),CarCount+8,0,-5.24,-4.41,1.76},
+            {TEXT("RoadZAZNose"),CarCount+9,5,4.58,-3.93,1.51},
+            {TEXT("RoadZAZTail"),CarCount+9,5,-4.69,-3.95,1.51},
             {TEXT("County"),2,5,5.45,-4.71,1.46,true},
-            {TEXT("RoadCayman"),0,3,5.26,-4.87,1.38},
-            {TEXT("RoadGTS"),1,1,-6.41,4.19,1.39},
-            {TEXT("RoadVeneno"),9,9,-6.12,-5.06,1.57},
-            {TEXT("RoadHybrid"),7,8,5.9,5.16,2.01},
-            {TEXT("RoadSpider"),4,0,-5.39,-5.18,1.41},
-            {TEXT("RoadP1"),8,2,6.22,-4.49,1.42}
+            {TEXT("RoadChallenger"),0,3,5.26,-4.87,1.38},
+            {TEXT("RoadM4"),1,1,-6.41,4.19,1.39},
+            {TEXT("RoadRevuelto"),9,9,-6.12,-5.06,1.57},
+            {TEXT("RoadM750"),7,8,5.9,5.16,2.01},
+            {TEXT("RoadStingray"),4,0,-5.39,-5.18,1.41},
+            {TEXT("RoadChiron"),8,2,6.22,-4.49,1.42}
         };
         if(Step>=int(std::size(Shots))) { End(); return; }
         const auto& Shot=Shots[Step];
@@ -870,7 +1042,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             PhotoCar.lane=Lane;
             Lane.Place(PhotoCar.body,1.6);
             PhotoCar.role=Shot.Police ? Role::Patrol : Shot.Id>=CarCount ? Role::Civilian : Role::Racer;
-            PhotoCar.model=Shot.Id;
+            PhotoCar.model=FirstCar(Shot.Police)+Shot.Id;
             PhotoCar.paint=Shot.Paint;
             PhotoCar.active=true;
             View(PhotoCar.Pos(),Lane.Dir(),Lane.Road().main(),{Shot.X,Shot.Y,Shot.H},{0,0,.659},47);
@@ -965,7 +1137,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         const auto Socket=SiteSocket(Stop,Shot.Cop);
         if(Frame==0)
         {
-            Run.profile.police=Shot.Cop;
+            Run.profile.ChangeCareer(Shot.Cop);
             Launch(Car,0);
             Stop.lane.Ahead(-4).Place(Car.State,1.65);
             Run.bots={};
@@ -1401,7 +1573,8 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         RivCrownReview::Lens(Step,Frame,Hold,Reel==TEXT("Passing"),ShotEye,ShotTarget,ShotFov);
     }
-    else if(Reel==TEXT("RoadViews") || Reel==TEXT("Quality") || Reel==TEXT("Rolling") || Reel==TEXT("Traverse"))
+    else if(Reel==TEXT("RoadViews") || Reel==TEXT("Quality") || Reel==TEXT("Rolling") || Reel==TEXT("Traverse") ||
+            Reel==TEXT("Cabins"))
     {
         // The first four camera stations were surveyed from the roads and
         // north bearings on the driver's minimap. Keep the same tyre patch
@@ -1420,12 +1593,18 @@ void FRivGame::InspectScenery(APadCar& Car)
         constexpr int Count=int(std::size(Views));
         const bool Compare=Reel==TEXT("Quality");
         const bool Traverse=Reel==TEXT("Traverse");
+        const bool Cabin=Reel==TEXT("Cabins");
         constexpr int Samples=40;
-        if(Step>=(Traverse ? Count+Samples : Count*(Compare ? Graphics::Count : 1))) { End(); return; }
+        if(Step>=(Cabin ? CarCount : Traverse ? Count+Samples : Count*(Compare ? Graphics::Count : 1))) { End(); return; }
         auto V=Views[Step%Count];
         const int Level=Compare ? Step/Count : GraphicsMode();
         const bool Moving=Reel==TEXT("Rolling") || Traverse;
         Label=FString::Printf(TEXT("%s%d_%s"),Traverse ? TEXT("Traffic") : Moving ? TEXT("Rolling") : TEXT("View"),Level,V.Name);
+        if(Cabin)
+        {
+            V.Model=Step;
+            Label=FString(TEXT("Cabin_"))+ANSI_TO_TCHAR(Fleet[Step].mesh);
+        }
         if(Traverse && Step>=Count)
         {
             const int ViewIndex=Step-Count;
@@ -1433,15 +1612,15 @@ void FRivGame::InspectScenery(APadCar& Car)
             const auto& Road=Track[(2*ViewIndex+1)*Track.size()/(2*Samples)];
             V.Coord=Plan((Road.a+Road.b)*.5);
             V.Heading=ViewIndex%2 ? -10. : 10.;
-            V.Model=ViewIndex%CarCount;
+            V.Model=ViewIndex%ModelsPerCareer;
             Label=FString::Printf(TEXT("Route%d_%02d"),Level,ViewIndex);
         }
         if(Frame==0)
         {
             auto& P=Run.profile;
             if(Compare) { Display.SelectProfile(P.settings.graphics,Level); ApplyRendering(); }
+            P.ChangeCareer(RivWay::InGarage(true,V.Model));
             P.selected=V.Model;
-            P.police=false;
             P.Current().owned=true;
             P.Current().paint=Fleet[V.Model].paint;
             Launch(Car,0);
@@ -1453,6 +1632,7 @@ void FRivGame::InspectScenery(APadCar& Car)
                                       Point{std::cos(V.Heading),std::sin(V.Heading)};
             if(Along) At=S.centre+D.normal()*2.3;
             Car.State={At.x,At.y,D.heading()};
+            if(Cabin) Car.State.speed=32.;
             Car.State.mainRoad=S.main();
             const double Pitch=std::atan(Gradient(At,S.main()).dot(D))-6.6*Pi/180.;
             const FVector Aim(D.x*std::cos(Pitch),D.y*std::cos(Pitch),std::sin(Pitch));
@@ -1577,6 +1757,24 @@ void FRivGame::InspectScenery(APadCar& Car)
         if(!Frame) { Launch(Car,0); Run.bots={}; }
         View(SouthCoastMerge,{1,0},false,Shot.Eye,Shot.Aim,Shot.Fov);
     }
+    else if(Reel==TEXT("Forks"))
+    {
+        // Both sides of the four interchange splays. Look back along
+        // the cut edge where the wide shoulder meets a narrower ramp.
+        constexpr Point Joints[]={{3047.5,-6083.5},{4266.5,-6083.5},{3657.,-5474.},{3657.,-6693.}};
+        constexpr Point Approach[]={{1.,0.},{-1.,0.},{0.,-1.},{0.,1.}};
+        if(Step>=int(std::size(Joints))*2) { End(); return; }
+        Label=FString::Printf(TEXT("Fork%02d"),Step);
+        if(!Frame)
+        {
+            Launch(Car,0); Run.bots={};
+            const auto C=Joints[Step/2],D=Approach[Step/2],N=D.normal()*(Step%2 ? -1. : 1.);
+            const auto P=C+N*15.,A=C+D*13.+N*25.;
+            ShotEye=100.*FVector(A.x,A.y,FMath::Max(Ground(A)+7.5,Surface(C,true)+5.));
+            ShotTarget=100.*FVector(P.x,P.y,Surface(C,true)-.84);
+            ShotFov=62.;
+        }
+    }
     else if(Reel==TEXT("Gaps"))
     {
         // Worst uncovered distances from DiversityTests. Include an
@@ -1608,8 +1806,11 @@ void FRivGame::InspectScenery(APadCar& Car)
                 const double T=I/24.;
                 Height=FMath::Max(Height,G.height+(Ground(A+(P-A)*T)+1.9*(1.-T)-G.height)/(1.-T));
             }
-            ShotEye=100.*FVector(A.x,A.y,Height);
-            ShotTarget=100.*FVector(P.x,P.y,G.height+.71);
+            // Clear the taller rock formations on steep walls. Ground
+            // samples alone do not include the visible face of the ledge.
+            const double Talus=41.*Smooth((G.grade.length()-1.1)/.35);
+            ShotEye=100.*FVector(A.x,A.y,Height+Talus);
+            ShotTarget=100.*FVector(P.x,P.y,G.height+.71+Talus*.35);
             ShotFov=79.;
         }
     }
@@ -1760,6 +1961,61 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotEye=FVector(Viewpoint.x,Viewpoint.y,EyeZ)*100.;
             ShotTarget=FVector(Site.x,Site.y,H)*100.;
             ShotFov=K>=0 ? 76. : 79.;
+        }
+    }
+    else if(Reel==TEXT("Inlets"))
+    {
+        // Both sides of the new decks, including the water-level view
+        // under the bearings and the transition to the old roadbed.
+        if(Step>=8) { End(); return; }
+        Label=FString::Printf(TEXT("Inlet%02d"),Step);
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const auto Pin=Step<4 ? River[4] : River[std::size(River)-1];
+            const auto Crossing=Nearest(MapPosition(Pin.x,Pin.y));
+            const auto Axis=Crossing.dir;
+            const auto Across=Axis.normal();
+            const Point Span=Crossing.centre;
+            const int Lens=Step%4;
+            const double Bank=Lens==0 ? -1. : 1.;
+            const auto Eye=Lens==3 ? Span-Axis*72. :
+                Span+Across*(Lens==2 ? -21. : Bank*56.)+Axis*(Lens==2 ? -7. : 19.);
+            const auto Aim=Lens==2 ? Span+Across*26.+Axis*14. : Span;
+            const double Water=RiverLevel(Span);
+            const double Road=Surface(Span,Crossing.main());
+            const double Top=Lens==3 ? Surface(Eye,Crossing.main())+4.5 :
+                FMath::Max(RiverLevel(Eye),Ground(Eye))+(Lens==2 ? 2.1 : 7.2);
+            const double Look=Lens==3 ? Road+1.4 : (Lens==2 ? Water+6. : .54*Road+.46*Water);
+            ShotEye=FVector(Eye.x,Eye.y,Top)*100.;
+            ShotTarget=FVector(Aim.x,Aim.y,Look)*100.;
+            ShotFov=Lens==2 ? 82. : 72.;
+        }
+    }
+    else if(Reel==TEXT("Banks"))
+    {
+        // Water-level companion to the aerial survey. Look obliquely
+        // across the same transects that place gravel and root clusters.
+        if(Step>=int(std::size(River))-1) { End(); return; }
+        Label=FString::Printf(TEXT("Bank%02d"),Step);
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const Point A=MapPosition(River[Step].x,River[Step].y);
+            const Point B=MapPosition(River[Step+1].x,River[Step+1].y);
+            const double Span=(B-A).length();
+            const Point Flow=(B-A)*(1./Span);
+            const Point Mid=A+Flow*(8.+21.*FMath::FloorToDouble((.5*Span-8.)/21.));
+            const Point Side=Flow.normal()*(Step%2 ? -1. : 1.);
+            Point Edge;
+            if(!Shore::Strand(Shore::Water::Stream,Mid,Mid+Side*172.,Edge)) Edge=Mid+Side*43.;
+            const double Range=Step%3==0 ? 51. : 19.;
+            const auto Eye=Edge-Flow*Range-Side*(Range*.67);
+            ShotEye=FVector(Eye.x,Eye.y,FMath::Max(Ground(Eye),RiverLevel(Eye))+.17*Range)*100.;
+            ShotTarget=FVector(Edge.x,Edge.y,RiverLevel(Edge)+.074*Range)*100.;
+            ShotFov=69.;
         }
     }
     else if(Reel==TEXT("Stream"))

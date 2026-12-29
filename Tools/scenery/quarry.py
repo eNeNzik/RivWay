@@ -185,7 +185,7 @@ def counts(m,near,mid,far=2,very_far=1):
 FORMATIONS={
     'SlateCut':(13.2,0x686e70,SLATE,523),
     'SandCut':(13.2,0xb07958,SAND,1691),
-    'PaleCut':(13.2,0xb0ab98,LIME,2577),
+    'PaleCut':(13.2,0x93948d,LIME,2577),
     'BasaltCut':(13.2,0x545963,BASALT,2468),
     'Schist':(16.19,0x60666a,SLATE,211),
     'Fold':(16.19,0x76736a,SLATE,748),
@@ -248,6 +248,27 @@ def cliff(m,name):
     else:
         from faults import veneer
         veneer(m,name,base,width,seed)
+    if name in ('PaleCut','SlateCut','SandCut'):
+        # The weathered shoulders link the fractured face to the upper
+        # rock mass. Continue each bed into the solid return, well behind
+        # the lip. Use a separate stream to keep the talus stable.
+        ridges=Random(973*seed)
+        pitch={'PaleCut':.142,'SlateCut':-.107,'SandCut':.041}[name]
+        for i in range(5):
+            x=(i-2)*3.08+ridges.uniform(-.54,.41)
+            y=3.685+ridges.uniform(-.391,.617)
+            z=7.317+pitch*x+.765*cos(x*.433+drift)-.527*abs(x)/6.
+            extent=ridges.uniform(1.877,2.845)
+            rise=ridges.uniform(1.029,1.76)
+            place(x,y,z,extent,2.328,rise,ridges.uniform(-.177,.187),
+                  power=3.63,slant=pitch,pitch=-.083,rough=.923,
+                  tone=ridges.uniform(.861,1.058),level=1,wear=.134)
+            for k in range(3):
+                u=x+ridges.uniform(-.677,.677)*extent
+                place(u,y-1.348,z+.23*rise+pitch*(u-x)-.313*k,
+                      ridges.uniform(.617,1.417),1.786,ridges.uniform(.226,.533),
+                      ridges.uniform(-.241,.228),power=3.34,slant=pitch,
+                      rough=1.21,tone=ridges.uniform(.802,1.093),level=2,threshold=2)
     # Fragmented talus. Large foreground stones overlap the first ledge,
     # fines stay close to ground and wash into the roadside scree.
     for k in range(13):

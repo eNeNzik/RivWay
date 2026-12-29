@@ -13,17 +13,22 @@ void RoadSession::Spawn(int i,Lane lane,double lateral,double speed,bool rival)
     b.active=true;
     b.competitor=rival;
     b.lateral=b.goal=b.preferred=lateral;
-    b.model=b.Cop() ? (b.role==Role::Enforcer ? 2 : b.role==Role::Interceptor ? 6 : 3) : int(Random()%CarCount);
+    b.model=b.Cop() ? FirstCar(true)+(b.role==Role::Enforcer ? 3 :
+        b.role==Role::Interceptor ? 6+int((unsigned(profile.selected+i))%4) : i%6) : int(Random()%ModelsPerCareer);
     b.paint=Fleet[b.model].paint;
     if(b.role==Role::Civilian)
     {
         constexpr int colours[]={5,8,4,9,6,10,3,11};
-        b.model=CarCount+int(Random()%3);
-        b.paint=colours[Random()%8];
+        b.model=CarCount+int(Random()%CivilModels);
+        const int tone=int(Random()%16);
+        b.paint=tone<8 ? colours[tone] : CivilFleet[b.model-CarCount].paint;
     }
     else if(rival)
     {
         const int slot=i-CivilCount;
+        // Grid opponents always come from the racer roster, including
+        // when the driver is in the police garage's corresponding slot.
+        const int selected=profile.selected%ModelsPerCareer;
         if(Kind()==Event::Intercept)
         {
             constexpr int models[]={0,4,9};
@@ -33,12 +38,12 @@ void RoadSession::Spawn(int i,Lane lane,double lateral,double speed,bool rival)
         {
             // Use the upper six garage cars without repeating the player's
             // model or wrapping the fastest car back to the starter class.
-            constexpr int first=CarCount-RivalCount-1;
-            const int lead=std::max(first,profile.selected+1);
+            constexpr int first=ModelsPerCareer-RivalCount-1;
+            const int lead=std::max(first,selected+1);
             b.model=lead+slot;
-            if(b.model>=CarCount) b.model=profile.selected-1-(b.model-CarCount);
+            if(b.model>=ModelsPerCareer) b.model=selected-1-(b.model-ModelsPerCareer);
         }
-        else b.model=(profile.selected+1+slot)%CarCount;
+        else b.model=(selected+1+slot)%ModelsPerCareer;
         b.paint=Fleet[b.model].paint;
     }
     const auto spec=b.Specs(profile);
@@ -150,7 +155,7 @@ void RoadSession::Arrival(Car& player,double dt)
         if(dt>0)
         {
             const double travel=(b.Pos()-before).length();
-            b.body.wheelAngle=std::remainder(b.body.wheelAngle+travel/WheelRadius,2*Pi);
+            b.body.wheelAngle=std::remainder(b.body.wheelAngle+travel/RollingRadius(b.model),2*Pi);
             const double yaw=std::remainder(b.body.heading-angle,2*Pi);
             b.body.steer=Limit(std::atan(Fleet[b.model].wheelbase*yaw/std::max(.05,travel)),-.45,.45);
         }
@@ -739,7 +744,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         }
         if(b.finished && (b.Pos()-Point{player.x,player.y}).length()>930.) b.active=false;
         car.lateralG+=(Limit(yaw*speed/(9.81*dt),-1.25,1.25)-car.lateralG)*(1-std::exp(-9*dt));
-        car.wheelAngle=std::remainder(car.wheelAngle+rolling/WheelRadius,2*Pi);
+        car.wheelAngle=std::remainder(car.wheelAngle+rolling/RollingRadius(b.model),2*Pi);
         car.longitudinalG=Limit((car.speed-velocity)/(9.81*dt),-1,1);
     }
     if(phase!=Phase::Intro) SeparateTraffic(dt);

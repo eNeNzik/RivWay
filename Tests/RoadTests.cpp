@@ -6,9 +6,10 @@
 
 using namespace RivWay;
 
-void Start(RoadSession& s,Car& c,int id)
+void Start(RoadSession& s,Car& c,int id,int slot=-1)
 {
-    s.profile.police=Events[id].Police();
+    s.profile.ChangeCareer(Events[id].Police());
+    if(slot>=0) s.profile.selected=FirstCar(s.profile.police)+slot;
     s.Begin(id,c);
     if(s.phase==Phase::Intro)
     {
@@ -131,12 +132,12 @@ void Course(int id)
     if(id==6) assert(zones>0 && repairs==0 && s.grid==5 && s.cleared==54);
 }
 
-void PhysicsRun(int id,int carId)
+void PhysicsRun(int id,int slot)
 {
     RoadSession s;
     Car car;
-    s.profile.selected=carId;
-    Start(s,car,id);
+    Start(s,car,id,slot);
+    const int carId=s.profile.selected;
     const auto tune=s.profile.Specs().tune;
     const double step=1./60;
     int laneChanges=0;
@@ -145,7 +146,9 @@ void PhysicsRun(int id,int carId)
     {
         const double look=std::max(12.,car.speed*.65);
         const Point goal=s.route.At(s.progress+look).At(.1);
-        const double err=std::remainder((goal-Point{car.x,car.y}).heading()-car.heading,2*Pi);
+        // After a side impact the car travels across its nose. Correct the
+        // actual direction of travel before the slide carries it into a rail.
+        const double err=std::remainder((goal-Point{car.x,car.y}).heading()-car.Course(),2*Pi);
         const int steer=(err>.009)-(err<-.009);
         double pace=95;
         for(double d=0;d<300;d+=20)

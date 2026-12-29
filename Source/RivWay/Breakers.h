@@ -42,6 +42,7 @@ struct Water
 {
     Point p;
     double z,depth;
+    int bed=-1;
     Water Half(Water b) const
     {
         return {(p+b.p)*.5,(z+b.z)*.5,(depth+b.depth)*.5};
@@ -55,6 +56,24 @@ struct Pair
     int Code() const { return (a ? a->slot : 0)+(b ? b->slot*16 : 0); }
     Point First(Point p) const { return a ? a->Local(p) : Point{}; }
     Point Second(Point p) const { return b ? b->Local(p) : Point{}; }
+};
+
+// Within a single flat body, an original bed index uniquely determines
+// position, surface normal and signed depth. Each projected foam frame
+// has its own UVs, so its corners must remain separate. New midpoints
+// and the sloped river carry no bed index and keep their per-face data.
+struct SurfaceIndex
+{
+    std::vector<int> index;
+    template<class Write> int Corner(Water q,Pair mask,Write&& write)
+    {
+        if(q.bed<0 || mask.a || mask.b) return write();
+        const auto k=size_t(q.bed);
+        if(k>=index.size()) index.resize(k+1,-1);
+        int& id=index[k];
+        if(id<0) id=write();
+        return id;
+    }
 };
 
 // Each large water tile holds just the list of objects whose footprint

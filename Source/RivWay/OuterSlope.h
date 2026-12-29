@@ -63,7 +63,7 @@ struct OuterSlope
     OuterSlope(const Segment& s,int side) : left(s,side,false),right(s,side,true) {}
     static bool Drawn(const Segment& s)
     {
-        return !s.bridge();
+        return !HasBridgeDeck(s);
     }
     // Close the exposed cross section where an earthwork reaches a
     // bridge or an open end at a side road. Start on the last shoulder,
@@ -74,7 +74,7 @@ struct OuterSlope
         const int next=int(&s-Roads().data())+(end ? 1 : -1);
         if(!Drawn(s)) return;
         const bool continuous=next>=0 && next<int(Roads().size()) && Roads()[next].route==s.route;
-        if(continuous && !Roads()[next].bridge()) return;
+        if(continuous && !HasBridgeDeck(Roads()[next])) return;
         if(!continuous)
         {
             // Do not create a second face at the seam of a closed loop.
@@ -100,13 +100,20 @@ struct OuterSlope
         };
         auto joint=[&](Vertex a,Vertex b) {
             const auto p=(a.p+b.p)*.5;
-            return Vertex{p,std::min(.577*a.z+.423*b.z,Surface(p,s.main())-.682)};
+            // Keep the bridge abutment short. On a fork let the fan
+            // roll gently off the wider bank, then bury it below the
+            // narrower ramp. Never lift the fill into the traffic deck.
+            const double z=continuous ? .577*a.z+.423*b.z :
+                a.z-std::max(.18,.16*(p-a.p).length());
+            return Vertex{p,std::min(z,Surface(p,s.main())-.682)};
         };
-        constexpr double depth=3.984/(Rows+1);
+        auto reach=[&](int j) {
+            return 1.53+3.984*j/(Rows+1)+(continuous ? 0. : 6.15*Smooth(j/3.));
+        };
         for(int j=0;j<Rows+1;++j)
         {
             const auto a=top[j],b=top[j+1];
-            const auto c=toe(a,1.53+depth*j),d=toe(b,1.53+depth*(j+1));
+            const auto c=toe(a,reach(j)),d=toe(b,reach(j+1));
             const auto leftCorner=joint(a,c),rightCorner=joint(b,d);
             emit(a,b,rightCorner,leftCorner,outward);
             emit(leftCorner,rightCorner,d,c,outward);
