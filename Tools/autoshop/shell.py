@@ -5,6 +5,7 @@ from coach import (MID_ENGINE,GLASS_ROOF,TRACK,X,Y,Z,V,TAU,pi,cos,sin,unit,seq,m
 
 def civil_skin(c):
     m=c.m
+    first=len(m.faces)
     style=c.style
     gx=c.ring
     # One continuous shoulder running through the front and rear wheel
@@ -25,18 +26,27 @@ def civil_skin(c):
         return None if start<x<style.screen and u<c.belt else c.paint
     m.sheet([[c.top(x,t) for t in ts] for x in gx],skin,Z)
     # The shallow bow of the bumper returns into the sides.
+    # The bumper, top and side rows must agree at their common corners,
+    # otherwise an imported normal breaks at every panel boundary.
+    progress=seq(c.steps(16,8,5,3))
+    if c.middle:
+        progress[-1:-1]=[.969,.993] if c.near else [.978]
     for k in (-1,1):
         face=[]
         for t in ts:
             cap=c.top(k*c.L,t)
-            progress=seq(c.steps(16,8,5,3))
-            if c.middle:
-                progress[-1:-1]=[.969,.993] if c.near else [.978]
             face.append([c.face(k,cap.y,mix(c.ground,cap.z,t)) for t in progress])
         m.sheet(face,c.paint,k*X)
+        m.sheet([[c.side(x,h,k) for h in progress] for x in gx],c.paint,Y*k)
         if c.middle:
             m.sheet([[c.face(k,c.width(k*c.L)*t,c.ground),
                       c.face(k,c.width(k*c.L)*t,c.ground)-X*(k*.208)] for t in ts],cut,-Z)
+    lookup={}
+    for i in range(first,len(m.faces)):
+        if m.data[i][0].slot=='Paint':
+            m.faces[i]=tuple(lookup.setdefault(tuple(round(v,6) for v in m.vertices[j]),j)
+                             for j in m.faces[i])
+
 def hull(c):
     m,gx=c.m,c.ring
     if c.section:
@@ -44,12 +54,7 @@ def hull(c):
         coachwork(c)
     else:
         civil_skin(c)
-    side_steps=([0,.013,.051,.115,.184,.273,.355,.485,.58,.688,.737,.765,.792,.833,.915,.97,.993,1.]
-                if c.near else [0,.042,.147,.242,.348,.61,.737,.785,.884,1.] if c.middle else
-                [0,.174,.324,.73,.824,1.] if c.lod==2 else [0,.31,.794,1.])
     for side in (-1,1):
-        if not c.section:
-            m.sheet([[c.side(x,h,side) for h in side_steps] for x in gx],c.paint,Y*side)
         m.sheet([[c.side(x,0,side),c.side(x,0,side)-Y*side*.343] for x in gx],
                 rubber,-Z)
         # Close the wheel housings on the inboard side and form rolled edges

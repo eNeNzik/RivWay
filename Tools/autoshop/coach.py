@@ -423,7 +423,9 @@ class Coach:
         inset=self.L-abs(x)
         turn=self.roundover(x)
         z+=turn*sqrt(max(0.,1-max(0.,1-inset/(turn*1.89))**2))*smooth((.45-inset)/.39)
-        return z-drop*chamfer**2.16
+        # A rolled shoulder has a vertical outer tangent where it meets
+        # the door. The final fraction is shared with the side normals.
+        return z-drop*(1.-sqrt(max(0.,1.-chamfer*chamfer)))
 
     def top(self,x,t,up=0.):
         return V((self.nose(x,t),t*self.width(x),self.height(x,t)+up))
@@ -443,31 +445,26 @@ class Coach:
             px=self.nose(x,1.)+direction*self.apron(direction,q)*end
             py=w*mix(1.,self.tuck(direction,q),end)-self.flank(q)*(1-end)
             return V((px,(py+extra)*k,z))
-        reach=smooth((self.a-self.arch-abs(x))/.267)
-        fold=exp(-((t-.258)/.174)**2)
-        waist=.017*reach*fold
+        z=mix(floor,top,t)
+        ratio=(z-self.ground)/(top-self.ground)
         end=self.wrap(x) if self.pressed else smooth((abs(x)-self.a-self.arch)/(self.L-self.a-self.arch))
         direction=1 if x>0 else -1
-        hip=.019
-        delta=(.013*sin(t*pi)-hip*(1-t)**4-waist+.007*exp(-((t-.762)/.066)**2))
+        delta=.011*sin(ratio*pi)-.024*(1-ratio)**4
         if self.pressed:
             # The stamped sweep below the beltline and a rounded rocker
             # carry through the rear arch and into the bumper.
-            ratio=(mix(floor,top,t)-self.ground)/(top-self.ground)
             waistline=.803-.119*clamp(x*.444+.5)
             flare=self.name in ('Leaf','CRV','Clio','Soul')
-            delta+=.016*sin(pi*t)-.035*(1.-ratio)**5
-            delta-=.026*reach*exp(-((ratio-waistline+.213)/.169)**2)
-            delta+=.008*exp(-((ratio-waistline)/.044)**2)
+            delta+=.008*sin(pi*ratio)-.012*(1.-ratio)**5
+            delta+=.004*exp(-((ratio-waistline)/.074)**2)
             if flare:
-                delta+=.014*exp(-((abs(x)-self.a)/.334)**2)*sin(pi*t)
-                delta-=.023*exp(-((ratio-.248-.191*smooth(-x))/.164)**2)*reach
+                delta+=.010*exp(-((abs(x)-self.a)/.34)**2)*sin(pi*ratio)
         delta*=min(1.,(top-floor)*4.41)*(1-end)
         if self.name=='ZAZ':
             delta*=.55
         px=self.nose(x,1.)+direction*self.apron(direction,t)*end
         py=w*mix(1.,self.tuck(direction,t),end)+delta+extra
-        return V((px,py*k,mix(floor,top,t)))
+        return V((px,py*k,z))
 
     def face(self,k,y,z,out=0.):
         t=y/self.width(k*self.L)

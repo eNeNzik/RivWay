@@ -121,10 +121,14 @@ static void MeasuredContact()
         assert(hit && !hit.mirror && std::abs(hit.normal.dot(Body::Plane[plane])-1.)<1.e-8);
         assert(std::abs(hit.depth-depth)<.008);
     };
-    corner(0,4.400,1.820,3,.027);
-    corner(0,4.845,1.600,2,.036);
-    corner(0,4.940,1.440,1,.033);
-    corner(2,4.080,1.485,2,.032);
+    // The reprofiled front and rear returns now clear the old corner
+    // samples by 23 and 25 mm. Keep both as separation regressions.
+    assert(!Contact::Sweep(ContactBody(a,0),ContactBody({pad.x+4.400,pad.y+1.820,0},0),0));
+    assert(!Contact::Sweep(ContactBody(a,2),ContactBody({pad.x+4.080,pad.y+1.485,0},2),0));
+    corner(0,4.381,1.774,3,.027);
+    corner(0,4.848,1.555,2,.036);
+    corner(0,4.916,1.430,1,.033);
+    corner(2,4.040,1.445,2,.032);
     // A glancing, rearward-moving pass across the entire minor axis.
     a.speed=95; b={pad.x-6,pad.y+1.31,Pi,103};
     auto catchUp=Contact::Sweep(ContactBody(a,4),ContactBody(b,2),.065);

@@ -12,6 +12,7 @@ from fleet import Coach,FRAMES,DESIGNS
 from coach import seq,mix
 from kit import Kit,init
 from loft import coachwork
+from resurface import wrap
 
 
 def check(name,level):
@@ -51,6 +52,7 @@ def check(name,level):
                 a,b,d=map(at,(x-.0008,x,x+.0008))
                 assert (a+d-2*b).length<.0001,(name,level,'arch tangent',x,z)
     coachwork(c)
+    wrap(c)
     mesh=bmesh.new()
     vs=[mesh.verts.new(v) for v in m.vertices]
     for f,(mat,*_) in zip(m.faces,m.data):

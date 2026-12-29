@@ -12,6 +12,7 @@ from math import ceil,cos,sin,pi,floor
 import numpy as np
 from fleet import FRAMES,body,Coach
 from shell import mirrors
+from resurface import wrap
 from kit import Kit,ROOT,OUT
 
 
@@ -69,7 +70,9 @@ if __name__=='__main__':
     for name in FRAMES:
         sample=Kit()
         sample.mirror_ranges={}
-        mirrors(Coach(sample,name),1)
+        c=Coach(sample,name)
+        mirrors(c,1)
+        wrap(c)
         # The inward stalk lies inside the main body’s plan silhouette.
         _,start,stop=sample.mirror_ranges[1]
         z=np.array(sample.vertices[start:stop],dtype=np.float64)[:,2]*1000

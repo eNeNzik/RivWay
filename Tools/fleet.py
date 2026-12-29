@@ -19,6 +19,7 @@ from fascia import fascia
 from lamps import lighting
 from cabin import interior,steering,pointer
 from rims import wheel,brake,police_light,police_guard
+from resurface import wrap
 
 def body(m,name):
     c=Coach(m,name)
@@ -27,6 +28,7 @@ def body(m,name):
     interior(c)
     if c.civil:
         finish_body(c)
+        wrap(c)
         return
     lighting(c)
     fascia(c)
@@ -35,6 +37,7 @@ def body(m,name):
     if name in DESIGNS and name!='GT3':
         DESIGNS[name].detail(c)
     fit_ends(c)
+    wrap(c)
 
 def wheel_id(name):
     return 'Wheel'+name

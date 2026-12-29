@@ -259,7 +259,7 @@ def headlamp(c,side):
     else:
         p=hood
         if n in ('GT3','Panamera'):
-            x,u,rx,ry=(.263,.77,.166,.146) if n=='GT3' else (.328,.705,.209,.166)
+            x,u,rx,ry=(.292,.757,.186,.155) if n=='GT3' else (.328,.705,.209,.166)
             shell=oval(x,u,rx,ry,34,-.027) if n=='GT3' else [
                 (.113,.596),(.188,.55),(.416,.556),(.553,.714),(.423,.868),(.172,.839)]
             housing(p,shell,.244)

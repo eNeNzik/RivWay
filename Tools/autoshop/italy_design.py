@@ -118,7 +118,10 @@ def petal(c,k,base):
     m=c.m
     bc=c.open
     tip=V((base.x+(.309 if bc else .137),k*(c.W+.046),base.z+(.221 if bc else .173)))
-    path=bezier(base-Z*.014,base+V((.02,k*.152,.196)),tip+V((.08,-.131*k,.074)),
+    # Approach the pod along its inboard edge. Curling a 29 mm tube back
+    # past the tip pinched the inside of the last bend on the roadster.
+    elbow=(.019,-.146*k,.053) if bc else (.08,-.131*k,.074)
+    path=bezier(base-Z*.014,base+V((.02,k*.152,.196)),tip+V(elbow),
                 tip+V((.029,-.048*k,.029)),c.steps(22,11,6))
     m.tube(path,[.018+.011*(2*v-1)**2 for v in seq(len(path)-1)],
            c.paint if bc else carbon,c.steps(10,7,5))
