@@ -15,6 +15,14 @@ void RoadSession::Spawn(int i,Lane lane,double lateral,double speed,bool rival)
     b.lateral=b.goal=b.preferred=lateral;
     b.model=b.Cop() ? FirstCar(true)+(b.role==Role::Enforcer ? 3 :
         b.role==Role::Interceptor ? 6+int((unsigned(profile.selected+i))%4) : i%6) : int(Random()%ModelsPerCareer);
+    if(rival || b.Cop())
+    {
+        b.upgradeFloor=Mission().tier==3 ? 3 : Mission().tier==2 ? 1 : 0;
+        if(b.Cop() && Mission().tier==3)
+            b.model=FirstCar(true)+ModelsPerCareer-UnitCount+(i-CivilCount-RivalCount);
+        else if(b.Cop() && Mission().tier==2)
+            b.model=std::max(b.model,FirstCar(true)+2+(i-CivilCount-RivalCount));
+    }
     b.paint=Fleet[b.model].paint;
     if(b.role==Role::Civilian)
     {
@@ -34,11 +42,11 @@ void RoadSession::Spawn(int i,Lane lane,double lateral,double speed,bool rival)
             constexpr int models[]={0,4,9};
             b.model=models[Mission().tier-1];
         }
-        else if(Mission().tier==3)
+        else if(Mission().tier>=2)
         {
-            // Use the upper six garage cars without repeating the player's
-            // model or wrapping the fastest car back to the starter class.
-            constexpr int first=ModelsPerCareer-RivalCount-1;
+            // Raise the garage floor with difficulty. Never wrap from the
+            // fastest car to the starter class or repeat the player's model.
+            const int first=Mission().tier==3 ? ModelsPerCareer-RivalCount-1 : 2;
             const int lead=std::max(first,selected+1);
             b.model=lead+slot;
             if(b.model>=ModelsPerCareer) b.model=selected-1-(b.model-ModelsPerCareer);
@@ -86,12 +94,12 @@ void RoadSession::Arrival(Car& player,double dt)
     const double side=(previous-centre).dot(normal);
     if(dt>0. && !crash.Active())
     {
-        const Point at{player.x,player.y};
-        const double along=(at-start.Centre()).dot(start.Dir());
-        const auto [ahead,right]=guide(along+7.);
-        const double target=(ahead+right*Limit(side,-4.,4.)-at).heading();
-        const double yaw=Limit(std::remainder(target-player.heading,2.*Pi),-.72*dt,.72*dt)*
-            Smooth(std::abs(player.speed)/2.);
+        // Coast from the actual entry pose. Only the current wheel angle
+        // and residual angular momentum can turn the car during the pan.
+        const auto tune=profile.Specs().tune;
+        const double yawRate=tune.TurnRate(player.speed,player.steer);
+        player.yawRate+=(yawRate-player.yawRate)*(1.-std::exp(-7.*dt));
+        const double yaw=Limit(player.yawRate,-1.5,1.5)*dt*Smooth(std::abs(player.speed)/2.);
         // Ease into a walking pace while the camera pans. A stationary
         // driver stays parked, and patrol impacts still change the motion.
         const double old=player.speed;
@@ -101,7 +109,6 @@ void RoadSession::Arrival(Car& player,double dt)
         player.slip*=std::exp(-5.*dt);
         player.steer=Approach(player.steer,0.,dt*1.7);
         player.driftSide=Approach(player.driftSide,0.,dt*4.);
-        player.yawRate=yaw/dt;
         player.lateralG*=std::exp(-8.*dt);
         player.longitudinalG*=std::exp(-8.*dt);
         player.brakeWindow=player.coastWindow=player.spinOut=0.;
@@ -114,7 +121,6 @@ void RoadSession::Arrival(Car& player,double dt)
         if(ds!=0.) player.Confine(dt,{profile.selected,profile.police},movement);
     }
     const double along=(Point{player.x,player.y}-start.Centre()).dot(start.Dir());
-    const double advance=along-initial;
     const double outer=side<0 ? 1. : -1.;
     for(int i=CivilCount;i<BotCount;++i)
     {
@@ -122,16 +128,16 @@ void RoadSession::Arrival(Car& player,double dt)
         if(!Arriving(b)) continue;
         const bool cop=b.Cop();
         const int slot=i-CivilCount-(cop ? RivalCount : 0);
-        const double end=cop ? along-(RacePolice() ? 23. : 48.)-17.*slot : b.progress+advance;
-        // Start beyond the camera and accelerate through the line.
-        // The derivative of this path is also the initial driving speed.
-        const double approachLength=cop ? 74. : (RacePolice() ? 123. : 88.)+std::max(0.,-initial)*1.5;
-        const double t=IntroDuration-countdown;
-        const double ramp=std::max(0.,t-IntroDuration+2.6);
-        const double acceleration=cop ? 2.4 : 4.1;
-        const double base=(approachLength-.5*acceleration*2.6*2.6)/IntroDuration;
-        const double speed=base+acceleration*ramp+std::max(0.,player.speed);
-        const double s=end-approachLength+base*t+.5*acceleration*ramp*ramp;
+        // Leave a full stopping distance behind a parked suspect. At the
+        // hand-off the first patrol is already doing almost 130 km/h.
+        const double end=cop ? initial-(RacePolice() ? 26. : 67.)-17.*slot :
+            b.progress+35.-5.*(slot/2);
+        // Integrate backwards from the hand-off. The lead car is about
+        // 100 m behind at the rear-facing shot, already travelling at speed.
+        const double exit=cop ? 36. : 37.;
+        const double acceleration=(exit-(cop ? 15. : 18.))/IntroDuration;
+        const double speed=exit-acceleration*countdown;
+        const double s=end-.5*(speed+exit)*countdown;
         const auto lane=line(s);
         if(!cop && countdown<=0.) b.progress=s;
         const Point before=b.Pos();
@@ -151,7 +157,9 @@ void RoadSession::Arrival(Car& player,double dt)
         b.body.x=pos.x; b.body.y=pos.y; b.body.mainRoad=lane.Road().main();
         b.body.heading=(path(s+1.)-path(s-1.)).heading();
         b.lateral=b.goal=(pos-lane.Centre()).dot(lane.Dir().normal());
-        b.body.speed=b.held=speed;
+        b.body.speed=speed;
+        b.held=speed+4.;
+        b.decision=.13+.01*slot;
         if(dt>0)
         {
             const double travel=(b.Pos()-before).length();
@@ -191,10 +199,14 @@ void RoadSession::FillRoad(const Car& player,bool initial)
         if(unitCar && pursuit && !backup && !ambush) continue;
         for(int attempt=0;attempt<7;++attempt)
         {
-            const double sign=(i%4==2 || i%4==3) ? -1. : 1.;
+            // The distance travelled around a small circuit can be 800 m
+            // while the proposed spawn is still in view. Try another arm
+            // and the opposite direction before dropping a traffic slot.
+            const bool retry=civil && !initial && attempt>=4;
+            const double sign=((i%4>=2)!=retry) ? -1. : 1.;
             double distance=sign*(430+unit()*395);
             if(initial && civil)
-                distance=sign*((phase==Phase::Intro ? 226 : 74)+(i/2)*83+(i%2)*38+unit()*22);
+                distance=sign*((phase==Phase::Intro ? 355 : 74)+(i/2)*83+(i%2)*38+unit()*22);
             if(initial && !civil && !unitCar)
                 distance=i==CivilCount ? 32 : sign*(90+(i-CivilCount)*73);
             // Give the grid room to fan out before meeting an oncoming patrol.
@@ -206,7 +218,7 @@ void RoadSession::FillRoad(const Car& player,bool initial)
             if(attempt) distance+=std::copysign(10+unit()*105,distance);
             Lane at=here;
             if(distance<0) at.Reverse();
-            at.Advance(std::abs(distance),nullptr,civil ? i+1 : 0);
+            at.Advance(std::abs(distance),nullptr,civil ? i+1+(retry ? attempt-3 : 0) : 0);
             if(distance<0) at.Reverse();
             if(ambush)
             {
@@ -282,7 +294,7 @@ void RoadSession::Patrol(int i)
         if(!assigned || (profile.police && (Suspect(id) || racing))) { unitCar.quarry=id; nearest=range; }
     }
 }
-void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel)
+void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel,bool reacted)
 {
     auto& b=bots[i];
     if(b.Cop()) Patrol(i);
@@ -344,6 +356,14 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel)
                 const double run=Limit(9.+.48*gap,6.,21.);
                 pace=std::min(spec.top/3.6+8.,pursuitSpeed+run);
             }
+        }
+        // Approach a stopped suspect fast enough to make contact, then
+        // pin the vehicle. Budget for the next scan and brake response so
+        // even the second unit can stop instead of launching the suspect.
+        if(visible && b.chasing && std::abs(target.speed)<3.6 && gap>0.)
+        {
+            const double room=std::max(0.,gap-5.-.25*b.body.speed);
+            pace=std::min(pace,std::sqrt(8.*8.+1.7*spec.tune.brake*room));
         }
         if(!visible)
         {
@@ -423,6 +443,17 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel)
             scan.Observe(other.body,other.model,&other);
     }
     const auto choice=scan.Choose();
+    // Keep the previous pedals and line during the perception interval.
+    // Re-scan when it ends so a car that already cleared our lane won't
+    // provoke a late swerve. Negative decision times persist in saves.
+    if(!reacted && (scan.hazard || scan.stopNow || scan.yielding) && b.body.speed>4. &&
+       b.impact<=0 && !b.emergency && !b.queued && b.commit<=0 &&
+       (std::abs(choice.offset-b.goal)>1.2 || choice.speed<b.body.speed-2.))
+    {
+        b.decision=-(.13+.04*unit());
+        if(b.held<=0) b.held=b.body.speed;
+        return;
+    }
     if(std::abs(choice.offset-b.goal)>1.2)
         b.commit=civil ? 4.5f : tier==3 ? .78f : 1.16f;
     b.goal=choice.offset;
@@ -432,7 +463,7 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel)
     if(!civil && std::abs(b.lateral)>road.margin && scan.backRoom>6. &&
        b.waiting>.85f && b.waiting<2.35f && !scan.stopNow)
         b.held=-TrafficReverse;
-    b.queued=scan.stopped || choice.speed<0 ||
+    b.queued=scan.stopped || (scan.holdRight && choice.speed<.25) || choice.speed<0 ||
         (!civil && b.body.contact && std::abs(b.lateral)>road.margin) || b.held<0;
     b.emergency=scan.stopNow;
 }
@@ -540,15 +571,16 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         b.stun=std::max(0.,b.stun-dt);
         b.memory=std::max(0.,b.memory-dt);
         b.caution=std::max(0.,b.caution-dt);
-        b.decision-=dt;
+        const bool reacting=b.decision<0.;
+        b.decision=Approach(b.decision,0.,dt);
         b.commit=float(std::max(0.,b.commit-dt));
         b.waiting=b.queued && b.body.speed<.5 ? float(std::min(45.,b.waiting+dt)) : 0.f;
         const bool expert=phase==Phase::Running && Mission().tier==3 &&
             ((b.competitor && !b.finished) || b.Responding());
-        if(b.decision<=0)
+        if(b.decision==0)
         {
-            Think(i,player,guest,guestModel);
-            b.decision=(expert ? .055 : .095)+.028*unit();
+            Think(i,player,guest,guestModel,reacting);
+            if(b.decision==0) b.decision=(expert ? .055 : .095)+.028*unit();
         }
         const bool civil=b.role==Role::Civilian;
         auto& car=b.body;
@@ -747,33 +779,32 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         car.wheelAngle=std::remainder(car.wheelAngle+rolling/RollingRadius(b.model),2*Pi);
         car.longitudinalG=Limit((car.speed-velocity)/(9.81*dt),-1,1);
     }
-    if(phase!=Phase::Intro) SeparateTraffic(dt);
+    SeparateTraffic(dt);
 }
 
 // Keep the bot's path coordinate and its body together. Correcting just
 // the visible transform would put the cars back inside each other next tick.
 void RoadSession::Shift(Motorist& b,Point separation,Point impulse,double rotation)
 {
-    const Point dir{std::cos(b.body.heading),std::sin(b.body.heading)};
-    const double change=impulse.dot(dir);
-    const double old=b.body.speed;
-    const double lateral=impulse.dot(dir.normal());
-    if(std::abs(lateral)>.18 || rotation!=0)
+    // A collision takes the actor off the cinematic spline immediately.
+    // Replaying the scripted pose next frame would push through the blocker.
+    if(Arriving(b))
     {
-        b.body.driftSide=0;
-        b.body.slip=Limit(b.body.slip+lateral/std::max(13.,old),-.48,.48);
-        b.body.yawRate=Limit(b.body.yawRate+rotation,-2,2);
-    }
-    // Do not cancel a reverse manoeuvre when a bumper still touches the
-    // car being backed away from or a contact is purely lateral.
-    const double reverse=old<0 || b.held<0 ? -TrafficReverse : 0.;
-    b.body.speed=Limit(old+change,reverse,b.role==Role::Civilian ? CivilMax : std::min(old+7.,115.));
-    Project(b,route,b.Pos()+separation,nullptr,0);
-    if(change< -1.)
-    {
-        b.body.longitudinalG=Limit(change*.14,-1.6,0);
+        if(b.competitor) b.progress=route.Progress(b.body,0);
+        b.intervening=true;
         b.decision=0;
     }
+    if(impulse.dot(impulse)>0.)
+    {
+        // Resolve the full velocity vector, including a sideways shove
+        // from rest. Never rotate a stopped body onto its navigation lane.
+        const double old=b.body.speed;
+        Contact::ApplyImpulse(b.body,impulse,rotation,144.);
+        if(impulse.dot(impulse)>1.) b.body.driftSide=0;
+        b.body.speed=Limit(b.body.speed,-TrafficReverse,b.role==Role::Civilian ? CivilMax : 144.);
+        if(std::abs(b.body.speed-old)>1.) b.decision=0;
+    }
+    Project(b,route,b.Pos()+separation,nullptr,0);
 }
 
 void RoadSession::SeparateTraffic(double dt)
@@ -796,7 +827,7 @@ void RoadSession::SeparateTraffic(double dt)
                 any=true;
                 const double split=!a.active ? 0. : !b.active ? 1. : second.mass/(first.mass+second.mass);
                 const auto push=hit.normal*(hit.depth+.008);
-                const auto impulse=hit.normal*(hit.closing*(1+Contact::Restitution(hit.closing)));
+                const auto impulse=hit.Impulse(first,second);
                 if(a.active) Shift(a,push*(-split),impulse*(-split),hit.Rotation(first,second,impulse*(-split)));
                 if(b.active) Shift(b,push*(1-split),impulse*(1-split),hit.Rotation(second,first,impulse*(1-split)));
                 if(hit.closing>1.5)

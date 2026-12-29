@@ -12,6 +12,7 @@ Reading Turn(int fps,int dir,bool catchIt,int model)
     const auto start=MapPosition(421,191);
     Car c{start.x,start.y,0,58.1};
     Reading r;
+    double previousRate=0.;
     for(int i=0;i<fps*3;++i)
     {
         // Re-centre the test surface so the same grip and grade can be used
@@ -20,9 +21,14 @@ Reading Turn(int fps,int dir,bool catchIt,int model)
         const double t=double(i)/fps;
         const bool braking=t<.26;
         const int steer=t<1.2 ? dir : catchIt && t<1.4 ? -dir : 0;
-        const double course=c.Course();
+        const double course=c.Course(),heading=c.heading;
         c.Update(1./fps,1,steer,braking,tune,braking);
         assert(!c.contact && std::abs(std::remainder(c.Course()-course,2*Pi))<1./fps);
+        // The course can stay smooth while the displayed chassis snaps
+        // back on grip recovery. Measure both the rate and its change.
+        const double rate=std::remainder(c.heading-heading,2*Pi)*fps;
+        assert(std::abs(rate)<2.6 && std::abs(rate-previousRate)*fps<50.);
+        previousRate=rate;
         r.angle=std::max(r.angle,std::abs(c.slip)*180/Pi);
         if(i==fps/2) assert(c.Drifting() && dir*c.slip<-.25 && c.speed>46);
         if(i==fps*12/10-1) { r.speed=c.speed; r.bearing=c.Course(); r.atRelease=c.slip; }

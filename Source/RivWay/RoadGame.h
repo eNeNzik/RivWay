@@ -50,8 +50,9 @@ namespace RivGarage
 
 struct FRivGame
 {
-    static constexpr int OptionCount=10;
+    static constexpr int OptionCount=11;
     int CameraMode=0;
+    int ShakeStrength=70;
     double OrbitYaw=0,OrbitPitch=0,OrbitZoom=8;
     bool bWorldPaused=false,bLights=false;
     TArray<FKey> Bindings;

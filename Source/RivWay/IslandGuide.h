@@ -38,7 +38,8 @@ struct IslandGuide
     Point centre{},target{};
     double zoom=1.22,desired=1.22,age=0;
     bool atPlayer=false,patrol=false,freeAim=false;
-    Point cursor{};
+    Point cursor{},displayed{};
+    double selection=1.;
     double settle=0;
     bool RouteOnly() const { return pin>=EventCount || Events[pin].kind==Event::Cruise; }
     // Offsets are display-only. Navigation, trigger radii and GPS stay on
@@ -109,7 +110,7 @@ struct IslandGuide
         settle=0;
         pin=id;
         atPlayer=false;
-        target=Plan(Location(id,patrol));
+        cursor=target=Plan(Location(id,patrol));
         age=0;
     }
     void Open(int id,const Car* car,bool police=false)
@@ -118,7 +119,8 @@ struct IslandGuide
         filter=0;
         Focus(id);
         if(car) { atPlayer=true; target=Plan({car->x,car->y}); }
-        centre=target;
+        displayed=cursor=centre=target;
+        selection=1.;
         zoom=.64;
         desired=1.24;
     }
@@ -151,7 +153,7 @@ struct IslandGuide
     {
         const double length=std::hypot(x,y);
         if(length<.01) return;
-        if(!freeAim) cursor=target;
+        if(!freeAim) cursor=displayed;
         freeAim=true;
         atPlayer=false;
         settle=.12;
@@ -183,10 +185,9 @@ struct IslandGuide
     }
     void Pan(double dx,double dy)
     {
-        freeAim=false;
+        settle=0.;
         target.x=Limit(target.x+dx/zoom,0,1536);
         target.y=Limit(target.y+dy/zoom,0,1024);
-        atPlayer=false;
     }
     void Magnify(double factor)
     {
@@ -195,6 +196,10 @@ struct IslandGuide
     void Update(double dt)
     {
         age+=dt;
+        // A separate display position lets snap and Enter use exact map
+        // coordinates while the ring glides to the newly selected pin.
+        displayed=displayed+(cursor-displayed)*(1.-std::exp(-dt*(freeAim ? 21. : 13.)));
+        selection+=((freeAim ? 0. : 1.)-selection)*(1.-std::exp(-dt*14.));
         centre=centre+(target-centre)*(1-std::exp(-dt*10.8));
         const double gap=(target-centre).length();
         const double z=desired-(desired-.48)*Smooth(gap/410)*.65;

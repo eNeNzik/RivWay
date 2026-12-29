@@ -217,7 +217,11 @@ struct Car
         const Point outgoing=tangent*std::max(0.,1-.22*dt-.12*into/along)-normal*rebound;
         speed=sign*outgoing.length();
         slip=std::remainder((outgoing*sign).heading()-heading,2*Pi);
-        yawRate=Approach(yawRate,Limit(slip*4,-1.6,1.6),9*dt);
+        // An oblique blow puts torque on the leading corner. The incoming
+        // normal sets the angular impulse, not a target road heading.
+        const Point nose{std::cos(heading),std::sin(heading)};
+        const double lever=nose.dot(normal)*nose.normal().dot(normal);
+        yawRate=Limit(yawRate-.022*into*lever,-3.,3.);
     }
 
     void DriftInput(double h,int gas,double turn,bool braking,bool hand,const Tuning& tune)
@@ -232,28 +236,31 @@ struct Car
         // followed later by a turn cannot spend previously accumulated time.
         const bool counter=driftSide*turn<0;
         const bool prepare=braking && speed>12 && std::abs(turn)>.15 && !counter;
-        brakeWindow=prepare ? std::min(.26,brakeWindow+h) : 0;
-        const bool enter=brakeWindow>=(hand ? .055 : .095);
+        // Once sliding, let handbrake pressure bleed off through the same
+        // window. Releasing the button must not halve yaw in one frame.
+        if(prepare && (hand || coastWindow<=0)) brakeWindow=std::min(.26,brakeWindow+h);
+        else brakeWindow=coastWindow>0 ? std::max(0.,brakeWindow-1.7*h) : 0.;
+        const bool enter=prepare && (coastWindow>0 || brakeWindow>=(hand ? .055 : .095));
         if(enter || (coastWindow>0 && gas>0 && turn*driftSide>.03)) coastWindow=.22;
         else coastWindow=std::max(0.,coastWindow-h*(turn*driftSide>.03 ? .6 : 1.));
         // Carry rear load through a brief lift, steering tap or correction.
         // Sustained counter-steering catches the rear without initiating
         // another slide on the opposite lock.
         const double load=coastWindow>0 && !counter ? turn*(1.+.65*(1.-std::abs(turn))) : 0.;
-        const double rate=counter ? 6.5 : load==0 && coastWindow>0 ? 2.6 : hand ? 7. : 5.8;
+        const double rate=load==0 && coastWindow>0 && !counter ? 2.6 : hand ? 7. : 5.8;
         driftSide=Approach(driftSide,load,h*rate);
-        if(driftSide==0) coastWindow=0;
+        if(driftSide==0 && coastWindow>0) brakeWindow=coastWindow=0;
     }
-    void RearSlip(double h,double v,double rate,const Tuning& tune,bool hand,bool counter)
+    void RearSlip(double h,double v,double rate,const Tuning& tune,double handLoad,bool counter)
     {
         const double slide=std::abs(driftSide);
-        const double force=(hand ? 1.95 : 1.)*tune.drift*.021*Limit(v/36,.45,1.4);
+        const double force=(1.+.79*handLoad)*tune.drift*.021*Limit(v/36,.45,1.4);
         const double recovery=counter ? 10. : .33+tune.grip*1.35*(1-slide)*(1-slide);
         slip-=driftSide*force*h;
         const double rolling=-Limit(v/14,0,1)*Limit(rate*.067,-.072,.072)*(1-slide);
         slip+=(rolling-slip)*(1-std::exp(-recovery*h));
     }
-    void Corner(double h,double turn,bool stopping,double v,double ds,const Tuning& tune,bool hand)
+    void Corner(double h,double turn,bool stopping,double v,double ds,const Tuning& tune)
     {
         if(spinOut!=0)
         {
@@ -284,15 +291,22 @@ struct Car
         steer=Approach(steer,turn*lock,h*rate*(counter ? 2.1 : 1.));
         const double input=Limit(steer/std::max(.001,lock),-1,1);
         const double grip=tune.CornerGrip(v,slide);
-        const double cap=grip/std::max(1.,v)*(stopping && slide<.12 ? .89 : 1.);
+        const double cap=grip/std::max(1.,v)*(stopping ? .89+.11*Smooth(slide/.24) : 1.);
         const double demand=tune.TurnRate(speed,lock);
         const double factor=input*(1-.28*slide)+driftSide*.28;
         const double target=Limit(demand,-cap,cap)*factor;
         yawRate+=(target-yawRate)*(1-std::exp(-h*(9+tune.grip*.76)));
         const double course=Course(),priorSlip=slip;
-        // Integrate rear breakaway against grip recovery. More lock sustains
-        // increasing yaw, easing off and counter-steer let the tyres bite.
-        RearSlip(h,v,yawRate,tune,hand,counter);
+        // Counter-steering already unloads the rear tyres faster than
+        // centring the wheel. Use that continuous load for grip recovery
+        // rather than selecting maximum grip at the first opposite input.
+        RearSlip(h,v,yawRate,tune,Smooth((brakeWindow-.10)/.070),false);
+        // Bound the slip correction in radians per second, easing into the
+        // limit without distorting small inputs or the direction of travel.
+        const double change=slip-priorSlip;
+        const double excess=std::abs(change)/h-1.55;
+        if(excess>0.)
+            slip=priorSlip+std::copysign(h*(1.55+.65*(1.-std::exp(-excess/.65))),change);
         if(slide>.3 && std::abs(slip)>1.08 && !counter)
         {
             // Beyond the tyres' recovery range the rear swings out, scrub
@@ -303,9 +317,9 @@ struct Car
         }
         const double direction=course+yawRate*h*.5;
         x+=std::cos(direction)*ds; y+=std::sin(direction)*ds;
-        // Sideways contact must not instantly point the nose along a wall.
-        const double alignment=slide==0 && std::abs(priorSlip)>.7
-            ? Limit(priorSlip-slip,-3.5*h,3.5*h) : priorSlip-slip;
+        // Recover some side slip by redirecting velocity under the tyres.
+        // Only part of it turns the body, even after a lateral impact.
+        const double alignment=(priorSlip-slip)*(.67+.33*Smooth(slide));
         heading=std::remainder(heading+yawRate*h+alignment,2*Pi);
     }
     void Update(double dt,int gas,double turn,bool brake,const Tuning& tune={},bool handbrake=false,double pedal=1.,Chassis chassis={})
@@ -351,7 +365,7 @@ struct Car
                     const double scrub=tune.SlideLoss(v,!stopping && gas>0 ? pedal : 0.);
                     speed=std::max(0.,speed-h*loss*scrub);
                 }
-                Corner(h,turn,stopping,v,speed*h*incline,tune,handbrake);
+                Corner(h,turn,stopping,v,speed*h*incline,tune);
                 Confine(h,chassis,Point{x,y}-start);
                 lateralG+=(Limit(speed*yawRate/9.81,-2.4,2.4)-lateralG)*(1-std::exp(-9*h));
                 longitudinalG+=(Limit((speed-old)/(h*9.81),-1.7,1.35)-longitudinalG)*(1-std::exp(-10*h));

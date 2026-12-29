@@ -188,6 +188,18 @@ struct Contact
         if(Rammer(driver,target)!=1 || closing<3.2) return Strike::None;
         return normal.dot(target.axis)>.64 ? Strike::Ram : Strike::Side;
     }
+    bool HeadOn(const ContactBody& a,const ContactBody& b) const
+    {
+        // Relative closing speed counts even when one car has stopped.
+        return !mirror && closing>=26. && a.axis.dot(b.axis)<-.65 &&
+               a.axis.dot(normal)>.55 && b.axis.dot(normal)<-.55;
+    }
+    static bool FrontalObstacle(Point nose,Point incoming,double closing)
+    {
+        const double speed=incoming.length();
+        return closing>=21. && closing>.64*speed && incoming.dot(nose)>.6*speed;
+    }
+    static double Shake(double change) { return Limit((change-1.5)/27.,0.,1.); }
 
     // Approximate the centre of pressure by the midpoint of the common
     // contact patch. The travel impulse and rotation are independent. A
@@ -206,23 +218,32 @@ struct Contact
     }
     // Keep the resolved velocity as a world vector. The body can rotate
     // independently of it, especially in a secondary side impact.
-    static void PushDriver(Car& c,Point delta,Point impulse,double rotation=0,Chassis chassis={})
+    static void ApplyImpulse(Car& c,Point impulse,double rotation,double reverseLimit=16.)
     {
-        c.x+=delta.x; c.y+=delta.y;
+        if(impulse.dot(impulse)==0 && rotation==0) return;
         const Point f=c.Direction();
         const double change=f.dot(impulse);
         const Point v=f*c.speed+impulse;
         const double magnitude=v.length();
-        const bool reverse=magnitude<=16 && v.dot({std::cos(c.heading),std::sin(c.heading)})<0;
+        const bool reverse=magnitude<=reverseLimit && v.dot({std::cos(c.heading),std::sin(c.heading)})<0;
         c.speed=reverse ? -magnitude : std::min(magnitude,144.);
         c.slip=std::abs(c.speed)<.01 ? 0 : std::remainder((v*(reverse ? -1. : 1.)).heading()-c.heading,2*Pi);
         c.yawRate=Limit(c.yawRate+rotation,-3.,3.);
         if(change< -1) c.longitudinalG=std::max(-1.8,change*.14);
+    }
+    static void PushDriver(Car& c,Point delta,Point impulse,double rotation=0,Chassis chassis={})
+    {
+        c.x+=delta.x; c.y+=delta.y;
+        ApplyImpulse(c,impulse,rotation);
         c.Confine(.001,chassis,delta,false);
     }
-    static double Restitution(double closing)
+    Point Impulse(const ContactBody& a,const ContactBody& b) const
     {
-        return .06+.13*(1-Smooth(closing/32));
+        // Equal and opposite changes in momentum. The bumpers spring
+        // apart a little more in a ram, with a bounded rebound at speed.
+        const double restitution=.06+.13*(1-Smooth(closing/32));
+        const double kick=Rammer(a,b) ? 2.6*Smooth((closing-3.2)/15.) : 0.;
+        return normal*(closing*(1.+restitution)+kick);
     }
     static bool PairImpact(Car& a,int first,Car& b,int second,double dt,Contact* impact=nullptr,
                            bool patrolA=false,bool patrolB=false)
@@ -233,7 +254,7 @@ struct Contact
         if(!hit) return false;
         const double split=two.mass/(one.mass+two.mass);
         const auto push=hit.normal*(hit.depth+.003);
-        const auto impulse=hit.normal*(hit.closing*(1+Restitution(hit.closing)));
+        const auto impulse=hit.Impulse(one,two);
         if(impact) *impact=hit;
         PushDriver(a,push*(-split),impulse*(-split),hit.Rotation(one,two,impulse*(-split)),{first,patrolA});
         PushDriver(b,push*(1-split),impulse*(1-split),hit.Rotation(two,one,impulse*(1-split)),{second,patrolB});

@@ -637,16 +637,20 @@ void APadCar::SyncPose()
         FollowZoom=Reset ? Game->OrbitZoom : FollowZoom+(Game->OrbitZoom-FollowZoom)*(1-std::exp(-9.*Dt));
         FollowMode=Game->CameraMode;
         bRearView=Reverse;
-        // A single gentle compression replaces the oscillating impact kick.
-        const double Hit=Above || Orbit ? 0. : RivWay::Smooth(Game->Run.hitFlash/.46);
+        const bool Driving=Game->OnRoad() && !Game->Run.crash.Active() &&
+            Game->Run.phase!=RivWay::Phase::Intro && Game->Run.phase!=RivWay::Phase::Results &&
+            Game->Gallery.IsEmpty() && !Game->bWorldPaused;
+        const auto Ground=RivWay::Pavement::Mesh().Find(P,State.mainRoad);
+        const bool Loose=Ground && Ground.surface->kind==RivWay::Pavement::Kind::Gravel;
+        Vibration.Update(Dt,Driving,Game->ShakeStrength*.01,State.speed,Game->Run.boosting,Loose,Game->Run.impactShake);
         Arm->bDoCollisionTest=true;
         Arm->SetRelativeLocation(FVector::ZeroVector);
         Arm->TargetOffset=FVector(0,0,Above ? 115. : 98.);
-        double Distance=Above ? 1830. : Orbit ? 100.*FollowZoom : 616+48*Chase.pace+(Chase.fov-74)*3.-4.*Hit;
+        double Distance=Above ? 1830. : Orbit ? 100.*FollowZoom : 616+48*Chase.pace+(Chase.fov-74)*3.;
         if((Above || Orbit) && RivWay::DrivingRoad(P,State.mainRoad).segment->tunnel())
             Distance=FMath::Min(Distance,594.);
         Arm->TargetArmLength=float(Distance);
-        Arm->SetWorldRotation(FRotator(Chase.pitch,Chase.yaw,Chase.roll));
+        Arm->SetWorldRotation(FRotator(Chase.pitch+Vibration.pitch,Chase.yaw+Vibration.yaw,Chase.roll+Vibration.roll));
         View->SetFieldOfView(float(Chase.fov));
         return;
     }

@@ -42,11 +42,15 @@ static void Stream(int n)
     assert(peer.ReadWorld(initial) && peer.waiting && !peer.ReadWorld(initial));
     peer.GuestStep(mirror,car,{},.016);
     assert(mirror.event==s.event && mirror.phase==s.phase && mirror.cleared==s.cleared);
+    for(int i=0;i<BotCount;++i) assert(mirror.bots[i].upgradeFloor==s.bots[i].upgradeFloor);
     assert(std::hypot(car.x-host.player.x,car.y-host.player.y)>5);
     assert(std::hypot(car.x-host.player.x,car.y-host.player.y)<60);
     assert(mirror.route.spans.size()==s.route.spans.size());
     assert(Snapshot(host)==before);
     auto bad=owner.SendWorld(s,host.player,false);
+    bad.upgrades[CivilCount]=MaxLevel+1;
+    assert(!peer.ReadWorld(bad));
+    bad=owner.SendWorld(s,host.player,false);
     bad.traffic[1].x=std::numeric_limits<float>::quiet_NaN();
     assert(!peer.ReadWorld(bad));
     bad=owner.SendWorld(s,host.player,false);

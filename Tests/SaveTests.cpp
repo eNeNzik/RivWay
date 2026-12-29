@@ -26,7 +26,7 @@ void RoundTrip(int scenario)
     ScenarioBot bot(scenario);
     bot.game.profile.Current().plate={'A','B','4','2',0,0,0,0};
     int checks=0;
-    for(int frame=0;!bot.done && frame<160000;++frame)
+    for(int frame=0;!bot.done && frame<160000*Destination::DistanceFactor;++frame)
     {
         if(frame==0 || frame%630==250)
         {
@@ -257,6 +257,19 @@ int main()
             d.stars[i]=i%3+1;
             d.bestMs[i]=25670+567*i;
         }
+    }
+    for(bool compact:{false,true})
+    {
+        auto previous=Fixtures::LegacyFleet(saved,compact,Fixtures::Layout::Original14);
+        assert(previous[4]==14 && Read(recovered,previous));
+        auto& driver=recovered.run.profile.careers[0];
+        assert(driver.PreviousTime(1) && !driver.PreviousTime(4));
+        const auto older=driver.bestMs[1];
+        const int stars=driver.stars[1];
+        SaveBlob restored;
+        assert(Read(restored,recovered.ForCloud()) && restored.Encode()==recovered.Encode());
+        assert(driver.RecordTime(1,older*3) && !driver.PreviousTime(1));
+        assert(!driver.RecordTime(1,older*4) && driver.bestMs[1]==older*3 && driver.stars[1]==stars);
     }
     saved.garage=51;
     assert(Read(recovered,saved.Encode()) && recovered.Encode()==saved.Encode());

@@ -52,6 +52,42 @@ constexpr Panel Skin[][3]={
 };
 static_assert(std::size(Skin)==BodyCount);
 
+// Custom primitive data for the damaged finishes (Tools/dent_materials.py).
+// Each float4 holds one RGB vector. Keep the fourth lane free. Positive Y
+// anchors are reflected for port. No deformation data is shared between cars.
+struct Dents
+{
+    float data[20]{};
+
+    Dents(int model,const unsigned (&depth)[3][2])
+    {
+        constexpr float crush[]={0.f,1.8f,3.6f,5.4f};
+        for(int panel=0;panel<3;++panel)
+        {
+            for(int flank=0;flank<2;++flank)
+                data[4*flank+panel]=crush[depth[panel][flank]];
+            const auto& skin=Skin[model][panel];
+            auto* centre=data+8+4*panel;
+            centre[0]=float(panel==0 ? 22.3 : panel==1 ? skin.middle : -skin.middle);
+            centre[1]=float(panel==0 ? skin.middle : .53*skin.width);
+            centre[2]=float(skin.height);
+        }
+    }
+
+    // Primer and metal are separate narrow strips. Sample the same
+    // compact quartic as the GPU so both stay on the pressed-in panel.
+    double Inset(double x,double y,double z) const
+    {
+        const int panel=std::abs(x)<110. ? 0 : x>0. ? 1 : 2;
+        const auto* centre=data+8+4*panel;
+        const double dx=(x-centre[0])/(panel ? 22. : 40.);
+        const double dy=(std::abs(y)-centre[1])/(panel ? 32. : 21.);
+        const double dz=(z-centre[2])/26.;
+        const double q=std::max(0.,1.-dx*dx-dy*dy-dz*dz);
+        return data[(y<0. ? 0 : 4)+panel]*q*q;
+    }
+};
+
 // Use the drop in world-space momentum to select the struck panel. This
 // also works on a remote vehicle without transmitting decal coordinates.
 struct History

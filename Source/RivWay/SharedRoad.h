@@ -70,7 +70,7 @@ struct TrafficPose
             model>=CarCount+(role==0 ? CivilModels : 0)) return false;
         if((flags&1) && ((slot<CivilCount)!=(role==0) || (slot>=CivilCount+RivalCount)!=(role>=2))) return false;
         return std::abs(x)<25000 && std::abs(y)<25000 && std::abs(heading)<6.4 && speed>=-TrafficReverse-.001 &&
-            speed<=145 && progress>=0 && progress<50000 && std::abs(hp)<1500;
+            speed<=145 && progress>=0 && progress<50000*Destination::DistanceFactor && std::abs(hp)<1500;
     }
     void Apply(Motorist& b,double dt,bool snap) const
     {
@@ -106,6 +106,8 @@ struct SharedFrame
     Commands driver;
     double time=0;
     std::array<TrafficPose,BotCount> traffic{};
+    // Separate bytes avoid padding each pose. Guests see the same armour and body damage.
+    std::array<uint8_t,BotCount> upgrades{};
     int32_t edge=0,event=0,phase=0,cleared=0,grid=0,busts=0,heat=0,score=0,multiplier=1;
     float origin=0,elapsed=0,countdown=0,progress=0,penalty=0,escape=0,arrest=0;
     float nitro=0,health=0,cooldown[2]{},pulse=0,turbo=0,shield=0,jammer=0;
@@ -132,7 +134,7 @@ struct SharedFrame
              countdown>=0 && countdown<=RoadSession::IntroDuration+.001 && ammo[0]<=TechLimit+2 && ammo[1]<=TechLimit+2)) return false;
         for(float n:{cooldown[0],cooldown[1],escape,arrest,pulse,turbo,shield,jammer,noticeTime})
             if(!(n>=0 && n<100)) return false;
-        for(int i=0;i<BotCount;++i) if(!traffic[i].Valid(i)) return false;
+        for(int i=0;i<BotCount;++i) if(!traffic[i].Valid(i) || upgrades[i]>MaxLevel) return false;
         return true;
     }
 };
@@ -210,6 +212,7 @@ struct MotionBuffer
             if(latest.model!=q.model || ((latest.flags^q.flags)&1)) q=latest;
             else q.flags=latest.flags;
             q.Apply(scene.bots[k],(b.flags&4) ? 0. : dt,true);
+            scene.bots[k].upgradeFloor=ring[size-1].upgrades[k];
         }
     }
 };
@@ -282,7 +285,11 @@ struct Convoy
         out.tracking=uint8_t(support.crash.tracking);
         out.driver.boost=uint8_t(s.boosting);
         out.condition=uint8_t(255.*Limit(s.health/s.profile.Specs().armour,0.,1.));
-        for(int i=0;i<BotCount;++i) out.traffic[i]=TrafficPose::Pack(s.bots[i]);
+        for(int i=0;i<BotCount;++i)
+        {
+            out.traffic[i]=TrafficPose::Pack(s.bots[i]);
+            out.upgrades[i]=uint8_t(s.bots[i].upgradeFloor);
+        }
         if(!s.route.spans.empty())
         {
             const auto start=s.route.spans.front().lane;
@@ -323,6 +330,7 @@ struct Convoy
         swap(s.health,support.health); swap(s.nitro,support.nitro); swap(s.rail,support.rail);
         swap(s.serviceDelay,support.serviceDelay);
         swap(s.impact,support.impact); swap(s.hitFlash,support.hitFlash);
+        swap(s.impactShake,support.impactShake);
         swap(s.ammo,support.ammo); swap(s.cooldown,support.cooldown);
         swap(s.pulse,support.pulse); swap(s.turbo,support.turbo); swap(s.shield,support.shield);
         swap(s.jammer,support.jammer); swap(s.disabled,support.disabled);
@@ -353,11 +361,12 @@ struct Convoy
             peerBoost=false;
             return;
         }
-        if(paused || s.phase==Phase::Intro || s.phase==Phase::Results) return;
+        if(paused || s.phase==Phase::Results) return;
         Input keys=pair.remote;
         if(pair.silence>.35) { keys={}; keys.brake=true; }
         auto& visitor=pair.other;
         support.crash.immunity=std::max(0.,support.crash.immunity-dt);
+        support.impactShake=std::max(0.,support.impactShake-dt/.46);
         const auto tune=support.profile.Specs().tune;
         const int count=std::max(1,int(std::ceil(dt*60)));
         const double step=dt/count;
@@ -388,6 +397,9 @@ struct Convoy
             if(!Contact::PairImpact(host,s.profile.selected,visitor,support.profile.selected,step,&contact,
                                     s.profile.police,support.profile.police) || contact.closing<=1.5) continue;
             const int ram=contact.Rammer(one,two);
+            const double impulse=contact.Impulse(one,two).length()/(one.mass+two.mass);
+            s.impactShake=std::max(s.impactShake,Contact::Shake(impulse*two.mass));
+            support.impactShake=std::max(support.impactShake,Contact::Shake(impulse*one.mass));
             if(s.impact<=0 && support.impact<=0 && s.Mission().ImpactPenalty()>0)
             {
                 s.penalty+=s.Mission().ImpactPenalty();
@@ -400,7 +412,8 @@ struct Convoy
                 session.Damage(Contact::VehicleDamage(contact.closing,other.mass/(self.mass+other.mass),ram));
                 session.impact=.45;
                 if(session.health<=0) session.EndCrash(car);
-                else if((ram && contact.closing>24) || hp-session.health>=session.profile.Specs().armour*.25)
+                else if((ram && contact.closing>24) || hp-session.health>=session.profile.Specs().armour*.25 ||
+                        (session.crash.immunity<=0 && contact.HeadOn(one,two)))
                     session.BeginCrash(car,contact.closing,self.velocity);
             };
             if(ram!=1) apply(s,host,one,two);
@@ -434,6 +447,9 @@ struct Convoy
         local.lostContact=local.profile.police ? frame.escape : 0.;
         local.escape=local.profile.police ? 0. : frame.escape;
         local.chaseBanner=std::abs(frame.chaseBanner); local.reacquired=frame.chaseBanner<0;
+        if(change) local.impactShake=0;
+        else if(!waiting) local.impactShake=std::max(
+            std::max(0.,local.impactShake-dt/.46),Limit((local.health-frame.health)/78.,0.,1.));
         local.health=frame.health; local.nitro=frame.nitro;
         if(!waiting) local.clock+=dt;
         // A visitor's view can lose sight of their own vehicle independently

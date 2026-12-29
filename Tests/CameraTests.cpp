@@ -115,5 +115,33 @@ int main()
             previous=apparent;
         }
     }
-    std::puts("Camera PASS: intro pan and handoff, solo, crash tracking and checkpoint perspective");
+    for(int hz:{30,60,120})
+    {
+        CameraRig::Vibration calm,fast,boost,dirt,small,big,disabled;
+        for(int frame=0;frame<hz;++frame)
+        {
+            const double dt=1./hz;
+            calm.Update(dt,true,1.,24,false,false,0.);
+            fast.Update(dt,true,1.,80,false,false,0.);
+            boost.Update(dt,true,1.,24,true,false,0.);
+            dirt.Update(dt,true,1.,24,false,true,0.);
+            small.Update(dt,true,1.,24,false,false,.25);
+            big.Update(dt,true,1.,24,false,false,.75);
+            disabled.Update(dt,true,0.,80,true,true,1.);
+            assert(!disabled.pitch && !disabled.yaw && !disabled.roll && !calm.road);
+            assert(fast.road>0 && boost.road>0 && dirt.road>0);
+            assert(std::abs(big.pitch-3.*small.pitch)<1e-9);
+        }
+        big.Update(.01,false,1.,80,true,true,1.);
+        assert(!big.pitch && !big.yaw && !big.roll);
+    }
+    RoadSession start;
+    start.phase=Phase::Intro;
+    start.countdown=RoadSession::IntroDuration;
+    assert(start.StartMarkAlpha()==1.);
+    start.countdown-=.24;
+    assert(std::abs(start.StartMarkAlpha()-.5)<1e-6);
+    start.countdown-=.25;
+    assert(!start.StartMarkAlpha());
+    std::puts("Camera PASS: intro, markers, tracking, perspective and speed, nitro, road and collision shake");
 }

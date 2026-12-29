@@ -90,6 +90,7 @@ public:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float DeltaSeconds) override;
     RivWay::Car State;
+    RivWay::CameraRig::Vibration Vibration;
     TSharedPtr<struct FRivGame> Game;
 private:
     friend struct FRivGame;

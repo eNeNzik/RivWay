@@ -161,6 +161,17 @@ struct Career
     int points=0, medals=0, wins=0, busts=0, escapes=0, contract=0;
     int bestSpeed=0, bestZone=0;
     std::array<int,RecordCount> stars{}, bestMs{};
+    // A time set on the shorter course is still visible until this event
+    // is finished on its new route. Keep medals and career progress intact.
+    std::array<unsigned,(RecordCount+31)/32> shortCourse{};
+    bool PreviousTime(int id) const { return (shortCourse[id/32]&(1u<<(id%32)))!=0; }
+    bool RecordTime(int id,int ms)
+    {
+        if(!PreviousTime(id) && bestMs[id] && ms>=bestMs[id]) return false;
+        shortCourse[id/32]&=~(1u<<(id%32));
+        bestMs[id]=ms;
+        return true;
+    }
     Speedlist lists;
     bool Choose(bool cop,int id)
     {

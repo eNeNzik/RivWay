@@ -171,6 +171,8 @@ struct FRivEventGate
     FSlateRoundedBoxBrush Frame{FLinearColor(.012f,.026f,.046f,.86f),5.f,FLinearColor(.9f,.96f,1.f,.95f),4.f};
     int Id=-1,Language=-1;
     FVector Centre,ReverseCentre;
+    TArray<FVector> Stripes;
+    float Visibility=1.f;
     static constexpr double PanelWidth=1120.;
 
     FRivEventGate(UWorld* World,UMaterialInterface* Material)
@@ -234,6 +236,8 @@ struct FRivEventGate
         }
         Normals.Init(FVector::UpVector,Points.Num());
         Paint->CreateMeshSection(0,Points,Indices,Normals,{},{},{},false);
+        Stripes=MoveTemp(Points);
+        Visibility=-1.f;
     }
 
     void Show(FRivGame& Game,int EventId,const RivWay::Lane& Lane,const FVector& Eye,const RivWay::Car& Driver)
@@ -271,6 +275,23 @@ struct FRivEventGate
                     [ SAssignNew(Heading,SImage).Image(&Pointer).RenderTransformPivot(FVector2D(.5,.5)) ]
                 ]);
         }
+        const float Alpha=float(Game.Run.StartMarkAlpha());
+        if(Alpha!=Visibility)
+        {
+            Visibility=Alpha;
+            Board->SetTintColorAndOpacity(FLinearColor(1.f,1.f,1.f,Alpha));
+            // These stripes are opaque and conform to banked pavement.
+            // Close each edge pair in place so arrows never clip the road.
+            TArray<FVector> Vertices=Stripes;
+            for(int32 I=0;I+1<Vertices.Num();I+=2)
+            {
+                const auto Half=(Stripes[I+1]-Stripes[I])*(.5*(1.-Alpha));
+                Vertices[I]+=Half;
+                Vertices[I+1]-=Half;
+            }
+            Paint->UpdateMeshSection(0,Vertices,{},{},{},{});
+            Ink->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.1f,1.6f*Alpha,0.f));
+        }
         // The board stays on the far side when approaching in reverse.
         // Its arrow shows the required rotation relative to the driver.
         const double Angle=std::remainder(Lane.Dir().heading()-Driver.heading,2.*RivWay::Pi);
@@ -288,7 +309,7 @@ struct FRivEventGate
         const double Size=FMath::Clamp(1.3+Range*.41,3.5,27.);
         const FVector Position=Anchor+FVector(0,0,375.+Size*10.);
         Board->SetWorldLocationAndRotation(Position,(Eye-Position).Rotation());
-        Board->SetRelativeScale3D(FVector(Size*100./PanelWidth));
+        Board->SetRelativeScale3D(FVector(Size*100./PanelWidth*(.80+.20*Alpha)));
     }
 };
 
@@ -327,6 +348,26 @@ class FRivMesh
         D->SetScalarParameterValue(TEXT("Roughness"),.80f-.62f*Gloss);
         D->SetScalarParameterValue(TEXT("Badge"),float(Badge));
         return D;
+    }
+    // Switch the shell only on the first hit and after repairs. The five
+    // sections share one per-car displacement field across LODs and seams.
+    // Keep glass tint, paint, road film, brake lights and livery intact.
+    void DamageFinish(bool Damaged)
+    {
+        auto Replace=[&](FName Slot,UMaterialInterface* Parent)
+        {
+            const int Index=Shell->GetMaterialIndex(Slot);
+            auto* D=Mat::Create(Parent,Actor);
+            D->CopyParameterOverrides(CastChecked<Mat>(Shell->GetMaterial(Index)));
+            Shell->SetMaterial(Index,D);
+            return D;
+        };
+        auto* PaintFinish=Damaged ? Library.DentedEnamel.Get() : Library.Finish.Get();
+        Enamel=Replace(TEXT("Paint"),PaintFinish);
+        Rear=Replace(TEXT("Lamp"),PaintFinish);
+        Replace(TEXT("Ice"),PaintFinish);
+        Glass=Replace(TEXT("Glazing"),Damaged ? Library.DentedGlass.Get() : Library.CabinGlass.Get());
+        Shell->SetMaterialByName(TEXT("Coach"),Damaged ? Library.DentedCoach.Get() : nullptr);
     }
     FVector Socket(FName Name) const
     {
@@ -573,7 +614,11 @@ public:
     }
     void BodyWear(const RivWay::Car& State,double Fraction)
     {
+        const bool WasIntact=Wear.condition>=1.;
         if(!Wear.Update(State,Fraction)) return;
+        if(WasIntact || Fraction>=1.) DamageFinish(Fraction<1.);
+        const RivWay::CoachWear::Dents Shape(Last,Wear.depth);
+        Shell->SetCustomPrimitiveDataFloatArray(0,TConstArrayView<float>(Shape.data));
         if(Fraction>=1.)
         {
             if(Scuffs) Scuffs->SetVisibility(false);
@@ -631,8 +676,9 @@ public:
                         {
                             const double Z=Height+Ridge*(Metal ? .24*Edge+.36 : Edge);
                             const double Reach=Skin.Reach(T,Z)+.65+.13*Metal;
-                            Points.Add(Panel ? FVector(End*Reach,Side*Skin.width*(.53+.19*T),Skin.height+Z) :
-                                               FVector(22.3+18.8*T,Side*Reach,Skin.height+Z));
+                            const FVector P=Panel ? FVector(End*Reach,Side*Skin.width*(.53+.19*T),Skin.height+Z) :
+                                                   FVector(22.3+18.8*T,Side*Reach,Skin.height+Z);
+                            Points.Add(P-Out*Shape.Inset(P.X,P.Y,P.Z));
                             Normals.Add((Out+FVector(0,0,Edge*(.23+.12*Depth)-Skin.dz)).GetSafeNormal());
                         }
                         if(J==0) continue;
@@ -779,6 +825,9 @@ void FFleetView::Create(APadCar& Player)
     TerrainMap.Reset(LoadObject<UTexture2D>(nullptr,TEXT("/Game/UI/T_IslandAtlas")));
     CabinGlass.Reset(LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_CabinGlass")));
     Finish.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_Enamel"))));
+    DentedEnamel.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_DentedEnamel"))));
+    DentedCoach.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_DentedCoach"))));
+    DentedGlass.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_DentedCabinGlass"))));
     BayFocus.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_BayFocus"))));
     Box.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
     Jet.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cone.Cone")));
@@ -864,7 +913,7 @@ bool FFleetView::Ready() const
     if(!Tyres || !TerrainMap || !Finish || !Box || !Jet || !Showroom || !CommandPost || !Walls || Cars.Num()!=KitCount || Thumbs.Num()!=RivWay::CarCount) return false;
     for(const auto& Mesh:Cars) if(!Mesh) return false;
     for(const auto& Image:Thumbs) if(!Image) return false;
-    if(!CabinGlass || !BayFocus) return false;
+    if(!CabinGlass || !BayFocus || !DentedEnamel || !DentedCoach || !DentedGlass) return false;
     const bool CheckLevels=FleetHasRenderData();
     for(int Index:{PilotKit,CommuterKit})
         for(const TCHAR* Joint:{TEXT("Neck"),TEXT("ShoulderL"),TEXT("ShoulderR")})
@@ -920,6 +969,9 @@ void FFleetView::Destroy()
     WorkshopSet=MobileSet=nullptr;
     for(auto& Light:WorkshopLights) Light=nullptr;
     BayFocus.Reset();
+    DentedEnamel.Reset();
+    DentedCoach.Reset();
+    DentedGlass.Reset();
     bStudio=bPolice=false;
     Camera=nullptr;
     Walls=nullptr;
@@ -1165,7 +1217,7 @@ void FFleetView::EventEntrances(APadCar& Player,FRivGame& Game)
     const auto& S=Game.Run;
     auto* PC=Player.GetWorld()->GetFirstPlayerController();
     int Used=0;
-    if(Game.OnRoad() && !Game.Solo && S.phase==RivWay::Phase::Drive && !S.crash.Active() &&
+    if(Game.OnRoad() && !Game.Solo && S.StartMarkAlpha()>.001 && !S.crash.Active() &&
        (Game.FinishTime<=0 || std::abs(Player.State.speed)<12.) &&
        S.health>0 && PC && PC->PlayerCameraManager)
     {
@@ -1255,7 +1307,8 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     else if(Cockpit)
     {
         const auto Eye=Models[0]->DriverEye();
-        const auto Aim=Body.TransformVectorNoScale(FVector(1000,0,-52));
+        const auto& Shake=Player.Vibration;
+        const auto Aim=Body.TransformVectorNoScale(FRotator(Shake.pitch*.72,Shake.yaw*.72,0).RotateVector(FVector(1000,0,-52)));
         FrameScene(Player,Eye,Eye+Aim,92.);
         Camera->GetCameraComponent()->PostProcessBlendWeight=0;
     }
@@ -1264,6 +1317,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     const auto* Other=Player.Lobby ? Player.Lobby->Other() : nullptr;
     const auto& Viewer=Game.Solo && S.phase==RivWay::Phase::Intro && Other ? *Other : Player.State;
     const RivWay::Point Me{Viewer.x,Viewer.y};
+    const auto HostSetup=Game.Solo && Other ? Player.Lobby->Style().Look() : S.profile.Current();
     for(int I=0;I<RivWay::BotCount;++I)
     {
         const auto& B=S.bots[I];
@@ -1274,7 +1328,8 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         Look.paint=B.paint;
         if(B.role==RivWay::Role::Racer) Look.rims=B.model%4;
         Graphic.Apply(World,B.model,Look,B.Cop(),false,OtherDetail,I+1);
-        Graphic.BodyWear(B.body,B.health/B.Specs(S.profile).armour);
+        const double Armour=B.model<RivWay::CarCount ? B.TunedSpecs(HostSetup).armour : B.Specs(S.profile).armour;
+        Graphic.BodyWear(B.body,B.health/Armour);
         Graphic.Pose(B.body,RoadTransform(B.body),Time+.19*I,!B.Wreck() && (B.Responding() || (B.Cop() && Emergency)),B.active && B.boosting,
                      Cabin.InRange(Distance,51.));
     }

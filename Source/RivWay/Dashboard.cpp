@@ -753,7 +753,7 @@ void Dash::Records()
         Line(515,Y-19,1137,Y-19,Fade(Chrome,.28f));
         Text(Events[I],517,Y,17,D.contract==I ? Accent : White,0,293);
         Text(D.stars[I] ? Medals[D.stars[I]] : TEXT("—"),937,Y,17,Medal(D.stars[I]),1);
-        Text(D.bestMs[I] ? Time(D.bestMs[I]*.001) : TEXT("—"),1139,Y,18,White,1);
+        Text(D.bestMs[I] ? Time(D.bestMs[I]*.001)+(D.PreviousTime(I) ? TEXT("*") : TEXT("")) : TEXT("—"),1139,Y,18,White,1);
     }
     Text(FString::Printf(TEXT("◀    %d   /   %d    ▶"),G.Row+1,RivWay::RecordPages(P.police)),835,559,16,White,.5);
     Button(TEXT("Esc"),RIV_TEXT("Назад"),123,640);
@@ -849,9 +849,9 @@ void Dash::Settings()
     const int Mode=G.GraphicsMode();
     ChromeFrame(Advanced ? RIV_TEXT("ГРАФІКА") : RIV_TEXT("НАЛАШТУВАННЯ"));
     const auto& Prefs=P.settings;
-    const TCHAR* General[]={RIV_TEXT("Мова інтерфейсу"),RIV_TEXT("Спідометр"),RIV_TEXT("Глітч у меню й на карті"),
+    const TCHAR* General[]={RIV_TEXT("Мова інтерфейсу"),RIV_TEXT("Спідометр"),RIV_TEXT("Глітч у меню"),
         RIV_TEXT("Лічильник FPS"),RIV_TEXT("Камера"),RIV_TEXT("Гучність ефектів"),RIV_TEXT("Графіка"),
-        RIV_TEXT("Оптимізація графіки"),RIV_TEXT("Тонування скла"),RIV_TEXT("Призначення клавіш")};
+        RIV_TEXT("Оптимізація графіки"),RIV_TEXT("Тонування скла"),RIV_TEXT("Призначення клавіш"),RIV_TEXT("Сила тряски камери")};
     const TCHAR* Rendering[]={RIV_TEXT("Деталізація світу"),RIV_TEXT("Якість тіней"),RIV_TEXT("Фільтрація текстур"),
         RIV_TEXT("Якість відбиттів на воді"),RIV_TEXT("Масштаб рендерингу"),RIV_TEXT("Згладжування"),
         TEXT("NVIDIA Reflex"),TEXT("DLSS Frame Generation")};
@@ -874,12 +874,12 @@ void Dash::Settings()
     const FString Values[]={Languages[Prefs.language],Prefs.miles ? TEXT("mph") : RIV_TEXT("км/год"),
         Toggle(Prefs.glitch),Toggle(Player.bShowFPS),Views[G.CameraMode],
         FString::Printf(TEXT("%d%%"),Prefs.effects*10),Presets[Mode],Toggle(G.bOptimizeRendering),
-        FString::Printf(TEXT("%d%%"),Prefs.tint),RIV_TEXT("Відкрити")};
+        FString::Printf(TEXT("%d%%"),Prefs.tint),RIV_TEXT("Відкрити"),FString::Printf(TEXT("%d%%"),G.ShakeStrength)};
     const FString Numbers[]={Presets[Image.distance],Presets[Image.shadows],
         FString::Printf(TEXT("×%d"),Quality::FilterSamples[Image.filter]),Reflections[Image.water],
         FString::Printf(TEXT("%.0f%%"),Image.Percent(Gpu)),Smoothing[Image.aa],
         Gpu.reflex ? Latency[Image.reflex] : Unavailable,Gpu.frames ? Toggle(Image.frames!=0) : Unavailable};
-    constexpr int Icons[]={Person,Speed,Signal,Grid,Auto,Speaker,DisplayIcon,Tune,Auto,ControlsIcon};
+    constexpr int Icons[]={Person,Speed,Signal,Grid,Auto,Speaker,DisplayIcon,Tune,Auto,ControlsIcon,Tune};
     constexpr int VideoIcons[]={DisplayIcon,SunShadow,TexelGrid,ReflectIcon,ScaleFrame,SampleIcon,LatencyIcon,FramesIcon};
     static_assert(UE_ARRAY_COUNT(Presets)==Quality::ProfileCount && UE_ARRAY_COUNT(Details)==Quality::ProfileCount);
     static_assert(UE_ARRAY_COUNT(General)==FRivGame::OptionCount && UE_ARRAY_COUNT(Values)==FRivGame::OptionCount &&
@@ -896,9 +896,9 @@ void Dash::Settings()
         const bool Active=I==G.Row;
         const bool Adjustable=!Advanced || Image.Enabled(I,Gpu);
         const double Ease=RivWay::Smooth((G.PageAge-.038*I)/.203);
-        const double Y=205+(Advanced ? 42 : 33)*I,X=205-32*(1-Ease);
-        Hot(I,X,Y,864,Advanced ? 40 : 32);
-        Selection(X,Y,855,Advanced ? 40 : 32,Active,G.Cursor==I);
+        const double Y=205+(Advanced ? 42 : 30)*I,X=205-32*(1-Ease);
+        Hot(I,X,Y,864,Advanced ? 40 : 29);
+        Selection(X,Y,855,Advanced ? 40 : 29,Active,G.Cursor==I);
         const Color Light=Fade(White,float(Ease*(Active ? 1 : Adjustable ? .72 : .48)));
         Badge(Advanced ? VideoIcons[I] : Icons[I],X+29,Y+20,12.5,Light);
         Text(Advanced ? Rendering[I] : General[I],X+61,Y+20,Active ? 24 : 21,Light,0,416);
@@ -908,7 +908,7 @@ void Dash::Settings()
             const double Centre=X+611+Side*(143+3*Active*std::sin(G.Clock*5.7));
             Badge(Chevron,Centre,Y+20,10,Light,Side<0 ? -90 : 90);
         }
-        if(I+1<Rows) Gradient(X+17,Y+(Advanced ? 41 : 32),807,1,Fade(White,.25f),Fade(White,0));
+        if(I+1<Rows) Gradient(X+17,Y+(Advanced ? 41 : 29),807,1,Fade(White,.25f),Fade(White,0));
     }
     const bool Open=!Advanced && (G.Row==6 || G.Row==9);
     Text(Open ? RIV_TEXT("Натисніть для детальних налаштувань") :

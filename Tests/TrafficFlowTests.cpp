@@ -311,6 +311,25 @@ void RearClear(int hz)
     Check(retreat< -3 && s.Along(a)>40 && a.health==hp && rear.health==hp,"wait until clear before backing out");
 }
 
+void BlockedOpponent(int hz)
+{
+    Scene s(hz);
+    auto& racer=s.Bot(CivilCount,0.,3.25,0.,35.);
+    auto& facing=s.Bot(0,5.6,-3.25,0.,0.,true);
+    auto& tail=s.Bot(1,11.2,-3.25,0.,0.,true);
+    // Neither oncoming car can make room. The driver with room behind
+    // must break the stalemate even when already on the correct side.
+    facing.decision=tail.decision=20.;
+    const double hp=racer.health;
+    double back=0.;
+    for(int t=0;t<10*hz;++t)
+    {
+        s.Tick();
+        back=std::min(back,s.Along(racer));
+    }
+    Check(back< -3. && racer.health==hp,"make room for a boxed-in oncoming car");
+}
+
 // A side impact at the flyover's west-facing split sends a racer away
 // from its gate. It must turn around on the ramp and merge again without
 // receiving any credit for distance covered on the wrong road.
@@ -358,6 +377,56 @@ void MissedExit(int hz)
           (b.Pos()-s.route.At(b.progress).Centre()).length()<9.,"rejoin after a collision at the split");
 }
 
+void Reaction(int hz)
+{
+    Scene s(hz);
+    auto& fast=s.Bot(CivilCount,0,3.25,45.,67.);
+    s.Bot(0,101.,3.25,13.,13.);
+    s.Tick();
+    const double wait=-fast.decision;
+    Check(wait>=.13 && wait<=.17 && fast.goal==3.25,"racer perceives an obstruction before reacting");
+    int ticks=0;
+    while(ticks<hz && fast.goal==3.25) { s.Tick(); ++ticks; }
+    Check(ticks>=wait*hz && ticks<=wait*hz+1. && std::abs(fast.goal-3.25)>2.5,
+          "racer acts on the next physics step after reaction time");
+}
+
+void RollingPack()
+{
+    for(int id:{1,2,6,13,15,17})
+    {
+        RoadSession sim;
+        Car player;
+        sim.profile.ChangeCareer(Events[id].Police());
+        sim.Begin(id,player);
+        auto& lead=sim.bots[CivilCount];
+        const auto line=StartLine(id);
+        double speed=lead.body.speed;
+        Check(speed>15.,"leader enters the intro at speed");
+        for(int t=0;t<500 && sim.phase==Phase::Intro;++t)
+        {
+            sim.Tick(1./60,player);
+            Check(lead.body.speed>=speed,"lead racer accelerates through the roll-in");
+            speed=lead.body.speed;
+            if(t==179)
+            {
+                const double gap=(line.Centre()-lead.Pos()).length();
+                Check(gap>40. && gap<120.,"rear pan catches a moving pack");
+            }
+        }
+        Check(sim.phase==Phase::Running && speed>=36.,"leader crosses the line at speed");
+        const auto before=sim.bots;
+        for(int n=0;n<7;++n) sim.Tick(1./60,player);
+        for(int k=CivilCount;k<BotCount;++k)
+        {
+            const auto& b=before[k];
+            if(!b.active || (!b.competitor && !b.chasing && b.quarry<0)) continue;
+            Check(b.body.speed>=35. && sim.bots[k].body.speed>=b.body.speed-.01,
+                  "rolling squad keeps accelerating at hand-off");
+        }
+    }
+}
+
 void HardGrid()
 {
     for(int selected=0;selected<CarCount;++selected)
@@ -370,7 +439,9 @@ void HardGrid()
         sim.profile.Current().owned=true;
         sim.profile.Current().levels.fill(selected%(MaxLevel+1));
         sim.Begin(police ? 17 : 6,player);
-        Check(sim.grid==(police ? 3 : RivalCount),"hard pursuit grid size");
+        Check(sim.grid==(police ? 4 : RivalCount),"hard pursuit grid size");
+        auto upgrades=sim.profile.Current();
+        for(auto& level:upgrades.levels) level=std::max(level,3);
         bool used[CarCount]{};
         used[selected]=true;
         for(int i=CivilCount;i<CivilCount+sim.grid;++i)
@@ -379,7 +450,7 @@ void HardGrid()
             Check(b.competitor && b.role==Role::Racer && InGarage(false,b.model) &&
                   b.model>=ModelsPerCareer-RivalCount-1 && !used[b.model],"hard grid class and variety");
             used[b.model]=true;
-            const auto spec=BuildPerformance(b.model,sim.profile.Current());
+            const auto spec=BuildPerformance(b.model,upgrades);
             Check(b.health==spec.armour && b.nitro==spec.nitro && b.cruise==spec.top/3.6,
                   "hard rivals start with garage limits");
         }
@@ -390,6 +461,8 @@ void HardGrid()
             if(!b.active) continue;
             ++patrols;
             Check(b.Cop() && InGarage(true,b.model) && TrafficPose::Pack(b).Valid(i),"police fleet and packet");
+            Check(b.model>=CarCount-UnitCount && b.health==BuildPerformance(b.model,upgrades).armour,
+                  "hard patrols use upgraded police cars");
         }
         Check(patrols>0,"pursuit includes patrols");
         if(police)
@@ -432,11 +505,12 @@ double TimedDuel(int event,int hz)
     RoadSession sim;
     Car player;
     sim.profile.selected=6;
-    sim.profile.Current().levels.fill(2);
+    sim.profile.Current().levels.fill(3);
     sim.SetSeed(12391);
     sim.Begin(event,player);
     const auto start=StartLine(83);
-    sim.route.Build(start,Events[83].metres,Events[83].gates);
+    // Compare a fixed winding sector independently of career route length.
+    sim.route.Build(start,3630.,1);
     sim.phase=Phase::Running;
     sim.countdown=0;
     start.Ahead(-300.).Place(player,3.);
@@ -571,6 +645,8 @@ int main()
     for(int hz:{30,60,120})
     {
         MissedExit(hz);
+        Reaction(hz);
+        BlockedOpponent(hz);
         for(int index:{0,CivilCount,BotCount-1})
             for(double sign:{-1.,1.}) LeaveRail(hz,index,sign);
         Blocked(hz,false);
@@ -593,6 +669,7 @@ int main()
     CivilRoster();
     Parity();
     HardGrid();
+    RollingPack();
     FastPack();
     for(int hz:{30,60,120})
     {

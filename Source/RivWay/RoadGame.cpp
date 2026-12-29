@@ -179,6 +179,11 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     bCheck=bInputCheck || FParse::Param(FCommandLine::Get(),TEXT("RivWayGameTest"));
     bLobbyCheck=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
     InitBindings(!bCheck && !bDemo && !bCapture);
+    if(!bCheck && !bDemo && !bCapture)
+    {
+        GConfig->GetInt(TEXT("RivWay.Camera"),TEXT("Shake"),ShakeStrength,GGameUserSettingsIni);
+        ShakeStrength=FMath::Clamp(ShakeStrength,0,100);
+    }
     Run.Begin(0,Car.State);
     Run.profile.careers[0].Choose(false,0);
     Run.profile.careers[1].Choose(true,0);
@@ -247,6 +252,14 @@ void FRivGame::ChangeOption(APadCar& Car,int Direction)
             return;
         case 8: Options.tint=FMath::Clamp(Options.tint+Direction*5,0,100); break;
         case 9: Navigate(PageId::Bindings); return;
+        case 10:
+            ShakeStrength=FMath::Clamp(ShakeStrength+Direction*10,0,100);
+            if(!bCheck && !bDemo && !bCapture)
+            {
+                GConfig->SetInt(TEXT("RivWay.Camera"),TEXT("Shake"),ShakeStrength,GGameUserSettingsIni);
+                GConfig->Flush(false,GGameUserSettingsIni);
+            }
+            return;
         default: return;
     }
     Run.dirty=true;
@@ -375,7 +388,7 @@ bool FRivGame::InGarage() const
 }
 double FRivGame::Distortion() const
 {
-    if(!Run.profile.settings.glitch || !(InGarage() || Page==PageId::Map) || Ask!=AskId::Nothing || Page==PageId::Conflict) return 0;
+    if(!Run.profile.settings.glitch || Page==PageId::Map || !InGarage() || Ask!=AskId::Nothing || Page==PageId::Conflict) return 0;
     auto Burst=[](double Age,double Window)
     {
         const double U=Age/Window;
@@ -383,7 +396,6 @@ double FRivGame::Distortion() const
         return (1-U)*(.68+.32*std::sin(27*U));
     };
     double Signal=Burst(PageAge,.20);
-    if(Page==PageId::Map) Signal=FMath::Max(Signal,.82*Burst(Atlas.age,.16));
     if(Page==PageId::Personalise || Page==PageId::Equipment || Page==PageId::Performance || Page==PageId::Cars)
         Signal=FMath::Max(Signal,.58*Burst(SelectionAge,.13));
     return FMath::Max(Signal,.33*Burst(std::fmod(Clock+1.4,8.46),.157));
@@ -835,7 +847,8 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
                 Navigate(PageId::Settings);
                 bGraphicsPage=true;
             }
-            else ChangeOption(Car,!bGraphicsPage && Row==5 && Run.profile.settings.effects==10 ? -10 : 1);
+            else ChangeOption(Car,!bGraphicsPage && ((Row==5 && Run.profile.settings.effects==10) ||
+                 (Row==10 && ShakeStrength==100)) ? -10 : 1);
             break;
         default: break;
     }
@@ -1000,7 +1013,7 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
                     const auto Hit=RivWay::Nearest(Pick);
                     SpawnLane=RivWay::Lane::From(Hit,Hit.dir.heading());
                     Atlas.freeAim=Atlas.atPlayer=false;
-                    Atlas.target=RivWay::Plan(SpawnLane.Centre());
+                    Atlas.cursor=Atlas.target=RivWay::Plan(SpawnLane.Centre());
                     Atlas.age=0;
                     bPickSpawn=true;
                     PreviewRoute={};
@@ -1353,7 +1366,7 @@ void FRivGame::Showcase(APadCar& Car)
                 while(Run.phase==RivWay::Phase::Intro) Run.Tick(.1,Car.State);
                 // Position this demonstration between the grid and first
                 // traffic car so the shot measures a slide, not a rear end.
-                Run.route.At(47).Place(Car.State,3.5);
+                Run.route.At(20).Place(Car.State,3.5);
                 Car.State.speed=43;
                 Run.nitro*=.43;
                 break;
@@ -1754,6 +1767,10 @@ void FRivGame::CheckGame(APadCar& Car)
         Check(!Bound(EKeys::A).IsValid() && Bound(EKeys::Tab)==EKeys::A,TEXT("confirm-rebind"));
         InitBindings(false);
         Back(Car); Move(0,1);
+        Check(Row==10 && ShakeStrength==70,TEXT("shake-default"));
+        ChangeOption(Car,-10); Check(!ShakeStrength,TEXT("shake-off"));
+        ChangeOption(Car,10); Enter(Car); Check(!ShakeStrength,TEXT("shake-wrap"));
+        ChangeOption(Car,7); Move(0,1);
         Check(Row==0,TEXT("settings-wrap"));
         P.settings={};
         Back(Car); Menu(HomeItem::Online);

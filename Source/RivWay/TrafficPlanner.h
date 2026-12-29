@@ -5,6 +5,13 @@
 
 namespace RivWay::Traffic
 {
+inline bool WithinReach(const Car& a,const Car& b,double range)
+{
+    const Point p{a.x,a.y},q{b.x,b.y};
+    const auto d=q-p;
+    return d.dot(d)<=range*range && (a.mainRoad==b.mainRoad || std::max(DeckRise(p),DeckRise(q))<=4.);
+}
+
 // The windscreen covers ~100 degrees. Mirrors give a much shorter and
 // narrower view. Drivers can also notice a vehicle alongside the door.
 inline bool Visible(const Car& observer,const Car& target,bool police=false)
@@ -191,7 +198,7 @@ struct Survey
     double v,desired,pace,brake;
     Obstacle seen[BotCount+2]{};
     int n=0;
-    bool yielding=false,stopped=false,holdRight=false,stopNow=false,makeRoom=false;
+    bool yielding=false,stopped=false,holdRight=false,stopNow=false,makeRoom=false,hazard=false;
     double frontRoom=1.e5,backRoom=1.e5;
     double yieldTo=0;
     Survey(const Motorist& b,const Preview& r,const Performance& spec,double offset)
@@ -222,6 +229,16 @@ struct Survey
         const double width=.01*(HalfWidthCm[self.model]+tail+HalfWidthCm[model]*along+HalfLengthCm[model]*across);
         const double length=.01*(HalfLengthCm[self.model]+HalfLengthCm[model]*along+HalfWidthCm[model]*across);
         const bool crossing=std::abs(dot)<.70 && std::abs(vy)>1.5;
+        // Predict the gap when we reach the other car. A merging driver
+        // can be outside our lane now and inside it by the time we react.
+        const double closingSpeed=v-vx;
+        if(x>0 && closingSpeed>1. && x<length+5.+closingSpeed*3.8)
+        {
+            const double seconds=Limit((x-length)/closingSpeed,0.,1.2);
+            const double projected=y+Limit(vy*seconds,-3.,3.);
+            hazard|=std::abs(side)<width+.8 || std::abs(projected-self.goal)<width+.8 ||
+                    std::abs(intent-self.goal)<width+.8;
+        }
         // A car boxed in at its bumper needs room to turn. Check the rear
         // corridor as well as the lane a normal overtake would use.
         if(x<0 && std::abs(side)<width+(std::abs(vx)<1. ? .65 : 1.25))
@@ -289,7 +306,9 @@ struct Survey
     struct Choice { double offset,speed,score; };
     Choice Choose() const
     {
-        if(stopNow || (holdRight && !makeRoom && v<3.)) return {self.lateral,0,0};
+        // A wrong-way driver may be boxed in by a third car. Give them
+        // priority to reverse first, then make space ourselves if safe.
+        if(stopNow || (holdRight && !makeRoom && v<3. && self.waiting<5.)) return {self.lateral,0,0};
         const bool retreat=self.held<0;
         const double stopDistance=std::max(0.,-v)*.18+v*v/(2*brake);
         if((retreat || (self.waiting>(civil ? 1.65 : .8) && v>=0 && v<.25)) &&
@@ -383,7 +402,7 @@ struct Survey
                 // ours, even when the road curves around the obstruction.
                 const double lead=std::max(0.,car.forward);
                 const double buffer=civil ? (lead<1.75 ? 9.3 : 4.5) : 2.55;
-                const double headway=civil ? .86 : road.tier==3 ? .29 : .36;
+                const double headway=civil ? .86 : road.tier==3 ? .36 : .43;
                 const double safe=std::sqrt(lead*lead+2*brake*std::max(0.,room-buffer-v*.20));
                 const double follow=std::max(0.,lead+(room-buffer-v*headway)*(civil ? .84 : 1.12));
                 if(line || (std::abs(offset-car.destination)<clearance && until<1.55 && !here))
@@ -393,8 +412,8 @@ struct Survey
                     if(gap<std::max(12.,closure*1.65) && closure>1) risk+=8;
                     // Start an overtake before the following-speed clamp
                     // forces a lift. A blocked adjacent lane still loses.
-                    if(road.tier==3 && closure>2. && !car.cross)
-                        risk+=13.*Smooth((v*.45+closure*3.5-room)/std::max(10.,closure*1.7));
+                    if(!civil && closure>2. && !car.cross)
+                        risk+=(road.tier==3 ? 13. : 9.)*Smooth((v*.57+closure*3.65-room)/std::max(10.,closure*1.7));
                     if(changing && !here && gap<car.halfLength+v*.56 && lead<v+1.) return;
                 }
                 else if(here && passing && room>1.1)
@@ -407,6 +426,11 @@ struct Survey
                     if(room<1.1 && std::abs(self.lateral-car.side)<car.halfWidth) speed=0;
                 }
                 if(!line && gap<20+v*1.4 && std::abs(offset-predicted)<clearance+.5) risk+=2.;
+                if(!civil && changing && !here && closure>1. && until<time+.2)
+                {
+                    const double at=self.lateral+shift*Smooth(until/time);
+                    if(std::abs(at-predicted)<clearance+.25) risk+=18.;
+                }
             }
             // Hysteresis discourages weaving between equally open gaps.
             const double homeCost=std::abs(offset-home)*(yielding ? 6.5 : passing ? .52 : civil ? 1.8 : .74);

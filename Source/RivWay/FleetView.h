@@ -41,6 +41,7 @@ private:
     TArray<TStrongObjectPtr<UTexture2D>> Thumbs;
     TStrongObjectPtr<UTexture2D> TerrainMap;
     TStrongObjectPtr<UMaterialInterface> Finish, CabinGlass, BayFocus;
+    TStrongObjectPtr<UMaterialInterface> DentedEnamel, DentedCoach, DentedGlass;
     TStrongObjectPtr<UStaticMesh> Box;
     TStrongObjectPtr<UStaticMesh> Jet;
     TStrongObjectPtr<UStaticMesh> Showroom,CommandPost;

@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=14;
+    static constexpr uint32_t Version=15;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -259,7 +259,7 @@ private:
             CarData(f,b.body);
             f(b.model,b.paint,b.quarry,b.active,b.competitor,b.chasing,b.finished,b.passed,
               b.progress,b.lateral,b.preferred,b.goal,b.cruise,b.health,b.impact,b.stun,
-              b.tech,b.lock,b.decision,b.held,b.retired);
+              b.upgradeFloor,b.lock,b.decision,b.held,b.retired);
         }
     }
 
@@ -390,6 +390,8 @@ private:
         for(int i=0;i<BotCount;++i)
         {
             const auto& b=s.bots[i];
+            // Reuse the reserved AI tech double. Older drivers stored zero.
+            if(b.upgradeFloor!=0 && b.upgradeFloor!=1 && b.upgradeFloor!=3) return false;
             if(b.memory>60 || b.caution>60 || b.seen.length()>35000 || b.seenVelocity.length()>155) return false;
             if(!ValidLane(b.lane) || !ValidCar(b.body) || int(b.role)<0 || b.role>Role::Enforcer ||
                 b.paint<0 || b.paint>=PaintCount || b.model<0 ||
@@ -429,6 +431,8 @@ private:
         DrivingData(f);
         HandlingData(f);
         PostData(f);
+        for(auto& career:run.profile.careers)
+            for(auto& word:career.shortCourse) f(word);
         if(masks)
         {
             f(masks->vehicles,masks->completed[0],masks->completed[1]);
@@ -527,6 +531,18 @@ public:
         if(version>=14 || handlingOnly) temp.HandlingData(f);
         if(version>=13 && !handlingOnly) temp.PostData(f);
         else if(!f.good || !temp.MigrateFleet(version)) return false;
+        for(auto& career:temp.run.profile.careers)
+        {
+            if(version>=15)
+            {
+                for(auto& word:career.shortCourse) f(word);
+                if(!f.good || (career.shortCourse.back()>>(RecordCount%32))) return false;
+                for(int i=0;i<RecordCount;++i)
+                    if(career.PreviousTime(i) && (!Events[i].gates || !career.bestMs[i])) return false;
+            }
+            else for(int i=0;i<RecordCount;++i)
+                if(Events[i].gates && career.bestMs[i]) career.shortCourse[i/32]|=1u<<(i%32);
+        }
         if(version<5 && temp.run.event==5 && temp.run.cleared>=0 && temp.run.cleared<=6)
             temp.run.cleared=temp.run.cleared==6 ? 1 : 0;
         if(compact)

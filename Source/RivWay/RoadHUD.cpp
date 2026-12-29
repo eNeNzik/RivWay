@@ -373,7 +373,7 @@ void Dash::Markers()
         if(!Project(B.Pos(),B.body.mainRoad,2.15,Spot) || Spot.Y<115) continue;
         const Color Tint=B.Cop() ? Blue : S.Suspect(I) ? Red : Amber;
         const double R=RivWay::Limit(80-D1*.75,14,74);
-        const double Health=RivWay::BuildPerformance(B.model,RoadSetup).armour;
+        const double Health=B.TunedSpecs(RoadSetup).armour;
         const float Visible=float(RivWay::Smooth((155-D1)/56.));
         const double Life=RivWay::Limit(B.health/Health,0,1);
         Glow(Spot.X,Spot.Y,R*.85,10,Fade(Color::Black,.46f*Visible));
@@ -689,10 +689,10 @@ void Dash::EventBriefing()
     const int Kind=int(S.Kind());
     const double Age=S.IntroDuration-S.countdown;
     const double Entry=RivWay::Smooth(Age/.32);
-    const double End=RivWay::Smooth(S.countdown/.29);
+    const double End=RivWay::Smooth(S.countdown/.56);
     const float A=float(Entry*End);
     const Color Tone=Fade(White,A);
-    const double Y=92-26*(1-Entry);
+    const double Y=92-26*(1-Entry)-16*(1-End);
     const TCHAR* Mission[]={RIV_TEXT("Їдьте островом"),RIV_TEXT("Фінішуйте першим"),RIV_TEXT("Обійдіть суперників і поліцію"),
         RIV_TEXT("Покажіть найшвидший час"),RIV_TEXT("Одірвіться від поліції якнайшвидше"),RIV_TEXT("Дістаньтеся фінішу першим будь-якою дорогою"),
         RIV_TEXT("Затримайте гонщика до завершення часу"),RIV_TEXT("Прибудьте вчасно. Зіткнення додають штрафний час"),
@@ -739,12 +739,18 @@ void Dash::Road()
 {
     if(S.phase==RivWay::Phase::Intro && !S.crash.Active())
     {
+        const float A=float(S.StartMarkAlpha());
+        if(A>.001f)
+        {
+            const double X=58.-32.*(1.-A);
+            Shade(X-12,404,240,61,.28*A,21);
+            Text(Events[S.event],X,422,17,Fade(White,A),0,228);
+            Text(G.KeyLabel(EKeys::E)+TEXT("   ")+RIV_TEXT("Почати подію"),X,448,16,Fade(Mint,A),0,218);
+        }
         EventBriefing();
         if(S.arrest>0) Warnings();
-        if(S.hitFlash>0) Fill(Fade(Red,float(FMath::Min(.22,S.hitFlash*.52))));
         return;
     }
-    if(S.hitFlash>0) Fill(Fade(Red,float(FMath::Min(.22,S.hitFlash*.52))));
     if(S.boosting)
     {
         const double Base=(G.Clock*1200);

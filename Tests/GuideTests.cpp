@@ -27,13 +27,24 @@ int main()
         }
         g.ChangeFilter(p,1);
         g.Update(2.);
+        const auto origin=g.displayed;
         g.Aim(1,0,.04);
+        assert((g.displayed-origin).length()<1e-8);
+        g.Update(.016);
+        assert(g.displayed.x>origin.x && g.displayed.x<g.cursor.x);
         assert(g.freeAim && !g.atPlayer);
         const auto markers=g.Arrange(p,{});
         assert(markers.count>0);
         g.cursor=g.centre+markers.pins[0].pos*(1./g.zoom);
         assert(!g.Snap(p,.08) && g.freeAim);
+        const auto release=g.displayed;
         assert(g.Snap(p,.05) && !g.freeAim && g.pin==markers.pins[0].id);
+        assert((g.displayed-release).length()<1e-8);
+        const double gap=(g.displayed-g.target).length();
+        g.Update(.016);
+        assert((g.displayed-g.target).length()<gap && (g.displayed-g.target).length()>.5*gap);
+        g.Update(1.);
+        assert((g.displayed-g.target).length()<.02);
         g.Aim(1,1,.04);
         g.cursor={0,0};
         assert(!g.Snap(p,.2) && g.freeAim);

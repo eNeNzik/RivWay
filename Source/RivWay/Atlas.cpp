@@ -109,7 +109,7 @@ void Dash::MissionInfo(int Id,Vec Centre,double Animation)
     const double Last=Y+112;
     const int Best=D.stars[Id];
     Text(Best ? Medals[Best] : E.gold ? RIV_TEXT("Час на золото") : RIV_TEXT("Результат"),X+21,Last,16,Fade(Medal(Best),A));
-    Text(Best ? Time(D.bestMs[Id]*.001) : E.gold ? Time(E.GoldTime()) : FString(TEXT("—")),X+W-18,Last,17,Light,1);
+    Text(Best ? Time(D.bestMs[Id]*.001)+(D.PreviousTime(Id) ? TEXT("*") : TEXT("")) : E.gold ? Time(E.GoldTime()) : FString(TEXT("—")),X+W-18,Last,17,Light,1);
     if(!Best)
     {
         Rect(X+W-23,Y+6,19,53,Fade(Gold,.93f*A));
@@ -134,19 +134,6 @@ void Dash::Map()
     Fill(Color(.002f,.003f,.004f));
     const Vec OriginPixel=Screen(Origin.X,Origin.Y);
     H.DrawTexture(G.Visuals->IslandAtlas(),OriginPixel.X,OriginPixel.Y,1536*Z*K,1024*Z*K,0,0,1,1,White);
-    const double Shift=G.Distortion();
-    if(Shift>.045)
-    {
-        FRandomStream Bands(21*int(G.Clock*30.)+17);
-        for(int I=0;I<9;++I)
-        {
-            const double U=Bands.FRandRange(.04f,.93f);
-            const double H1=Bands.FRandRange(.006f,.034f);
-            const double Offset=Shift*K*Bands.FRandRange(-54.f,42.f);
-            H.DrawTexture(G.Visuals->IslandAtlas(),OriginPixel.X+Offset,OriginPixel.Y+U*1024*Z*K,
-                1536*Z*K,H1*1024*Z*K,0,U,1,H1,Color(.74f,1.14f,1.21f,.82f));
-        }
-    }
     // A moving survey grid and faint, brushed hatching over the sea.
     for(double X=MinX+std::fmod(Origin.X,133.);X<Width+MinX;X+=133)
         for(double Y=MinY+std::fmod(Origin.Y,133.);Y<Height+MinY;Y+=133)
@@ -184,11 +171,11 @@ void Dash::Map()
         PaintRoad();
     };
     for(const auto& Line1:MapLines()) Road(Line1);
-    const Vec Focus=View.freeAim ? Project(RivWay::MapPosition(View.cursor.x,View.cursor.y)) : G.bPickSpawn ? Project(G.SpawnLane.Centre()) : View.atPlayer ? Project({Player.State.x,Player.State.y}) : Project(Chart::Location(View.pin,P.police));
+    const Vec Focus=Plan(View.displayed.x,View.displayed.y);
     const auto Pins=View.Arrange(P,{Focus.X-Pivot.X,Focus.Y-Pivot.Y});
     const double PX=113-70*(1-RivWay::Smooth((G.PageAge-.11)/.32))-Wide*(430+L/K);
     const double GoalsX=897+Wide*(424+L/K);
-    const bool Centred=(Focus-Pivot).Size()<85;
+    const bool Centred=(Focus-Pivot).Size()<85 && (View.cursor-View.displayed).length()*Z<7;
     const bool SelectedStop=View.pin>=RivWay::EventCount || RivWay::Events[View.pin].kind==Event::Cruise;
     const double InfoHeight=SelectedStop ? 94. : 137.;
     const double InfoX=RivWay::Limit(Focus.X-197,104.,782.);
@@ -369,16 +356,16 @@ void Dash::Map()
     }
     if(Focus.Y>115 && Focus.Y<563 && Focus.X>66 && Focus.X<1215)
     {
-        const double A=RivWay::Smooth(View.age/.27);
-        const double R=23-6*Wide+14*(1-A)+1.65*std::sin(G.Clock*4.1);
+        const double A=RivWay::Smooth(View.selection);
+        const double R=19-5*Wide+A*(4-Wide+1.35*std::sin(G.Clock*4.1));
         Glow(Focus.X,Focus.Y,44,44,Fade(White,.23f));
         Dot(Focus.X,Focus.Y,R-1,Fade(Ink,.47f));
         Arc(Focus.X,Focus.Y,R,0,360,Fade(White,.89f),1.4);
         for(int J=0;J<2;++J) Arc(Focus.X,Focus.Y,R+5,J*180-19,J*180+19,White,4.3);
         Arc(Focus.X,Focus.Y,R+12-5*Wide,G.Clock*121,G.Clock*121+78,Fade(White,.56f),1.2);
         if(!View.freeAim && !View.atPlayer && !G.bPickSpawn) Hot(View.pin,Focus.X-R,Focus.Y-R,R*2,R*2);
-        if(!View.freeAim) Badge(View.atPlayer || G.bPickSpawn ? Arrow : EventSymbol(View.pin,P.police),Focus.X,Focus.Y,14-2*Wide,
-            View.atPlayer || G.bPickSpawn ? White : PointColor(View.pin,P.police),G.bPickSpawn ? 90+G.SpawnLane.Dir().heading()*180/RivWay::Pi : View.atPlayer ? 90+Player.State.heading*180/RivWay::Pi : 0);
+        if(!View.freeAim) Badge(View.atPlayer || G.bPickSpawn ? Arrow : EventSymbol(View.pin,P.police),Focus.X,Focus.Y,(14-2*Wide)*(.75+.25*A),
+            Fade(View.atPlayer || G.bPickSpawn ? White : PointColor(View.pin,P.police),float(A)),G.bPickSpawn ? 90+G.SpawnLane.Dir().heading()*180/RivWay::Pi : View.atPlayer ? 90+Player.State.heading*180/RivWay::Pi : 0);
         const auto Action=View.atPlayer ? RIV_TEXT("Назад") : G.bMapFromRoad ? (G.GPS.goal==View.pin ? RIV_TEXT("Прибрати мітку") : RIV_TEXT("Маршрут")) : RIV_TEXT("Виїхати тут");
         if(Centred && !View.freeAim)
         {

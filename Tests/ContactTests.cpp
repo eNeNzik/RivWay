@@ -219,6 +219,54 @@ static void CrashDynamics()
     assert(struck.speed<0 && struck.x<pad.x && std::abs(struck.heading)<.01);
 }
 
+static void ContactResponse()
+{
+    for(int hz:{30,60,120})
+    {
+        const double dt=1./hz;
+        RoadSession s;
+        Car driver;
+        for(double speed:{16.,25.})
+        {
+            s.Begin(0,driver); Empty(s);
+            driver={pad.x,pad.y,.35,speed};
+            driver.Scrape(driver.Direction(),dt);
+            s.Tick(dt,driver);
+            assert(s.crash.Sliding()==(speed>20.) && s.impactShake>0);
+            assert(s.health>s.profile.Specs().armour*.75 && driver.heading==.35);
+        }
+        for(bool opposing:{true,false})
+        {
+            s.Begin(0,driver); Empty(s);
+            driver={pad.x,pad.y,0,opposing ? 18. : 39.};
+            Place(s,CivilCount,{pad.x+4.3,pad.y,opposing ? Pi : 0.,opposing ? 16. : 13.});
+            auto& rival=s.bots[CivilCount];
+            rival.role=Role::Racer;
+            rival.model=1;
+            rival.health=300.;
+            s.Tick(dt,driver);
+            assert(s.crash.Sliding()==opposing && s.impactShake>.2 && s.impactShake<=1.);
+            if(!opposing) {
+                assert(s.health==s.profile.Specs().armour && rival.health<300.);
+                assert(rival.body.speed>driver.speed+3. && driver.speed<39.);
+            }
+        }
+        // Diagonal impact on a parked car must carry the full lateral
+        // impulse. The bumper cannot reset either car's steering or yaw.
+        Car first{pad.x,pad.y,0.,28.},second{pad.x+3.,pad.y,Pi*.5,0.};
+        first.steer=.14;
+        const ContactBody a(first,0),b(second,1);
+        const auto total=a.velocity*a.mass+b.velocity*b.mass;
+        assert(Contact::PairImpact(first,0,second,1,dt));
+        const auto after=first.Direction()*(first.speed*a.mass)+second.Direction()*(second.speed*b.mass);
+        assert((after-total).length()<1.e-5 && second.speed>6.);
+        assert(first.heading==0. && first.steer==.14 && second.heading==Pi*.5);
+        second.Update(dt,0,0,false,BuildPerformance(1,{}).tune);
+        assert(std::abs(second.heading-Pi*.5)<2.5*dt);
+    }
+    std::puts("Response PASS: frontal cameras, two-body recoil, steering, no camera for the rammer");
+}
+
 static void RailPressure()
 {
     // The straight at the origin contains several panel seams. Press
@@ -462,8 +510,25 @@ static void BodyWear()
             assert(wear.Update(car,.98) && wear.depth[panel][flank]==1);
             assert(!wear.Update(car,.98));
             assert(wear.Update(car,.6) && wear.depth[panel][flank]==2);
+            for(int model=0;model<BodyCount;++model)
+            {
+                const auto& skin=CoachWear::Skin[model][panel];
+                const double x=panel==0 ? 22.3 : panel==1 ? skin.middle : -skin.middle;
+                const double y=(flank ? 1. : -1.)*(panel==0 ? skin.middle : skin.width*.53);
+                const CoachWear::Dents shape(model,wear.depth);
+                const double depth=shape.Inset(x,y,skin.height);
+                assert(std::abs(depth-3.6)<.001);
+                assert(shape.Inset(x,-y,skin.height)==0.);
+                assert(shape.Inset(x,0.,skin.height)==0.);
+                const double rim=shape.Inset(x,y,skin.height+13.);
+                assert(0.<rim && rim<depth && shape.Inset(x,y,skin.height+27.)==0.);
+            }
+            assert(wear.Update(car,.22) && wear.depth[panel][flank]==3);
+            assert(!wear.Update(car,.1));
             assert(wear.Update(car,1.));
             for(const auto& marks:wear.depth) assert(!marks[0] && !marks[1]);
+            const CoachWear::Dents fixed(0,wear.depth);
+            for(int j=0;j<8;++j) assert(fixed.data[j]==0.f);
         }
         // A rear ram pushes a previously stationary vehicle forward.
         CoachWear::History struck;
@@ -472,10 +537,11 @@ static void BodyWear()
         car.speed=12.;
         assert(struck.Update(car,.84) && struck.depth[2][0]+struck.depth[2][1]==1);
     }
-    std::puts("Body wear PASS: local impact panel, repeated hits, rear ram and repair");
+    std::puts("Body wear PASS: fleet panel displacement, falloff, repeated hits, rear ram and repair");
 }
 int main()
 {
+    ContactResponse();
     BodyWear();
     RamGeometry();
     std::setvbuf(stdout,nullptr,_IONBF,0);

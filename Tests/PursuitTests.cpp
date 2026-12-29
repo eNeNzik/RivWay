@@ -4,8 +4,31 @@
 #include <cassert>
 #include <cstdio>
 using namespace RivWay;
+
+static void StandingArrest()
+{
+    // Two units approach at racing speed. The first must have enough
+    // braking room to pin even the lightest car, and the second must not
+    // keep shoving it out of the arrest zone.
+    for(int slot=0;slot<ModelsPerCareer;++slot)
+    {
+        RoadSession s;
+        Car car;
+        s.profile.selected=slot;
+        s.profile.Current().owned=true;
+        s.Begin(4,car);
+        s.Tick(RoadSession::IntroDuration,car);
+        s.unbanked=1600;
+        const auto hp=s.health;
+        for(int i=0;i<1200 && s.phase==Phase::Running;++i) s.Tick(1./60,car);
+        assert(s.phase==Phase::Results && s.result.busted && s.result.lost==1600);
+        assert(s.health>0 && s.health<hp);
+    }
+}
+
 int main()
 {
+    StandingArrest();
     RoadSession cop;
     Car player;
     cop.profile.ChangeCareer(true);
@@ -86,15 +109,30 @@ int main()
     assert(roam.pursuit && unit.chasing && !roam.reacquired && roam.chaseBanner==1);
     line.Ahead(-80).Place(player,2.1);
     for(int t=0;t<90;++t) roam.Tick(1./60,player);
+    assert(!roam.EscapeProgress() && !roam.chaseBanner);
+    line.Ahead(-260).Place(player,2.1);
+    for(int t=0;t<90;++t) roam.Tick(1./60,player);
     assert(roam.EscapeProgress()>.13 && roam.EscapeProgress()<.15 && !roam.chaseBanner);
-    line.Ahead(52).Place(player,2.1);
+    line.Ahead(-34).Place(player,2.1);
+    roam.Tick(1./60,player);
+    assert(!roam.EscapeProgress() && roam.reacquired && roam.chaseBanner==1);
+    line.Ahead(-260).Place(player,2.1);
+    for(int t=0;t<90;++t) roam.Tick(1./60,player);
+    assert(roam.EscapeProgress()>.13 && roam.EscapeProgress()<.15);
+    // The patrol has moved during both escapes. Put the next sighting in
+    // front of its current position, then leave its visual range entirely.
+    unit.lane.Ahead(52).Place(player,2.1);
     unit.decision=0;
     player.speed=0;
     roam.Tick(1./60,player);
     assert(!roam.EscapeProgress() && roam.reacquired && roam.chaseBanner==1);
     const auto seen=unit.seen;
-    line.Ahead(340).Place(player,2.1);
-    for(int i=0;i<120;++i) roam.Tick(1./60,player);
+    line.Ahead(520).Place(player,2.1);
+    for(int i=0;i<120;++i)
+    {
+        assert(!Traffic::Visible(unit.body,player,true));
+        roam.Tick(1./60,player);
+    }
     assert(unit.memory>0 && (unit.seen-seen).length()==0 && unit.held>10 && unit.body.speed>4);
     line.Ahead(52).Place(player,-2.1);
     player.speed=12;
@@ -112,7 +150,7 @@ int main()
     assert(ahead>=2);
 
     RoadSession patrol;
-    patrol.profile.police=true;
+    patrol.profile.ChangeCareer(true);
     patrol.Begin(13,player);
     patrol.Tick(RoadSession::IntroDuration,player);
     auto& assisting=patrol.bots[CivilCount+RivalCount];

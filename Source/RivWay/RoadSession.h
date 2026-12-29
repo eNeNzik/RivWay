@@ -12,6 +12,13 @@ struct Destination
     double heading, metres;
     int gates, tier, gold, reward;
     bool ring=false;
+    // Keep the surveyed checkpoint spacing and extend the run along the
+    // same road. A duel has just its finish, and escapes have no route.
+    static constexpr int DistanceFactor=3;
+    constexpr Destination(Event type,Point origin,double bearing,double length,int count,int level,int target,int payout,bool loop=false)
+        : kind(type),start(origin),heading(bearing),metres(length*DistanceFactor),
+          gates(count>1 ? count*DistanceFactor : count),tier(level),
+          gold(count ? target*DistanceFactor : target),reward(payout),ring(loop) {}
     constexpr bool Police() const { return kind==Event::Intercept || kind==Event::Response || kind==Event::Sweep; }
     bool Available(bool cop) const { return kind==Event::Cruise || Police()==cop; }
     double ImpactPenalty() const { return kind==Event::Response ? .5*tier : 0.; }
@@ -304,17 +311,24 @@ struct Motorist
     bool Wreck() const { return !active && !arrested && retired>0 && health<=0; }
     bool active=false, competitor=false, chasing=false, finished=false, passed=false;
     double progress=0,lateral=0,preferred=0,goal=0,cruise=0,health=100;
-    double impact=0,stun=0,tech=0,lock=0,decision=0,held=0,retired=0;
+    double impact=0,stun=0,upgradeFloor=0,lock=0,decision=0,held=0,retired=0;
     // Tactical decisions survive a save/restore mid-overtake, including the
     // reason to stay out until the rear bumper is clear of the obstacle.
     double nitro=0;
     float recharge=0,waiting=0,commit=0,grade=0;
     bool boosting=false,queued=false,emergency=false;
+    Performance TunedSpecs(const Setup& baseline) const
+    {
+        if(upgradeFloor<=0) return BuildPerformance(model,baseline);
+        auto setup=baseline;
+        for(auto& level:setup.levels) level=std::max(level,int(upgradeFloor));
+        return BuildPerformance(model,setup);
+    }
     Performance Specs(const Profile& driver) const
     {
         // Civil meshes have no garage entry. Use the driver's performance
         // profile and constrain the driver behaviour in traffic instead.
-        if(model<CarCount) return BuildPerformance(model,driver.Current());
+        if(model<CarCount) return TunedSpecs(driver.Current());
         auto performance=driver.Specs();
         performance.tune.axle=AxleSpacing(model);
         return performance;
@@ -373,7 +387,7 @@ class RoadSession
     void Spawn(int i,Lane lane,double lateral,double speed,bool rival=false);
     void FillRoad(const Car& player,bool initial);
     void Arrival(Car& player,double dt);
-    void Think(int i,const Car& player,const Car* guest,int guestModel);
+    void Think(int i,const Car& player,const Car* guest,int guestModel,bool reacted);
     void Patrol(int i);
     void MoveTraffic(double dt,const Car& player,const Car* guest,int guestModel);
     void Shift(Motorist& bot,Point separation,Point impulse,double rotation=0);
@@ -411,6 +425,8 @@ public:
     int event=0,cleared=0,grid=0,busts=0;
     double clock=0,elapsed=0,countdown=0,penalty=0,progress=0;
     double health=0,nitro=0,hitFlash=0,pulse=0,turbo=0,shield=0,jammer=0,disabled=0;
+    // Transient camera envelope, independent of the audio damage cue.
+    double impactShake=0;
     int heat=0,multiplier=1,unbanked=0;
     bool boosting=false,pursuit=false,dirty=false;
     double chaseBanner=0;
@@ -440,6 +456,11 @@ public:
     Notice bonus=Notice::None;
     const Destination& Mission() const { return Events[event]; }
     Event Kind() const { return Mission().kind; }
+    double StartMarkAlpha() const
+    {
+        if(phase==Phase::Drive) return 1.;
+        return phase==Phase::Intro ? 1.-Smooth((IntroDuration-countdown)/.48) : 0.;
+    }
     bool Racing() const { return Kind()==Event::Race || Kind()==Event::Duel || Kind()==Event::Pursuit; }
     bool RacePolice() const { return Kind()==Event::Intercept || Kind()==Event::Sweep; }
     bool Arriving(const Motorist& b) const
