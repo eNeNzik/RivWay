@@ -86,12 +86,26 @@ int main()
     for(const auto& p:Rural::Layout().parts)
         if(p.model==Prefab::WindPump || p.model==Prefab::GrapeTrellis || p.model==Prefab::FieldWall)
             field.Put(p.position);
-    int planted=0;
+    int planted=0,faces=0,profiles=0;
     Wildland::Plant(LayoutSettings{},[&](const Placement& v) {
         assert(std::isfinite(v.position.x+v.position.y+v.height+v.grade.x+v.grade.y+v.heading));
         assert(v.sx>0. && v.sy>0. && v.sz>0.);
         assert(!Garden(v.position,0.));
         assert(v.height<=Ground(v.position)+.001);
+        if((v.model>=Prefab::SlateCut && v.model<=Prefab::BasaltCut) ||
+           (v.model>=Prefab::Schist && v.model<=Prefab::LavaRock))
+        {
+            ++faces;
+            const Point axis{std::cos(v.heading),std::sin(v.heading)};
+            for(int i=-7;i<=7;++i)
+            {
+                const auto edge=v.position+axis*(i*v.sx*Botany::ShelfWidth(v.model));
+                assert(v.height-v.sz<=Ground(edge)+.001);
+                assert(v.height+.413*v.sz<=Ground(edge+axis.normal()*(5.5*v.sy))+.001);
+                assert(v.height-1.1*v.sz<=Ground(edge+axis.normal()*(10.67*v.sy))+.001);
+                ++profiles;
+            }
+        }
         ++entries[int(v.model)];
         ++planted;
         record(v);
@@ -147,6 +161,8 @@ int main()
     int species=0;
     for(int i=0;i<int(Prefab::Count);++i) species+=entries[i]>0;
     std::printf("Stands %d objects, %d different models\n",planted,species);
+    std::printf("Secondary crags %d faces, %d seated profiles\n",faces,profiles);
+    assert(faces>2500 && profiles==faces*15);
     int disabled=0;
     Wildland::Plant({392,0.},[&](const auto&){ ++disabled; });
     assert(!disabled);
@@ -178,6 +194,9 @@ int main()
                     i,j,w.metres,w.at.x,w.at.y,r.distance,int(r.segment->tunnel()),int(Garden(w.at,8.)));
     }
     std::printf("All parcels %d, mean %.1f m, beyond 96 m %d\n",all.plots,all.sum/all.plots,all.beyond);
+    const auto& scree=types[int(Type::Scree)];
+    assert(scree.sum<8.5*scree.plots);
+    assert(field.Distance({-5496.,-4056.})<18.);
     assert(all.plots>500000 && !all.beyond && ridges>1400 && planted>270000 && species>=32);
     std::puts("Diversity PASS");
 }

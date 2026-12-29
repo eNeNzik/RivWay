@@ -262,6 +262,82 @@ struct Patch
         return true;
     }
 
+    // The projected area of a cell shrinks on steep slopes. Extend
+    // fractured beds along the contour, exposing more rock on the
+    // steeper faces. Vary the dip across an entire spur so neighbouring
+    // outcrops share the same geology without repeating one silhouette.
+    template<class Emit> void Crags(Point p,double hill,bool desert,Emit& emit) const
+    {
+        using enum Prefab;
+        if(hill<.85 || hill>5.6) return;
+        Scatter fault(layout.seed+10533u,r.state);
+        const double band=Relief::Noise(p*(1./51.)+Point{4.2,21.9});
+        const double tilt=Smooth((hill-.85)/.83);
+        const double weight=(.143+.509*tilt)*(.806+.605*band);
+        if(fault.noise()>=weight*amount) return;
+        const auto bed=SampleGround(p);
+        const Point normal=bed.grade*(1./hill);
+        const Point strike=normal.normal();
+        const double bend=Relief::Noise(p*(1./113.)+Point{18.2,71.3});
+        const double width=fault.between(.831,1.682)*(.96+.27*tilt);
+        if(!Space(p,width*12.6) || !Dry(p,bed.height,7.)) return;
+        const bool warm=desert || Ecology::Climate(p).arid>.494;
+        const bool pale=bed.height>1121. || bend<-.312;
+        const bool lava=bed.height<680. && bend>.34;
+        const double dip=.284*bend+.159*band;
+        auto expose=[&](Point q,double span,double lift) {
+            const auto base=SampleGround(q);
+            const double slope=base.grade.length();
+            if(base.grade.dot(normal)<.726*slope) return 0.;
+            if(slope<.741 || slope>5.6 || !Dry(q,base.height,6.) || !Space(q,span*12.6)) return 0.;
+            const auto model=warm ? fault.choose({SandCut,Mesa,Banded,DuneRock}) :
+                pale ? fault.choose({PaleCut,Gneiss,Chalk,PaleCut}) :
+                lava ? fault.choose({BasaltCut,LavaRock,Schist}) :
+                       fault.choose({Schist,Fold,SlateCut,Schist});
+            const double depth=span*Limit(1.019-.157*slope,.419,.799);
+            const double height=(depth*2.73*slope+lift)/6.21;
+            const double axis=base.grade.heading()-Pi*.5+dip*.54+fault.between(-.087,.087);
+            Placement shelf{model,q,base.height-1.73*height,axis,{},span/Botany::ShelfWidth(model),depth,height};
+            if(!Botany::SeatShelf(shelf)) return 0.;
+            emit(shelf);
+            return shelf.sx*Botany::ShelfWidth(model);
+        };
+        const double height=fault.between(3.14,8.92);
+        const double core=expose(p,width,height);
+        if(core>.46)
+        {
+            const double side=fault.noise()<.5 ? 1. : -1.;
+            const int neighbours=fault.noise()<.27+.41*tilt ? 2 : 1;
+            for(int i=0;i<neighbours;++i)
+            {
+                const double span=width*fault.between(.489,.887);
+                const double step=(core+span)*fault.between(3.76,5.69)*(i ? -side : side);
+                expose(p+strike*step+normal*(step*dip+fault.between(-1.7,1.7)),
+                       span,height*fault.between(.478,.976));
+            }
+        }
+
+        const auto debris=warm ? fault.choose({RedRock,Sandstone}) :
+            pale ? fault.choose({Limestone,Granite,Shale}) : fault.choose({Granite,Basalt,Shale});
+        const int blocks=1+int(fault.noise()*2.86);
+        const double size=fault.between(1.12,3.06)*(core>0. ? 1. : 1.4);
+        for(int j=0;j<blocks;++j)
+        {
+            const double scale=size/(1.+.64*j);
+            const Point q=(!j && core==0.) ? p :
+                p+strike*(width*fault.between(-6.45,6.45))-normal*(j*1.82+fault.between(1.8,4.7));
+            const auto soil=SampleGround(q);
+            const double gradient=soil.grade.length();
+            if(gradient>5.6 || !Dry(q,soil.height,.4) || !Space(q,scale*3.47)) continue;
+            const double yaw=soil.grade.heading()+Pi*.5+fault.between(-.213,.213);
+            const Point end=Point{std::cos(yaw),std::sin(yaw)}*(scale*1.23);
+            const double z=std::min({soil.height,Ground(q+end),Ground(q-end)});
+            if(z<soil.height-.91*scale) continue;
+            emit(Placement{debris,q,z-.33*scale,yaw,soil.grade*(.82/std::max(1.,gradient)),
+                           scale*1.26,scale,scale*fault.between(.779,1.704)});
+        }
+    }
+
     template<class Emit> void Grow(Emit& emit)
     {
         using enum Prefab;
@@ -289,6 +365,7 @@ struct Patch
         double chance=odds*(.414+.739*sky+wet*.478);
         const auto road=Nearest(p);
         const double near=Smooth((140.-road.distance)/95.);
+        if(loose || high || snow) Crags(p,hill,desert,emit);
         if(desert) Arroyo(p,hill,sand,near,emit);
         if(water) Wetland(p,hill,emit);
         chance+=near*(crop ? .066 : .209)+near*Smooth((hill-.135)/.652)*.188;

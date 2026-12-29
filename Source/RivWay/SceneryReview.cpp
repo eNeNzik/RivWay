@@ -605,7 +605,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             {TEXT("Drain"),DeckEdge,Shore,{2.733,3.421,-2.317},{-.75,.28,-.874},64.},
             {TEXT("PierLift"),PierSteps,Shore,{-4.879,7.145,-4.785},{.685,.137,-1.025},69.},
             {TEXT("Scour"),TideMark,Shore,{-4.376,7.386,1.39},{0,0,1.111},67.},
-            {TEXT("WestSeat"),Abutment,MapPosition(334,191),{12.69,22.33,-2.239},{-1.112,6.974,-.429},52.},
+            {TEXT("WestSeat"),Abutment,MapPosition(334,191),{8.71,13.26,2.32},{-1.112,6.974,-.429},66.},
             {TEXT("Retaining"),SoilWall,MapPosition(499,191),{11.77,9.479,-1.192},{.195,0,-1.931},60.},
             {TEXT("RiverCrossing"),PierCap,Water,{-43.29,41.112,-6.479},{-1.66,0,-6.114},68.},
             {TEXT("Stack"),PierCap,CityHub+Point{65.77,17.21},{38.231,49.46,-19.17},{-21,0,-16.138},76.},
@@ -788,7 +788,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             {Daymark,false,1,{-3.25,-2.05,13.339},{0,0,12.752},47,TEXT("Beacon")},
             {ChannelBuoy,true,0,{2.51,2.72,2.742},{.114,0,1.801},52,TEXT("Spar")},
             {SeaArch,false,1,{4,-27,1.477},{-1,3,6.422},67,TEXT("UnderArch")},
-            {SeaArch,false,2,{26,-215,68},{0,17,21},72,TEXT("Cape")}
+            {SeaArch,false,2,{-23,131,46},{0,0,12},64,TEXT("Cape")}
         };
         if(Step>=int(std::size(Samples))) { End(); return; }
         const auto& D=Samples[Step];
@@ -1602,8 +1602,11 @@ void FRivGame::InspectScenery(APadCar& Car)
                 const double T=I/24.;
                 Height=FMath::Max(Height,G.height+(Ground(A+(P-A)*T)+1.9*(1.-T)-G.height)/(1.-T));
             }
-            ShotEye=100.*FVector(A.x,A.y,Height);
-            ShotTarget=100.*FVector(P.x,P.y,G.height+.71);
+            // Clear the taller rock formations on steep walls. Ground
+            // samples alone do not include the visible face of the ledge.
+            const double Talus=41.*Smooth((G.grade.length()-1.1)/.35);
+            ShotEye=100.*FVector(A.x,A.y,Height+Talus);
+            ShotTarget=100.*FVector(P.x,P.y,G.height+.71+Talus*.35);
             ShotFov=79.;
         }
     }
