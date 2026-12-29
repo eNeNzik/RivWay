@@ -144,6 +144,8 @@ UWidgetComponent* WorldPanel(AActor* Actor,FVector2D Size,bool Native)
     Panel->SetManuallyRedraw(true);
     if(Native)
     {
+        // Consume any new distance or finish text after the driver's tick.
+        Panel->SetTickGroup(TG_PostUpdateWork);
         Panel->SetTickWhenOffscreen(true);
         Panel->SetRenderInMainPass(false);
         Panel->SetRenderInDepthPass(false);
@@ -163,16 +165,31 @@ TSharedRef<SWidget> WorldLabel(const FString& Label,int Size,int Outline=0,EHori
     ];
 }
 
-// Preserve a calm luminance behind the type without outlining every glyph.
-TSharedRef<SWidget> GlassLabel(const FString& Text,int Size)
+// Only letters are rasterized into Slate targets. The screen-space
+// feather is rendered under the ink in RivMarker.usf, with its own opacity.
+TSharedRef<SWidget> Lettering(const FString& Text,int Size)
 {
-    static const FSlateRoundedBoxBrush Panel{FLinearColor(.008f,.014f,.023f,.58f),5.f};
-    return SNew(SHorizontalBox)
+    auto Content=SNew(SHorizontalBox)
         +SHorizontalBox::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
-        [
-            SNew(SBorder).BorderImage(&Panel).Padding(FMargin(Size*.29f,Size*.046f))
-            [ WorldLabel(Text,Size) ]
-        ];
+        .Padding(FMargin(Size*.29f,Size*.046f))
+        [ WorldLabel(Text,Size) ];
+    // Distances can change on every single tick. On the frame a new
+    // string is supplied there is no cached Slate layout to query yet.
+    Content->SlatePrepass(1.f);
+    return Content;
+}
+
+// Use Slate's shaped text width, including the same insets as Lettering.
+// Sampling the desired size after layout avoids byte/character estimates
+// for Cyrillic names, narrow digits and languages with longer words.
+float LabelSpan(const UWidgetComponent* Panel)
+{
+    const auto& Caption=Panel->GetSlateWidget();
+    if(!Caption) return 0.f;
+    const FVector2D Desired=Caption->GetDesiredSize();
+    const FVector2D Canvas=Panel->GetDrawSize();
+    const double Fit=FMath::Min(1.,Canvas.Y/FMath::Max(Desired.Y,1.));
+    return float(FMath::Clamp(Desired.X*Fit/FMath::Max(Canvas.X,1.),0.,1.));
 }
 }
 
@@ -198,6 +215,7 @@ struct FRivEventGate
     {
         Actor=Rig(World);
         Board=WorldPanel(Actor,FVector2D(PanelWidth,178),Native);
+        if(Native) Frame=FSlateRoundedBoxBrush(FLinearColor::Transparent,0.f);
         Paint=NewObject<UProceduralMeshComponent>(Actor);
         Actor->AddInstanceComponent(Paint);
         Paint->SetupAttachment(Actor->GetRootComponent());
@@ -329,7 +347,7 @@ struct FRivLabelCache
 
     explicit FRivLabelCache(UWorld* World):Rack(Rig(World)) {}
     void Close() { if(IsValid(Rack)) Rack->Destroy(); Rack=nullptr; }
-    UTextureRenderTarget2D* Caption(const FString& Text,bool Driver)
+    UWidgetComponent* Caption(const FString& Text,bool Driver)
     {
         if(!Driver && Used==Distances.Num()) Distances.AddDefaulted();
         auto& Tag=Driver ? Contact : Distances[Used++];
@@ -338,10 +356,10 @@ struct FRivLabelCache
         if(Tag.Text!=Text)
         {
             Tag.Text=Text;
-            Tag.Panel->SetSlateWidget(GlassLabel(Text,Driver ? 60 : 57));
+            Tag.Panel->SetSlateWidget(Lettering(Text,Driver ? 60 : 57));
             Tag.Panel->RequestRenderUpdate();
         }
-        return Tag.Panel->GetRenderTarget();
+        return Tag.Panel;
     }
 };
 
@@ -355,7 +373,7 @@ void FFleetView::DrawMarkers(APadCar& Player,FRivGame& Game)
         const auto Scale=Legend->GetComponentScale().X;
         const FVector2D Size=Legend->GetDrawSize();
         Signs.Add({E::Gate,Legend->GetComponentLocation(),Legend->GetRenderTarget(),Size*Scale,
-                   FLinearColor::White,1.f,0.f,bGateCovered});
+                   FLinearColor::White,1.f,0.f,bGateCovered,LabelSpan(Legend)});
     }
     for(const auto& Entry:Entrances)
     {
@@ -384,8 +402,9 @@ void FFleetView::DrawMarkers(APadCar& Player,FRivGame& Game)
                 if(!Captions) Captions=MakeShared<FRivLabelCache>(Player.GetWorld());
                 const bool Driver=Tag.Type==T::Contact;
                 auto* Source=Captions->Caption(Tag.Label,Driver);
-                Signs.Add({Driver ? E::Name : E::Distance,P,Source,{Driver ? 178. : 56.,26.},
-                           FLinearColor::White,1.f,Driver ? -20.f : Tag.Shape==RivHUD::Pump ? -29.f : 29.f,Tag.bKeepClear});
+                Signs.Add({Driver ? E::Name : E::Distance,P,Source->GetRenderTarget(),{Driver ? 178. : 56.,26.},
+                           FLinearColor::White,1.f,Driver ? -20.f : Tag.Shape==RivHUD::Pump ? -29.f : 29.f,
+                           Tag.bKeepClear,LabelSpan(Source)});
             }
         }
     }
@@ -1204,7 +1223,7 @@ void FFleetView::Checkpoint(APadCar& Player,const FRivGame& Game)
         LastGate=int(Last);
         LastLanguage=S.profile.settings.language;
         const FString Title=Last ? RIV_TEXT("ФІНІШ") : RIV_TEXT("КОНТРОЛЬНА ТОЧКА");
-        Legend->SetSlateWidget(Layer ? GlassLabel(Title,77) : WorldLabel(Title,74,4));
+        Legend->SetSlateWidget(Layer ? Lettering(Title,77) : WorldLabel(Title,74,4));
         Legend->RequestRenderUpdate();
     }
     const FVector Base=FVector(P.x,P.y,RivWay::Pavement::Height(P,Lane.Road().main())+.04)*100.;

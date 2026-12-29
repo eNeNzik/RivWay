@@ -21,6 +21,42 @@
 
 На High та Ultra додаткове зміщення рівня текстур дорівнює нулю, анізотропна фільтрація працює на 16×. На Medium і Low між 92 і 415 м зберігається невелике поступове пом’якшення поверхонь, до 0,125 і 0,25 рівня відповідно. Швидкість руху не вмикає розмиття. Кероване розмиття тла в гаражі збережено.
 
+### Написи над дорогою
+
+На Windows контрольні точки, фініш, стартові панелі, відстані, імена й індикатори машин малюються після тонального відображення та темпорального згладжування. Положення визначають світова точка та матриця камери без зміщення вибірки TAA. Для кожного пікселя рушій перевіряє глибину світу з урахуванням реального прямокутника рендерингу. Кузов, міст чи скеля закривають лише ту частину тексту, яка опинилася за ними.
+
+Шрифт Slate формує літери з урахуванням мови. Їхня текстура оновлюється, коли змінюється напис. Заокруглений фон має окремий перехід до прозорих країв. Фільтр різкості до нього й літер не застосовується. Стрілки та шкали стану ботів плавно згасають при накладанні на написи. Під час гонок з контрольними точками нагорода й множник розміщені у верхній лівій частині екрана.
+
+### Перевірка в русі
+
+У збірці для Windows режим `RouteSigns` відтворює гонку бота від стартової решітки. Швидкість, порядок проїзду точок і перетин фінішу визначає симуляція. Камера для трьох кадрів `Depth` дивиться крізь автомобіль, повз край кузова та збоку. На решті кадрів гонки машина рухається зі звичайною камерою переслідування або стоїть на тому ж маршруті.
+
+Запускай команди з кореня RivWay. За потреби підстав власну теку розпакованої гри. Для аналізу зображень потрібні Python, Pillow, NumPy і SciPy.
+
+```powershell
+$win = '../RivWay-Win64/Windows'
+$game = @('--package', "$win/RivWay.exe", '--project', "$win/RivWay", '--detail', '3', '--percent', '0', '--option', 'RivWayRasterAudit')
+python -I Tools/bench_graphics.py Desktop @game --size desktop --reel RoadViews@2x1 --frames 180
+python -I Tests/CheckRaster.py Saved/Tests/Desktop.log
+
+$signs = @('--frames', '150', '--option', 'RivWayMarkerAudit', '--option', 'benchmark', '--option', 'fps=60')
+$single = @('--size', '2560x1440', '--reel', 'RouteSigns', '--option', 'RivWayBurst=1')
+python -I Tools/bench_graphics.py NativeSigns @game @signs @single
+python -I Tools/bench_graphics.py NativeHalfSigns @game @signs @single --set 'r.ScreenPercentage 50' --option RivWaySharpness=10
+python -I Tests/CheckRaster.py Saved/Tests/NativeHalfSigns.log --size 2560x1440 --percent 50 --sharp 0.8
+python -I Tests/CheckMarkers.py Saved/Tests/NativeSigns.log --compare Saved/Tests/NativeHalfSigns.log
+
+$series = @('--size', '1920x1080', '--reel', 'RouteSigns@0x4', '--option', 'RivWayBurst=18')
+python -I Tools/bench_graphics.py MotionTSR @game @signs @series
+python -I Tools/bench_graphics.py MotionTAA @game @signs @series --set 'r.AntiAliasingMethod 2' --set 'r.ScreenPercentage 50' --option RivWaySharpness=10
+python -I Tests/CheckMarkers.py Saved/Tests/MotionTSR.log --compare Saved/Tests/MotionTAA.log
+```
+
+`CheckMarkers.py` звіряє кадри за кроком симуляції. Перевіряє контраст, видиму частку напису за перешкодою, форму світлих пікселів на різних масштабах та стабільність літер у русі. Тест знаходить спільний зсув штрихів відносно проєкції знака й перевіряє свою чутливість на навмисному зсуві на один піксель по обох осях. Стовпи й гілки можуть закривати окремі літери. Для порівняння зі старим відображенням у тій самій збірці додай `--option RivWayLegacyMarkers --set 'r.AntiAliasingMethod 2' --option RivWaySharpness=0` до одиночного знімання. Старий спосіб доступний лише в режимі вимірювань.
+
+Для вимірювань FPS запускай окрему серію без `benchmark`, `fps=60`, `RivWayBurst` і журналювання маркерів. Серійний запис PNG змінює час кадру.
+
+
 ### NVIDIA
 
 На Win64 проєкт вмикає вбудований модуль Reflex і перевіряє доступність через драйвер. Під час запуску шукай у журналі рядки `RivWay GPU` та `RivWay picture`. Перший показує доступні функції, другий показує застосовані режими. При недоступності окремого модуля працюють штатні TAA та TSR. Для вимірювання справжніх кадрів режим `-RivWayMeter` завжди вимикає генерацію кадрів.

@@ -324,7 +324,7 @@ void Dash::Radar()
 
 void Dash::WorldTag(const FString& Label,Vec Centre,double Width,double Size,float Opacity)
 {
-    Shade(Centre.X-Width*.5,Centre.Y-Size*.75,Width,Size*1.5,.34*Opacity,12);
+    CaptionShade(Centre,Width,Size*1.48,Opacity*.29);
     Text(Label,Centre.X,Centre.Y,Size,Fade(White,Opacity),.5,Width-6);
 }
 void DriverTags(const APadCar& Player,const FRivGame& Game,FDriverTags& Out)
@@ -424,7 +424,7 @@ void Dash::Markers()
             else if(Tag.Type==FDriverTag::Facility)
             {
                 if(Tag.bKeepClear && FMath::Abs(A.X-640)<204 && A.Y>105 && A.Y<280) continue;
-                Dot(A.X,A.Y,15,Fade(Ink,.45f));
+                Glow(A.X,A.Y,18,18,Fade(Ink,.42f));
                 Badge(Tag.Shape,A.X,A.Y,12,Tag.Tint);
                 if(!Tag.Label.IsEmpty()) WorldTag(Tag.Label,A+Vec(0,Tag.Shape==Pump ? -29. : 29.),Tag.Width,15);
             }

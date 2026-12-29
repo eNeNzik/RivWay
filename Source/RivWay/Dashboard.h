@@ -199,6 +199,7 @@ struct Dash
     void NoticeText();
     void Message(const FString& Label,double X,double Y,double Width,double In,float Alpha);
     void Needle(Vec Centre,double Angle,double R);
+    void CaptionShade(Vec Centre,double Width,double Height,double Opacity);
     void WorldTag(const FString& Label,Vec Centre,double Width,double Size=16,float Opacity=1);
     void Radar();
     void Road();

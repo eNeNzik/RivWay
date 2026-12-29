@@ -18,6 +18,8 @@ struct FRivMarker
     float Level=1.f;
     float VerticalOffset=0.f;
     bool bKeepClear=false;
+    // Width of the laid-out caption relative to its Slate target.
+    float Span=1.f;
 };
 
 class RIVWAYRASTER_API IRivMarkerLayer

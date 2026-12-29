@@ -62,6 +62,42 @@ void Shapes(UCanvas& Surface,const TArray<FCanvasUVTri>& Faces)
     Surface.DrawItem(Item);
 }
 }
+// Rounded, smooth opacity falloff for 2D captions and the Canvas fallback.
+// Draw a single mesh of adjacent bands. The lettering is a later draw.
+void Dash::CaptionShade(Vec Centre,double Width,double Height,double Opacity)
+{
+    if(Opacity<=.001 || Width<=0 || Height<=0) return;
+    constexpr int Segments=9,Bands=5;
+    TArray<FCanvasUVTri> Faces;
+    Faces.Reserve(4*(Segments+1)*(1+2*Bands));
+    const Vec Origin=Screen(Centre.X,Centre.Y);
+    const Color Core=Fade(Ink,float(Opacity));
+    const Vec Extent=Vec(Width*.5,Height*.38)*K;
+    const Vec FadeSize=Vec(.59,.24)*(Height*K);
+    auto Vertex=[&](int I,double Radius)
+    {
+        const auto Corner=I/(Segments+1)%4;
+        const auto Offset=Vec(Corner==0 || Corner==1 ? Extent.X : -Extent.X,Corner>=1 && Corner<3 ? Extent.Y : -Extent.Y);
+        const auto Dir=Polar(1.,-90+90.*Corner+90.*(I%(Segments+1))/Segments);
+        return Origin+Offset+Vec(Dir.X*FadeSize.X,Dir.Y*FadeSize.Y)*Radius;
+    };
+    for(int I=0;I<4*(Segments+1);++I)
+    {
+        Vec A=Vertex(I,0.),B=Vertex(I+1,0.);
+        if(I%(Segments+1)==Segments) Faces.Add(Face(Origin,A,B,Core,Core,Core));
+        auto NearTone=Core;
+        for(int J=1;J<=Bands;++J)
+        {
+            const double T1=double(J)/Bands;
+            const auto FarTone=Fade(Core,float(Opacity*(1.-RivWay::Smooth(T1))));
+            const auto E=Vertex(I,T1),F=Vertex(I+1,T1);
+            Faces.Add(Face(A,E,F,NearTone,FarTone,FarTone));
+            Faces.Add(Face(A,F,B,NearTone,FarTone,NearTone));
+            A=E; B=F; NearTone=FarTone;
+        }
+    }
+    Shapes(C,Faces);
+}
 void Dash::Shade(double X,double Y,double W,double Height,double Opacity,double Falloff)
 {
     // A short black falloff under the content, with no opaque outer band.
@@ -1162,7 +1198,7 @@ void Dash::Message(const FString& Label,double X,double Y,double Width,double In
     if(Alpha<.005f) return;
     const double Radius=Width*(.44+.06*In);
     Y+=7*(1-In);
-    Shade(X-Radius+36,Y-18,2*Radius-72,36,.30*Alpha,32);
+    CaptionShade({X,Y},2*Radius-44,39,.255*Alpha);
     for(int Side:{-1,1})
     {
         const bool Left=Side<0;

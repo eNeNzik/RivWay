@@ -36,6 +36,8 @@ class FRivSignPS : public FGlobalShader
         SHADER_PARAMETER(FVector4f,Palette)
         SHADER_PARAMETER(FVector4f,Metrics)
         SHADER_PARAMETER(FVector2f,DepthShift)
+        SHADER_PARAMETER(float,Span)
+        SHADER_PARAMETER(FVector2f,Opacity)
         RENDER_TARGET_BINDING_SLOTS()
     END_SHADER_PARAMETER_STRUCT()
 
@@ -110,10 +112,15 @@ bool Project(const FCard& Card,const FSceneView& View,const FMatrix& VP,const FI
         Out.X=FVector4f(Sign.Dimensions.X*Scale,0,0,0);
         Out.Y=FVector4f(0,Sign.Dimensions.Y*Scale,0,0);
     }
-    const double MinW=1.-.5*(FMath::Abs(Out.X.W)+FMath::Abs(Out.Y.W));
+    // The soft plate extends beyond the ink. Include the feather in the
+    // bounds, also at oblique angles and near a viewport edge.
+    const bool Backing=Gate || Sign.Style==ESign::Event || Sign.Style==ESign::Distance || Sign.Style==ESign::Name;
+    const double U=Backing ? FMath::Max(.5,.5*Sign.Span+.64*Sign.Dimensions.Y/Sign.Dimensions.X) : .5;
+    const double V=Backing ? .65 : .5;
+    const double MinW=1.-(U*FMath::Abs(Out.X.W)+V*FMath::Abs(Out.Y.W));
     if(MinW<.05) return false;
-    const double DX=.5*(FMath::Abs(Out.X.X)+FMath::Abs(Out.Y.X))/MinW+1.;
-    const double DY=.5*(FMath::Abs(Out.X.Y)+FMath::Abs(Out.Y.Y))/MinW+1.;
+    const double DX=(U*FMath::Abs(Out.X.X)+V*FMath::Abs(Out.Y.X))/MinW+1.;
+    const double DY=(U*FMath::Abs(Out.X.Y)+V*FMath::Abs(Out.Y.Y))/MinW+1.;
     if(Pixel.X+DX<=Rect.Min.X || Pixel.Y+DY<=Rect.Min.Y ||
        Pixel.X-DX>=Rect.Max.X || Pixel.Y-DY>=Rect.Max.Y) return false;
     Out.Bounds=FIntRect(FMath::FloorToInt(Pixel.X-DX),FMath::FloorToInt(Pixel.Y-DY),
@@ -123,6 +130,37 @@ bool Project(const FCard& Card,const FSceneView& View,const FMatrix& VP,const FI
     Out.Depth=Clip.W;
     Out.Card=&Card;
     return Out.Bounds.Width()>0 && Out.Bounds.Height()>0;
+}
+
+// A car, the beam and its caption keep their real projection. Fade just
+// the pieces of a driver's badge which would cover a line of route text.
+// Work in the current, non-jittered view so a turning camera cannot shift
+// the fade by a frame. The two values are for the chevron and bar.
+FVector2f TrafficOpacity(const FProjected& Tag,TConstArrayView<FProjected> All)
+{
+    FVector2f Result(1.f,1.f);
+    const float Scale=Tag.Y.Y/26.f;
+    for(const auto& Label:All)
+    {
+        const auto& Sign=Label.Card->Sign;
+        if(Sign.Style!=ESign::Gate && Sign.Style!=ESign::Event &&
+           Sign.Style!=ESign::Distance && Sign.Style!=ESign::Name) continue;
+        const float DX=Tag.Anchor.X-Label.Anchor.X;
+        const float Half=.5f*Sign.Span;
+        const float U=FMath::Clamp(DX/FMath::Max(1.f,Label.X.X),-Half,Half);
+        const float W=1.f+U*Label.X.W;
+        const float DY=Tag.Anchor.Y-(Label.Anchor.Y+U*Label.X.Y/W);
+        const float Ex=Half*FMath::Abs(Label.X.X)/W;
+        const float Ey=.48f*FMath::Abs(Label.Y.Y)/W;
+        const auto Alpha=[&](float Y,float Radius,float Height)
+        {
+            const float Gap=FMath::Max(FMath::Abs(DX)-Ex-Radius,FMath::Abs(DY+Y*Scale)-Ey-Height*Scale);
+            return FMath::SmoothStep(-Scale,7.f*Scale,Gap);
+        };
+        Result.X=FMath::Min(Result.X,Alpha(-3.f,8.5f*Scale,8.5f));
+        Result.Y=FMath::Min(Result.Y,Alpha(7.5f,.5f*Tag.X.X,2.5f));
+    }
+    return Result;
 }
 
 class FRivLayer final : public FWorldSceneViewExtension,public IRivMarkerLayer
@@ -191,13 +229,17 @@ public:
         for(const FProjected& P:Visible)
         {
             const auto& Sign=P.Card->Sign;
+            const auto Opacity=Sign.Style==ESign::Traffic ? TrafficOpacity(P,Visible) : FVector2f(1.f,1.f);
+            if(Opacity.X<=0.f && Opacity.Y<=0.f) continue;
             auto* Params=Graph.AllocParameters<FRivSignPS::FParameters>();
+            Params->Opacity=Opacity;
             Params->View=View.ViewUniformBuffer;
             Params->SceneZ=Scene->GetContents()->SceneDepthTexture;
             Params->SignImage=RegisterExternalTexture(Graph,P.Card->Texture,TEXT("RivSign"));
             Params->SignSampler=TStaticSamplerState<SF_Bilinear,AM_Clamp,AM_Clamp,AM_Clamp>::GetRHI();
             Params->ScreenOrigin=FVector4f(Rect.Min.X,Rect.Min.Y,1.f/Rect.Width(),1.f/Rect.Height());
             Params->Anchor=P.Anchor;
+            Params->Span=Sign.Span;
             Params->AxisU=P.X;
             Params->AxisV=P.Y;
             Params->DepthShift=FVector2f(.5*Jitter.X,-.5*Jitter.Y);
@@ -208,9 +250,10 @@ public:
             FPixelShaderUtils::AddFullscreenPass(Graph,Map,RDG_EVENT_NAME("RivWay Markers"),Shader,
                 Params,P.Bounds,TStaticBlendState<CW_RGB,BO_Add,BF_One,BF_InverseSourceAlpha>::GetRHI());
             if(bAudit)
-                UE_LOG(LogTemp,Display,TEXT("RivWay marker frame=%u style=%d native=%dx%d x=%.3f y=%.3f w=%.3f h=%.3f dist=%.3f"),
+                UE_LOG(LogTemp,Display,TEXT("RivWay marker frame=%u style=%d native=%dx%d x=%.3f y=%.3f w=%.3f h=%.3f dist=%.3f span=%.4f axes=%.5f,%.5f,%.7f,%.7f"),
                     Ink->Frame,int(Sign.Style),Rect.Width(),Rect.Height(),
-                    P.Anchor.X,P.Anchor.Y,P.X.X,P.Y.Y,P.Depth*.01);
+                    P.Anchor.X,P.Anchor.Y,P.X.X,P.Y.Y,P.Depth*.01,Sign.Span,
+                    P.X.Y,P.Y.X,P.X.W,P.Y.W);
         }
         return Target;
     }
