@@ -91,10 +91,29 @@ def smoke_images(folder):
               f'background change {background:.1%}')
 
 
+def wildlife_images(folder):
+    """A bird can be alive in the simulation and still fly out of the review
+    camera. Check the four sky shots against their local sky brightness."""
+    import numpy as np
+    from PIL import Image
+
+    for name in ('Gulls', 'Rooks', 'Swifts', 'Hawk'):
+        with Image.open(folder / (name + '.png')) as image:
+            w, h = image.size
+            luma = np.asarray(image.convert('L'))
+        centre = luma[round(h * .28):round(h * .72), round(w * .34):round(w * .66)]
+        # In white gulls the dark wing tips and tail are the only contrast.
+        # Ignore isolated pixels, fine cloud detail and the edge of the view.
+        count = np.count_nonzero(centre < np.median(luma) - 40)
+        assert count > .00008 * w * h, (name, 'missing central silhouette', count)
+        print(f'{name} PASS | {count} dark pixels in central sky')
+
+
 def main():
     args = ArgumentParser(description=__doc__)
     args.add_argument('logs', nargs='+', type=Path)
     args.add_argument('--wheel-views', type=Path, help='WheelPass folder with native 1080p images')
+    args.add_argument('--wildlife-views', type=Path, help='Wildlife folder with bird close-ups')
     selected = args.parse_args()
     for path in selected.logs:
         log = path.read_text(encoding='utf-8', errors='replace')
@@ -109,6 +128,8 @@ def main():
             wildlife(log)
     if selected.wheel_views:
         smoke_images(selected.wheel_views)
+    if selected.wildlife_views:
+        wildlife_images(selected.wildlife_views)
 
 
 if __name__ == '__main__':

@@ -892,9 +892,13 @@ void FRivGame::InspectScenery(APadCar& Car)
             const auto At=Step==4 ? Lake : Step==7 ? MapPosition(1081,282) : MapPosition(1091,565);
             const auto Level=Step==4 ? LakeLevel+61. : Ground(At)+94.;
             ShotEye=FVector(At.x,At.y,Level)*100.;
-            ShotTarget=ShotEye+FVector(1800.,-926.,567.);
+            ShotTarget=ShotEye+FVector(1800.,-926.,1080.);
             ShotFov=Step==6 ? 13. : 19.;
         }
+        // The inspection lens follows the lead bird or the rolling plant.
+        // Use the last simulated pose, independent of the requested hold.
+        if(!Frame) WindFocus=FVector::ZeroVector;
+        if(Step>=4 && !WindFocus.IsZero()) ShotTarget=WindFocus;
     }
     else if(Reel==TEXT("Tracks") || Reel==TEXT("WheelPass"))
     {

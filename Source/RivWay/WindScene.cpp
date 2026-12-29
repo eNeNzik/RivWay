@@ -301,10 +301,17 @@ struct FFlock
 {
     TArray<FGlider,TInlineAllocator<4>> Birds;
     double Next=14.;
+    FVector LeadPosition=FVector::ZeroVector;
+
+    static double FlightRate(bool Study,bool Swift)
+    {
+        return Study ? (Swift ? .101 : .22) : 1.;
+    }
 
     void Spawn(const FVector& Eye,FVector Forward,double Speed,FRandomStream& R,int Photo)
     {
         using namespace RivWay::Breeze;
+        const auto Sight=Forward;
         Forward=Forward.GetSafeNormal2D();
         if(Forward.IsNearlyZero()) return;
         const FVector Across=FVector::UpVector^Forward;
@@ -317,12 +324,14 @@ struct FFlock
         const auto Form=Shape(Kind);
         const double Lead=Swift ? .71 : 1.;
         const double Elevation=Swift ? 8.4 : R.FRandRange(15.f,25.f);
-        const auto Heading=(Across*Side+Forward*R.FRandRange(-.37f,.41f)).GetSafeNormal();
+        const double Angle=Study ? (Swift ? -2.35 : -.93) : R.FRandRange(-.37f,.41f);
+        const auto Heading=(Across*Side+Forward*Angle).GetSafeNormal();
         // Enter near one side of the lens, then cross it with a shallow
         // curving flight path. Only the regression lens starts on the bird.
         auto Centre=Eye+Forward*(Range*Lead)+FVector(0,0,Elevation)-Across*Side*(Range*.437*Lead);
         if(Study)
-            Centre=Eye+Forward*(Swift ? 9. : 21.)+FVector(0,0,Swift ? 2.52 : 5.88)-Heading*Form.cruise*1.17;
+            Centre=Eye+Sight*(Swift ? 6.8 : Kind==Bird::Rook ? 10.3 : 14.4)-
+                   Heading*(Form.cruise*FlightRate(true,Swift)*2.86);
         const Point Above{Centre.X,Centre.Y};
         double Ground=RivWay::Ground(Above);
         if(!Study && Ground>Centre.Z+17.) return;
@@ -364,7 +373,7 @@ struct FFlock
             }
             const auto Form=RivWay::Breeze::Shape(B.Kind);
             const FVector Lateral=FVector::UpVector^B.Heading;
-            const double Slow=Study ? .38 : 1.;
+            const double Slow=FlightRate(Study,B.Kind==RivWay::Breeze::Bird::Swift);
             const double Wave=T*1.73+B.Offset;
             const double Turn=(T*.76+B.Offset*.15);
             const double V=Form.cruise*(.93+.07*B.Scale);
@@ -381,13 +390,14 @@ struct FFlock
             }
             B.Climb+=FMath::Clamp((B.Clearance-B.Climb)*Dt*2.24,-2.1*Dt,6.3*Dt);
             Pos.Z+=B.Climb;
+            if(Study && I==0) LeadPosition=Pos*100.;
             const double Distance=FVector::Distance(Eye,Pos);
             const double Fade=RivWay::Smooth(T*.98)*RivWay::Smooth((B.Life-T)*.69)*
                 RivWay::Smooth((353.-Distance)*.017);
             if(Fade<.01 || FVector::DotProduct(Pos-Eye,Forward)<-2.) continue;
             const auto Facing=B.Heading*V-Lateral*(2.41*std::sin(Turn))+
                               FVector(0,0,.744*std::cos(Wave)+.153);
-            B.Pose(Batch,Pos,Facing,T,Fade);
+            B.Pose(Batch,Pos,Facing,Eye,T,Fade);
         }
     }
 };
@@ -561,6 +571,8 @@ void ARivPad::AnimateAir(const APadCar& Car,const APlayerController& Controller,
     W.Grove.Update(Car,W.Batch,Eye,Forward,W.Clock,Dt,WindScale,W.Seeds);
     W.Brush.Update(Car,Eye,Forward,W.Clock,Dt,WindScale,W.Dry,Photo);
     W.Flock.Update(W.Batch,Eye,Forward,FMath::Abs(Car.State.speed),Dt,W.Wings,Photo);
+    if(Photo==8 && W.Brush.Visible) Car.Game->WindFocus=W.Brush.Bush->GetComponentLocation();
+    else if(Photo>=4 && Photo<=7 && !W.Flock.Birds.IsEmpty()) Car.Game->WindFocus=W.Flock.LeadPosition;
     if(Photo>=0 && Game.WindSample)
     {
         int Leaves=0,Needles=0,Petals=0;
