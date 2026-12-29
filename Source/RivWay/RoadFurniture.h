@@ -80,12 +80,9 @@ struct Survey
     {
         const auto& s=lane.Road();
         const int side=Shoulder(lane);
-        const bool deck=HasBridgeDeck(s);
-        const bool board=type>=Prefab::BoardFuel && type<=Prefab::BoardPolice;
-        if(s.tunnel() || s.carriageway() || (deck && !board)) return false;
-        // Some service entries are immediately beyond a flyover. Bolt the
-        // approach sign to the concrete parapet instead of hanging in air.
-        if(deck) offset=0.;
+        // A 1.572 m service board overhangs the lane on a bridge even
+        // with both feet on the parapet. Move it up the approach instead.
+        if(s.tunnel() || s.carriageway() || HasBridgeDeck(s)) return false;
         if(const auto* bay=ServiceAt(s); bay && bay->side==side) return false;
         if(const auto* drive=DrivewayAt(s); drive && drive->side==side) return false;
         const double t=side==1 ? lane.offset/s.length : 1-lane.offset/s.length;
@@ -96,7 +93,7 @@ struct Survey
         // slope move the site along the road before burying the uphill foot.
         const bool guide=type>=Prefab::GuideLake && type<=Prefab::GuideTown;
         if(edge.Natural() && guide && edge.Rise(t)>1.4) return false;
-        if(edge.Natural() && !deck) offset=std::min(offset,guide ? 2.78 : type==Prefab::LinePole ? 2.6 : 1.27);
+        if(edge.Natural()) offset=std::min(offset,guide ? 2.78 : type==Prefab::LinePole ? 2.6 : 1.27);
         const double shoulder=edge.Run(t);
         const Point p=lane.At(s.startWidth+(s.endWidth-s.startWidth)*t+shoulder+offset);
         const auto road=Nearest(p);
@@ -105,7 +102,7 @@ struct Survey
            other.distance<other.halfWidth+room+1. || WithinSite(p,room) ||
            TownPlan::Settlements().Occupied(p,std::min(room,2.4))) return false;
         const double z=edge.Natural() ? BankSurface(s,side,p).height :
-            Surface(p,s.main())+(deck ? .43 : edge.Height(t,offset));
+            Surface(p,s.main())+edge.Height(t,offset);
         if(!Clear(p,z,room)) return false;
         // Plant upright signposts on cambers. Furniture with a wide base
         // follows the running gradient so the stairs and cones stay seated.
