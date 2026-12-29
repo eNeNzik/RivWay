@@ -199,6 +199,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     using namespace RivWay;
     YardAtlas.Reset();
     constexpr uint32 GroundKey=0x1000000,PaverKey=0x1000001,GravelKey=0x1000002,BankKey=0x2000000;
+    constexpr uint32 ApronKey=BankKey|0x8000000|0xffffff;
     auto* Batter=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_LandMargin.M_LandMargin"));
     auto* SoilMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_BankSoil.M_BankSoil"));
     auto* Paving=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Pavers.M_Pavers"));
@@ -223,7 +224,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         // shadows. Cars and props still cast fine contact shadows on it.
         Tile->SetCastContactShadow(!Sections.Contains(GroundKey));
         auto Physical=[&](uint32 Color) {
-            return Asphalt || (WheelPhysics && (Color==GravelKey || Color==PaverKey || (Color&BankKey)));
+            return Asphalt || (WheelPhysics && Color!=ApronKey &&
+                (Color==GravelKey || Color==PaverKey || (Color&BankKey)));
         };
         bool Solid=Asphalt;
         for(const auto& Entry:Sections) Solid|=Physical(Entry.Key);
@@ -537,16 +539,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 }
             }
             const OuterSlope Slope(S,Side);
-            for(bool End:{false,true}) OuterSlope::EndCap(S,Side,End,[&](OuterSlope::Vertex W,
-                OuterSlope::Vertex X,OuterSlope::Vertex Y,OuterSlope::Vertex Z,Point Facing)
-            {
-                const auto At=[](OuterSlope::Vertex V){ return FVector(V.p.x,V.p.y,V.z); };
-                auto& Face=Sections.FindOrAdd(0x4000000|0x766f5c);
-                const auto P=At(W),Q=At(X),R=At(Y),T=At(Z);
-                const auto N=(R-P)^(Q-P);
-                if(N.X*Facing.x+N.Y*Facing.y>0) Face.Strip(P,Q,R,T);
-                else Face.Strip(P,T,R,Q);
-            });
+
             auto Join=[&](OuterSlope::Vertex V,int Row)
             {
                 const double F=OuterSlope::Ring[Row];
@@ -566,6 +559,25 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 else Fill.Face(L,R1,R,Side);
                 L=L1; R=R1;
             }
+            // Join the closure to the existing slope vertices, so both
+            // halves share lighting and world-space gravel. In the wheel
+            // test mode only, keep the visual apron out of the collision
+            // mesh. Inserting a section can invalidate Fill, so do it last.
+            for(bool End:{false,true}) OuterSlope::EndCap(S,Side,End,[&](OuterSlope::Vertex W,
+                OuterSlope::Vertex X,OuterSlope::Vertex Y,OuterSlope::Vertex Z,Point Facing)
+            {
+                auto& Fan=Sections.FindOrAdd(WheelPhysics ? ApronKey : BankKey|0xffffff);
+                auto Knot=[&](OuterSlope::Vertex V)
+                {
+                    const double Cut=Smooth((V.z-Ground(V.p))*.58);
+                    return Fan.Knot({V.p.x,V.p.y,V.z},0.,Cut);
+                };
+                const int32 P=Knot(W),Q=Knot(X),R0=Knot(Y),T=Knot(Z);
+                const auto N=(Fan.Positions[R0]-Fan.Positions[P])^(Fan.Positions[Q]-Fan.Positions[P]);
+                const int Sign=N.X*Facing.x+N.Y*Facing.y>0 ? 1 : -1;
+                Fan.Face(P,Q,R0,Sign);
+                Fan.Face(P,R0,T,Sign);
+            });
         }
     }
     Flush();

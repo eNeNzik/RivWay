@@ -1571,6 +1571,24 @@ void FRivGame::InspectScenery(APadCar& Car)
             if(Best>=1.e19) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | %s"),*Label); End(); return; }
         }
     }
+    else if(Reel==TEXT("Forks"))
+    {
+        // Both sides of the four interchange splays. Look back along
+        // the cut edge where the wide shoulder meets a narrower ramp.
+        constexpr Point Joints[]={{3047.5,-6083.5},{4266.5,-6083.5},{3657.,-5474.},{3657.,-6693.}};
+        constexpr Point Approach[]={{1.,0.},{-1.,0.},{0.,-1.},{0.,1.}};
+        if(Step>=int(std::size(Joints))*2) { End(); return; }
+        Label=FString::Printf(TEXT("Fork%02d"),Step);
+        if(!Frame)
+        {
+            Launch(Car,0); Run.bots={};
+            const auto C=Joints[Step/2],D=Approach[Step/2],N=D.normal()*(Step%2 ? -1. : 1.);
+            const auto P=C+N*15.,A=C+D*13.+N*25.;
+            ShotEye=100.*FVector(A.x,A.y,FMath::Max(Ground(A)+7.5,Surface(C,true)+5.));
+            ShotTarget=100.*FVector(P.x,P.y,Surface(C,true)-.84);
+            ShotFov=62.;
+        }
+    }
     else if(Reel==TEXT("Gaps"))
     {
         // Worst uncovered distances from DiversityTests. Include an
