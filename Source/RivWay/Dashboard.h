@@ -109,6 +109,23 @@ inline FString LocationName(int Id,bool Cop)
         ? RivText::Format(TEXT("ДІЛЬНИЦЯ %02d"),RivWay::Precinct(Id)) : FString(Events[Id]);
 }
 
+// Every projected tag has a world anchor. Use the same detection,
+// elevation and identity for the native pass and the Canvas fallback.
+struct FDriverTag
+{
+    enum EKind { Contact,Traffic,Facility };
+    EKind Type;
+    FVector Anchor;
+    Color Tint;
+    int Shape;
+    double Width;
+    double Life;
+    FString Label;
+    bool bKeepClear=false;
+};
+using FDriverTags=TArray<FDriverTag,TInlineAllocator<16>>;
+void DriverTags(const APadCar& Player,const FRivGame& Game,FDriverTags& Out);
+
 struct Dash
 {
     FRivGame& G;
@@ -174,6 +191,7 @@ struct Dash
     void Finish();
     void Meters();
     void Score();
+    bool GatedRace() const;
     void Reward();
     void Warnings();
     void TimeBoard();

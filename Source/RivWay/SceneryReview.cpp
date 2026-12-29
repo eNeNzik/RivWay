@@ -4,6 +4,8 @@
 #include "Scenery.h"
 #include "Waterline.h"
 #include "RivFrameMeter.h"
+#include "ScenarioBot.h"
+#include "RivText.h"
 #include "RivSurfaceTile.h"
 #include "CrownReview.h"
 #include "IslandSurvey.h"
@@ -52,6 +54,7 @@ void FRivGame::InspectScenery(APadCar& Car)
     const int ReviewOffset=FMath::Clamp(First,0,4095);
     const int Step=ReviewOffset+ReplayFrame/Hold,Frame=ReplayFrame%Hold;
     FString Label;
+    bInspectDepth=false;
     WindSample=false;
     bWeatherSample=bWeatherReview && Frame==Hold-6;
     WindPlate=-1;
@@ -77,7 +80,94 @@ void FRivGame::InspectScenery(APadCar& Car)
         ShotTarget=World(Aim);
         ShotFov=Angle;
     };
-    if(Reel==TEXT("Cars") || Reel==TEXT("Details"))
+    if(Reel==TEXT("RouteSigns"))
+    {
+        // Rewind the normal driving bot, including opponents, from the
+        // starting grid. Never force a gate count or a finish result.
+        struct FPass { const TCHAR* Name; int Pilot; int Tick; bool Stopped=false; };
+        const FPass Shots[]={
+            {TEXT("GateRush"),1,834}, {TEXT("LastRush"),1,2436},
+            {TEXT("GateFar"),1,1584}, {TEXT("FastBend"),24,942},
+            {TEXT("GateHold"),1,834,true}, {TEXT("LastHold"),1,2436,true},
+            {TEXT("LinePassed"),1,2476}, {TEXT("GateClose"),1,2052},
+            {TEXT("StartBoard"),-1,0}, {TEXT("RepairTag"),-2,0}, {TEXT("HomeTag"),-3,0},
+            {TEXT("DepthHide"),1,834,true}, {TEXT("DepthEdge"),1,834,true}, {TEXT("DepthOpen"),1,834,true}
+        };
+        if(Step>=int(std::size(Shots))) { ReviewDriver.Reset(); End(); return; }
+        const auto& Sample=Shots[Step];
+        Label=Sample.Name;
+        if(Frame==0)
+        {
+            Launch(Car,0);
+            if(Sample.Pilot>=0)
+            {
+                ReviewDriver=MakeShared<ScenarioBot>(Sample.Pilot);
+                ReviewDriver->frequency=60;
+            }
+            else
+            {
+                ReviewDriver.Reset();
+                Run.bots={};
+            }
+        }
+        const int Offset=Frame-(Hold-6);
+        if(ReviewDriver)
+        {
+            auto& PilotBot=*ReviewDriver;
+            const int SampleFrame=FMath::Max(0,Sample.Tick+(Sample.Stopped ? 0 : Offset));
+            while(PilotBot.frame<SampleFrame && !PilotBot.done) PilotBot.Drive();
+            if(PilotBot.error)
+            {
+                UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | PilotBot %s"),ANSI_TO_TCHAR(PilotBot.error));
+                FPlatformMisc::RequestExit(false);
+                return;
+            }
+            const auto GallerySettings=Run.profile.settings;
+            Run=PilotBot.game;
+            Run.profile.settings=GallerySettings;
+            Car.State=PilotBot.player;
+            if(Sample.Stopped) Car.State.speed=0;
+            if(!Offset)
+            {
+                UE_LOG(LogTemp,Display,TEXT("RivWay sign run %s step=%d race=%d passed=%d gates=%d kmh=%.2f phase=%d crashes=%d"),
+                    *Label,PilotBot.frame,Run.event,Run.cleared,Run.Mission().gates,Car.State.speed*3.6,
+                    int(Run.phase),PilotBot.crashes);
+            }
+        }
+        else
+        {
+            // Also approach an event and each kind of roadside facility.
+            const auto& Stops=Roadside(false);
+            const auto Site=Sample.Pilot==-1 ? StartLine(1) :
+                Sample.Pilot==-2 ? Stops[GarageCount].lane : Stops[0].lane;
+            auto DriverLane=Site.Ahead(-65.+Offset*.86);
+            DriverLane.Place(Car.State,2.2);
+            Car.State.speed=51.6;
+            Run.clock=3.+Frame/60.;
+        }
+        int32 Language=0;
+        FParse::Value(FCommandLine::Get(),TEXT("RivWaySignLanguage="),Language);
+        Run.profile.settings.language=FMath::Clamp(Language,0,2);
+        RivText::Use(Run.profile.settings.language);
+        Page=ERivPage::Road;
+        if(Step>=11)
+        {
+            // The exact same parked checkpoint is viewed through the rear
+            // bumper of the race car, across its edge and beside the car.
+            // The vehicle is real visible geometry, not a collision trace.
+            bInspectDepth=true;
+            const auto Lane=Run.route.At(Run.route.Gate(Run.cleared+1));
+            const auto Gate=Lane.Centre();
+            const auto Axis=Car.State.Direction();
+            const double Side=Step==11 ? 0. : Step==12 ? 1.22 : 2.9;
+            const Point At{Car.State.x,Car.State.y};
+            const auto Behind=At-Axis*4.+Axis.normal()*Side;
+            ShotEye=FVector(Behind.x,Behind.y,Surface(Behind,Car.State.mainRoad)+.39)*100.;
+            ShotTarget=FVector(Gate.x,Gate.y,Surface(Gate,Lane.Road().main())+7.95)*100.;
+            ShotFov=70.;
+        }
+    }
+    else if(Reel==TEXT("Cars") || Reel==TEXT("Details"))
     {
         const FVector Origin(0,0,150000);
         Page=ERivPage::Cars;
@@ -2289,11 +2379,18 @@ void FRivGame::InspectScenery(APadCar& Car)
         FParse::Value(FCommandLine::Get(),TEXT("RivWayGPUAt="),At);
         if(Frame==FMath::Clamp(At,1,97)*Hold/100) FRivFrameMeter::Detail(Car.GetWorld(),Label);
     }
-    if(Frame==Hold-6)
+    int32 Burst=0;
+    FParse::Value(FCommandLine::Get(),TEXT("RivWayBurst="),Burst);
+    Burst=FMath::Clamp(Burst,0,FMath::Min(120,Hold-6));
+    const int Gap=Hold-6-Frame;
+    if(Gap==0 || (Gap>0 && Gap<Burst))
     {
         const FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Screenshots/Gallery"));
         IFileManager::Get().MakeDirectory(*Root,true);
-        FScreenshotRequest::RequestScreenshot(Root/(Label+TEXT(".png")),false,false);
+        const auto Shot=Gap ? FString::Printf(TEXT("%s_b%03d"),*Label,Gap) : Label;
+        if(Burst)
+            UE_LOG(LogTemp,Display,TEXT("RivWay burst %s frame=%u kmh=%.2f"),*Shot,GFrameNumber,Car.State.speed*3.6);
+        FScreenshotRequest::RequestScreenshot(Root/(Shot+TEXT(".png")),false,false);
     }
     ++ReplayFrame;
 }

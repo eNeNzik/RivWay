@@ -15,6 +15,7 @@ class APlayerController;
 class UCanvas;
 class UTexture2D;
 class FFleetView;
+namespace RivWay { struct ScenarioBot; }
 class FProgressStore;
 struct FRivSymbols;
 struct FRivAudio;
@@ -118,7 +119,13 @@ struct FRivGame
     bool bCheck=false,bCheckOK=true,bInputCheck=false;
     double ProbeSpeed=0;
     int ProofSheet=0;
+    TSharedPtr<RivWay::ScenarioBot> ReviewDriver;
+    bool bInspectDepth=false;
     FString Gallery;
+    bool ShowsInstruments() const
+    {
+        return Gallery.IsEmpty() || Gallery.StartsWith(TEXT("Traverse")) || Gallery.StartsWith(TEXT("RouteSigns"));
+    }
     int WindPlate=-1;
     bool WindSample=false;
     FVector WindFocus=FVector::ZeroVector;

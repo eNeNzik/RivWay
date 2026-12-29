@@ -14,7 +14,13 @@
 #include "Misc/ConfigCacheIni.h"
 #include "RenderSetup.h"
 #include "UnrealEngine.h"
+// Keep legacy Win32 memory qualifiers local to this translation unit.
+// Unreal's unity build can include other source files after this one.
+#pragma push_macro("near")
+#pragma push_macro("far")
 #include "Windows/WindowsHWrapper.h"
+#pragma pop_macro("far")
+#pragma pop_macro("near")
 
 namespace
 {

@@ -1,4 +1,6 @@
 #include "FleetView.h"
+#include "RivMarkerLayer.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "CameraRig.h"
 #include "InterfaceArt.h"
 #include "RivText.h"
@@ -124,9 +126,9 @@ UStaticMeshComponent* Part(AActor* Actor,UStaticMesh* Shape,USceneComponent* Par
     return Mesh;
 }
 
-// Render the composite game font into the scene. World-space widgets are
-// occluded by the actual terrain, including render-only tunnels and bridges.
-UWidgetComponent* WorldPanel(AActor* Actor,FVector2D Size)
+// Rasterize the composite game font only when a caption changes. On SM5+
+// the widget is an ink source for the post-tonemap depth-tested pass.
+UWidgetComponent* WorldPanel(AActor* Actor,FVector2D Size,bool Native)
 {
     auto* Panel=NewObject<UWidgetComponent>(Actor);
     Actor->AddInstanceComponent(Panel);
@@ -140,6 +142,13 @@ UWidgetComponent* WorldPanel(AActor* Actor,FVector2D Size)
     Panel->SetDrawSize(Size);
     Panel->SetBlendMode(EWidgetBlendMode::Transparent);
     Panel->SetManuallyRedraw(true);
+    if(Native)
+    {
+        Panel->SetTickWhenOffscreen(true);
+        Panel->SetRenderInMainPass(false);
+        Panel->SetRenderInDepthPass(false);
+        Panel->SetVisibleInRayTracing(false);
+    }
     Panel->RegisterComponent();
     return Panel;
 }
@@ -152,6 +161,18 @@ TSharedRef<SWidget> WorldLabel(const FString& Label,int Size,int Outline=0,EHori
     [
         SNew(STextBlock).Font(Font).Text(FText::FromString(Label)).ColorAndOpacity(FLinearColor::White)
     ];
+}
+
+// Preserve a calm luminance behind the type without outlining every glyph.
+TSharedRef<SWidget> GlassLabel(const FString& Text,int Size)
+{
+    static const FSlateRoundedBoxBrush Panel{FLinearColor(.008f,.014f,.023f,.58f),5.f};
+    return SNew(SHorizontalBox)
+        +SHorizontalBox::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+        [
+            SNew(SBorder).BorderImage(&Panel).Padding(FMargin(Size*.29f,Size*.046f))
+            [ WorldLabel(Text,Size) ]
+        ];
 }
 }
 
@@ -173,10 +194,10 @@ struct FRivEventGate
     FVector Centre,ReverseCentre;
     static constexpr double PanelWidth=1120.;
 
-    FRivEventGate(UWorld* World,UMaterialInterface* Material)
+    FRivEventGate(UWorld* World,UMaterialInterface* Material,bool Native)
     {
         Actor=Rig(World);
-        Board=WorldPanel(Actor,FVector2D(PanelWidth,178));
+        Board=WorldPanel(Actor,FVector2D(PanelWidth,178),Native);
         Paint=NewObject<UProceduralMeshComponent>(Actor);
         Actor->AddInstanceComponent(Paint);
         Paint->SetupAttachment(Actor->GetRootComponent());
@@ -291,6 +312,85 @@ struct FRivEventGate
         Board->SetRelativeScale3D(FVector(Size*100./PanelWidth));
     }
 };
+
+// The widget components only update high-resolution ink when the spelling
+// changes. Their world meshes stay out of depth, velocity and scene colour.
+struct FRivLabelCache
+{
+    AActor* Rack;
+    struct FTag
+    {
+        UWidgetComponent* Panel=nullptr;
+        FString Text;
+    };
+    FTag Contact{};
+    TArray<FTag> Distances;
+    int32 Used=0;
+
+    explicit FRivLabelCache(UWorld* World):Rack(Rig(World)) {}
+    void Close() { if(IsValid(Rack)) Rack->Destroy(); Rack=nullptr; }
+    UTextureRenderTarget2D* Caption(const FString& Text,bool Driver)
+    {
+        if(!Driver && Used==Distances.Num()) Distances.AddDefaulted();
+        auto& Tag=Driver ? Contact : Distances[Used++];
+        if(!Tag.Panel)
+            Tag.Panel=WorldPanel(Rack,Driver ? FVector2D(712,104) : FVector2D(224,104),true);
+        if(Tag.Text!=Text)
+        {
+            Tag.Text=Text;
+            Tag.Panel->SetSlateWidget(GlassLabel(Text,Driver ? 60 : 57));
+            Tag.Panel->RequestRenderUpdate();
+        }
+        return Tag.Panel->GetRenderTarget();
+    }
+};
+
+void FFleetView::DrawMarkers(APadCar& Player,FRivGame& Game)
+{
+    if(!Layer) return;
+    using E=FRivMarker::EStyle;
+    TArray<FRivMarker,TInlineAllocator<24>> Signs;
+    if(Gate && !Gate->IsHidden())
+    {
+        const auto Scale=Legend->GetComponentScale().X;
+        const FVector2D Size=Legend->GetDrawSize();
+        Signs.Add({E::Gate,Legend->GetComponentLocation(),Legend->GetRenderTarget(),Size*Scale,
+                   FLinearColor::White,1.f,0.f,bGateCovered});
+    }
+    for(const auto& Entry:Entrances)
+    {
+        if(Entry->Actor->IsHidden()) continue;
+        auto* Panel=Entry->Board;
+        const FVector2D Size=Panel->GetDrawSize();
+        Signs.Add({E::Event,Panel->GetComponentLocation(),Panel->GetRenderTarget(),Size*Panel->GetComponentScale().X});
+    }
+    if(Game.OnRoad() && !Game.Run.crash.Active() && Game.Run.phase!=RivWay::Phase::Intro && Game.ShowsInstruments())
+    {
+        RivHUD::FDriverTags Tags;
+        RivHUD::DriverTags(Player,Game,Tags);
+        if(Captions) Captions->Used=0;
+        for(const auto& Tag:Tags)
+        {
+            using T=RivHUD::FDriverTag;
+            const auto P=Tag.Anchor;
+            auto* Symbol=RivHUD::WorldSymbol(Game,Tag.Shape);
+            if(Tag.Type==T::Contact) Signs.Add({E::Pointer,P,Symbol,{14.,14.},Tag.Tint});
+            if(Tag.Type==T::Traffic)
+                Signs.Add({E::Traffic,P,Symbol,{Tag.Width+2.,26.},Tag.Tint,float(Tag.Life),-7.5f});
+            else if(Tag.Type==T::Facility)
+                Signs.Add({E::Badge,P,Symbol,{32.,32.},Tag.Tint,1.f,0.f,Tag.bKeepClear});
+            if(!Tag.Label.IsEmpty())
+            {
+                if(!Captions) Captions=MakeShared<FRivLabelCache>(Player.GetWorld());
+                const bool Driver=Tag.Type==T::Contact;
+                auto* Source=Captions->Caption(Tag.Label,Driver);
+                Signs.Add({Driver ? E::Name : E::Distance,P,Source,{Driver ? 178. : 56.,26.},
+                           FLinearColor::White,1.f,Driver ? -20.f : Tag.Shape==RivHUD::Pump ? -29.f : 29.f,Tag.bKeepClear});
+            }
+        }
+    }
+    Layer->Submit(Signs);
+}
 
 class FRivMesh
 {
@@ -757,6 +857,9 @@ void FFleetView::FrameScene(APadCar& Player,const FVector& Eye,const FVector& Ta
 
 void FFleetView::Create(APadCar& Player)
 {
+    const bool Legacy=FParse::Param(FCommandLine::Get(),TEXT("RivWayLegacyMarkers")) &&
+                      FParse::Param(FCommandLine::Get(),TEXT("RivWayMeter"));
+    if(!Legacy) Layer=IRivMarkerLayer::Create(Player.GetWorld());
     const FString Root=TEXT("/Game/Models/Vehicles/Fleet/");
     TArray<FString> Names;
     for(int I=0;I<FleetBodyCount;++I)
@@ -896,6 +999,9 @@ bool FFleetView::Ready() const
 }
 void FFleetView::Destroy()
 {
+    Layer.Reset();
+    if(Captions) Captions->Close();
+    Captions.Reset();
     for(auto& Mesh:Models) Mesh->Destroy();
     Models.Reset();
     if(IsValid(Hangar)) Hangar->Destroy();
@@ -1088,7 +1194,7 @@ void FFleetView::Checkpoint(APadCar& Player,const FRivGame& Game)
         White->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.1f,2.3f,0.f));
         Beam->SetMaterial(0,White);
         Beam->SetCastShadow(false);
-        Legend=WorldPanel(Gate,FVector2D(1280,128));
+        Legend=WorldPanel(Gate,FVector2D(1280,128),NativeMarkers());
         LastGate=-1;
     }
     if(Gate->IsHidden()) Gate->SetActorHiddenInGame(false);
@@ -1097,13 +1203,15 @@ void FFleetView::Checkpoint(APadCar& Player,const FRivGame& Game)
     {
         LastGate=int(Last);
         LastLanguage=S.profile.settings.language;
-        Legend->SetSlateWidget(WorldLabel(Last ? RIV_TEXT("ФІНІШ") : RIV_TEXT("КОНТРОЛЬНА ТОЧКА"),74,4));
+        const FString Title=Last ? RIV_TEXT("ФІНІШ") : RIV_TEXT("КОНТРОЛЬНА ТОЧКА");
+        Legend->SetSlateWidget(Layer ? GlassLabel(Title,77) : WorldLabel(Title,74,4));
         Legend->RequestRenderUpdate();
     }
     const FVector Base=FVector(P.x,P.y,RivWay::Pavement::Height(P,Lane.Road().main())+.04)*100.;
     const FVector Eye=PC->PlayerCameraManager->GetCameraLocation();
     const double Range=FVector::Distance(Base,Eye)*.01;
     const bool Covered=Lane.Road().tunnel() || (!Lane.Road().main() && RivWay::DeckRise(P)>4);
+    bGateCovered=Covered;
     const double Height=Covered ? 3.5 : 6.7;
     const double Width=.116+.002*Range;
     const double Size=RivWay::CameraRig::LegendSize(Range,Covered,Last);
@@ -1134,7 +1242,7 @@ void FFleetView::EventEntrances(APadCar& Player,FRivGame& Game)
             if((Lane.Centre()-Here).length()>185. ||
                (Lane.Road().main()!=Player.State.mainRoad && RivWay::DeckRise(Here)>4)) continue;
             if(Entrances.Num()==Used)
-                Entrances.Add(MakeShared<FRivEventGate>(Player.GetWorld(),Finish.Get()));
+                Entrances.Add(MakeShared<FRivEventGate>(Player.GetWorld(),Finish.Get(),NativeMarkers()));
             Entrances[Used++]->Show(Game,I,Lane,Eye,Player.State);
         }
     }
@@ -1186,7 +1294,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     Models[0]->Pose(Room ? RivWay::Car{} : Player.State,Body,
                     Time,!Room && (Emergency || Game.bLights),!Room && S.boosting,true,S.crash.Sliding(),Cockpit,
                     CabinReview ? 4250. : Game.Dials.rpm);
-    if(!Game.Gallery.IsEmpty() && !CabinReview)
+    if(!Game.Gallery.IsEmpty() && !CabinReview && (Game.bInspectDepth || !Game.Gallery.StartsWith(TEXT("RouteSigns"))))
     {
         FrameScene(Player,Game.ShotEye,Game.ShotTarget,Game.ShotFov);
         // Measure both garages through the menu lens. Reels can switch
@@ -1243,6 +1351,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     else Peer.Hide();
     Checkpoint(Player,Game);
     EventEntrances(Player,Game);
+    DrawMarkers(Player,Game);
     if(Tyres)
     {
         Tyres->Update(S,Player.State,Other,Other ? Player.Lobby->Style().model : 0,

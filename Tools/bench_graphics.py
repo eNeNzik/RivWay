@@ -161,13 +161,19 @@ def main():
     target=OUT/(args.name+'Views')
     target.mkdir(exist_ok=True)
     if not args.report:
-        for scene in records:
-            image=scene['scene']+'.png'
+        images=[s['scene'] for s in records]
+        burst=re.findall(r'RivWay burst (\w+_b\d+) frame=',log)
+        if burst:
+            if len(set(burst))!=len(burst):
+                sys.exit('Burst views need unique names across the selected gallery.')
+            images.extend(burst)
+        for stem in images:
+            image=stem+'.png'
             if not re.fullmatch(r'[a-zA-Z0-9_-]+\.png',image):
                 raise ValueError(image)
             path=root/'Saved'/'Screenshots'/'Gallery'/image
             if path.stat().st_mtime_ns<start_ns:
-                sys.exit(f'Stale screenshot {path}. Repeat {scene["scene"]}.')
+                sys.exit(f'Stale screenshot {path}. Repeat {stem}.')
             with path.open('rb') as shot:
                 header=shot.read(24)
             if header[:4]!=b'\x89PNG' or struct.unpack('>II',header[16:24])!=expected:

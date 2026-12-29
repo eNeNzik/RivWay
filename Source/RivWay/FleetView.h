@@ -22,6 +22,7 @@ public:
     UTexture2D* Thumbnail(int I) const { return Thumbs[I].Get(); }
     UTexture2D* IslandAtlas() const { return TerrainMap.Get(); }
     bool Ready() const;
+    bool NativeMarkers() const { return Layer.IsValid(); }
     bool Skidding() const;
     void ResetTrails();
     FString TrailSummary() const;
@@ -50,6 +51,10 @@ private:
     class UStaticMeshComponent* WorkshopSet=nullptr;
     class UStaticMeshComponent* MobileSet=nullptr;
     class URectLightComponent* WorkshopLights[3]{};
+    void DrawMarkers(APadCar& Player,FRivGame& Game);
+    TSharedPtr<class IRivMarkerLayer> Layer;
+    TSharedPtr<struct FRivLabelCache> Captions;
+    bool bGateCovered=false;
     AActor* Gate=nullptr;
     class UStaticMeshComponent* Beam=nullptr;
     class UWidgetComponent* Legend=nullptr;

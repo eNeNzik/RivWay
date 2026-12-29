@@ -1,4 +1,5 @@
 #include "Dashboard.h"
+#include "FleetView.h"
 #include "DriveLobby.h"
 #include "SharedRoad.h"
 #include "Engine/World.h"
@@ -326,32 +327,67 @@ void Dash::WorldTag(const FString& Label,Vec Centre,double Width,double Size,flo
     Shade(Centre.X-Width*.5,Centre.Y-Size*.75,Width,Size*1.5,.34*Opacity,12);
     Text(Label,Centre.X,Centre.Y,Size,Fade(White,Opacity),.5,Width-6);
 }
-void Dash::Markers()
+void DriverTags(const APadCar& Player,const FRivGame& Game,FDriverTags& Out)
 {
-    auto* Controller=Player.GetWorld()->GetFirstPlayerController();
+    const auto& State=Game.Run;
     const auto& Car=Player.State;
     const Point Here{Car.x,Car.y};
-    auto Project=[&](Point P1,bool Over,double Height,Vec& Out)
+    auto Above=[](Point At,bool Main,double Height)
     {
-        Vec ScreenPoint;
-        const FVector World(P1.x*100,P1.y*100,(RivWay::Surface(P1,Over)+Height)*100);
-        if(!Controller || !Controller->ProjectWorldLocationToScreen(World,ScreenPoint,true)) return false;
-        Out=(ScreenPoint-Vec(L,T))/K;
-        return Out.X>=-120 && Out.X<=1400 && Out.Y>-200 && Out.Y<760;
+        return FVector(At.x*100,At.y*100,(RivWay::Surface(At,Main)+Height)*100);
     };
+    if(Player.Lobby)
+        if(const auto* Friend=Player.Lobby->Other())
+        {
+            const Point At{Friend->x,Friend->y};
+            if((At-Here).length()<260)
+            {
+                const auto Name=Player.Lobby->FriendName();
+                Out.Add({FDriverTag::Contact,Above(At,Friend->mainRoad,2.65),White,TipDown,
+                         RivWay::Limit(20+8*Name.Len(),50,178),1.,Name});
+            }
+        }
+    const auto Setup=Game.Solo && Player.Lobby && Player.Lobby->Other()
+        ? Player.Lobby->Style().Look() : State.profile.Current();
+    for(int I=RivWay::CivilCount;I<RivWay::BotCount;++I)
+    {
+        const auto& B=State.bots[I];
+        if(!B.active || B.finished || State.Concealed(B) || B.role==RivWay::Role::Civilian) continue;
+        const double Gap=(B.Pos()-Here).length();
+        if(Gap>155 || (B.body.mainRoad!=Car.mainRoad && RivWay::DeckRise(Here)>4)) continue;
+        const auto Tint=B.Cop() ? Blue : State.Suspect(I) ? Red : Amber;
+        const float Alpha=float(RivWay::Smooth((155-Gap)/56.));
+        const double Health=RivWay::BuildPerformance(B.model,Setup).armour;
+        Out.Add({FDriverTag::Traffic,Above(B.Pos(),B.body.mainRoad,2.15),Fade(Tint,Alpha),
+                 Chevron,RivWay::Limit(80-Gap*.75,18,74),RivWay::Limit(B.health/Health,0,1),{}});
+    }
+    const bool Police=State.profile.police;
+    const bool Alert=State.arrest>.02 || State.chaseBanner>0 ||
+        (State.notice==Notice::Start && State.noticeTime>0);
+    const bool Points=State.DriftMetres()>.1 || (State.lastAward && State.awardTime>0) || State.multiplier>1;
+    for(const auto& Stop:RivWay::Roadside(Police))
+    {
+        if((Stop.Centre()-Here).length()>=230 || !Stop.OnLevel(Car)) continue;
+        const auto* Bay=Stop.bay;
+        const auto& Road=Stop.lane;
+        const double Dist=((Bay ? Bay->Pump() : Road.Centre())-Here).length();
+        if(Dist>185 || (Car.mainRoad!=Road.Road().main() && RivWay::DeckRise(Here)>4)) continue;
+        const auto At=Above(Bay ? Bay->Pump() : Road.At(4.5),Road.Road().main(),Bay ? 8.5 : 3.7);
+        const int Symbol=Stop.garage<0 ? Pump : Police ? Law : House;
+        const auto Tint=Stop.garage<0 ? State.ServiceWait()>0 ? Muted : Mint : Police ? Blue : White;
+        Out.Add({FDriverTag::Facility,At,Tint,Symbol,51.,1.,Dist<90 ? Distance(Dist) : FString(),Alert || Points});
+    }
+}
+
+void Dash::Markers()
+{
+    const auto& Car=Player.State;
+    const Point Here{Car.x,Car.y};
     if(Player.Lobby)
     {
         if(const auto* Friend=Player.Lobby->Other())
         {
-            const Point At{Friend->x,Friend->y};
-            Vec Spot;
-            const double Range=(At-Here).length();
-            if(Range<260 && Project(At,Friend->mainRoad,2.65,Spot))
-            {
-                const auto Name=Player.Lobby->FriendName();
-                WorldTag(Name,Spot-Vec(0,19),RivWay::Limit(20+8*Name.Len(),50,178),17);
-                Badge(TipDown,Spot.X,Spot.Y-2,7,White);
-            }
+            const auto Range=(Point{Friend->x,Friend->y}-Here).length();
             WorldTag(Player.Lobby->FriendName()+TEXT("   /   ")+Distance(Range),Vec(186,96),248,17);
         }
         if(Player.Lobby->Waiting() || (G.Solo && S.phase==RivWay::Phase::Results))
@@ -360,49 +396,43 @@ void Dash::Markers()
                 RIV_TEXT("Приєднання…   /   L   вийти"),640,180,480,1,1);
         }
     }
-    // Traffic runs on the host. Its upgrades can differ from the visitor's.
-    const auto RoadSetup=G.Solo && Player.Lobby && Player.Lobby->Other()
-        ? Player.Lobby->Style().Look() : P.Current();
-    for(int I=RivWay::CivilCount;I<RivWay::BotCount;++I)
+    if(!G.Visuals->NativeMarkers())
     {
-        const auto& B=S.bots[I];
-        if(!B.active || B.finished || B.role==RivWay::Role::Civilian) continue;
-        const double D1=(B.Pos()-Here).length();
-        if(D1>155 || (B.body.mainRoad!=Car.mainRoad && RivWay::DeckRise(Here)>4)) continue;
-        Vec Spot;
-        if(!Project(B.Pos(),B.body.mainRoad,2.15,Spot) || Spot.Y<115) continue;
-        const Color Tint=B.Cop() ? Blue : S.Suspect(I) ? Red : Amber;
-        const double R=RivWay::Limit(80-D1*.75,14,74);
-        const double Health=RivWay::BuildPerformance(B.model,RoadSetup).armour;
-        const float Visible=float(RivWay::Smooth((155-D1)/56.));
-        const double Life=RivWay::Limit(B.health/Health,0,1);
-        Glow(Spot.X,Spot.Y,R*.85,10,Fade(Color::Black,.46f*Visible));
-        Line(Spot.X-R*.5,Spot.Y,Spot.X+R*.5,Spot.Y,Fade(Color::Black,.63f*Visible),4.6);
-        Line(Spot.X-R*.5,Spot.Y,Spot.X-R*.5+R*Life,Spot.Y,Fade(Life<.28 ? Red : White,Visible),2.5);
-        Badge(Chevron,Spot.X,Spot.Y-10.5,8.5,Fade(Tint,Visible),180);
+        FDriverTags Tags;
+        DriverTags(Player,G,Tags);
+        auto* Controller=Player.GetWorld()->GetFirstPlayerController();
+        for(const auto& Tag:Tags)
+        {
+            Vec Pixel;
+            if(!Controller || !Controller->ProjectWorldLocationToScreen(Tag.Anchor,Pixel,true)) continue;
+            const auto A=(Pixel-Vec(L,T))/K;
+            if(A.X<-120 || A.X>1400 || A.Y<-200 || A.Y>760) continue;
+            if(Tag.Type==FDriverTag::Contact)
+            {
+                WorldTag(Tag.Label,A-Vec(0,19),Tag.Width,17);
+                Badge(TipDown,A.X,A.Y-2,7,White);
+            }
+            else if(Tag.Type==FDriverTag::Traffic && A.Y>=115)
+            {
+                const double R=Tag.Width;
+                const float Visible=Tag.Tint.A;
+                Glow(A.X,A.Y,R*.85,10,Fade(Color::Black,.46f*Visible));
+                Line(A.X-R*.5,A.Y,A.X+R*.5,A.Y,Fade(Color::Black,.63f*Visible),4.6);
+                Line(A.X-R*.5,A.Y,A.X-R*.5+R*Tag.Life,A.Y,Fade(Tag.Life<.28 ? Red : White,Visible),2.5);
+                Badge(Chevron,A.X,A.Y-10.5,8.5,Tag.Tint,180);
+            }
+            else if(Tag.Type==FDriverTag::Facility)
+            {
+                if(Tag.bKeepClear && FMath::Abs(A.X-640)<204 && A.Y>105 && A.Y<280) continue;
+                Dot(A.X,A.Y,15,Fade(Ink,.45f));
+                Badge(Tag.Shape,A.X,A.Y,12,Tag.Tint);
+                if(!Tag.Label.IsEmpty()) WorldTag(Tag.Label,A+Vec(0,Tag.Shape==Pump ? -29. : 29.),Tag.Width,15);
+            }
+        }
     }
     const bool Alert=S.arrest>.02 || S.chaseBanner>0 || (S.notice==Notice::Start && S.noticeTime>0);
-    const bool Points=S.DriftMetres()>.1 || (S.lastAward && S.awardTime>0) || S.multiplier>1;
-    auto IconAt=[&](RivWay::Lane Road,int Kind,Color Tint,const RivWay::ServiceBay* Bay=nullptr)
-    {
-        const auto Dist=((Bay ? Bay->Pump() : Road.Centre())-Here).length();
-        if(Dist>185 || (Car.mainRoad!=Road.Road().main() && RivWay::DeckRise(Here)>4)) return;
-        Vec A;
-        if(Project(Bay ? Bay->Pump() : Road.At(4.5),Road.Road().main(),Bay ? 8.5 : 3.7,A))
-        {
-            if(FMath::Abs(A.X-640)<204 && ((Alert && A.Y>178 && A.Y<280) ||
-                (Points && A.Y>105 && A.Y<218))) return;
-            Dot(A.X,A.Y,15,Fade(Ink,.45f)); Badge(Kind,A.X,A.Y,12,Tint);
-            if(Dist<90) WorldTag(Distance(Dist),A+Vec(0,29),51,15);
-        }
-    };
-    for(const auto& Stop:RivWay::Roadside(P.police))
-        if((Stop.Centre()-Here).length()<230 && Stop.OnLevel(Car))
-            IconAt(Stop.lane,Stop.garage<0 ? Pump : P.police ? Law : House,
-                   Stop.garage<0 ? S.ServiceWait()>0 ? Muted : Mint : P.police ? Blue : White,Stop.bay);
     if(!S.Mission().gates) return;
-    // FFleetView renders the checkpoint and its label as depth-tested
-    // geometry. Only the missed-gate warning belongs in screen space.
+    // The depth-tested label is independent of the screen-space missed-gate warning.
     if(S.RacePolice() || S.cleared>=S.Mission().gates) return;
     const double Dist=S.route.Gate(S.cleared+1);
     if(S.progress>=Dist-1.5 && (S.route.At(Dist).Centre()-Here).length()>25)
@@ -590,6 +620,10 @@ void Dash::Score()
         S.pursuit ? RIV_TEXT("ПЕРЕСЛІДУВАННЯ") : RIV_TEXT("ОЧКИ ЗАЇЗДУ");
     Text(State,640,Y+21,14,White,.5,133);
 }
+bool Dash::GatedRace() const
+{
+    return S.phase==RivWay::Phase::Running && S.Mission().gates>0 && !S.RacePolice();
+}
 void Dash::Reward()
 {
     const auto& Dials=G.Dials;
@@ -599,19 +633,23 @@ void Dash::Reward()
     const double Pop=RivWay::Smooth(Dials.scoreFlash/.46);
     const float A=Sliding ? 1.f : float(RivWay::Smooth(S.awardTime/.51));
     const float U=FMath::Max(S.multiplier>1 ? .51f : .0f,A);
-    const double Y=173+(1-U)*5;
-    Glow(640,Y,65+129*A,48,Fade(Color::Black,.50f*U));
+    // Keep the centre line free for the moving finish and gate panels.
+    // Choose a steady location for the whole race instead of dodging a
+    // particular projected rectangle every time the camera turns.
+    const double X=GatedRace() ? 304. : 640.;
+    const double Y=(GatedRace() ? 145. : 173.)+(1-U)*5;
+    Glow(X,Y,65+129*A,48,Fade(Color::Black,.50f*U));
     const double Phase=Sliding ? std::fmod(S.DriftMetres()/80.,1.) : S.awardTime>0 ? S.awardTime/1.65 : .21;
-    Arc(640,Y,24+Pop*3,-90,270,Fade(White,.23f*U),2.6);
-    Arc(640,Y,24+Pop*3,-90,-90+360*Phase,Fade(White,.79f*U),2.4);
-    Text(FString::Printf(TEXT("×%d"),S.multiplier),640,Y,29+4*Pop,Fade(White,U),.5,44);
+    Arc(X,Y,24+Pop*3,-90,270,Fade(White,.23f*U),2.6);
+    Arc(X,Y,24+Pop*3,-90,-90+360*Phase,Fade(White,.79f*U),2.4);
+    Text(FString::Printf(TEXT("×%d"),S.multiplier),X,Y,29+4*Pop,Fade(White,U),.5,44);
     if(A<.002f) return;
     const bool DriftBonus=Sliding || (S.bonus==Notice::Drift && Dials.driftHold>0);
     const auto BonusName=Sliding ? RIV_TEXT("Дрифт") : Notices[int(S.bonus)];
-    Text(BonusName,604-7*Pop,Y-(DriftBonus ? 10 : 0),19,Fade(White,A),1,157);
-    if(DriftBonus) Text(Distance(Dials.skid),604,Y+11,17,Fade(White,A),1,146);
+    Text(BonusName,X-36-7*Pop,Y-(DriftBonus ? 10 : 0),19,Fade(White,A),1,157);
+    if(DriftBonus) Text(Distance(Dials.skid),X-36,Y+11,17,Fade(White,A),1,146);
     const int Price=Sliding ? int(S.DriftMetres())*S.multiplier : S.lastAward;
-    Text(FString::FromInt(Price),677+Pop*8,Y,26+Pop*3,Fade(Gold,A),0,127);
+    Text(FString::FromInt(Price),X+37+Pop*8,Y,26+Pop*3,Fade(Gold,A),0,127);
 }
 void Dash::Warnings()
 {
@@ -620,17 +658,18 @@ void Dash::Warnings()
         const double Entry=RivWay::Smooth((1.-S.chaseBanner)/.11);
         const float A=float(Entry*RivWay::Smooth(S.chaseBanner/.15));
         const double Radius=292.*Entry;
+        const double Top=GatedRace() ? 493. : 213.;
         const Color Hue=P.police ? Blue : Red;
         for(int Side:{-1,1})
         {
             const double X=Side<0 ? 640.-Radius : 640.;
             const Color Clear=Fade(Ink,0.f),Core=Fade(Ink,.78f*A);
-            Gradient(X,213,Radius,47,Side<0 ? Clear : Core,Side<0 ? Core : Clear);
+            Gradient(X,Top,Radius,47,Side<0 ? Clear : Core,Side<0 ? Core : Clear);
             const Color GlowEdge=Fade(White,.72f*A);
-            Gradient(X,260,Radius,1.2,Side<0 ? Clear : GlowEdge,Side<0 ? GlowEdge : Clear);
+            Gradient(X,Top+47,Radius,1.2,Side<0 ? Clear : GlowEdge,Side<0 ? GlowEdge : Clear);
         }
         Text(S.reacquired ? RIV_TEXT("ПОГОНЮ ВІДНОВЛЕНО") : RIV_TEXT("ПЕРЕСЛІДУВАННЯ РОЗПОЧАТО"),
-             640,236,26,Fade(Hue,A),.5,414,true);
+             640,Top+23,26,Fade(Hue,A),.5,414,true);
     }
     // A single lower-centre gauge expands from its midpoint. Read the
     // simulation timer directly so regaining sight cancels the fill at once.
@@ -673,7 +712,7 @@ void Dash::NoticeText()
     {
         if(!S.Pursuing() && S.arrest<=.04 && S.DriftMetres()<.1)
         {
-            Message(RivText::Upper(Kinds[int(S.Kind())])+TEXT("   /   ")+Label,640,242,470,In,A);
+            Message(RivText::Upper(Kinds[int(S.Kind())])+TEXT("   /   ")+Label,640,GatedRace() ? 516. : 242.,470,In,A);
         }
         return;
     }

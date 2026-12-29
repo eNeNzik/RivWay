@@ -12,6 +12,7 @@
         { "Name": "OnlineSubsystemSteam", "Enabled": true, "PlatformAllowList": ["Win64", "Linux"] }
     ],
     "Modules": [
+        { "Name": "RivWayRaster", "Type": "Runtime", "LoadingPhase": "PostConfigInit" },
         { "Name": "RivWay", "Type": "Runtime", "LoadingPhase": "Default" }
     ]
 }

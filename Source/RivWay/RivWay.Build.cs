@@ -9,6 +9,7 @@ public class RivWay : ModuleRules
         PublicDependencyModuleNames.Add("ChaosVehicles");
         PrivateDependencyModuleNames.Add("PhysicsCore");
         PrivateDependencyModuleNames.Add("ApplicationCore");
+        PrivateDependencyModuleNames.Add("RivWayRaster");
         PrivateDependencyModuleNames.Add("AudioExtensions");
         PrivateDependencyModuleNames.Add("ProceduralMeshComponent");
         PrivateDependencyModuleNames.AddRange(new [] { "MeshDescription", "StaticMeshDescription" });
