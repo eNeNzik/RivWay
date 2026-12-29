@@ -11,7 +11,7 @@ import re
 from statistics import median
 import numpy as np
 from PIL import Image
-from scipy.ndimage import gaussian_filter, sobel, maximum_filter, minimum_filter
+from scipy.ndimage import gaussian_filter, sobel, maximum_filter, minimum_filter, uniform_filter
 
 
 def frame(file):
@@ -151,6 +151,37 @@ def replay(folder,files):
     return result
 
 
+def lighting(baseline,candidate):
+    """Find large lighting changes outside the sharpness sampling boxes.
+
+    Use a local luminance mean so antialiasing of individual leaves and
+    subpixel paint does not hide a missing shadow or a brightened cliff.
+    Include the entire frame, then compare consecutive changes to the
+    reference to catch a cascade disappearing for only one frame.
+    """
+    ref,tst=map(viewset,(baseline,candidate))
+    if not ref or ref.keys()!=tst.keys() or replay(baseline,ref)!=replay(candidate,tst):
+        raise ValueError('Lighting comparison requires the same replay and camera set')
+    for key in sorted(ref):
+        history=[]
+        previous=None
+        for a,b in zip(burst(baseline,ref[key]),burst(candidate,tst[key])):
+            x,y=frame(a),frame(b)
+            if x.shape!=y.shape: raise ValueError('Output resolution differs for '+key)
+            side=2*round(x.shape[0]/270)+1
+            residual=uniform_filter(y-x,size=side)
+            # Report each direction separately. Bright and dark regions
+            # cancel if only the signed average of the frame is measured.
+            lighter=100.*np.mean(residual>25.)
+            darker=100.*np.mean(residual< -25.)
+            change=0. if previous is None else np.mean(np.abs(residual-previous))
+            history.append((lighter,darker,change))
+            previous=residual
+        bright,dark,step=np.max(history,axis=0)
+        print(f'{key} lighting {len(history)} frames, max area brighter {bright:.3f}% '
+              f'darker {dark:.3f}% peak temporal error {step:.3f}/255')
+
+
 def motion(baseline,candidate,truth):
     """Measure static flicker and edge trails using real consecutive frames.
 
@@ -211,8 +242,11 @@ if __name__=='__main__':
     parser.add_argument('--reference',type=Path,help='Same-size full-detail spatial supersample')
     parser.add_argument('--csv',type=Path)
     parser.add_argument('--motion',action='store_true',help='Measure native frame sequences against --reference')
+    parser.add_argument('--lighting',action='store_true',help='Compare full-frame lighting in matched 60 Hz sequences')
     a=parser.parse_args()
     compare(a.baseline,a.candidate,a.reference,a.csv)
+    if a.lighting:
+        lighting(a.baseline,a.candidate)
     if a.motion:
         if not a.reference: parser.error('--motion requires --reference')
         motion(a.baseline,a.candidate,a.reference)

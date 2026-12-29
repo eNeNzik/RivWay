@@ -906,7 +906,8 @@ void Dash::Settings()
     const TCHAR* Unavailable=RIV_TEXT("Недоступно");
     const TCHAR* Explanations[]={Details[Image.distance],RIV_TEXT("Дальність і чіткість тіней"),
         RIV_TEXT("Чіткість текстур під кутом"),RIV_TEXT("Деталізація й частота оновлення"),
-        RIV_TEXT("Інтерфейс завжди у повній роздільності"),
+        Image.Adaptive(Gpu) ? RIV_TEXT("Змінний масштаб сцени · Інтерфейс 100%") :
+                              RIV_TEXT("Інтерфейс завжди у повній роздільності"),
         Gpu.dlss ? RIV_TEXT("DLSS доступний") : RIV_TEXT("DLSS потребує сумісного плагіна й GPU"),
         Gpu.reflex ? RIV_TEXT("Зменшення затримки керування") : RIV_TEXT("Reflex недоступний на цьому ПК"),
         Gpu.frames ? RIV_TEXT("Використовує NVIDIA Reflex") : RIV_TEXT("Потрібні сумісний GPU і Streamline"),
@@ -918,7 +919,8 @@ void Dash::Settings()
         FString::Printf(TEXT("%d%%"),Prefs.tint),RIV_TEXT("Відкрити")};
     const FString Numbers[]={Presets[Image.distance],Presets[Image.shadows],
         FString::Printf(TEXT("×%d"),Quality::FilterSamples[Image.filter]),Reflections[Image.water],
-        FString::Printf(TEXT("%.0f%%"),Image.Percent(Gpu)),Smoothing[Image.aa],
+        Image.Adaptive(Gpu) ? FString(RIV_TEXT("Авто · 60 FPS")) : FString::Printf(TEXT("%.0f%%"),Image.Percent(Gpu)),
+        Smoothing[Image.aa],
         Gpu.reflex ? Latency[Image.reflex] : Unavailable,Gpu.frames ? Toggle(Image.frames!=0) : Unavailable,
         FString::Printf(TEXT("%d%%"),G.SceneSharpness*10),Periods[G.Atmosphere.period],Forecasts[G.Atmosphere.forecast]};
     constexpr int Icons[]={Person,Speed,Signal,Grid,Auto,Speaker,DisplayIcon,Tune,Auto,ControlsIcon};

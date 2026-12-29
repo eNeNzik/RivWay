@@ -38,6 +38,26 @@ def png(path):
         raise ValueError(path)
     return struct.unpack('>II', head[16:])
 
+def primary_views(log, size, counts, *, fixed=100., floor=None):
+    """Expand contiguous measured render frames. Exclude all warm-up and UI views."""
+    w, h = size
+    views = {name: [] for name in counts}
+    for name, first, frames, x, y in re.findall(
+            r'RivWay raster (\w+) from=(\d+) frames=(\d+) primary=(\d+)x(\d+)', log):
+        first, frames, x, y = map(int, (first, frames, x, y))
+        if name not in counts or first != len(views[name]) or frames < 1 or first+frames > counts[name]:
+            raise ValueError('Invalid sequence of primary views for '+name)
+        if floor is not None:
+            if not (w*floor/100-2 <= x <= w+2 and h*floor/100-2 <= y <= h+2 and abs(x-y*w/h) < 5):
+                raise ValueError(f'{name} changed aspect or left the dynamic range at {x}x{y}')
+        elif max(abs(x-w*fixed/100), abs(y-h*fixed/100)) >= 3:
+            raise ValueError(f'{name} rendered an unexpected {x}x{y} at {fixed}%')
+        views[name].extend([(x,y)]*frames)
+    if not views or any(len(views[n]) != count or count <= 0 for n, count in counts.items()):
+        raise ValueError('The measured primary render extents do not cover the whole run')
+    return views
+
+
 class Run:
     def __init__(self, name):
         if not re.fullmatch(r'[A-Za-z0-9_-]+', name):
@@ -80,7 +100,7 @@ class Run:
         return {2: 'TAA', 4: 'TSR'}[ids.pop()]
 
     def summary(self, labels):
-        if not self.optimized or not self.quality or self.quality[1] != '3':
+        if not self.optimized or not self.quality or self.quality[1] != '3' or ' adaptive=1' in self.log:
             raise ValueError(self.name+' is not the optimized Ultra preset')
         if any(float(self.rows[n]['screen']) != 100 for n in labels):
             raise ValueError(self.name+' is not at native resolution')
@@ -117,6 +137,14 @@ class Run:
         metrics['level'] = ('Low', 'Medium', 'High', 'Ultra', 'Custom')[int(self.quality[1])]
         metrics['resolution'] = '×'.join(map(str, self.size))
         metrics['aa'] = self.method([scene])+' '+str(round(float(row['primary'])))+'%'
+        if 'FG=0 adaptive=1' in self.log:
+            limits = re.search(r'RivWay resolve LinePassed .*?adaptive=2 floor=(\d+) ceiling=100 budget=16\.67', self.log)
+            if not limits or self.method([scene]) != 'TSR' or float(row['primary']) != 100:
+                raise ValueError(self.name+' needs a verified adaptive TSR profile')
+            sizes = primary_views(self.log, self.size, {scene:len(samples)}, floor=int(limits[1]))[scene]
+            metrics['scales'] = [round(x*100/self.size[0], 1) for x, y in sizes]
+            limits = [min(metrics['scales']), max(metrics['scales'])]
+            metrics['aa'] = 'TSR · Авто '+('–'.join(f'{x:g}' for x in sorted(set(limits))))+'%'
         metrics['optimize'] = self.optimized
         metrics['race'] = [int(finish[i]) for i in (1,2,3)]
         pace = re.findall(r'RivWay pace LinePassed index=(\d+) tick=(\d+) passed=(\d+) kmh=([\d.]+)', self.log)
@@ -519,7 +547,8 @@ if (data.runs.length){
    get("speed").textContent=m.fast?
       "Від 250 км/год　·　"+fmt(m.fast.frames)+" кадрів　·　"+fmt(m.fast.fps)+" FPS　·　P95 "+fmt(m.fast.p95)+" мс. Цифри вгорі позначають контрольні точки та фініш.":"";
    const kmh=m.speed?"　·　"+fmt(m.speed[where])+" км/год":"";
-   get("readout").textContent="Кадр "+fmt(where+1)+kmh+"　·　"+fmt(items[where])+" мс　·　"+fmt(Math.round(10000/mean)/10)+" FPS за останні "+Math.min(where+1,60)+" кадрів　·　найдовший кадр "+fmt(m.worst)+" мс";
+   const extent=m.scales?"　·　сцена "+fmt(m.scales[where])+"%":"";
+   get("readout").textContent="Кадр "+fmt(where+1)+kmh+extent+"　·　"+fmt(items[where])+" мс　·　"+fmt(Math.round(10000/mean)/10)+" FPS за останні "+Math.min(where+1,60)+" кадрів　·　найдовший кадр "+fmt(m.worst)+" мс";
    cursor.setAttribute("aria-valuetext",get("readout").textContent);
  }
  cursor.value=info.trace.indexOf(Math.max(...info.trace));cursor.oninput=chart;combo.onchange=chart;

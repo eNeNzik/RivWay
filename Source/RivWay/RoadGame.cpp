@@ -1801,6 +1801,13 @@ void FRivGame::CheckGame(APadCar& Car)
         Check(Display.custom && Picture().distance==(SavedLevel+1)%RivWay::Graphics::Count &&
             P.settings.graphics==SavedLevel,TEXT("local-custom-graphics"));
         Row=RivWay::Graphics::SceneScale;
+        if(Display.gpu.adaptive)
+        {
+            ChangeOption(Car,1);
+            Check(Picture().Adaptive(Display.gpu) && Picture().Percent(Display.gpu)==100.f,TEXT("adaptive-scene"));
+            ChangeOption(Car,-1);
+            Check(!Picture().Adaptive(Display.gpu) && Picture().scale==0,TEXT("fixed-scene"));
+        }
         ChangeOption(Car,-1);
         Check(Picture().scale==1,TEXT("scene-scale"));
         const auto SavedWeather=Atmosphere;

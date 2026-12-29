@@ -72,6 +72,7 @@ struct FRivGame
     bool bOptimizeRendering=false,bRTX=false;
     bool bGraphicsPage=false;
     RivWay::Graphics::Setup Display;
+    FDelegateHandle AdaptiveViewport;
     static constexpr int SharpRow=RivWay::Graphics::OptionCount,SunRow=SharpRow+1,
                          FrontRow=SunRow+1,PictureRows=FrontRow+1;
     int SceneSharpness=RivWay::Graphics::DefaultSharpness;
