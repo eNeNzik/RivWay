@@ -1044,15 +1044,13 @@ FTransform FFleetView::Accident(APadCar& Player,const FRivGame& Game)
     // mass and leave enough ground clearance for the flank on touchdown.
     const double HalfHeight=RivWay::Fleet[Game.Model()].roof*50.;
     const FVector Pivot(0,0,HalfHeight);
-    const double Pitch=RivWay::Smooth(Shot.lift/.7)*Shot.vertical*3.2;
-    const FRotator Tilt(Pitch,0,Shot.roll*Degrees);
-    const double Clearance=RivWay::HalfWidthCm[Game.Model()]*FMath::Abs(std::sin(Shot.roll))
-        +HalfHeight*(FMath::Abs(std::cos(Shot.roll))-1.);
-    const FVector Centre=Pivot+FVector(0,0,FMath::Max(100.*Shot.lift,Clearance));
-    const FTransform Body=FTransform(Tilt,Centre-Tilt.RotateVector(Pivot))*Source;
+    const FRotator Tilt(Shot.pitch*Degrees,0,Shot.roll*Degrees);
+    const FVector Centre=Pivot+FVector(0,0,100.*Shot.lift);
+    const FTransform Body(Tilt.Quaternion()*Source.GetRotation(),
+        Source.GetLocation()+Centre-Tilt.RotateVector(Source.GetRotation().RotateVector(Pivot)));
 
     const auto View=RivWay::CameraRig::Track(Shot,Player.State.heading);
-    const FVector AimPoint=Source.TransformPosition(Centre);
+    const FVector AimPoint=Source.GetLocation()+Centre;
     FVector Eye=AimPoint+FVector(View.offset.x,View.offset.y,View.height);
     const double GroundZ=RivWay::Pavement::Height({Eye.X*.01,Eye.Y*.01},Player.State.mainRoad)*100;
     Eye.Z=FMath::Max(GroundZ+47.,Eye.Z);

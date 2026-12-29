@@ -232,7 +232,7 @@ static void ContactResponse()
             driver={pad.x,pad.y,.35,speed};
             driver.Scrape(driver.Direction(),dt);
             s.Tick(dt,driver);
-            assert(s.crash.Sliding()==(speed>20.) && s.impactShake>0);
+            assert(!s.crash.Active() && s.impactShake>0);
             assert(s.health>s.profile.Specs().armour*.75 && driver.heading==.35);
         }
         for(bool opposing:{true,false})
@@ -245,10 +245,10 @@ static void ContactResponse()
             rival.model=1;
             rival.health=300.;
             s.Tick(dt,driver);
-            assert(s.crash.Sliding()==opposing && s.impactShake>.2 && s.impactShake<=1.);
+            assert(!s.crash.Active() && s.impactShake>.2 && s.impactShake<=1.);
             if(!opposing) {
                 assert(s.health==s.profile.Specs().armour && rival.health<300.);
-                assert(rival.body.speed>driver.speed+3. && driver.speed<39.);
+                assert(rival.body.speed>driver.speed+1. && rival.body.speed<driver.speed+3. && driver.speed<39.);
             }
         }
         // Diagonal impact on a parked car must carry the full lateral
@@ -481,7 +481,7 @@ static void RamGeometry()
     auto& rival=s.bots[CivilCount];
     rival.role=Role::Racer; rival.model=1;
     s.Tick(.005,c);
-    assert(s.crash.Sliding() && s.health>0 && s.health<s.profile.Specs().armour && rival.health==100);
+    assert(!s.crash.Sliding() && s.health>0 && s.health<s.profile.Specs().armour && rival.health==100);
     s.Begin(0,c); Empty(s);
     c={pad.x,pad.y,0,30};
     Place(s,0,{pad.x+4.,pad.y,0,0});
@@ -517,7 +517,7 @@ static void BodyWear()
                 const double y=(flank ? 1. : -1.)*(panel==0 ? skin.middle : skin.width*.53);
                 const CoachWear::Dents shape(model,wear.depth);
                 const double depth=shape.Inset(x,y,skin.height);
-                assert(std::abs(depth-3.6)<.001);
+                assert(std::abs(depth-6.7)<.001);
                 assert(shape.Inset(x,-y,skin.height)==0.);
                 assert(shape.Inset(x,0.,skin.height)==0.);
                 const double rim=shape.Inset(x,y,skin.height+13.);
@@ -539,8 +539,104 @@ static void BodyWear()
     }
     std::puts("Body wear PASS: fleet panel displacement, falloff, repeated hits, rear ram and repair");
 }
+static void CrashClearance()
+{
+    using namespace RoadsideContact;
+    // A real crossing, not a disabled collision layer. At the same XY
+    // and speed, a guardrail clears the floor while a column catches it.
+    RoadsideContact::Grid walls;
+    const Point a{0.,-4.},b{0.,1.},nose{0.,1.};
+    walls.Add({{0,0},{1,0},5.,.15,.85,false,PartKind::Rail});
+    assert(Find(a,b,nose,{},false,walls,.10));
+    assert(!Find(a,b,nose,{},false,walls,1.6));
+    walls.Add({{0,0},{1,0},5.,.15,5.,false,PartKind::Column});
+    assert(Find(a,b,nose,{},false,walls,1.6).surface->kind==PartKind::Column);
+    Car flying{0.,0.,0.,30.},underneath{1.,0.};
+    flying.clearance=2.;
+    assert(!Contact::Sweep(ContactBody(flying,0),ContactBody(underneath,1),.016));
+    flying.clearance=.5;
+    assert(Contact::Sweep(ContactBody(flying,0),ContactBody(underneath,1),.016));
+
+    double reference=0;
+    for(int hz:{30,60,120})
+    {
+        RoadSession s;
+        Car c;
+        s.Begin(0,c);
+        Empty(s);
+        c={0.,0.,Pi*.5,49.};
+        s.crash.remaining=CrashShot::Duration;
+        s.crash.incoming={0,51};
+        s.crash.vertical=8.2;
+        s.crash.force=55;
+        const auto tune=s.profile.Specs().tune;
+        double maximum=0;
+        for(int i=0;i<hz;++i)
+        {
+            const double y=c.y;
+            s.Drive(c,1./hz,0,0,false,false,tune);
+            maximum=std::max(maximum,c.clearance);
+            assert(c.y>y && c.y-y<51./hz && s.crash.Sliding());
+        }
+        assert(c.y>RecoveryDistance && maximum>2.5);
+        if(reference) assert(std::abs(reference-c.y)<.02);
+        reference=c.y;
+        while(s.crash.Active()) s.Drive(c,1./hz,0,0,false,false,tune);
+        assert(!BeyondBoundary(DrivingRoad({c.x,c.y},c.mainRoad),{c.x,c.y}) && !c.clearance);
+
+        // After a drop onto level tarmac there is a single landing. No
+        // trampoline, and a side-on tyre patch dissipates lateral speed.
+        c={0.,0.,0.,8.};
+        c.slip=Pi*.5;
+        c.clearance=2.;
+        CrashShot shot;
+        shot.remaining=CrashShot::Duration;
+        shot.lift=2.;
+        bool landed=false;
+        for(int i=0;i<hz*2;++i)
+        {
+            shot.Advance(c,{},1./hz);
+            if(landed) assert(c.clearance<.001 && shot.vertical==0.);
+            landed|=c.clearance<.001;
+        }
+        assert(landed && std::abs(c.speed)<.4 && std::abs(c.y)<9.);
+    }
+    std::puts("Flight PASS: guardrail, column, over-car, off-map recovery, landing and tyre scrub at 30/60/120 Hz");
+}
+static void TyreForces()
+{
+    for(int model=0;model<CarCount;++model)
+    {
+        const auto setup=BuildPerformance(model,{}).tune;
+        const double axle=setup.axle;
+        const double inertia=.30*axle*axle;
+        assert(setup.LoadedGrip(36,0,0,0)>setup.LoadedGrip(36,0,-1,0));
+        assert(setup.LoadedGrip(36,0,-1,0)>setup.LoadedGrip(36,0,-1,1));
+        assert(setup.LoadedGrip(36,0,-1,0)<setup.LoadedGrip(62,0,-1,0));
+        for(double g:{-1.45,0.,1.25}) for(double yaw:{-2.,0.,2.})
+        for(double side:{-14.,-.25,.25,14.}) for(int hz:{30,60,120})
+        {
+            Car body{};
+            body.longitudinalG=g;
+            body.yawRate=yaw;
+            Point velocity{20.,side};
+            for(int i=0;i<3*hz;++i)
+            {
+                const auto energy=[&]{return velocity.dot(velocity)+inertia*body.yawRate*body.yawRate;};
+                const double before=energy();
+                velocity=body.Tyres(velocity,axle,inertia,1./hz);
+                assert(energy()<=before+1.e-7);
+                assert(std::abs(velocity.x-20.)<1.e-7);
+            }
+            assert(std::abs(velocity.y)<.02 && std::abs(body.yawRate)<.02);
+        }
+    }
+    std::puts("Grip PASS: combined braking, ground, downforce, axle torque and energy conservation");
+}
 int main()
 {
+    TyreForces();
+    CrashClearance();
     ContactResponse();
     BodyWear();
     RamGeometry();

@@ -16,13 +16,14 @@ struct ContactBody
     Point centre,axis,side,velocity;
     int model;
     const Body::Hull& shell;
-    double halfLength,halfWidth,mass;
+    double halfLength,halfWidth,mass,bottom,top;
     bool deck;
     ContactBody(const Car& c,int choice,bool patrol=false)
         : centre{c.x,c.y},axis{std::cos(c.heading),std::sin(c.heading)},side(axis.normal()),
           velocity(c.Direction()*c.speed),model(unsigned(choice)<std::size(Body::Shapes) ? choice : 0),
           shell(Body::Outline({model,patrol},.5)),halfLength((shell.reach[0]+shell.reach[8])*.5),
-          halfWidth(shell.reach[4]),mass(CollisionMass[model]),deck(c.mainRoad) {}
+          halfWidth(shell.reach[4]),mass(CollisionMass[model]),bottom(c.clearance),
+          top(bottom+(model<CarCount ? Fleet[model].roof : CivilFleet[model-CarCount].roof)),deck(c.mainRoad) {}
     Point World(Point local) const { return axis*local.x+side*local.y; }
     Point Local(Point n) const { return {axis.dot(n),side.dot(n)}; }
     double Project(Point n) const { return shell.Ahead(Local(n)); }
@@ -136,6 +137,7 @@ struct Contact
     }
     static Contact Sweep(const ContactBody& a,const ContactBody& b,double dt)
     {
+        if(a.bottom>b.top || b.bottom>a.top) return {};
         if(a.deck!=b.deck && DeckRise((a.centre+b.centre)*.5)>3.1) return {};
         const Point d=b.centre-a.centre;
         const double range=5.85+std::abs(dt)*270.;
@@ -188,17 +190,9 @@ struct Contact
         if(Rammer(driver,target)!=1 || closing<3.2) return Strike::None;
         return normal.dot(target.axis)>.64 ? Strike::Ram : Strike::Side;
     }
-    bool HeadOn(const ContactBody& a,const ContactBody& b) const
-    {
-        // Relative closing speed counts even when one car has stopped.
-        return !mirror && closing>=26. && a.axis.dot(b.axis)<-.65 &&
-               a.axis.dot(normal)>.55 && b.axis.dot(normal)<-.55;
-    }
-    static bool FrontalObstacle(Point nose,Point incoming,double closing)
-    {
-        const double speed=incoming.length();
-        return closing>=21. && closing>.64*speed && incoming.dot(nose)>.6*speed;
-    }
+    // Use the actual loss after tuning, armour and ram credit. A small
+    // nose-to-nose touch should not take control away from either driver.
+    static bool Major(double loss,double armour) { return loss>=.20*armour && loss>0.; }
     static double Shake(double change) { return Limit((change-1.5)/27.,0.,1.); }
 
     // Approximate the centre of pressure by the midpoint of the common
@@ -224,11 +218,10 @@ struct Contact
         const Point f=c.Direction();
         const double change=f.dot(impulse);
         const Point v=f*c.speed+impulse;
-        const double magnitude=v.length();
-        const bool reverse=magnitude<=reverseLimit && v.dot({std::cos(c.heading),std::sin(c.heading)})<0;
-        c.speed=reverse ? -magnitude : std::min(magnitude,144.);
-        c.slip=std::abs(c.speed)<.01 ? 0 : std::remainder((v*(reverse ? -1. : 1.)).heading()-c.heading,2*Pi);
+        c.SetVelocity(v,reverseLimit);
         c.yawRate=Limit(c.yawRate+rotation,-3.,3.);
+        if(impulse.dot(impulse)>4.)
+            c.impactTime=std::max(c.impactTime,Limit(.055*std::abs(c.speed*std::sin(c.slip))+.085*std::abs(rotation),0.,.85));
         if(change< -1) c.longitudinalG=std::max(-1.8,change*.14);
     }
     static void PushDriver(Car& c,Point delta,Point impulse,double rotation=0,Chassis chassis={})
@@ -239,11 +232,15 @@ struct Contact
     }
     Point Impulse(const ContactBody& a,const ContactBody& b) const
     {
-        // Equal and opposite changes in momentum. The bumpers spring
-        // apart a little more in a ram, with a bounded rebound at speed.
-        const double restitution=.06+.13*(1-Smooth(closing/32));
-        const double kick=Rammer(a,b) ? 2.6*Smooth((closing-3.2)/15.) : 0.;
-        return normal*(closing*(1.+restitution)+kick);
+        // Crush consumes most normal energy. A clean ram opens a small
+        // gap, never a rebound proportional to motorway closing speed.
+        if(mirror || closing<=0.) return normal*closing;
+        const double separation=std::min(.72,closing*.065)+
+            (Rammer(a,b) ? 1.55*Smooth((closing-3.2)/15.) : 0.);
+        const auto tangent=normal.normal();
+        const double slip=(a.velocity-b.velocity).dot(tangent);
+        const double friction=std::min(.17*closing,3.8);
+        return normal*(closing+separation)+tangent*Limit(.52*slip,-friction,friction);
     }
     static bool PairImpact(Car& a,int first,Car& b,int second,double dt,Contact* impact=nullptr,
                            bool patrolA=false,bool patrolB=false)

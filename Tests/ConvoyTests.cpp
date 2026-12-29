@@ -80,6 +80,10 @@ static void Stream(int n)
         {
             std::fprintf(stderr,"Invalid pose: %d, frame %d, AI %d host %d guest %d\n",n,i,
                 int(update.Valid()),int(update.driver.link.host.Valid()),int(update.driver.link.guest.Valid()));
+            std::fprintf(stderr,"lift %.2f roll %.2f time %.3f\n",update.lift,update.roll,update.crashTime);
+            for(int j=0;j<BotCount;++j) if(!update.traffic[j].Valid(j))
+                std::fprintf(stderr,"Invalid traffic %d: speed %.2f progress %.2f hp %.1f\n",
+                    j,update.traffic[j].speed,update.traffic[j].progress,update.traffic[j].hp);
             assert(false);
         }
         peer.GuestStep(mirror,car,{},0);

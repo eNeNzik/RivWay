@@ -84,6 +84,24 @@ int main()
     std::printf("Snapshot data %zu bytes\n",bytes.size());
     assert(bytes.size()<SaveBlob::MaxBytes);
     SaveBlob recovered;
+    for(bool compact:{false,true})
+    {
+        auto damaged=saved;
+        damaged.run.crash.remaining=1.25;
+        damaged.run.crash.pitch=.41;
+        damaged.run.crash.pitchRate=-1.8;
+        damaged.car.clearance=2.1;
+        damaged.car.dents=0xC3F;
+        damaged.car.looseLoad=.312;
+        damaged.run.bots[0].body.impactTime=.23;
+        damaged.run.bots[0].body.dents=0xC01;
+        assert(Read(recovered,compact ? damaged.ForCloud() : damaged.Encode()));
+        assert(recovered.Encode()==damaged.Encode());
+        damaged.car.dents=0xFFFF;
+        assert(!Read(recovered,compact ? damaged.ForCloud() : damaged.Encode()));
+        assert(Read(recovered,SaveHistoryFixture::Original15(saved,compact)));
+        assert(recovered.Encode()==saved.Encode());
+    }
     assert(Read(recovered,bytes));
     assert(!recovered.Decode(bytes.data(),bytes.size(),124));
     for(size_t i=0;i<bytes.size();i+=19)

@@ -117,22 +117,20 @@ int main()
     }
     for(int hz:{30,60,120})
     {
-        CameraRig::Vibration calm,fast,boost,dirt,small,big,disabled;
+        CameraRig::Vibration calm,boost,small,big,disabled;
         for(int frame=0;frame<hz;++frame)
         {
             const double dt=1./hz;
-            calm.Update(dt,true,1.,24,false,false,0.);
-            fast.Update(dt,true,1.,80,false,false,0.);
-            boost.Update(dt,true,1.,24,true,false,0.);
-            dirt.Update(dt,true,1.,24,false,true,0.);
-            small.Update(dt,true,1.,24,false,false,.25);
-            big.Update(dt,true,1.,24,false,false,.75);
-            disabled.Update(dt,true,0.,80,true,true,1.);
+            calm.Update(dt,true,1.,false,0.);
+            boost.Update(dt,true,1.,true,0.);
+            small.Update(dt,true,1.,false,.25);
+            big.Update(dt,true,1.,false,.75);
+            disabled.Update(dt,true,0.,true,1.);
             assert(!disabled.pitch && !disabled.yaw && !disabled.roll && !calm.road);
-            assert(fast.road>0 && boost.road>0 && dirt.road>0);
+            assert(boost.road>0 && !calm.pitch && !calm.yaw && !calm.roll);
             assert(std::abs(big.pitch-3.*small.pitch)<1e-9);
         }
-        big.Update(.01,false,1.,80,true,true,1.);
+        big.Update(.01,false,1.,true,1.);
         assert(!big.pitch && !big.yaw && !big.roll);
     }
     RoadSession start;
@@ -143,5 +141,5 @@ int main()
     assert(std::abs(start.StartMarkAlpha()-.5)<1e-6);
     start.countdown-=.25;
     assert(!start.StartMarkAlpha());
-    std::puts("Camera PASS: intro, markers, tracking, perspective and speed, nitro, road and collision shake");
+    std::puts("Camera PASS: intro, markers, tracking, perspective, shake only on boost and collision");
 }

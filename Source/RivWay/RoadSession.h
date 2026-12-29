@@ -364,7 +364,7 @@ struct CrashShot
     static constexpr double Duration=3.05;
     double remaining=0,force=0,side=1,immunity=0;
     Point origin{},incoming{},velocity{};
-    double lift=0,roll=0,spin=0,vertical=0,tumble=0;
+    double lift=0,roll=0,spin=0,vertical=0,tumble=0,pitch=0,pitchRate=0;
     bool tracking=false;
     bool Active() const { return remaining>0; }
     bool Sliding() const { return Active() && !tracking; }
@@ -402,8 +402,8 @@ class RoadSession
     void Damage(double amount);
     void Hit(int i,double amount,double seconds,bool credit=true);
     void Track(Objective goal,double number=1);
-    void Service(const Car& player);
-    void Awards(double dt,const Car& player);
+    void Service(Car& player);
+    void Awards(double dt,Car& player);
     void Finish(bool busted=false,bool failure=false);
     void Refill();
     void Say(Notice what,int value=0,double duration=2);

@@ -120,7 +120,7 @@ struct SharedFrame
     {
         if(!(std::abs(chaseBanner)<=1)) return false;
         if(!(crashTime>=0 && crashTime<=3.06 && crashForce>=0 && crashForce<=108 && std::abs(crashSide)==1)) return false;
-        if(!(std::abs(roll)<25 && lift>=0 && lift<=15 && std::abs(originX)<25000 && std::abs(originY)<25000 &&
+        if(!(std::abs(roll)<25 && std::abs(lift)<=100 && std::abs(originX)<25000 && std::abs(originY)<25000 &&
             std::abs(incomingX)<155 && std::abs(incomingY)<155 && tracking<2)) return false;
         if(!(time>=0 && time<1.e9) || !driver.style.Valid() || !InGarage((flags&1)!=0,driver.style.model) ||
            event<0 || event>=EventCount || phase<0 || phase>int(Phase::Results) ||
@@ -276,6 +276,8 @@ struct Convoy
         SharedFrame out{};
         out.time=time;
         out.driver=SendKeys(s,host,{});
+        if(s.crash.Sliding()) out.driver.link.host.edge|=8;
+        if(support.crash.Sliding()) out.driver.link.guest.edge|=8;
         out.crashTime=float(support.crash.remaining);
         out.crashForce=float(support.crash.force);
         out.crashSide=float(support.crash.side);
@@ -405,19 +407,20 @@ struct Convoy
                 s.penalty+=s.Mission().ImpactPenalty();
                 s.Say(Notice::Penalty,int(s.Mission().ImpactPenalty()*10));
             }
-            auto apply=[&](RoadSession& session,Car& car,const ContactBody& self,const ContactBody& other)
+            auto apply=[&](RoadSession& session,Car& car,const ContactBody& self,const ContactBody& other,Point normal)
             {
                 if(session.impact>0) return;
                 const double hp=session.health;
                 session.Damage(Contact::VehicleDamage(contact.closing,other.mass/(self.mass+other.mass),ram));
+                const double armour=session.profile.Specs().armour;
+                car.Dent(normal,(hp-session.health)/armour);
                 session.impact=.45;
                 if(session.health<=0) session.EndCrash(car);
-                else if((ram && contact.closing>24) || hp-session.health>=session.profile.Specs().armour*.25 ||
-                        (session.crash.immunity<=0 && contact.HeadOn(one,two)))
+                else if(session.crash.immunity<=0 && Contact::Major(hp-session.health,armour))
                     session.BeginCrash(car,contact.closing,self.velocity);
             };
-            if(ram!=1) apply(s,host,one,two);
-            if(ram!=-1) apply(support,visitor,two,one);
+            if(ram!=1) apply(s,host,one,two,contact.normal);
+            if(ram!=-1) apply(support,visitor,two,one,contact.normal*(-1.));
             if(s.health<=0 || support.health<=0) break;
         }
         peerBoost=support.boosting;

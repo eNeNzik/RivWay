@@ -1,6 +1,8 @@
 #include "RoadSession.h"
 #include "VehicleContact.h"
 #include "TrafficPlanner.h"
+#include "Pavement.h"
+#include "Terrain.h"
 
 namespace RivWay
 {
@@ -225,8 +227,10 @@ void RoadSession::Recover(Car& player)
     if(phase==Phase::Running && Mission().gates && !RacePolice())
     {
         const double back=Limit(progress-12,route.Gate(cleared),route.Gate(cleared+1)-1);
+        const auto dents=player.dents;
         player={};
         route.At(back).Place(player,1.5);
+        player.dents=dents;
         progress=back;
         penalty+=3;
     }
@@ -381,21 +385,48 @@ void RoadSession::BeginCrash(Car& player,double energy,Point incoming,bool outsi
     crash.velocity=player.Direction()*player.speed;
     crash.incoming=incoming.length()>0 ? incoming : crash.velocity;
     const Point forward{std::cos(player.heading),std::sin(player.heading)};
-    const double lateral=(crash.incoming-crash.velocity).dot(forward.normal());
-    crash.spin=Limit(player.yawRate*1.6-lateral*.044,-4.,4.);
+    const Point change=crash.incoming-crash.velocity;
+    const double lateral=change.dot(forward.normal());
+    const double longitudinal=change.dot(forward);
+    crash.spin=Limit(player.yawRate*1.35-lateral*.037,-3.2,3.2);
     crash.side=(std::abs(lateral)>.1 ? lateral : crash.spin)<0 ? -1. : 1.;
-    // Glancing hits turn the chassis, a wheel trip adds lift and roll.
-    // A centred hit can dissipate on the road without any airborne arc.
-    const double yaw=std::abs(player.yawRate);
-    const double trip=Limit((std::abs(lateral)+5*yaw-11.)/25.,0.,1.);
-    const double violence=Smooth((energy-19.)/28.);
-    crash.vertical=trip*(3.2+3.6*violence);
-    crash.tumble=crash.side*(3.1+4.8*violence+.55*yaw)*trip;
+    // A bumper strike loads the suspension. A wheel caught sideways can
+    // trip the chassis; speed alone cannot launch a centred, square impact.
+    const double trip=Smooth((std::abs(lateral)+3.5*std::abs(player.yawRate)-8.)/19.);
+    const double violence=Smooth((energy-20.)/32.);
+    const double forwardSpeed=crash.velocity.dot(forward);
+    crash.pitchRate=Limit(-longitudinal*.051,-2.7,2.7);
+    crash.vertical=trip*(3.4+4.1*violence)+
+        (trip>.01 ? Limit(Gradient(crash.origin,player.mainRoad).dot(crash.velocity),-2.,2.) : 0.);
+    crash.tumble=crash.side*(2.8+3.3*violence+.42*std::abs(player.yawRate))*trip;
     player.yawRate=crash.spin;
+    player.longitudinalG=Limit((forwardSpeed-crash.incoming.dot(forward))*.08,-1.6,1.1);
     player.spinOut=player.steer=player.driftSide=player.brakeWindow=player.coastWindow=0;
     boosting=false;
     drift=0;
     dirty=true;
+}
+
+namespace
+{
+// The lowest point changes dramatically from wheels to door to roof.
+// Allow suspension compression at small angles, never bury a flank.
+double TiltRise(int model,double roll,double pitch)
+{
+    const double height=.5*(model<CarCount ? Fleet[model].roof : CivilFleet[model-CarCount].roof);
+    const double side=.01*HalfWidthCm[model]*std::abs(std::sin(roll));
+    const double end=.01*HalfLengthCm[model]*std::abs(std::sin(pitch));
+    return std::max(0.,(side+height*std::abs(std::cos(roll)))*std::abs(std::cos(pitch))+end-height-.075);
+}
+
+// Solve the two axle contact velocities in body space. Tyres scrub
+// sideways but keep rolling longitudinally. A door or roof slides with
+// much more drag along the body. Each impulse is limited by normal load.
+Point GroundImpulse(Car& car,int model,Point velocity,double roll,double h,double landing)
+{
+    const double inertia=(HalfLengthCm[model]*HalfLengthCm[model]+HalfWidthCm[model]*HalfWidthCm[model])/30000.;
+    return car.Tyres(velocity,AxleSpacing(model),inertia,h,roll,landing,true);
+}
 }
 
 void CrashShot::Advance(Car& player,Chassis chassis,double dt)
@@ -408,31 +439,66 @@ void CrashShot::Advance(Car& player,Chassis chassis,double dt)
         const double h=std::min(remaining,dt)/steps;
         for(int i=0;i<steps;++i)
         {
-            // Ballistic rise, damped impacts with the ground and torsional
-            // suspension settling around the nearest upright orientation.
-            vertical-=6.45*h;
-            lift+=vertical*h;
-            if(lift<=0)
-            {
-                lift=0;
-                vertical=vertical< -2 ? -(.13+.08*Smooth(force/80.))*vertical : 0;
-                tumble-=h*(72*std::remainder(roll,2*Pi)+14*tumble);
-            }
-            roll+=tumble*h;
             const Point at{player.x,player.y};
-            const double course=player.Course();
-            spin=player.yawRate*std::exp(-h*(lift>0 ? .1 : 1.8));
-            player.yawRate=spin;
+            const double road=Pavement::Height(at,player.mainRoad);
+            const bool air=player.clearance>.001 || vertical>.01;
+            Point travel=player.Direction()*player.speed;
+            if(air)
+            {
+                player.yawRate*=std::exp(-.07*h);
+                tumble*=std::exp(-.09*h);
+                pitchRate*=std::exp(-1.65*h);
+            }
+            else
+            {
+                const Point grade=Gradient(at,player.mainRoad);
+                travel=travel-grade*(9.81*h/(1.+grade.dot(grade)));
+                travel=GroundImpulse(player,chassis.model,travel,roll,h,0.);
+                // Damped load transfer, not an elastic bounce on the roof.
+                tumble-=h*(83.*std::remainder(roll,2.*Pi)+17.*tumble);
+                pitchRate-=h*(156.*pitch+21.*pitchRate);
+            }
+            roll=std::remainder(roll+tumble*h,2.*Pi);
+            pitch=Limit(pitch+pitchRate*h,-.72,.72);
+            if(std::abs(pitch)>=.72) pitchRate=0.;
+            spin=player.yawRate;
             player.heading=std::remainder(player.heading+spin*h,2*Pi);
-            player.slip=std::remainder(course-player.heading,2*Pi);
-            // The body's yaw does not change its direction of travel.
-            const double drag=lift>0 ? .08 : 5.+6.*std::abs(std::sin(player.slip));
-            player.speed=Approach(player.speed,0.,h*(drag+.002*player.speed*player.speed));
-            const Point step=player.Direction()*(h*player.speed);
+            travel=travel*std::exp(-h*.00145*travel.length());
+            const Point step=travel*h;
             player.x+=step.x; player.y+=step.y;
-            player.wheelAngle=std::remainder(player.wheelAngle+h*player.speed/WheelRadius,2*Pi);
-            player.mainRoad=DrivingRoad(at,player.mainRoad).main();
-            player.Confine(h,chassis,step,lift==0);
+            const Point next{player.x,player.y};
+            const auto lane=DrivingRoad(next,player.mainRoad);
+            if(!air || DeckRise(next)<3.1) player.mainRoad=lane.main();
+            const double surface=Pavement::Height(next,player.mainRoad);
+            const double earth=lane.distance>lane.halfWidth+1. && !lane.segment->tunnel() &&
+                !Pavement::Mesh().Find(next,player.mainRoad) ? Ground(next) : surface;
+            const double lowest=earth+TiltRise(chassis.model,roll,pitch);
+            // Integrate in world Z. A descending road must not pull the
+            // airborne body down with it, or a crest push it into the sky.
+            const double z=road+lift+(vertical-4.905*h)*h;
+            if(air && z>lowest)
+            {
+                vertical-=9.81*h;
+                lift=z-surface;
+            }
+            else
+            {
+                if(air)
+                {
+                    const double landing=std::max(0.,(surface-road)/h-vertical);
+                    travel=GroundImpulse(player,chassis.model,travel,roll,h,landing);
+                    tumble*=.31;
+                    pitchRate=Limit(.21*pitchRate-.09*landing,-2.7,2.7);
+                }
+                vertical=0;
+                lift=lowest-surface;
+            }
+            player.clearance=std::max(0.,surface+lift-lowest);
+            player.SetVelocity(travel);
+            if(!air) player.wheelAngle=std::remainder(player.wheelAngle+h*player.speed*std::cos(player.slip)/RollingRadius(chassis.model),2*Pi);
+            player.Confine(h,chassis,step,!air);
+            player.lateralG*=std::exp(-h*6.);
+            player.longitudinalG*=std::exp(-h*6.);
         }
     }
     velocity=player.Direction()*player.speed;
@@ -441,14 +507,9 @@ void CrashShot::Advance(Car& player,Chassis chassis,double dt)
 
 void RoadSession::EndCrash(Car& player)
 {
-    if(!crash.tracking)
-    {
-        // Tyres regain traction at the actual resting pose. Keep the
-        // longitudinal momentum instead of respawning or adding a boost.
-        player.speed=Limit(player.speed*std::cos(player.slip),-16.,144.);
-        player.slip=0;
-    }
+    const bool tumble=!crash.tracking;
     crash={};
+    player.clearance=0;
     if(health<=0)
     {
         player.speed=player.slip=player.yawRate=0;
@@ -456,7 +517,28 @@ void RoadSession::EndCrash(Car& player)
         Finish(true);
         return;
     }
-    crash.immunity=1.2; // debounce camera-only shots
+    if(tumble)
+    {
+        const Point here{player.x,player.y};
+        const auto road=DrivingRoad(here,player.mainRoad);
+        Point outward;
+        if(BeyondBoundary(road,here) || (road.distance>road.halfWidth && Clearance(road,here,outward)<-.8))
+        {
+            // Only recover after the shot: no mid-flight teleport, no
+            // checkpoint credit for the line from the landing to the road.
+            const auto dents=player.dents;
+            player.Recover(road);
+            player.dents=dents;
+            previous={player.x,player.y};
+        }
+        else
+        {
+            player.SetVelocity(player.Direction()*player.speed);
+            player.speed=std::max(-16.,player.speed);
+            player.impactTime=Limit(std::abs(player.speed*std::sin(player.slip))*.055-.025,0.,.65);
+        }
+    }
+    crash.immunity=1.2;
     dirty=true;
 }
 
@@ -467,10 +549,12 @@ void RoadSession::Collision(double dt,Car& player)
         const double seconds=Mission().ImpactPenalty();
         if(seconds>0) { penalty+=seconds; Say(Notice::Penalty,int(seconds*10)); }
     };
-    auto hurt=[&](double amount,double energy,Point incoming,bool frontal) {
+    auto hurt=[&](double amount,double energy,Point incoming,Point toward) {
         const double before=health;
         Damage(amount);
-        if(health<=0 || before-health>=profile.Specs().armour*.25 || (frontal && crash.immunity<=0))
+        const double armour=profile.Specs().armour;
+        player.Dent(toward,(before-health)/armour);
+        if(health>0 && crash.immunity<=0. && Contact::Major(before-health,armour))
             BeginCrash(player,energy,incoming);
     };
     if(player.contact && player.railSpeed>1.5 && ((!rail && impact<=0) || player.railSpeed>16))
@@ -478,7 +562,7 @@ void RoadSession::Collision(double dt,Car& player)
         penalize();
         impactShake=std::max(impactShake,Contact::Shake(player.railSpeed));
         hurt(Contact::Damage(player.railSpeed),player.railSpeed,player.railIncoming,
-             Contact::FrontalObstacle(forward,player.railIncoming,player.railSpeed));
+             player.railIncoming-player.Direction()*player.speed);
         impact=.45;
     }
     rail=player.contact;
@@ -531,11 +615,7 @@ void RoadSession::Collision(double dt,Car& player)
         if(ram!=1)
         {
             const double loss=Contact::VehicleDamage(closing,split,ram,civilian);
-            const bool frontal=debris ? Contact::FrontalObstacle(driver.axis,driver.velocity,closing) :
-                hit.HeadOn(driver,object);
-            hurt(loss,closing,driver.velocity,frontal);
-            if(ram<0 && closing>24 && health>0 && !crash.Active())
-                BeginCrash(player,closing,driver.velocity);
+            hurt(loss,closing,driver.velocity,hit.normal);
         }
         if(debris) { impact=.45; continue; }
         if(ram==1 && !profile.police && b.Cop() && !pursuit && grace<=0)
@@ -550,7 +630,12 @@ void RoadSession::Collision(double dt,Car& player)
                                        (boosting ? Notice::NitroRam : Notice::Ram);
             Award((sideHit ? 250 : 175)+(boosting ? 175 : 0),type);
         }
-        if(ram!=-1) Hit(i,Contact::VehicleDamage(closing,1-split,ram,civilian),attack ? .7 : .22,!civilian);
+        if(ram!=-1)
+        {
+            const double old=b.health;
+            Hit(i,Contact::VehicleDamage(closing,1-split,ram,civilian),attack ? .7 : .22,!civilian);
+            b.body.Dent(hit.normal*(-1.),(old-b.health)/b.Specs(profile).armour);
+        }
         if(b.Wreck()) impact=.45;
         b.impact=.55;
     }
@@ -755,20 +840,21 @@ void RoadSession::CopAI(double dt,Car& player)
     else if(arrest>=balance.arrestTime) Finish(true);
 }
 
-void RoadSession::Service(const Car& player)
+void RoadSession::Service(Car& player)
 {
     if(health<=0 || serviceDelay>0 || std::abs(player.speed)<1) return;
     for(const auto& stop:Roadside())
         if(stop.Entered(previous,player))
         {
             Refill();
+            player.dents=0;
             serviceDelay=12;
             Say(Notice::Repaired);
             dirty=true;
             return;
         }
 }
-void RoadSession::Awards(double dt,const Car& player)
+void RoadSession::Awards(double dt,Car& player)
 {
     const double speed=std::abs(player.speed);
     auto& career=profile.Driver();
@@ -888,13 +974,13 @@ void RoadSession::Drive(Car& player,double dt,int gas,double steering,bool brake
     for(int i=0;i<steps && phase!=Phase::Results;++i)
     {
         const double h=time/steps;
-        if(phase!=Phase::Intro)
+        if(phase!=Phase::Intro && !crash.Sliding())
         {
             const Point at{player.x,player.y};
             if(!std::isfinite(at.x+at.y) || std::abs(at.x)>20000 || std::abs(at.y)>20000 ||
                BeyondBoundary(DrivingRoad(at,player.mainRoad),at))
                 BeginCrash(player,std::max(30.,std::abs(player.speed)),{},true);
-            else if(!crash.Sliding() && health>0)
+            else if(health>0)
                 player.Update(h,gas,steering,brake,Controls(h,nitrous,gas,base),handbrake,pedal,{profile.selected,profile.police});
         }
         Tick(h,player,guest,guestModel);

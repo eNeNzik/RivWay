@@ -34,11 +34,31 @@ struct Tuning
     bool production=false;
     double turnFactor=2;
 
-    double SteeringLock(double v) const { return lock*Pi/180/(1+fade*.01*v); }
-    double TurnRate(double speed,double rack) const { return turnFactor*speed*std::tan(rack)/axle; }
+    double SteeringLock(double v) const
+    {
+        // Keep the full rack travel while parking and making a U-turn.
+        const double assist=production ? Smooth(std::abs(v)/14.) : 1.;
+        return lock*Pi/180/(1.+fade*.01*std::abs(v)*assist);
+    }
+    // Parking manoeuvres use the physical wheelbase. Blend in the arcade
+    // steering assist gradually rather than doubling the lock at a crawl.
+    double RackGain(double v) const { return turnFactor*(.55+.45*Smooth(std::abs(v)/17.)); }
+    double TurnRate(double speed,double rack) const { return RackGain(speed)*speed*std::tan(rack)/axle; }
     double CornerGrip(double v,double slide=0.) const
     {
-        return turnFactor*(12.8-.032*drift)*lateral*(1+.59*Smooth((v-15)/55))*(1+.35*slide);
+        const double road=turnFactor*(12.8-.032*drift)*lateral;
+        const double aero=Smooth((std::abs(v)-15.)/55.);
+        // The assisted drift has its own lateral budget. On ordinary
+        // tyres, downforce builds with speed and eventually saturates.
+        const double base=.76+.32*aero;
+        return road*(base+Smooth(slide/.33)*(1.+.59*aero-base))*(1.+.35*slide);
+    }
+    double LoadedGrip(double v,double slide,double g,double surfaceLoad) const
+    {
+        // Combined braking/drive and lateral force share each tyre's grip.
+        const double demand=Limit(std::abs(g)*9.81/std::max(1.,g<0 ? brake : acceleration),0.,1.);
+        const double reserve=std::sqrt(1.-.36*demand*demand*(1.-Smooth(slide/.33)));
+        return CornerGrip(v,slide)*reserve*(1.-.39*surfaceLoad);
     }
     double SlideLoss(double v,double throttle) const { return 1.+.063*v+.32*throttle*Thrust(v); }
 
@@ -129,16 +149,73 @@ struct Car
     Point railIncoming{};
     double rearOffset=0,spinOut=0;
     bool burnout=false;
+    // Lowest point of the tilted chassis above the local driving surface.
+    double clearance=0,impactTime=0,looseLoad=0;
+    uint16_t dents=0;
+    void Dent(Point toward,double severity)
+    {
+        if(severity<=.002) return;
+        const Point front{std::cos(heading),std::sin(heading)};
+        const double along=toward.dot(front),side=toward.dot(front.normal());
+        const int panel=std::abs(side)>std::abs(along) ? 0 : along>0. ? 1 : 2;
+        auto press=[&](int flank,double load) {
+            const int shift=4*panel+2*flank;
+            const int old=(dents>>shift)&3;
+            const int level=std::min(3,std::max(old+1,load>=.29 ? 3 : load>=.11 ? 2 : 1));
+            dents=uint16_t((dents&~(3<<shift))|(level<<shift));
+        };
+        press(side>=0.,severity);
+        if(panel && std::abs(side)<.17*std::abs(along) && severity>.07)
+            press(side<0.,severity*.79);
+    }
     bool Burnout() const { return burnout && std::abs(speed)<.03; }
     double WheelAngle(int wheel) const { return wheelAngle+(wheel<2 ? 0. : rearOffset); }
     bool Drifting() const { return std::abs(driftSide)>.19 && std::abs(slip)>.065 && speed>10; }
     double Course() const { return heading+slip; }
     Point Direction() const { return {std::cos(Course()),std::sin(Course())}; }
+    void SetVelocity(Point v,double reverseLimit=16.)
+    {
+        const double magnitude=v.length();
+        const bool reverse=magnitude<=reverseLimit && v.dot({std::cos(heading),std::sin(heading)})<0;
+        speed=reverse ? -magnitude : std::min(magnitude,144.);
+        slip=magnitude<.001 ? 0 : std::remainder((v*(reverse ? -1. : 1.)).heading()-heading,2*Pi);
+    }
+    // Resolve each axle's lateral velocity, including its share of yaw.
+    // Longitudinal drag is small on rolling wheels and large on bodywork.
+    Point Tyres(Point velocity,double axle,double inertia,double h,double roll=0.,double landing=0.,bool coast=false)
+    {
+        const Point front{std::cos(heading),std::sin(heading)},right=front.normal();
+        const double wheel=Smooth((std::cos(roll)-.45)/.5);
+        const double half=axle*.5;
+        const double normal=9.81*h+std::min(8.,landing);
+        const double longitudinal=velocity.dot(front),lateral=velocity.dot(right);
+        const double limit=normal*(.68+.42*wheel)*(1.-.33*looseLoad);
+        const double drag=coast ? Approach(longitudinal,0.,normal*(.64-.44*wheel))-longitudinal : 0.;
+        const double available=std::sqrt(std::max(0.,limit*limit-drag*drag));
+        const double load=Limit(.5-.17*longitudinalG,.29,.71);
+        auto tyre=[&](double drift,double weight) {
+            return -Limit(drift/(1.+half*half/inertia),-available*weight,available*weight);
+        };
+        const double nose=tyre(lateral+half*yawRate,load);
+        const double rear=tyre(lateral-half*yawRate,1.-load);
+        yawRate=Limit(yawRate+(nose-rear)*half/inertia,-4.,4.)*std::exp(-h*.74);
+        return front*(longitudinal+drag)+right*(lateral+nose+rear);
+    }
+    void Scrub(double h,double axle,double reverseLimit=16.)
+    {
+        const auto velocity=Tyres(Direction()*speed,axle,.30*axle*axle,h);
+        heading=std::remainder(heading+yawRate*h,2.*Pi);
+        SetVelocity(velocity,reverseLimit);
+        impactTime=std::max(0.,impactTime-h);
+        if(std::abs(speed*std::sin(slip))<.45 && std::abs(yawRate)<.12) impactTime=0.;
+    }
 
     void Recover(const RoadHit& hit)
     {
         const double facing=hit.facing(heading);
+        const auto wear=dents;
         *this=Car{};
+        dents=wear;
         mainRoad=hit.main();
         x=hit.centre.x; y=hit.centre.y; heading=facing;
     }
@@ -148,12 +225,13 @@ struct Car
     {
         const Point axis{std::cos(heading),std::sin(heading)};
         const Point centre{x,y};
+        double loose=0.;
         if(gravel && std::abs(speed)>5.)
         {
             const auto road=DrivingRoad(centre,mainRoad);
             if(road.distance>road.halfWidth-2.4)
             {
-                double loose=ShoulderLoad(road,centre);
+                loose=ShoulderLoad(road,centre);
                 const double axle=.574*Body::Outline(shape,.32).reach[0];
                 for(double offset:{-axle,axle})
                 {
@@ -167,10 +245,11 @@ struct Car
                 yawRate*=1.-.42*loose*dt;
             }
         }
+        if(dt>0.) looseLoad+=(loose-looseLoad)*(1.-std::exp(-12.*dt));
         for(int pass=0;pass<4;++pass)
         {
             const Point p{x,y};
-            auto hit=RoadsideContact::Find(p-movement,p,axis,shape,mainRoad);
+            auto hit=RoadsideContact::Find(p-movement,p,axis,shape,mainRoad,RoadsideContact::World(),clearance);
             if(!hit) return;
             hit.SlideAlong(p,axis,Direction(),shape);
             movement={};
@@ -194,6 +273,7 @@ struct Car
         {
             railSpeed=into;
             railIncoming=velocity;
+            impactTime=std::max(impactTime,Limit(into*.017,.09,.53));
         }
         const Point tangent=velocity-normal*into;
         const double along=tangent.length();
@@ -213,8 +293,8 @@ struct Car
             if(yawRate*tangent.normal().dot(normal)>0) yawRate=0;
             return;
         }
-        const double rebound=Limit((into-9.)*.05,0.,1.6);
-        const Point outgoing=tangent*std::max(0.,1-.22*dt-.12*into/along)-normal*rebound;
+        const double rebound=Limit((into-9.)*.025,0.,.82);
+        const Point outgoing=tangent*std::max(0.,1-.22*dt-.18*into/along)-normal*rebound;
         speed=sign*outgoing.length();
         slip=std::remainder((outgoing*sign).heading()-heading,2*Pi);
         // An oblique blow puts torque on the leading corner. The incoming
@@ -262,6 +342,15 @@ struct Car
     }
     void Corner(double h,double turn,bool stopping,double v,double ds,const Tuning& tune)
     {
+        if(impactTime>0.)
+        {
+            const Point before=Direction()*speed;
+            Scrub(h,tune.axle);
+            const auto step=(before+Direction()*speed)*(.5*h);
+            x+=step.x; y+=step.y;
+            brakeWindow=driftSide=coastWindow=spinOut=0.;
+            return;
+        }
         if(spinOut!=0)
         {
             const double course=Course();
@@ -269,7 +358,7 @@ struct Car
             const bool catchSlide=turn*spinOut<-.4;
             heading=std::remainder(heading+spinOut*h,2*Pi);
             slip=std::remainder(course-heading,2*Pi);
-            speed=Approach(speed,0.,19.*h);
+            speed=Approach(speed,0.,(5.5+13.5*std::abs(std::sin(slip)))*h);
             spinOut=Approach(spinOut,0.,h*(catchSlide ? 10. : 4.4));
             yawRate=spinOut;
             brakeWindow=driftSide=coastWindow=0;
@@ -290,7 +379,7 @@ struct Car
         const double rate=std::min(tune.response*Pi/180,lock*(turn!=0 ? 8. : 11.));
         steer=Approach(steer,turn*lock,h*rate*(counter ? 2.1 : 1.));
         const double input=Limit(steer/std::max(.001,lock),-1,1);
-        const double grip=tune.CornerGrip(v,slide);
+        const double grip=tune.LoadedGrip(v,slide,longitudinalG,looseLoad);
         const double cap=grip/std::max(1.,v)*(stopping ? .89+.11*Smooth(slide/.24) : 1.);
         const double demand=tune.TurnRate(speed,lock);
         const double factor=input*(1-.28*slide)+driftSide*.28;
@@ -312,7 +401,6 @@ struct Car
             // Beyond the tyres' recovery range the rear swings out, scrub
             // removes kinetic energy and a fresh input is required to re-enter.
             spinOut=-std::copysign(4.25,slip);
-            speed*=.72;
             brakeWindow=coastWindow=driftSide=0;
         }
         const double direction=course+yawRate*h*.5;
@@ -325,6 +413,7 @@ struct Car
     void Update(double dt,int gas,double turn,bool brake,const Tuning& tune={},bool handbrake=false,double pedal=1.,Chassis chassis={})
     {
         if(dt<=0) return;
+        clearance=0;
         pedal=Limit(pedal,0.,1.);
         if(pedal<=0) gas=0;
         const auto road=DrivingRoad({x,y},mainRoad);

@@ -2,6 +2,16 @@
 #include "../Source/RivWay/SaveBlob.h"
 #include <cassert>
 
+namespace RivWay
+{
+struct SaveHistoryFixture
+{
+    static Archive::Bytes Original15(SaveBlob old,bool compact)
+    {
+        return compact ? old.Cloud(15) : old.Write(nullptr,15);
+    }
+};
+}
 namespace RivWay::Fixtures
 {
 // Only three civilian IDs were encodable through v12. Use the same
@@ -32,7 +42,7 @@ inline Archive::Bytes LegacyFleet(SaveBlob old,bool compact=false,Layout layout=
         old.car.spinOut=0;
         for(auto& b:old.run.bots) b.body.driftSide=0;
     }
-    auto bytes=compact ? old.ForCloud() : old.Encode();
+    auto bytes=SaveHistoryFixture::Original15(old,compact);
     Archive::Writer extra;
     extra.packed=compact;
     extra(p.standby);

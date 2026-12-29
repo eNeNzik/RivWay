@@ -61,7 +61,7 @@ struct Dents
 
     Dents(int model,const unsigned (&depth)[3][2])
     {
-        constexpr float crush[]={0.f,1.8f,3.6f,5.4f};
+        constexpr float crush[]={0.f,3.3f,6.7f,10.2f};
         for(int panel=0;panel<3;++panel)
         {
             for(int flank=0;flank<2;++flank)
@@ -108,6 +108,17 @@ struct History
             if(old>=1.) return false;
             for(auto& panel:depth) panel[0]=panel[1]=0;
             return true;
+        }
+        if(car.dents)
+        {
+            bool changed=false;
+            for(int panel=0;panel<3;++panel) for(int flank=0;flank<2;++flank)
+            {
+                const unsigned level=(car.dents>>(4*panel+2*flank))&3;
+                changed|=depth[panel][flank]!=level;
+                depth[panel][flank]=level;
+            }
+            return changed;
         }
         if(fraction>=old) return false;
         const Point axis{std::cos(car.heading),std::sin(car.heading)};

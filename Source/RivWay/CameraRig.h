@@ -18,16 +18,14 @@ inline double CourseOffset(const Car& car)
 struct Vibration
 {
     double road=0.,phase=0.,pitch=0.,yaw=0.,roll=0.;
-    void Update(double dt,bool driving,double amount,double speed,bool boost,bool loose,double impact)
+    void Update(double dt,bool driving,double amount,bool boost,double impact)
     {
         if(!driving || amount<=0.)
         {
             road=pitch=yaw=roll=0.;
             return;
         }
-        speed=std::abs(speed);
-        const double rumble=.075*Smooth((speed-46.)/34.)+
-            (loose ? .155*Smooth(speed/32.) : 0.)+(boost ? .095 : 0.);
+        const double rumble=boost ? .095 : 0.;
         road+=(rumble-road)*(1.-std::exp(-12.*dt));
         phase=std::fmod(phase+dt,10.);
         const double wave=2.*Pi*phase;

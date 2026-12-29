@@ -42,9 +42,12 @@ struct Pose
     }
     bool Valid() const
     {
-        return std::abs(x)<=9000 && std::abs(y)<=17000 && Nearest({x,y}).distance<=RecoveryDistance && std::abs(heading)<=3.15f &&
+        // A host-simulated crash can carry the chassis well past a fence.
+        // Ordinary positions still have to lie in the driving corridor.
+        const double reach=(edge&8) ? 480. : RecoveryDistance;
+        return std::abs(x)<=9500 && std::abs(y)<=17000 && Nearest({x,y}).distance<=reach && std::abs(heading)<=3.15f &&
             speed>=-17 && speed<=145 && std::abs(steer)<=1.f && std::abs(angle)<=3.15f &&
-            std::abs(slip)<=3.15f && std::abs(yaw)<30 && std::abs(slide)<=1 && std::abs(rear)<=3.15f && edge<=7;
+            std::abs(slip)<=3.15f && std::abs(yaw)<30 && std::abs(slide)<=1 && std::abs(rear)<=3.15f && edge<=15;
     }
     Car Unpack() const
     {

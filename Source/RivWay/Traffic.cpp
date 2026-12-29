@@ -684,7 +684,8 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const Point ray=aim.At(targetLine)-b.Pos();
         const double axle=tune.axle;
         const double side=ray.dot(forward.normal());
-        double angle=std::atan(2*axle*side/(tune.turnFactor*std::max(4.,ray.dot(ray))));
+        const double gain=tune.RackGain(car.speed);
+        double angle=std::atan(2*axle*side/(gain*std::max(4.,ray.dot(ray))));
         if(reverse)
             angle=Limit(.75*std::remainder(car.heading-b.lane.Dir().heading(),2*Pi),-.32,.32);
         else if(alignment<-.94 || ray.dot(forward)<0 || tightTurn)
@@ -697,11 +698,12 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
             angle=std::copysign(.64,sign);
         }
         const double speed=(velocity+car.speed)*.5;
-        const double grip=civil ? 5.6*tune.turnFactor : tune.CornerGrip(speed,std::abs(car.driftSide));
+        const double grip=civil ? 5.6*tune.turnFactor :
+            tune.LoadedGrip(speed,std::abs(car.driftSide),car.longitudinalG,car.looseLoad);
         const double rack=tune.SteeringLock(std::abs(speed));
         // The same steering gain and grip as the player, with a minimum
         // radius for the AI so full lock cannot pivot around one wheel.
-        const double lock=std::min(rack,std::atan(axle/tune.turnFactor*
+        const double lock=std::min(rack,std::atan(axle/gain*
             std::min(1./3.35,grip/std::max(1.,speed*speed))));
         const double response=std::min({tune.response*Pi/180,civil ? 1.05 : 1.95,
                                        (civil ? 22. : 57.)*axle/std::max(1.,speed*speed)});
@@ -725,7 +727,14 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const double spin=car.yawRate*Smooth(std::abs(speed)/4.);
         const double shock=Limit((sliding || gliding ? 0. : std::abs(car.slip)*7)+std::abs(spin),0,1);
         const double rolling=speed*dt;
-        const double yaw=(tune.TurnRate(speed,Limit(car.steer,-lock,lock))*(1-.87*shock)+spin)*dt;
+        const bool recovering=car.impactTime>0.;
+        if(recovering)
+        {
+            car.driftSide=0.;
+            car.Scrub(dt,axle,144.);
+            car.speed=Limit(car.speed,-TrafficReverse,civil ? CivilMax : 144.);
+        }
+        const double yaw=recovering ? 0. : (tune.TurnRate(speed,Limit(car.steer,-lock,lock))*(1-.87*shock)+spin)*dt;
         const double motion=car.heading+yaw*.5+car.slip;
         const Point moved=b.Pos()+Point{std::cos(motion),std::sin(motion)}*rolling;
         car.heading=std::remainder(car.heading+yaw,2*Pi);
@@ -738,7 +747,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
             alignment>.91 && shock<.1 && std::abs(b.lateral)<margin-.4 &&
             std::abs(bend)>(sliding ? .050 : .091) && effort*load>0 &&
             std::abs(effort)>(sliding ? .25 : .50) && std::abs(load)>(sliding ? .36 : expert ? .62 : .70);
-        if(initiateSlide || sliding)
+        if(!recovering && (initiateSlide || sliding))
         {
             const double course=car.Course();
             if(initiateSlide) car.driftSide=Approach(car.driftSide,Limit(effort,-.72,.72),dt*5.8);
@@ -750,7 +759,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
             const double loss=tune.SlideLoss(speed,braking ? 0. : pedal);
             car.speed=Approach(car.speed,0.,loss*std::abs(car.driftSide)*dt);
         }
-        else if(gliding)
+        else if(!recovering && gliding)
         {
             // Bring the body back in line with the tyres. Preserve the
             // course: damping slip alone steers back into the same rail.
@@ -758,14 +767,15 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
             car.heading=std::remainder(car.heading+unwind,2*Pi);
             car.slip-=unwind;
         }
-        else car.slip=std::abs(car.slip)>.0005 ? car.slip*std::exp(-4.9*dt) : 0;
-        car.yawRate=std::abs(spin)>.003 ? spin*std::exp(-4.5*dt) : 0;
+        else if(!recovering) car.slip=std::abs(car.slip)>.0005 ? car.slip*std::exp(-4.9*dt) : 0;
+        if(!recovering) car.yawRate=std::abs(spin)>.003 ? spin*std::exp(-4.5*dt) : 0;
         car.railSpeed=0;
         Project(b,route,moved,follow,variant,dt);
         if(!civil && car.Drifting() && !car.contact)
             b.nitro=std::min(spec.nitro,b.nitro+Nitrous::DriftRefill*dt);
         if(car.railSpeed>4 && b.impact<=0)
         {
+            car.Dent(car.railIncoming-car.Direction()*car.speed,Contact::Damage(car.railSpeed)*balance.damage/spec.armour);
             Hit(i,Contact::Damage(car.railSpeed),.12,false);
             b.impact=.6;
         }
@@ -840,10 +850,18 @@ void RoadSession::SeparateTraffic(double dt)
                         // Racer slots precede all patrol slots. A takedown
                         // by the player's supporting officer counts for the team.
                         const bool assist=phase!=Phase::Results && profile.police && b.active && b.Cop() && b.quarry==i;
+                        const auto before=a.health;
                         Hit(i,Contact::VehicleDamage(hit.closing,split,ram,civilian),.18,assist);
+                        a.body.Dent(hit.normal,(before-a.health)/a.Specs(profile).armour);
                         a.impact=.9;
                     }
-                    if(b.active && b.impact<=0 && ram!=-1) { Hit(j,Contact::VehicleDamage(hit.closing,1.-split,ram,civilian),.18,false); b.impact=.9; }
+                    if(b.active && b.impact<=0 && ram!=-1)
+                    {
+                        const auto before=b.health;
+                        Hit(j,Contact::VehicleDamage(hit.closing,1.-split,ram,civilian),.18,false);
+                        b.body.Dent(hit.normal*(-1.),(before-b.health)/b.Specs(profile).armour);
+                        b.impact=.9;
+                    }
                     if(!a.active) break;
                 }
                 if(first.axis.dot(second.axis)<-.5)

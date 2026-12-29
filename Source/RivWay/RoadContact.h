@@ -152,7 +152,8 @@ inline Touch Against(const Solid& wall,const Body::Hull& car,Point end,Point del
     return {};
 }
 
-inline Touch Find(Point start,Point end,Point forward,Chassis chassis,bool upper,const Grid& grid=World())
+inline Touch Find(Point start,Point end,Point forward,Chassis chassis,bool upper,const Grid& grid=World(),
+                  double clearance=0.)
 {
     Touch best;
     const auto move=end-start;
@@ -167,7 +168,16 @@ inline Touch Find(Point start,Point end,Point forward,Chassis chassis,bool upper
             if(layer==-2) layer=DeckRise(end)>3.1 ? int(upper) : -1;
             if(layer!=-1) return;
         }
-        const auto hit=Against(s,Body::Outline(chassis,s.height),end,move,forward);
+        // A chassis in flight can clear a guardrail but still strike a post
+        // or tunnel wall. Measure from the closest point on a sloping span.
+        double height=s.height;
+        if(clearance>0.)
+        {
+            const auto foot=s.middle+s.axis*Limit(d.dot(s.axis),-s.length,s.length);
+            height+=Surface(foot,s.upper)-Surface(end,upper)-clearance;
+            if(height<=0.) return;
+        }
+        const auto hit=Against(s,Body::Outline(chassis,height),end,move,forward);
         if(!hit) return;
         if(!best || hit.time<best.time-1.e-6 ||
            (hit.time<=best.time+1.e-6 && hit.depth>best.depth)) best=hit;

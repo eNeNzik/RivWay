@@ -649,9 +649,7 @@ void APadCar::SyncPose()
         const bool Driving=Game->OnRoad() && !Game->Run.crash.Active() &&
             Game->Run.phase!=RivWay::Phase::Intro && Game->Run.phase!=RivWay::Phase::Results &&
             Game->Gallery.IsEmpty() && !Game->bWorldPaused;
-        const auto Ground=RivWay::Pavement::Mesh().Find(P,State.mainRoad);
-        const bool Loose=Ground && Ground.surface->kind==RivWay::Pavement::Kind::Gravel;
-        Vibration.Update(Dt,Driving,Game->ShakeStrength*.01,State.speed,Game->Run.boosting,Loose,Game->Run.impactShake);
+        Vibration.Update(Dt,Driving,Game->ShakeStrength*.01,Game->Run.boosting,Game->Run.impactShake);
         Arm->bDoCollisionTest=true;
         Arm->SetRelativeLocation(FVector::ZeroVector);
         Arm->TargetOffset=FVector(0,0,Above ? 115. : 98.);

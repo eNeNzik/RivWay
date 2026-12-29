@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=15;
+    static constexpr uint32_t Version=16;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -174,6 +174,7 @@ struct SaveBlob
         return SaveChoice::Conflict;
     }
 private:
+    friend struct SaveHistoryFixture;
     template<class A> static void CarData(A& f,Car& c)
     {
         f(c.x,c.y,c.heading,c.speed,c.steer,c.wheelAngle,c.contact,c.slip,c.yawRate,
@@ -308,11 +309,20 @@ private:
         f(car.spinOut);
         for(auto& b:run.bots) f(b.body.driftSide,b.intervening);
     }
+    template<class A> void ImpactData(A& f)
+    {
+        f(run.crash.pitch,run.crash.pitchRate,car.clearance);
+        auto wheel=[&](Car& c) { f(c.dents,c.impactTime,c.looseLoad); };
+        wheel(car);
+        for(auto& b:run.bots) wheel(b.body);
+    }
     static bool ValidCar(const Car& c)
     {
         return std::abs(c.x)<25000 && std::abs(c.y)<25000 && std::abs(c.speed)<155 &&
             std::abs(c.heading)<6.4 && std::abs(c.steer)<2 && std::abs(c.wheelAngle)<6.4 &&
             std::abs(c.spinOut)<=4.25 && std::abs(c.slip)<4 && std::abs(c.yawRate)<30 && std::abs(c.driftSide)<=1 &&
+            c.dents<4096 && c.impactTime>=0 && c.impactTime<=1 && c.looseLoad>=0 && c.looseLoad<=1 &&
+            c.clearance>=0 && c.clearance<=100 &&
             c.brakeWindow>=0 && c.brakeWindow<=.26 && c.coastWindow>=0 && c.coastWindow<=.22;
     }
     static bool ValidLane(const Lane& lane)
@@ -361,8 +371,9 @@ private:
         const auto& shot=s.crash;
         if(camera<0 || camera>3 || s.chaseBanner<0 || s.chaseBanner>1 ||
            std::abs(shot.origin.x)>25000 || std::abs(shot.origin.y)>25000 ||
-           shot.incoming.length()>155 || shot.velocity.length()>155 || shot.lift<0 || shot.lift>15 ||
-           std::abs(shot.roll)>25 || std::abs(shot.spin)>20 || std::abs(shot.vertical)>20 || std::abs(shot.tumble)>20)
+           shot.incoming.length()>155 || shot.velocity.length()>155 || std::abs(shot.lift)>100 ||
+           std::abs(shot.pitch)>.72 || std::abs(shot.pitchRate)>20 || (car.clearance>0 && !shot.Sliding()) ||
+           std::abs(shot.roll)>25 || std::abs(shot.spin)>20 || std::abs(shot.vertical)>42 || std::abs(shot.tumble)>20)
             return false;
         if(s.cleanMetres<0 || s.cleanMetres>1.e7) return false;
         if(gps>=EventCount || gps< -StationCount-1) return false;
@@ -408,11 +419,11 @@ private:
         return true;
     }
     struct Masks { uint32_t vehicles=0; uint64_t completed[2]{}; };
-    Archive::Bytes Write(Masks* masks)
+    Archive::Bytes Write(Masks* masks,uint32_t version)
     {
         Archive::Writer f;
         f.bytes.reserve(11264);
-        auto tag=masks ? CompactMagic : Magic,version=Version;
+        auto tag=masks ? CompactMagic : Magic;
         f(tag,version);
         f.packed=masks!=nullptr;
         Lane start=run.route.spans.empty() ? Lane{} : run.route.spans.front().lane;
@@ -433,6 +444,7 @@ private:
         PostData(f);
         for(auto& career:run.profile.careers)
             for(auto& word:career.shortCourse) f(word);
+        if(version>=16) ImpactData(f);
         if(masks)
         {
             f(masks->vehicles,masks->completed[0],masks->completed[1]);
@@ -442,12 +454,10 @@ private:
         f(crc);
         return std::move(f.bytes);
     }
-public:
-    Archive::Bytes Encode() { return Write(nullptr); }
     // Steam's shared development AppID has a small per-user quota. Remove
     // deterministic duplicate values before DEFLATE. Never quantize a timer,
     // abandon a goal, or drop even a single bot to fit the slot.
-    Archive::Bytes ForCloud() const
+    Archive::Bytes Cloud(uint32_t version) const
     {
         SaveBlob copy=*this;
         static_assert(BotCount<=32 && Speedlist::Count<=64);
@@ -471,8 +481,11 @@ public:
                     lists.counts[i]={};
                 }
         }
-        return copy.Write(&masks);
+        return copy.Write(&masks,version);
     }
+public:
+    Archive::Bytes Encode() { return Write(nullptr,Version); }
+    Archive::Bytes ForCloud() const { return Cloud(Version); }
     bool Decode(const unsigned char* data,size_t length,uint64_t user)
     {
         if(!data || length<16 || length>MaxBytes) return false;
@@ -543,6 +556,7 @@ public:
             else for(int i=0;i<RecordCount;++i)
                 if(Events[i].gates && career.bestMs[i]) career.shortCourse[i/32]|=1u<<(i%32);
         }
+        if(version>=16) temp.ImpactData(f);
         if(version<5 && temp.run.event==5 && temp.run.cleared>=0 && temp.run.cleared<=6)
             temp.run.cleared=temp.run.cleared==6 ? 1 : 0;
         if(compact)

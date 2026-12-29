@@ -122,7 +122,8 @@ int main()
         spin.x=start.x; spin.y=start.y;
         const double before=spin.speed;
         spin.Update(1./120,1,1,i<32,tune,i<32);
-        if(before-spin.speed>8)
+        assert(std::abs(before-spin.speed)<.31);
+        if(spin.spinOut!=0)
         {
             assert(std::abs(spin.slip)>1 && !spin.Drifting());
             unstable=true;
