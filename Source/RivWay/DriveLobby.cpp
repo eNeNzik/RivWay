@@ -14,7 +14,7 @@ THIRD_PARTY_INCLUDES_END
 struct FDriveLobby::FImpl
 {
     static constexpr int Channel=10100;
-    static constexpr const char* Protocol="rivway-convoy-16";
+    static constexpr const char* Protocol="rivway-convoy-17";
     static constexpr const char* RoomKey="rivway_room";
     TAtomic<uint64> Requested{0};
     CCallbackManual<FImpl,GameLobbyJoinRequested_t> Invitation;
@@ -262,6 +262,12 @@ struct FDriveLobby::FImpl
                     FMemory::Memcpy(&P,Msg->m_pData,sizeof(P));
                     Convoy.ReadWorld(P);
                 }
+                else if(!Host && Msg->m_cbSize==sizeof(RivWay::RoadObjects))
+                {
+                    RivWay::RoadObjects P{};
+                    FMemory::Memcpy(&P,Msg->m_pData,sizeof(P));
+                    Convoy.ReadObjects(P);
+                }
             }
             Msg->Release();
         }
@@ -279,7 +285,11 @@ struct FDriveLobby::FImpl
             Net->SendMessageToUser(Id,&Frame,sizeof(Frame),k_nSteamNetworkingSend_UnreliableNoNagle |
                 k_nSteamNetworkingSend_AutoRestartBrokenSession,Channel);
         };
-        if(Host) Send(Convoy.SendWorld(Run,Car,Pause));
+        if(Host)
+        {
+            Send(Convoy.SendWorld(Run,Car,Pause));
+            Send(Convoy.SendObjects(Run));
+        }
         else Send(Convoy.SendKeys(Run,Car,Keys));
     }
     void Control(bool Ask, bool Exit, bool Test)
@@ -340,7 +350,7 @@ void FDriveLobby::Tick(RivWay::Car& Car,RivWay::Input Keys,double Dt,bool Invite
     else Car.Update(Dt,Keys.gas,Keys.turn,Keys.brake,Keys.tune);
 }
 const RivWay::Car* FDriveLobby::Other() const
-{ return !Waiting() && Impl->Peer.IsValid() && Impl->Convoy.pair.received ? &Impl->Convoy.pair.other : nullptr; }
+{ return !Waiting() && !Parked() && Impl->Peer.IsValid() && Impl->Convoy.pair.received ? &Impl->Convoy.pair.other : nullptr; }
 const RivWay::DriverStyle& FDriveLobby::Style() const { return Impl->Convoy.friendStyle; }
 FString FDriveLobby::FriendName() const { return Impl->Name; }
 double FDriveLobby::FriendCondition() const
@@ -349,6 +359,21 @@ double FDriveLobby::FriendCondition() const
     return Hosting() ? Session.support.health/Session.support.profile.Specs().armour : Session.frame.condition/255.;
 }
 bool FDriveLobby::FriendBoost() const { return Impl->Convoy.peerBoost; }
+RivWay::AirPose FDriveLobby::FriendBody() const { return Impl->Convoy.FriendBody(); }
+bool FDriveLobby::FriendLights() const { return Impl->Convoy.peerLights; }
+void FDriveLobby::Lights(bool On) { Impl->Convoy.lights=On; }
+double FDriveLobby::SceneTime(double Local)
+{ return Impl->Peer.IsValid() ? Impl->Convoy.SceneTime(Local) : Local; }
+RivWay::IslandMotion& FDriveLobby::Wind() { return Impl->Convoy.objects.wind; }
+bool FDriveLobby::Challenge(RivWay::RoadSession& Session,RivWay::Car& Car)
+{ return Other() && Impl->Convoy.Challenge(Session,Car); }
+int FDriveLobby::DuelTarget(const RivWay::RoadSession& Session,const RivWay::Car& Car) const
+{ return Other() ? Impl->Convoy.Prompt(Session,Car) : Session.DuelOpponent(Car); }
+double FDriveLobby::Invitation() const
+{ return Other() ? Impl->Convoy.remaining*(Impl->Convoy.Sent() ? -1. : 1.) : 0.; }
+bool FDriveLobby::TakeResult(RivWay::Reward& Result) { return Impl->Convoy.TakeResult(Result); }
+void FDriveLobby::Park(bool Enter) { if(Visiting()) Impl->Convoy.wantGarage=Enter; }
+bool FDriveLobby::Parked() const { return Impl->Convoy.parked; }
 FString FDriveLobby::Status() const { return Impl->Status(); }
 bool FDriveLobby::Active() const { return Impl->Lobby.IsValid() || Impl->Call; }
 bool FDriveLobby::Hosting() const { return Impl->Host && Impl->Lobby.IsValid(); }

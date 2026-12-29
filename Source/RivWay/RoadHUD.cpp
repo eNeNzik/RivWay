@@ -472,7 +472,7 @@ void Dash::Navigator()
             Cue(G.GPS.Ahead(RivWay::Limit(44.+1.55*std::abs(Player.State.speed),44.,178.)));
         const int Id=S.NearbyEvent(Player.State,80);
         const int Garage=RivWay::NearbyGarage(Player.State,42,P.police);
-        if(Garage>=0 && !S.AtStart(Id,Player.State,false) && !G.Solo)
+        if(Garage>=0 && (G.Solo || !S.AtStart(Id,Player.State,false)))
         {
             Shade(46,398,240,62,.28,21);
             Text(LocationName(Garage,P.police),58,417,17,White,0,226);
@@ -511,19 +511,23 @@ void Dash::Navigator()
         }
         else if(P.police && !G.Solo && !G.bLights && S.NearbyRival(Player.State,125)>=0)
             Button(G.KeyLabel(EKeys::H),RIV_TEXT("Увімкнути сирену"),561,553);
-        else if(!G.Solo && !P.police && S.DuelOpponent(Player.State)>=0)
+        else if(!P.police && (Player.Lobby ? Player.Lobby->DuelTarget(S,Player.State) : S.DuelOpponent(Player.State))>=0)
         {
-            const bool Invited=S.duel.seconds>0.;
-            if(Invited)
+            const double Human=Player.Lobby ? Player.Lobby->Invitation() : 0.;
+            const bool Waiting=Human<0.;
+            const bool Invited=Human>0. || (!Waiting && S.duel.seconds>0.);
+            if(Waiting || Invited)
             {
                 Shade(499,496,282,74,.52,18);
-                Text(RIV_TEXT("ВИКЛИК НА ДУЕЛЬ"),640,514,19,Mint,.5);
-                Rect(522,562,236*S.duel.seconds/RivWay::DuelState::Window,2,Mint);
+                Text(Waiting ? RIV_TEXT("ВИКЛИК НАДІСЛАНО") : RIV_TEXT("ВИКЛИК НА ДУЕЛЬ"),640,514,19,Mint,.5);
+                const double Left=Human!=0. ? std::abs(Human) : S.duel.seconds;
+                Rect(522,562,236*Left/RivWay::DuelState::Window,2,Mint);
+                if(Waiting) Text(Player.Lobby->FriendName(),640,540,18,White,.5,245);
             }
-            Button(G.KeyLabel(EKeys::H),Invited ? RIV_TEXT("Прийняти дуель") : RIV_TEXT("Викликати на дуель"),554,Invited ? 541 : 553);
+            if(!Waiting) Button(G.KeyLabel(EKeys::H),Invited ? RIV_TEXT("Прийняти дуель") : RIV_TEXT("Викликати на дуель"),554,Invited ? 541 : 553);
         }
     }
-    if(S.phase==RivWay::Phase::Running && !G.Solo && !S.crash.Active() &&
+    if(S.phase==RivWay::Phase::Running && !S.crash.Active() &&
        RivWay::NearbyGarage(Player.State,42,P.police)>=0)
     {
         Shade(49,370,216,32,.45,13);
@@ -545,7 +549,7 @@ void Dash::TimeBoard()
             Text(Title,1197,409,18,Fade(S.listPrize ? Gold : Mint,A),1,307);
         }
     }
-    if(S.phase!=RivWay::Phase::Running) return;
+    if(S.phase!=RivWay::Phase::Running || S.duel.Spectating(G.Solo.IsValid())) return;
     const double SlideX=72*(1-RivWay::Smooth(G.PageAge/.26));
     const double Right=1205+SlideX;
     Glow(Right-51,79,186,110,Fade(Color::Black,.44f));

@@ -50,7 +50,7 @@ private:
     double WindTime=0;
     float WindScale=1;
     void BindWind();
-    void UpdateWind(float DeltaSeconds);
+    void UpdateWind();
     TSharedPtr<struct FRivWindScene> Air;
     void AnimateAir(const class APadCar& Car,const class APlayerController& Controller,double Dt,int Quality);
 public:

@@ -384,6 +384,7 @@ struct DuelState
     bool lost=false,guestDriver=false;
     bool Active() const { return rival>=0; }
     bool Human() const { return rival==Peer; }
+    bool Spectating(bool visitor) const { return Active() && !Human() && visitor!=guestDriver; }
     void Set(int slot,Lane origin,double length)
     {
         *this={};
@@ -403,6 +404,7 @@ struct RacePartner
 
 class RoadSession
 {
+    friend struct Convoy;
     friend struct SaveBlob;
     friend struct Convoy;
     unsigned seed=19551;

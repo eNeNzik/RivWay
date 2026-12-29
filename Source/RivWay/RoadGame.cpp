@@ -156,6 +156,9 @@ struct FSoloDrive
     ERivPage Page=PageId::Garage,Back=PageId::Garage;
     bool FromRoad=false;
     int Destination=0;
+    int HomeGarage=0;
+    double Parking=0.;
+    bool Visited=false,Leaving=false;
     RivWay::Guidance Route;
 };
 void FRivGame::Open(APadCar& Car,bool Capture)
@@ -300,6 +303,7 @@ void FRivGame::Visit(APadCar& Car)
     Save(Car);
     Solo=MakeShared<FSoloDrive>();
     Solo->Run=Run; Solo->Pose=Car.State;
+    Solo->HomeGarage=LastGarage;
     Solo->Route=MoveTemp(GPS); GPS={};
     Solo->Page=Page; Solo->Back=ReturnTo;
     Solo->Destination=Destination; Solo->FromRoad=bMapFromRoad;
@@ -314,6 +318,17 @@ void FRivGame::Visit(APadCar& Car)
 void FRivGame::Restore(APadCar& Car)
 {
     if(!Solo) return;
+    if(Solo->Visited)
+    {
+        // Purchases in the visitor's own garage are local. Do not import
+        // the host's score, mission results or current role into that save.
+        auto& HomeProfile=Solo->Run.profile;
+        HomeProfile.cars=Run.profile.cars;
+        HomeProfile.bank=Run.profile.bank;
+        Solo->Run.dirty=true;
+    }
+    LastGarage=Solo->HomeGarage;
+    FinishTime=0.;
     Solo->Run.profile.settings=Run.profile.settings;
     Run=MoveTemp(Solo->Run);
     GPS=MoveTemp(Solo->Route);
@@ -361,13 +376,65 @@ void FRivGame::CoDrive(APadCar& Car,APlayerController* PC,float Dt)
 {
     if(!Car.Lobby) return;
     RivWay::Input Keys;
-    if(Solo && OnRoad() && !Run.crash.Sliding())
+    Car.Lobby->Lights(bLights);
+    if(Solo && OnRoad() && !Run.crash.Sliding() && !Car.Lobby->Waiting() && !Car.Lobby->Parked())
     {
         ReadCamera(Car,PC);
         Keys=Controls(PC,*this);
+        auto Press=[&](FKey K)
+        {
+            const FKey Pad=RivKeys::Button(PageId::Road,K);
+            return PC->WasInputKeyJustPressed(Bound(K)) || (Pad.IsValid() && PC->WasInputKeyJustPressed(Pad));
+        };
+        if(!Run.crash.Active())
+        {
+            if(Press(EKeys::H))
+            {
+                if(Run.profile.police) bLights=!bLights;
+                else Challenge(Car);
+            }
+            if(Press(EKeys::G)) GuideHome(Car);
+            if(Press(EKeys::E) && Run.phase!=RivWay::Phase::Results)
+            {
+                const int Id=RivWay::NearbyGarage(Car.State,42,Run.profile.police);
+                if(Id>=0)
+                {
+                    Solo->Parking=.9;
+                    LastGarage=Id;
+                    Car.Lobby->Park(true);
+                }
+            }
+        }
     }
-    if(Solo) Visuals->Brakes(Keys.gas,Keys.pedal,Keys.brake,Car.State.speed);
+    if(Solo)
+    {
+        FinishTime=std::max(0.,FinishTime-Dt);
+        if(Solo->Parking>0. && (Solo->Parking-=Dt)<=0.) Car.Lobby->Park(false);
+        Visuals->Brakes(Keys.gas,Keys.pedal,Keys.brake,Car.State.speed);
+    }
     Car.Lobby->Play(Run,Car.State,Keys,Dt,InGarage());
+    if(Solo && Car.Lobby->Visiting())
+    {
+        if(Car.Lobby->Parked() && !InGarage() && !Solo->Leaving)
+        {
+            Solo->Parking=0.;
+            Solo->Visited=true;
+            Run.Begin(0,Car.State);
+            Car.State={};
+            GPS={}; DuelGPS={}; Dials={};
+            FinishTime=0.; bLookBack=bMapFromRoad=false;
+            Home=0;
+            Navigate(PageId::Garage);
+        }
+        if(Solo->Leaving && !Car.Lobby->Parked())
+        {
+            Solo->Leaving=false;
+            bMapFromRoad=false;
+            Car.FollowMode=-1;
+            Navigate(PageId::Road);
+        }
+        if(Car.Lobby->TakeResult(FinishReward) && !InGarage()) FinishTime=FinishDuration;
+    }
     if(Solo && !Car.Lobby->Visiting()) Restore(Car);
     else if(Solo && !Car.Lobby->Waiting() && Run.health<=0 && !Run.crash.Active())
     {
@@ -715,7 +782,10 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
             if(Home<0 || Home>=RivGarage::RowCount) return;
             switch(RivGarage::Rows[Home])
             {
-                case HomeItem::Drive: OpenMap(false); break;
+                case HomeItem::Drive:
+                    if(Solo && Car.Lobby) { Solo->Leaving=true; Car.Lobby->Park(false); }
+                    else OpenMap(false);
+                    break;
                 case HomeItem::Settings: ReturnTo=PageId::Garage; Navigate(PageId::Settings); break;
                 case HomeItem::Goals: Navigate(PageId::Goals); break;
                 case HomeItem::Cars: Navigate(PageId::Cars); break;
@@ -724,6 +794,7 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
                 case HomeItem::Performance: Navigate(PageId::Performance); break;
                 case HomeItem::Online: ReturnTo=PageId::Garage; Navigate(PageId::Friends); break;
                 case HomeItem::SwitchRole:
+                    if(Solo) { Notify(RIV_TEXT("Доступно лише в соло")); break; }
                     P.ChangeCareer(!P.police);
                     Run.health=P.Specs().armour;
                     Run.nitro=P.Specs().nitro;
@@ -791,6 +862,12 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
             }
             break;
         case PageId::Map:
+            if(Solo && !bMapFromRoad && Car.Lobby)
+            {
+                Solo->Leaving=true;
+                Car.Lobby->Park(false);
+                return;
+            }
             if(Atlas.freeAim)
             {
                 if(bMapFromRoad) return;
@@ -1153,7 +1230,8 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
 
 void FRivGame::FollowFinish(const RivWay::Car& State,double Dt)
 {
-    if(!Run.duel.Active() || Run.phase!=RivWay::Phase::Running || Run.route.spans.empty())
+    if(!Run.duel.Active() || Run.duel.Spectating(Solo.IsValid()) ||
+       Run.phase!=RivWay::Phase::Running || Run.route.spans.empty())
     {
         DuelGPS={};
         return;
@@ -1167,8 +1245,16 @@ void FRivGame::FollowFinish(const RivWay::Car& State,double Dt)
 void FRivGame::Challenge(APadCar& Car)
 {
     if(!Run.FreeToDuel()) return;
-    const int Rival=Run.DuelOpponent(Car.State);
-    if(Rival<0 || !Run.StartDuel(Car.State,Rival)) return;
+    if(Car.Lobby && Car.Lobby->Other())
+    {
+        if(!Car.Lobby->Challenge(Run,Car.State)) return;
+    }
+    else
+    {
+        if(Solo) return;
+        const int Rival=Run.DuelOpponent(Car.State);
+        if(Rival<0 || !Run.StartDuel(Car.State,Rival)) return;
+    }
     FinishTime=NoteLife=0.;
     Dials={};
     FollowFinish(Car.State,0.);
@@ -1223,6 +1309,7 @@ void FRivGame::Drive(APadCar& Car,APlayerController* PC,float Dt,bool InputEnabl
     const auto Keys=InputEnabled ? Controls(PC,*this) : RivWay::Input{};
     Visuals->Brakes(Keys.gas,Keys.pedal,Keys.brake,State.speed);
     bSharedStep=Car.Lobby && Car.Lobby->Hosting() && Car.Lobby->Other();
+    if(bSharedStep) Car.Lobby->Lights(bLights);
     const int Steps=bSharedStep ? FMath::Max(1,FMath::CeilToInt(Dt*60.)) : 1;
     for(int I=0;I<Steps;++I)
     {

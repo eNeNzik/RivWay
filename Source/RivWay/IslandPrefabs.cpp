@@ -365,9 +365,8 @@ void ARivPad::BindWind()
         WindRotors->Hubs.Num(),WindScale,JetFans->Hubs.Num(),Beacons->Hubs.Num(),FarmRotors->Hubs.Num());
 }
 
-void ARivPad::UpdateWind(float DeltaSeconds)
+void ARivPad::UpdateWind()
 {
-    WindTime+=DeltaSeconds;
     using Motor=FRivShaftSet::Motor;
     if(JetFans) JetFans->Spin(WindTime,1.,Motor::Jet);
     if(Beacons) Beacons->Spin(WindTime,1.,Motor::Optic);

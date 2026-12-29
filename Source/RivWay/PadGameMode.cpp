@@ -241,8 +241,10 @@ void ARivPad::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     const auto* Controller=GetWorld()->GetFirstPlayerController();
     if(!Controller || !Controller->GetViewTarget()) return;
+    WindTime+=DeltaSeconds;
     if(const auto* Driver=Cast<APadCar>(Controller->GetPawn()); Driver && Driver->Game)
     {
+        if(Driver->Lobby) WindTime=Driver->Lobby->SceneTime(WindTime);
         const auto Picture=Driver->Game->Picture();
         ReflectionQuality=Picture.water;
         SetGraphics(Picture.distance,Driver->Game->bOptimizeRendering);
@@ -278,7 +280,7 @@ void ARivPad::Tick(float DeltaSeconds)
             }
         }
     }
-    UpdateWind(DeltaSeconds);
+    UpdateWind();
     ReflectScene(DeltaSeconds,*Controller);
     ClimateTime-=DeltaSeconds;
     if(ClimateTime>0.) return;

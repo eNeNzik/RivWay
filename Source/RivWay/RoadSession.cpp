@@ -1223,7 +1223,31 @@ void RoadSession::Tick(double dt,Car& player,const Car* guest,int guestModel)
     if(phase==Phase::Results) return;
     if(!crash.Sliding()) Awards(dt,player);
     if(phase==Phase::Drive) Invitations(dt,player);
-    if(duel.Active()) { UpdateDuel(player,guest); return; }
+    if(duel.Active())
+    {
+        // Convoy tests a shared finish after both drivers have integrated
+        // the same time slice. Without the visitor this also cancels it.
+        if(!guest || (!duel.Human() && !duel.guestDriver)) UpdateDuel(player,guest);
+        return;
+    }
+    if(!guest) partner={};
+    if(phase==Phase::Running && Racing() && guest && !partner.finished)
+    {
+        if(!partner.active)
+        {
+            partner.active=true;
+            partner.previous={guest->x,guest->y};
+        }
+        const int gate=partner.cleared+1;
+        if(gate<Mission().gates && route.Crossed(partner.previous,*guest,gate)) ++partner.cleared;
+        else if(gate==Mission().gates && route.FinishFraction(partner.previous,*guest)<=1.)
+        {
+            partner.finished=true;
+            ++partner.cleared;
+        }
+        partner.previous={guest->x,guest->y};
+        partner.progress=partner.finished ? route.length : route.Progress(*guest,partner.cleared);
+    }
     if(phase==Phase::Running && Mission().gates)
     {
         const auto passed=[&]()

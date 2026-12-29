@@ -1,0 +1,251 @@
+#include "../Source/RivWay/SharedRoad.h"
+#include "../Source/RivWay/IslandGuide.h"
+#include <cassert>
+#include <cstdio>
+#include <limits>
+
+using namespace RivWay;
+
+namespace
+{
+struct Session
+{
+    RoadSession s,t;
+    Convoy server{927,true},client{927,false};
+    Car a,b;
+    Lane start=StartLine(1);
+    Session()
+    {
+        s.Begin(0,a);
+        for(auto& driver:s.bots) { driver={}; driver.retired=999; }
+        start.Place(a,2.);
+        a.speed=20.;
+        Keys();
+        server.HostStep(s,a,0.,false);
+        start.Ahead(12.).Place(server.pair.other,-2.);
+        server.pair.other.speed=20.;
+        Send();
+    }
+    void Keys()
+    {
+        const auto p=client.SendKeys(t,b,{});
+        assert(server.ReadKeys(p));
+        assert(!server.ReadKeys(p));
+    }
+    void Send()
+    {
+        const auto wire=server.SendWorld(s,a,false);
+        const auto objects=server.SendObjects(s);
+        assert(client.ReadObjects(objects));
+        assert(client.ReadWorld(wire));
+        assert(!client.ReadWorld(wire) && !client.ReadObjects(objects));
+        client.GuestStep(t,b,{},.016);
+    }
+    void Start(bool owner)
+    {
+        if(owner)
+        {
+            assert(server.Challenge(s,a));
+            assert(!server.Challenge(s,a));
+            Send();
+            assert(!client.Sent() && client.remaining>0);
+            assert(client.Challenge(t,b));
+            client.SendKeys(t,b,{}); // first acceptance packet dropped
+            Keys();
+        }
+        else
+        {
+            assert(client.Challenge(t,b));
+            Keys();
+            server.HostStep(s,a,.01,false);
+            assert(!server.Sent() && server.remaining>0 && !s.duel.Active());
+            assert(server.Challenge(s,a));
+        }
+        server.HostStep(s,a,.01,false);
+        Send();
+        assert(s.duel.Human() && t.duel.Human() && s.phase==Phase::Running && t.phase==s.phase);
+        assert(!s.countdown && !t.countdown && s.route.gates==1 && t.route.gates==1);
+        assert(t.route.length==s.route.length && s.Entrants()==2 && t.Entrants()==2);
+        assert(s.Position()==2 && t.Position()==1 && t.Position(RoadSession::Friend)==2);
+        const auto line=t.route.At(t.route.length);
+        assert((s.route.At(s.route.length).Centre()-line.Centre()).length()<.003);
+        Guidance first,second;
+        assert(first.ToFinish(Lane::Under(a),s.route.At(s.route.length)));
+        assert(second.ToFinish(Lane::Under(b),line));
+        assert((first.path.back()-second.path.back()).length()<.003);
+    }
+};
+void FinishBoth()
+{
+    for(bool owner:{false,true})
+    {
+        Session scene;
+        scene.Start(owner);
+        auto& s=scene.s;
+        auto& c=scene.server;
+        const auto finish=s.route.At(s.route.length);
+        auto& a=scene.a;
+        auto& b=c.pair.other;
+        finish.Ahead(owner ? -.10 : -.28).Place(a,2.);
+        finish.Ahead(owner ? -.28 : -.10).Place(b,-2.);
+        a.speed=b.speed=29.;
+        c.HostStep(s,a,0.,false); // record the approach on both sides
+        assert(s.phase==Phase::Running);
+        s.Drive(a,.016,0,0,false,false,s.profile.Specs().tune,false,1.,&b,0);
+        assert(s.phase==Phase::Running);
+        c.HostStep(s,a,.016,false);
+        assert(s.phase==Phase::Results && s.result.place==(owner ? 1 : 2));
+        s.Cruise(a); // no Results frame was received by the other player
+        scene.Send();
+        Reward reward;
+        assert(scene.client.TakeResult(reward) && reward.place==(owner ? 2 : 1));
+        assert(reward.medal==(owner ? 0 : 3) && !reward.payout);
+        scene.Keys();
+        c.HostStep(s,a,.016,false);
+        scene.Send();
+        assert(!scene.client.TakeResult(reward) && !scene.t.duel.Active() && !c.inviting);
+    }
+}
+void Isolation()
+{
+    Session scene;
+    auto& s=scene.s;
+    auto& host=scene.server;
+    assert(host.Challenge(s,scene.a));
+    scene.Send();
+    assert(scene.client.Challenge(scene.t,scene.b));
+    for(int i=0;i<82;++i)
+    {
+        auto idle=scene.client.SendKeys(scene.t,scene.b,{});
+        idle.request={};
+        assert(host.ReadKeys(idle));
+        host.HostStep(s,scene.a,.1,false);
+    }
+    assert(!host.inviting);
+    scene.Keys();
+    host.HostStep(s,scene.a,.01,false);
+    assert(!s.duel.Active() && !host.inviting);
+    auto bad=scene.client.SendKeys(scene.t,scene.b,{});
+    bad.request.target=10;
+    assert(!host.ReadKeys(bad));
+    bad.request.target=DuelState::Peer;
+    bad.request.accept=2;
+    assert(!host.ReadKeys(bad));
+    Session run;
+    run.Start(false);
+    auto invalid=run.server.SendWorld(run.s,run.a,false);
+    invalid.match.distance=std::numeric_limits<float>::quiet_NaN();
+    assert(!run.client.ReadWorld(invalid));
+    invalid.match.distance=16001.f;
+    assert(!run.client.ReadWorld(invalid));
+    run.s.Tick(.01,run.a);
+    assert(!run.s.duel.Active() && run.s.phase==Phase::Drive);
+}
+void Objects()
+{
+    Session scene;
+    auto& s=scene.s;
+    auto& host=scene.server;
+    auto& client=scene.client;
+    scene.a.dents=0x301;
+    assert(host.SceneTime(738.625)==738.625);
+    host.objects.wind.flock[2]={19,68,111,1.7f,4.f,1.1f,3.f,10.f,0.f,2};
+    host.objects.wind.scale=1.21f;
+    host.objects.wind.x=93.f;
+    host.objects.wind.sample=738.62;
+    host.pair.other.dents=0x077;
+    s.crash.remaining=1.;
+    s.crash.pitch=.53; s.crash.roll=1.73; s.crash.lift=6.;
+    host.lights=true; host.support.crash.remaining=1.; host.support.crash.pitch=-.32;
+    auto& police=s.bots.back();
+    police.role=Role::Patrol;
+    police.active=true; police.body.dents=0x002; police.body.steer=.33;
+    police.body.slip=.43; police.body.wheelAngle=-1.7; police.body.driftSide=.7;
+    police.quarry=CivilCount+2; police.nitro=1.;
+    s.traps[5]={{-52,76},17.2,2,true,true};
+    const auto dropped=host.SendWorld(s,scene.a,false);
+    const auto stale=host.SendObjects(s);
+    scene.Send();
+    assert(!client.ReadWorld(dropped) && !client.ReadObjects(stale));
+    const auto& mirror=scene.t.bots.back();
+    assert(mirror.body.dents==2 && mirror.quarry==police.quarry && mirror.nitro==1.);
+    assert(std::abs(mirror.body.steer-.33)<.005 && std::abs(mirror.body.wheelAngle+1.7)<.001);
+    assert(mirror.body.Drifting()==police.body.Drifting());
+    assert(scene.b.dents==0x077 && client.pair.other.dents==0x301 && client.peerLights);
+    assert(std::abs(scene.t.crash.pitch+.32)<.001 && client.FriendBody().lift==6.);
+    assert(scene.t.traps.back().pos.x==-52 && scene.t.traps.back().spikes);
+    assert(std::abs(client.SceneTime(.04)-738.625)<.16);
+    assert(client.objects.wind.flock[2].life==10 && client.objects.wind.x==93.f);
+    auto corrupt=host.SendObjects(s);
+    corrupt.sequence+=1;
+    corrupt.cars[0].dents=65535;
+    assert(!client.ReadObjects(corrupt));
+    corrupt.cars[0].dents=0;
+    corrupt.traps[1].life=std::numeric_limits<float>::infinity();
+    assert(!client.ReadObjects(corrupt));
+    corrupt.traps[1].life=0;
+    corrupt.wind.flock[2].species=4;
+    assert(!client.ReadObjects(corrupt));
+    s.traps={}; police.body.dents=0;
+    const auto update=host.SendWorld(s,scene.a,false);
+    assert(client.ReadWorld(update) && client.ReadObjects(host.SendObjects(s)));
+    client.GuestStep(scene.t,scene.b,{},.016);
+    assert(!mirror.body.dents && !scene.t.traps.back().remaining);
+}
+void Garage()
+{
+    Session scene;
+    scene.Start(false);
+    auto& s=scene.s;
+    auto& host=scene.server;
+    scene.client.wantGarage=true;
+    scene.Keys(); host.HostStep(s,scene.a,.01,false);
+    assert(!host.parked && s.duel.Human());
+    StartLine(10).Place(host.pair.other,2.);
+    host.HostStep(s,scene.a,.016,false);
+    scene.Send();
+    assert(!s.duel.Active() && s.phase==Phase::Drive && host.parked && scene.client.parked);
+    assert(!host.Ready() && !s.partner.active);
+    scene.client.wantGarage=false;
+    scene.Keys();
+    host.HostStep(s,scene.a,.016,false);
+    scene.Send();
+    assert(!host.parked && !scene.client.parked && NearbyGarage(scene.b)==10);
+}
+void GuestRacer()
+{
+    Session scene;
+    auto& s=scene.s;
+    auto& c=scene.server;
+    s.Begin(1,scene.a,true);
+    auto& other=c.pair.other;
+    s.route.At(46.).Place(other,-2.);
+    other.speed=22.;
+    s.Tick(.01,scene.a,&other);
+    scene.Send();
+    assert(s.partner.active && scene.t.partner.active && scene.t.Entrants()==s.grid+2);
+    assert(scene.t.Position()==s.Position(RoadSession::Friend));
+    assert(scene.t.Position(RoadSession::Friend)==s.Position());
+    s.partner.cleared=s.route.gates-1;
+    const auto goal=s.route.At(s.route.length);
+    goal.Ahead(-1.).Place(other,-2.);
+    s.partner.previous={other.x,other.y};
+    goal.Ahead(1.).Place(other,-2.);
+    s.Tick(.01,scene.a,&other);
+    c.HostStep(s,scene.a,.01,false);
+    scene.Send();
+    assert(s.partner.finished && scene.t.cleared==s.route.gates && s.phase==Phase::Running);
+    Reward r;
+    assert(scene.client.TakeResult(r) && r.place==1 && r.medal==3);
+}
+}
+int main()
+{
+    FinishBoth();
+    Isolation();
+    Objects();
+    Garage();
+    GuestRacer();
+    std::printf("Shared races PASS: two-way invites, same-tick finishes, GPS, dropped packets, repairs, traps and garage (%zu + %zu bytes)\n",
+        sizeof(SharedFrame),sizeof(RoadObjects));
+}

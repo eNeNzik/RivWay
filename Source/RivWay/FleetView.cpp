@@ -1337,7 +1337,13 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         const auto& Friend=Player.Lobby->Style();
         Peer.Apply(World,Friend.model,Friend.Look(),Police,false,OtherDetail,RivWay::BotCount+1);
         Peer.BodyWear(*Other,Player.Lobby->FriendCondition());
-        Peer.Pose(*Other,RoadTransform(*Other),Time,Emergency,Player.Lobby->FriendBoost());
+        const auto Air=Player.Lobby->FriendBody();
+        const auto Source=RoadTransform(*Other);
+        const FVector Pivot(0,0,RivWay::Fleet[Friend.model].roof*50.);
+        const FRotator Tilt(Air.pitch*Degrees,0,Air.roll*Degrees);
+        const FTransform Pose(Tilt.Quaternion()*Source.GetRotation(),
+            Source.GetLocation()+Pivot+FVector(0,0,100.*Air.lift)-Tilt.RotateVector(Source.GetRotation().RotateVector(Pivot)));
+        Peer.Pose(*Other,Pose,Time,Emergency || Player.Lobby->FriendLights(),Player.Lobby->FriendBoost(),true,Air.lift>.02);
     }
     else Peer.Hide();
     Checkpoint(Player,Game);

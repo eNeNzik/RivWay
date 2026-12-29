@@ -1,7 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "DrivePair.h"
-namespace RivWay { class RoadSession; struct DriverStyle; }
+namespace RivWay { class RoadSession; struct DriverStyle; struct Reward; struct AirPose; struct IslandMotion; }
 
 struct FJoinableDrive
 {
@@ -27,6 +27,17 @@ public:
     const RivWay::DriverStyle& Style() const;
     const RivWay::Car* Other() const;
     bool FriendBoost() const;
+    RivWay::AirPose FriendBody() const;
+    bool FriendLights() const;
+    void Lights(bool On);
+    double SceneTime(double Local);
+    RivWay::IslandMotion& Wind();
+    bool Challenge(RivWay::RoadSession& Session,RivWay::Car& Car);
+    int DuelTarget(const RivWay::RoadSession& Session,const RivWay::Car& Car) const;
+    double Invitation() const;
+    bool TakeResult(RivWay::Reward& Result);
+    void Park(bool Enter);
+    bool Parked() const;
     double FriendCondition() const;
     bool Active() const;
     bool Visiting() const;
