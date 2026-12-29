@@ -65,10 +65,38 @@ def wildlife(log):
     print('Wildlife PASS | 9 shots | quality %d, trees, meadow, dry brush and four bird species' % detail)
 
 
+def smoke_images(folder):
+    """Side-on WheelPass captures at 1080p. Simulation counts alone cannot
+    catch plumes hidden below the road or holes between billboards."""
+    import numpy as np
+    from PIL import Image
+
+    def luminance(shot):
+        with Image.open(folder / (shot + '.png')) as image:
+            assert image.size == (1920, 1080), (shot, image.size)
+            return np.asarray(image.convert('L'), dtype=np.int16)
+
+    for steady, sliding in (('FreeRoll', 'SlideBy'), ('PatrolRoll', 'PatrolBy')):
+        change = luminance(sliding) - luminance(steady)
+        # Camera is fixed to travel, independent of body yaw. Inspect only
+        # the asphalt behind the rear bumper, excluding the car and sky.
+        lane = change[529:642, 780:1860]
+        reference = change[697:918, 780:1860]
+        strips = np.stack(np.split(lane, 27, axis=1))
+        covered = (strips > 8).mean(axis=(1, 2))
+        background = (np.abs(reference) > 8).mean()
+        assert background < .17, (sliding, 'mismatched frames', background)
+        assert covered.min() > .18 and covered.mean() > .34, (sliding, 'broken plume', covered)
+        print(f'{sliding} PASS | 27 sections | faintest coverage {covered.min():.1%}, '
+              f'background change {background:.1%}')
+
+
 def main():
     args = ArgumentParser(description=__doc__)
     args.add_argument('logs', nargs='+', type=Path)
-    for path in args.parse_args().logs:
+    args.add_argument('--wheel-views', type=Path, help='WheelPass folder with native 1080p images')
+    selected = args.parse_args()
+    for path in selected.logs:
         log = path.read_text(encoding='utf-8', errors='replace')
         assert not re.search(r'(Ensure condition failed:|LogOutputDevice: Error:|Shader compilation failures|'
                              r'Failed to compile Material|RivWay gallery FAIL|Fatal error:)', log), path
@@ -79,6 +107,8 @@ def main():
             tracks(log)
         if 'RivWay airborne ' in log:
             wildlife(log)
+    if selected.wheel_views:
+        smoke_images(selected.wheel_views)
 
 
 if __name__ == '__main__':
