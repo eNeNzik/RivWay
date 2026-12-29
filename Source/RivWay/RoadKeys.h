@@ -39,6 +39,7 @@ inline FKey Button(ERivPage Page,FKey Key)
     if(Key==EKeys::F1 && Page!=P::Map) return EKeys::Gamepad_LeftThumbstick;
     if(Page==P::Map)
     {
+        if(Key==EKeys::V || Key==EKeys::J) return EKeys::Gamepad_RightThumbstick;
         if(Key==EKeys::F) return EKeys::Gamepad_LeftThumbstick;
         if(Key==EKeys::Home) return EKeys::Gamepad_FaceButton_Left;
         if(Key==EKeys::End) return EKeys::Gamepad_FaceButton_Top;
@@ -73,7 +74,7 @@ inline bool UsingPad(APlayerController* PC,bool Last)
     static const FKey Keyboard[]={EKeys::W,EKeys::A,EKeys::S,EKeys::D,EKeys::Enter,EKeys::Escape,
         EKeys::Up,EKeys::Down,EKeys::Left,EKeys::Right,EKeys::SpaceBar,EKeys::LeftShift,EKeys::M,
         EKeys::F1,EKeys::Tab,EKeys::G,EKeys::H,EKeys::I,EKeys::L,EKeys::C,EKeys::B,EKeys::E,
-        EKeys::U,EKeys::R,EKeys::Q,EKeys::X,EKeys::PageUp,EKeys::PageDown,EKeys::Home,EKeys::End,
+        EKeys::U,EKeys::R,EKeys::Q,EKeys::X,EKeys::V,EKeys::J,EKeys::PageUp,EKeys::PageDown,EKeys::Home,EKeys::End,
         EKeys::LeftMouseButton,EKeys::RightMouseButton,EKeys::MiddleMouseButton,EKeys::MouseScrollUp,
         EKeys::MouseScrollDown,EKeys::Hyphen,EKeys::Equals};
     for(const auto& Key:Keyboard) if(PC->WasInputKeyJustPressed(Key)) return false;

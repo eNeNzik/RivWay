@@ -126,8 +126,26 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
     if(T==254) Check(Page==P::Map && Atlas.freeAim,TEXT("map-keyboard-cursor"));
     if(T==256 || T==258) Button(EKeys::Left,T==256);
     if(T==258) Check(Page==P::Map && Atlas.freeAim,TEXT("map-arrow-cursor"));
-    if(T==260)
+    if(T==260 || T==262) Button(EKeys::V,T==260);
+    if(T==264 || T==266) Button(EKeys::Equals,T==264);
+    if(T==268 || T==270) Button(EKeys::Enter,T==268);
+    if(T==273 || T==278) Button(EKeys::D,T==273);
+    if(T==281)
     {
+        Check(Page==P::Map && Photo.active && Photo.reveal==1. && Photo.zoom>.8 &&
+              Photo.centre.x>770 && Atlas.freeAim && Atlas.settle==0. && !bPickSpawn,TEXT("aerial-inspect"));
+    }
+    if(T==282 || T==284) Button(EKeys::Escape,T==282);
+    if(T==295) Check(Page==P::Map && !Photo.active && Photo.reveal==0. && Atlas.freeAim,
+                     TEXT("aerial-restore-cursor"));
+    if(T==296 || T==298 || T==310 || T==312)
+        Button(EKeys::Gamepad_RightThumbstick,T==296 || T==310);
+    if(T==308) Check(Page==P::Map && Photo.active && bPad && Photo.desired==Photo.Fit,
+                     TEXT("aerial-pad"));
+    if(T==324)
+    {
+        Check(Page==P::Map && !Photo.active && Photo.reveal==0. && Atlas.freeAim,
+              TEXT("aerial-pad-return"));
         Check(!Storage && !Solo && !bInvite && !bLeave,TEXT("isolated"));
         UE_LOG(LogTemp,Display,TEXT("RivWay input test %s"),bCheckOK ? TEXT("PASS") : TEXT("FAIL"));
         FPlatformMisc::RequestExit(false);

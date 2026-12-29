@@ -45,6 +45,7 @@
     LINE("Авто пошкоджено", "Vehicle damaged", "Машина повреждена")
     LINE("Автомобіль вибрано", "Car selected", "Машина выбрана")
     LINE("Автомобіль у гаражі", "Car added to garage", "Машина в гараже")
+    LINE("Аерофото", "Aerial view", "Аэрофото")
     LINE("Аметист", "Amethyst", "Аметист")
     LINE("Атаку відбито", "Attack blocked", "Атака отражена")
     LINE("БІЛІ СКЕЛІ", "WHITE CLIFFS", "БЕЛЫЕ СКАЛЫ")

@@ -163,6 +163,7 @@ struct Dash
     void Objectives(double X,double Y,double W);
     void Records();
     void Map();
+    void Aerial();
     void MissionInfo(int Id,Vec Centre,double Animation);
     void Pause();
     void Controls();

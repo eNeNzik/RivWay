@@ -6,6 +6,7 @@
 #include "RivFrameMeter.h"
 #include "RivSurfaceTile.h"
 #include "CrownReview.h"
+#include "IslandSurvey.h"
 #include "FleetView.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -1405,7 +1406,8 @@ void FRivGame::InspectScenery(APadCar& Car)
                             +(Edge ? FMath::Abs(1.-Pose.GetScale3D().X)*4. : 0.)
                             +(Stone && H<2. ? FMath::Max(0.,Ground(P)-Pivot.Z)*18. : 0.);
                         if(Cost>=Best) continue;
-                        const bool Twig=Detail && (Foliage || Step%2==0 || Index==int(Spruce) || Index==int(Willow));
+                        const bool Twig=Detail && (Foliage || Step%2==0 || Index==int(Spruce) ||
+                                                   Index==int(Larch) || Index==int(Willow));
                         const double Canopy=Botany::Radius(Prefab(Index)).leaves*Pose.GetScale3D().X;
                         double Focus=Twig ? .65*H : Detail ? 1.69 : .472*H;
                         double Range=Twig ? FMath::Max(6.6,Canopy+1.79) : Detail ? 2.85 : 1.592*H;
@@ -1452,7 +1454,9 @@ void FRivGame::InspectScenery(APadCar& Car)
                             const FVector V=Eye+(Aim-Eye)*(.105*K);
                             const Point XY{V.X,V.Y};
                             const auto Hit=Nearest(XY);
-                            const double Clearance=Grass ? .076 : Stone ? .12 : 2.171;
+                            // A lens examining bark at 1.48 m cannot clear
+                            // the 2.17 m guard used by the higher canopy shots.
+                            const double Clearance=Grass ? .076 : Stone ? .12 : Detail && !Twig ? .51 : 2.171;
                             const bool Near=Hit.distance<Hit.halfWidth+MarginAt(Hit,XY)+(Grass || Stone ? 3. : 14.);
                             Hidden=V.Z<Ground(XY)+Clearance ||
                                 (Near && V.Z<Surface(XY,Hit.main())+Clearance);
@@ -2042,44 +2046,18 @@ void FRivGame::InspectScenery(APadCar& Car)
     }
     else if(Reel==TEXT("Survey"))
     {
-        // One overhead view per dry sector. The footprint overlaps its
-        // neighbours even at the tallest point in that sector.
-        struct Sector { int X,Y; double Top; };
-        constexpr int W=36,H=64;
-        static const auto Sectors=[] {
-            TArray<Sector> Land;
-            for(int I=-640;I<640;I+=W) for(int J=-640;J<256;J+=H)
-            {
-                double High=SeaLevel-20.;
-                for(int V=J;V<=J+H;++V) for(int U=I;U<=FMath::Min(I+W,640);++U)
-                    High=FMath::Max(High,TerrainSample(U,V));
-                // The separate tunnel roof can rise above the grid. The
-                // additional clearance also includes trees on the crest.
-                if(High>SeaLevel-.5)
-                {
-                    for(const auto& hill:TunnelHills())
-                    {
-                        const auto P=(hill.entrance+hill.exit)*.5;
-                        if(P.x<I*Grid-422. || P.x>(I+W)*Grid+422. ||
-                           P.y<J*Grid-422. || P.y>(J+H)*Grid+422.) continue;
-                        High=FMath::Max(High,TunnelCrest(P)+36.);
-                    }
-                    Land.Add({I,J,High});
-                }
-            }
-            return Land;
-        }();
-        if(Step>=Sectors.Num()) { End(); return; }
+        const auto& Sectors=IslandSurvey::Views();
+        if(Step>=int(Sectors.size())) { End(); return; }
         const auto& Region=Sectors[Step];
-        Label=FString::Printf(TEXT("Sector%03d_%02d_%02d"),Step,(Region.X+640)/W,(Region.Y+640)/H);
+        Label=FString::Printf(TEXT("Sector%03d_%02d_%02d"),Step,Region.Column(),Region.Row());
         if(Frame==0)
         {
             Launch(Car,0);
             Run.bots={};
-            const double X=(Region.X+W*.5)*Grid,Y=(Region.Y+H*.5)*Grid;
-            ShotEye=FVector(X-3.,Y,Region.Top+731.)*100.;
-            ShotTarget=FVector(X,Y,Region.Top)*100.;
-            ShotFov=79.;
+            const auto P=Region.Centre();
+            ShotEye=FVector(P.x-IslandSurvey::Inset,P.y,Region.top+IslandSurvey::Clearance)*100.;
+            ShotTarget=FVector(P.x,P.y,Region.top)*100.;
+            ShotFov=IslandSurvey::Lens;
         }
     }
     else if(Reel==TEXT("Nature"))
@@ -2118,6 +2096,12 @@ void FRivGame::InspectScenery(APadCar& Car)
         Meter.Record(Label,Frame,Hold);
         if(Frame==Hold-6)
         {
+            // Distinguish real tyre marks from the baked wear on a straight
+            // pass, without enabling an input or physics trace in play.
+            if(Reel==TEXT("Traverse"))
+                UE_LOG(LogTemp,Display,TEXT("RivWay tread %s local=%d impact=%d phase=%d %s"),
+                    *Label,int(Visuals->Skidding()),int(Run.crash.Active()),int(Run.phase),
+                    *Visuals->TrailSummary());
             for(TActorIterator<ARivPad> Pad(Car.GetWorld());Pad;++Pad)
             {
                 const float Now=Car.GetWorld()->GetTimeSeconds();

@@ -2,7 +2,6 @@
 #include "RivText.h"
 #include "Camera/CameraActor.h"
 #include "Engine/Texture2D.h"
-#include "Async/ParallelFor.h"
 #include "PadGameMode.h"
 #include "SprintPhysics.h"
 #include "Engine/Canvas.h"
@@ -139,61 +138,11 @@ void APadHud::DrawPanel()
     Text(TEXT("BACKSPACE   Defaults                F5   Close"),20,H-32,Lime,.85f);
 }
 
-// Shaded relief from the playable height field. Cache the raster and draw
-// the route overlay in screen space so secondary roads remain legible.
+// Free-camera and event maps share the same orthorectified terrain.
+// Keep the roads and diagnostic labels in screen space at every resolution.
 UTexture2D* APadHud::IslandTexture()
 {
-    using namespace RivWay;
-    constexpr int W=768,H=512;
-    if(!IslandMap)
-    {
-        TArray<float> Heights;
-        Heights.SetNumUninitialized(W*H);
-        ParallelFor(H,[&](int Row) {
-            for(int Col=0;Col<W;++Col)
-            {
-                const auto P=MapPosition(2*Col,2*Row);
-                const double Hill=TunnelRelief(P);
-                double Z=TerrainVertex(P);
-                if(Hill>0) Z=std::max(Z,Elevation(P)+Hill-2.3);
-                Heights[Row*W+Col]=Z;
-            }
-        });
-        TArray<FColor> Pixels;
-        Pixels.SetNumUninitialized(W*H);
-        ParallelFor(H,[&](int Row) {
-            for(int Col=0;Col<W;++Col)
-            {
-                const Point P=MapPosition(Col*2,Row*2);
-                const int I=Row*W+Col;
-                const float Z=Heights[I];
-                const float Dx=(Z-Heights[I-(Col>0)])/(Scale*2);
-                const float Dy=(Z-Heights[I-(Row>0 ? W : 0)])/(Scale*2);
-                const uint32 Grain=(uint32(I)*2654435761u)^(uint32(I*7+Row)*1597334677u);
-                const float Texture=(float(Grain>>24)/255.f-.5f)*.18f;
-                const float Shade=FMath::Clamp(.78f+Texture+.55f*(Dx+Dy),.23f,1.35f);
-                const auto Color=TerrainColor(P,Z,0);
-                auto Channel=[&](int C) { return uint8(FMath::Min(255.f,(C&255)*Shade)); };
-                FColor Pixel(Channel(Color>>16),Channel(Color>>8),Channel(Color));
-                if(Z<SeaLevel)
-                {
-                    const double Distance=Nearest(P,-1,true).distance;
-                    const double Foam=RivWay::Smooth((132-Distance)/129);
-                    Pixel=FColor(4+Foam*26,29+Foam*132,38+Foam*139);
-                }
-                else if((LakeDistance(P)<LakeRadius+120. && Z<LakeLevel) ||
-                        (RiverDistance(P)<162. && Z<RiverLevel(P)))
-                {
-                    const double Depth=RivWay::Smooth((LakeDistance(P)-420)/672);
-                    Pixel=FColor(5+Depth*7,48+Depth*67,67+Depth*70);
-                }
-                Pixels[I]=Pixel;
-            }
-        });
-        IslandMap=UTexture2D::CreateTransient(W,H,PF_B8G8R8A8,NAME_None,
-            TConstArrayView64<uint8>(reinterpret_cast<const uint8*>(Pixels.GetData()),Pixels.Num()*sizeof(FColor)));
-        IslandMap->UpdateResource();
-    }
+    if(!IslandMap) IslandMap=LoadObject<UTexture2D>(nullptr,TEXT("/Game/UI/T_IslandAtlas"));
     return IslandMap;
 }
 void APadHud::DrawIsland()
@@ -204,7 +153,7 @@ void APadHud::DrawIsland()
     const float X=(Canvas->SizeX-1536*K)*.5f,Y=(Canvas->SizeY-1024*K)*.5f;
     const FLinearColor White=FLinearColor::White,Ink(.003f,.012f,.018f);
     DrawRect(Ink,0,0,Canvas->SizeX,Canvas->SizeY);
-    DrawTextureSimple(IslandMap,X,Y,2*K);
+    if(IslandMap) DrawTexture(IslandMap,X,Y,1536*K,1024*K,0,0,1,1,White);
     auto Project=[=](Point P) {
         const auto Q=Plan(P);
         return FVector2D(X+K*Q.x,Y+K*Q.y);

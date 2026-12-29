@@ -117,6 +117,29 @@ void Dash::MissionInfo(int Id,Vec Centre,double Animation)
     }
 }
 
+void Dash::Aerial()
+{
+    const auto& Photo=G.Photo;
+    const float A=float(RivWay::Smooth(Photo.reveal));
+    const double Scale=Photo.zoom*(.97+.03*A);
+    const Vec Start=Screen(640.-Photo.centre.x*Scale,360.-Photo.centre.y*Scale);
+    Fill(Color(.002f,.003f,.004f,A));
+    H.DrawTexture(G.Visuals->IslandAtlas(),Start.X,Start.Y,1536.*Scale*K,1024.*Scale*K,
+                  0,0,1,1,Fade(White,A));
+
+    // The unobstructed view is also useful for screenshots. Reveal the
+    // controls again by bringing the pointer down to the lower edge.
+    if(A<1.f || !Photo.active) return;
+    const bool Hover=G.Mouse.Y>630. && !G.bPanning;
+    const double Hide=Hover ? 0. : RivWay::Smooth((Photo.age-.68)/.31);
+    if(Hide>=1.) return;
+    const double Y=689.+(56.+T/K)*Hide;
+    Gradient(414,Y-24,226,48,Fade(Ink,0),Fade(Ink,.74f));
+    Gradient(640,Y-24,226,48,Fade(Ink,.74f),Fade(Ink,0));
+    Button(G.PhotoKey().ToString(),RIV_TEXT("Карта подій"),500,Y);
+    Button(TEXT("+  –"),RIV_TEXT("Масштаб"),660,Y);
+}
+
 void Dash::Map()
 {
     auto& View=G.Atlas;
@@ -133,7 +156,10 @@ void Dash::Map()
     const Vec Origin=Plan(0,0);
     Fill(Color(.002f,.003f,.004f));
     const Vec OriginPixel=Screen(Origin.X,Origin.Y);
-    H.DrawTexture(G.Visuals->IslandAtlas(),OriginPixel.X,OriginPixel.Y,1536*Z*K,1024*Z*K,0,0,1,1,White);
+    // The overview shows the full terrain palette. Suppress the background
+    // gradually under the navigation panels as the map zooms in.
+    const Color SurveyTint=Fade(White,float(.49+.48*Wide));
+    H.DrawTexture(G.Visuals->IslandAtlas(),OriginPixel.X,OriginPixel.Y,1536*Z*K,1024*Z*K,0,0,1,1,SurveyTint);
     const double Shift=G.Distortion();
     if(Shift>.045)
     {
@@ -166,9 +192,9 @@ void Dash::Map()
             if(Path.Num()>1)
             {
                 const double W=Segment.main ? 2.05 : 1.36;
-                Stroke(Path,Fade(Color::Black,.44f),W+2.7);
+                Stroke(Path,Fade(Color::Black,.72f),W+2.7);
                 Stroke(Path,Fade(White,.067f),W+3.1);
-                Stroke(Path,Fade(White,Segment.main ? .68f : .49f),W);
+                Stroke(Path,Fade(White,Segment.main ? .82f : .63f),W);
             }
             Path.Reset();
         };
@@ -230,11 +256,12 @@ void Dash::Map()
         if(!Visible(At) || Z<=.63) continue;
         if(!FreeLabel(At,49,9)) At.Y+=24;
         if(FreeLabel(At,49,9))
-            Text(RivText::Tr(Area.name),At.X,At.Y,16,Fade(White,float(.48*RivWay::Smooth((Z-.63)/.26))),.5,136,false,.76);
+            Text(RivText::Tr(Area.name),At.X,At.Y,16,Fade(White,float(.72*RivWay::Smooth((Z-.63)/.26))),.5,136,false,.76);
     }
     auto Ribbon=[&]()
     {
         if(Path.Num()<2) return;
+        Stroke(Path,Fade(Ink,.64f),4.75);
         Stroke(Path,Fade(Turf,.14f),7.4);
         Stroke(Path,Fade(Turf,.88f),2.25);
     };
@@ -301,7 +328,7 @@ void Dash::Map()
             Line(Centre,Pos,Fade(Hue,Alpha*.72f),1.);
             Dot(Centre.X,Centre.Y,1.75,Hue);
         }
-        Glow(Pos.X,Pos.Y,R*2.1,R*1.9,Fade(Ink,.87f*Alpha));
+        Glow(Pos.X,Pos.Y,R*2.25,R*2.05,Fade(Ink,.93f*Alpha));
         if(Garage || Hover==I || D.contract==I || (G.bMapFromRoad && I==G.GPS.goal))
         {
             Dot(Pos.X,Pos.Y,R+2,Fade(Ink,.61f*Alpha));
@@ -410,6 +437,7 @@ void Dash::Map()
     Button(TEXT("Home"),TEXT(""),458,640);
     Text(Types[View.filter],641,640,17,White,.5,198);
     Button(TEXT("End"),TEXT(""),764,640);
+    Button(G.PhotoKey().ToString(),RIV_TEXT("Аерофото"),851,640);
     if(!G.bMapFromRoad) Text(RIV_TEXT("Клацніть на карті, щоб вибрати найближчу дорогу"),640,681,16,White,.5);
     if(!View.freeAim || !G.bMapFromRoad) Button(TEXT("Enter"),View.atPlayer ? RIV_TEXT("Назад") : G.bMapFromRoad ? (G.GPS.goal==View.pin ? RIV_TEXT("Прибрати мітку") : RIV_TEXT("Маршрут")) : RIV_TEXT("Виїхати тут"),1161,640,true);
     if(G.PageAge<.21) Fill(Fade(Ink,float(.65*(1-RivWay::Smooth(G.PageAge/.21)))));

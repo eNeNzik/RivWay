@@ -162,10 +162,13 @@ struct IslandGuide
         target={cursor.x-Limit(gap.x,-236./zoom,236./zoom),
                 cursor.y-Limit(gap.y,-138./zoom,138./zoom)};
     }
-    bool Snap(const Profile& profile,double dt)
+    // A separate map view cancels a pending auto-focus. On return, only
+    // another move or an explicit confirmation may select the nearby pin.
+    void SuspendAim() { settle=0; }
+    bool Snap(const Profile& profile,double dt,bool confirm=false)
     {
-        if(!freeAim || settle<=0) return false;
-        settle-=dt;
+        if(!freeAim || (!confirm && settle<=0)) return false;
+        settle=confirm ? 0. : settle-dt;
         if(settle>0) return false;
         const auto aim=(cursor-centre)*zoom;
         const auto layout=Arrange(profile,aim);

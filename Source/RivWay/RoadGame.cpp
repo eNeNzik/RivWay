@@ -406,6 +406,7 @@ void FRivGame::Navigate(PageId Next)
     for(auto& Value:BarValues) Value=0;
     bPlate=false;
     bPanning=bPickSpawn=bListening=false;
+    Photo={};
     Ask=AskId::Nothing;
     Cursor=-1;
     HotKey=FKey();
@@ -935,6 +936,49 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
 #endif
         if(Page==PageId::Developer && Press(EKeys::BackSpace)) { ChangeBalance(Car,0,true); return; }
     }
+    if(Page==PageId::Map && Ask==AskId::Nothing)
+    {
+        if(Press(PhotoKey()) || (Exit && Photo.active))
+        {
+            Photo.Toggle();
+            if(Photo.active) Atlas.SuspendAim();
+            bPanning=false;
+            return;
+        }
+        if(Photo.active)
+        {
+            const bool Up=Press(EKeys::MouseScrollUp),Down=Press(EKeys::MouseScrollDown);
+            if(Up!=Down)
+            {
+                const RivWay::Point Aim=Mouse==FVector2D(-1,-1) ? RivWay::Point{} :
+                    RivWay::Point{Mouse.X-640.,Mouse.Y-360.};
+                Photo.Magnify(Up ? 1.25 : .8,Aim);
+            }
+            if(Press(EKeys::Equals)) Photo.Magnify(1.25);
+            if(Press(EKeys::Hyphen)) Photo.Magnify(.8);
+            const double Triggers=PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis)-
+                                  PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis);
+            if(std::abs(Triggers)>.1) Photo.Magnify(std::exp(1.65*Triggers*Dt));
+            if(Press(EKeys::MiddleMouseButton) || Click) { bPanning=true; PanMouse=Mouse; }
+            if(bPanning)
+            {
+                if(!Held(EKeys::LeftMouseButton) && !Held(EKeys::MiddleMouseButton)) bPanning=false;
+                else
+                {
+                    if(Mouse!=FVector2D(-1,-1) && PanMouse!=FVector2D(-1,-1))
+                        Photo.Pan({PanMouse.X-Mouse.X,PanMouse.Y-Mouse.Y});
+                    PanMouse=Mouse;
+                }
+            }
+            const double X=PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX)+
+                int(Held(EKeys::D)||Held(EKeys::Right))-int(Held(EKeys::A)||Held(EKeys::Left));
+            const double Y=-PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY)+
+                int(Held(EKeys::S)||Held(EKeys::Down))-int(Held(EKeys::W)||Held(EKeys::Up));
+            if(X*X+Y*Y>.04) Photo.Pan({X*Dt*690.,Y*Dt*690.});
+            return;
+        }
+        if(Photo.reveal>0) return;
+    }
     if(Shortcut && (HotKey==EKeys::A || HotKey==EKeys::D || HotKey==EKeys::W || HotKey==EKeys::S))
     {
         const int Sign=(HotKey==EKeys::A || HotKey==EKeys::W) ? -1 : 1;
@@ -1026,7 +1070,7 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
             Atlas.Aim(DX,DY,Dt);
             return;
         }
-        if(Atlas.Snap(Run.profile,Accept ? .13 : Dt))
+        if(Atlas.Snap(Run.profile,Dt,Accept))
         {
             if(Atlas.pin<RivWay::EventCount) SelectDestination(Atlas.pin);
             else PreviewRoute={};
@@ -1226,7 +1270,11 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
             CardReveal[I]=RivWay::Approach(CardReveal[I],Opening ? 1. : 0.,Dt*(Opening ? 4.7 : 7.2));
         }
     }
-    if(Page==PageId::Map) Atlas.Update(Dt);
+    if(Page==PageId::Map)
+    {
+        if(Photo.active || Photo.reveal>0) Photo.Update(Dt);
+        else Atlas.Update(Dt);
+    }
     else if(Page==PageId::Road && Run.phase==RivWay::Phase::Drive && GPS.Active())
         GPS.Update(Car.State,Dt);
     DialogAge=Ask!=AskId::Nothing ? DialogAge+Dt : 0.;
@@ -1314,7 +1362,8 @@ void FRivGame::Showcase(APadCar& Car)
         TEXT("Orbit"),TEXT("Cockpit"),TEXT("Reacquired"),TEXT("EscapeBar"),TEXT("CrashPan"),TEXT("Arrest"),
         TEXT("Wreck"),TEXT("PursuitWreck"),
         TEXT("StartGate"),TEXT("LowIntro"),TEXT("PackIntro"),TEXT("OfficerIntro"),TEXT("CheckpointHUD"),
-        TEXT("FinishHUD"),TEXT("Busting"),TEXT("Escaping"),TEXT("RankChoices"),TEXT("EditControls"),TEXT("Wheelspin"),TEXT("WrongWay"),TEXT("RollingFinish"),TEXT("FreeCursor")};
+        TEXT("FinishHUD"),TEXT("Busting"),TEXT("Escaping"),TEXT("RankChoices"),TEXT("EditControls"),TEXT("Wheelspin"),TEXT("WrongWay"),TEXT("RollingFinish"),TEXT("FreeCursor"),
+        TEXT("Aerial"),TEXT("BiomeJunction"),TEXT("AerialReturn")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)) || (Step==17 && FParse::Param(FCommandLine::Get(),TEXT("RivWayMotionShots"))))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
@@ -1629,6 +1678,15 @@ void FRivGame::Showcase(APadCar& Car)
                 OpenMap(true);
                 Atlas.Aim(1,.45,.29);
                 break;
+            case 89: Photo.Toggle(); break;
+            case 90:
+                Photo.Magnify(3.5);
+                Photo.Pan({212.*Photo.desired,-57.*Photo.desired});
+                break;
+            case 91:
+                Photo.Toggle();
+                bCheckOK&=Page==PageId::Map && !Photo.active && Atlas.freeAim;
+                break;
             case 79: case 80: Run.profile.ChangeCareer(false); [[fallthrough]];
             case 19: case 20:
             {
@@ -1698,6 +1756,7 @@ void FRivGame::CheckGame(APadCar& Car)
         Check(RivKeys::Button(PageId::Road,EKeys::E)==EKeys::Gamepad_DPad_Up &&
             RivKeys::Button(PageId::Road,EKeys::H)==EKeys::Gamepad_DPad_Left &&
             !RivKeys::Button(PageId::Map,EKeys::SpaceBar).IsValid() &&
+            RivKeys::Button(PageId::Map,PhotoKey())==EKeys::Gamepad_RightThumbstick &&
             RivKeys::Button(PageId::Map,EKeys::End)==EKeys::Gamepad_FaceButton_Top &&
             RivKeys::Button(PageId::Friends,EKeys::I)==EKeys::Gamepad_FaceButton_Top &&
             !RivKeys::Button(PageId::Map,EKeys::I).IsValid(),TEXT("controller-hints"));
@@ -1877,6 +1936,15 @@ void FRivGame::CheckGame(APadCar& Car)
         const double X=Car.State.x;
         Enter(Car);
         Check(Page==PageId::Map && Car.State.x==X && GPS.goal==0 && LastGarage==10,TEXT("garage-pin-stays-open"));
+        Photo.Toggle();
+        Photo.Magnify(2.);
+        Photo.Pan({263.,44.});
+        Photo.Update(.4);
+        Check(Photo.reveal==1. && Photo.centre.x>800. && Atlas.pin==0 && GPS.goal==0 &&
+              Car.State.x==X,TEXT("aerial-preserves-destination"));
+        Photo.Toggle();
+        Photo.Update(.4);
+        Check(Photo.reveal==0. && Page==PageId::Map && GPS.goal==0,TEXT("exit-aerial"));
         Enter(Car);
         Check(!GPS.Active() && Page==PageId::Map,TEXT("enter-removes-pin"));
         Back(Car);

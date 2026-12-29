@@ -1,9 +1,33 @@
 #include "../Source/RivWay/IslandGuide.h"
+#include "../Source/RivWay/IslandPhoto.h"
 #include <cassert>
 #include <cstdio>
 using namespace RivWay;
 int main()
 {
+    IslandPhoto lens;
+    lens.Toggle();
+    lens.Pan({240,-116});
+    assert(lens.active && (lens.target-IslandPhoto::Home).length()==0.);
+    const Point cursor{94,-95};
+    const auto anchor=lens.centre+cursor*(1./lens.zoom);
+    lens.Magnify(2.,cursor);
+    for(int i=0;i<75;++i)
+    {
+        lens.Update(1./60);
+        assert((lens.centre+cursor*(1./lens.zoom)-anchor).length()<1.e-6);
+    }
+    assert(lens.reveal==1.);
+    lens.Magnify(40.);
+    lens.Pan({9000,-9000});
+    assert(lens.desired==IslandPhoto::Maximum);
+    assert(lens.target.x<1536 && lens.target.x>1250 && lens.target.y>0 && lens.target.y<169);
+    lens.Magnify(.001);
+    lens.Update(.95);
+    assert((lens.centre-IslandPhoto::Home).length()<.001 && std::abs(lens.zoom-IslandPhoto::Fit)<.0001);
+    lens.Toggle();
+    lens.Update(.2);
+    assert(!lens.active && lens.reveal==0.);
     IslandGuide g;
     Profile p;
     Car car;
@@ -32,6 +56,14 @@ int main()
         const auto markers=g.Arrange(p,{});
         assert(markers.count>0);
         g.cursor=g.centre+markers.pins[0].pos*(1./g.zoom);
+        assert(!g.Snap(p,.08) && g.freeAim);
+        const auto before=g.cursor;
+        const int selected=g.pin;
+        g.SuspendAim();
+        assert(!g.Snap(p,.5) && g.freeAim && g.pin==selected && (g.cursor-before).length()==0.);
+        assert(g.Snap(p,.016,true) && !g.freeAim && g.pin==markers.pins[0].id);
+        g.Aim(.5,0,.01);
+        g.cursor=before;
         assert(!g.Snap(p,.08) && g.freeAim);
         assert(g.Snap(p,.05) && !g.freeAim && g.pin==markers.pins[0].id);
         g.Aim(1,1,.04);
@@ -146,5 +178,5 @@ int main()
         }
     }
     assert(n==2*GarageCount*IslandGuide::Count);
-    std::printf("Guide PASS: %d routed trips, both careers, filters, drag, zoom, arrival\n",n);
+    std::printf("Guide PASS: %d routed trips, both careers, filters, drag, zoom, aerial, arrival\n",n);
 }

@@ -1201,6 +1201,7 @@ void Dash::Overlay()
 void Dash::Paint()
 {
     if(G.ProofSheet) { Proof(); return; }
+    if(G.Page==Page::Map && G.Photo.reveal>=1. && G.Ask==ERivAsk::Nothing) { Aerial(); return; }
     if(G.Page==Page::Results && S.result.busted) { Finish(); return; }
     if(G.Page==Page::Road && S.crash.Active())
     {
@@ -1241,6 +1242,7 @@ void Dash::Paint()
     }
     Interference();
     Overlay();
+    if(G.Page==Page::Map && G.Photo.reveal>0 && G.Ask==ERivAsk::Nothing) Aerial();
     if(G.Page==Page::Road && S.crash.immunity>2.02)
         Fill(Fade(Color::Black,float(RivWay::Smooth((S.crash.immunity-2.02)/.38))));
 }

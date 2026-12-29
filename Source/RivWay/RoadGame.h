@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "IslandGuide.h"
+#include "IslandPhoto.h"
 #include "RenderSetup.h"
 #include "Instruments.h"
 #include "DriveLobby.h"
@@ -117,6 +118,8 @@ struct FRivGame
     double CardReveal[3]{};
     FString Note, Plate, Driver=TEXT("ВОДІЙ"), SteamId, SyncText;
     RivWay::IslandGuide Atlas;
+    RivWay::IslandPhoto Photo;
+    FKey PhotoKey() const { return Bound(EKeys::Tab)==EKeys::V ? EKeys::J : EKeys::V; }
     RivWay::Guidance GPS;
     RivWay::Instruments Dials;
     RivWay::Car LastPose;
