@@ -328,7 +328,7 @@ inline const Town& Settlements()
 
 // A flight follows the measured fall. Keep a wide rolling strip next
 // to a narrow stair on the steeper barn and loading-yard ramps.
-template<class Emit> void ApproachSteps(const Placement& p,Emit& emit)
+template<class Emit,class Height> void ApproachSteps(const Placement& p,Emit& emit,const Height& groundAt)
 {
     using enum Prefab;
     const bool yard=p.model==YardLane;
@@ -336,8 +336,46 @@ template<class Emit> void ApproachSteps(const Placement& p,Emit& emit)
     const Point x{std::cos(p.heading),std::sin(p.heading)};
     const auto y=x.normal();
     const double slope=p.grade.dot(y);
-    if(std::abs(slope)<(yard ? .271 : .183)) return;
     const double length=p.sy*4./std::hypot(1.,slope);
+    if(std::abs(slope)<(yard ? .271 : .183))
+    {
+        // A level path can still bridge a deep dip. Test both verges
+        // just outside the coping along the full run, including bends
+        // in the underlying ground that the end heights cannot see.
+        const double rim=yard ? 2.43 : .9265;
+        const int samples=int(std::ceil(length/.5));
+        double drop=0.;
+        for(int side:{-1,1})
+            for(int i=0;i<=samples;++i)
+            {
+                const double t=(double(i)/samples-.5)*length;
+                const auto verge=p.position+x*(side*(rim+.165))+y*t;
+                drop=std::max(drop,p.height+t*slope-groundAt(verge));
+            }
+        if(drop<(yard ? 1.15 : .69)) return;
+        // Bolt both rails to the raised stone strips. The leaves of a
+        // gate and the last step of the porch must stay unobstructed.
+        const double incline=std::hypot(1.,slope);
+        const double run=length-.44;
+        const int bays=std::max(1,int(std::ceil(run*incline/1.58)));
+        const double span=run*incline/bays;
+        for(int side:{-1,1})
+        {
+            const auto origin=p.position+x*(side*rim);
+            const double base=p.height+.032*incline;
+            for(int j=0;j<=bays;++j)
+            {
+                const double t=(double(j)/bays-.5)*run;
+                emit(Placement{StairPost,origin+y*t,base+t*slope,p.heading,{},1.,1.,1.,p.anchor,p.base});
+                if(j==0) continue;
+                const double mid=t-.5*run/bays;
+                for(double h:{.517,.912})
+                    emit(Placement{StairRail,origin+y*mid,base+mid*slope+h,y.heading(),p.grade,
+                                   span,1.,1.,p.anchor,p.base});
+            }
+        }
+        return;
+    }
     const int count=std::max(2,int(std::ceil(length*std::abs(slope)/.177)));
     const double depth=length/count,rise=std::abs(slope)*depth;
     const double heading=slope>0. ? p.heading : p.heading+Pi;
@@ -370,12 +408,12 @@ template<class Emit> void ApproachSteps(const Placement& p,Emit& emit)
     }
 }
 
-template<class Emit> void BuildTowns(Emit& emit)
+template<class Emit,class Height> void BuildTowns(Emit& emit,const Height& groundAt)
 {
     for(const auto& p:TownPlan::Settlements().Details())
     {
         emit(p);
-        ApproachSteps(p,emit);
+        ApproachSteps(p,emit,groundAt);
     }
     for(const auto& p:TownPlan::Settlements().Lots())
     {

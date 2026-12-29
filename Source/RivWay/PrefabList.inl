@@ -98,7 +98,7 @@ RIV_PREFAB(LetterBox, Districts, 158, true)
 RIV_PREFAB(Planter, Districts, 267, true)
 RIV_PREFAB(Pallets, Districts, 317, true)
 RIV_PREFAB(StoneTread, Districts, 267, true)
-RIV_PREFAB(StairPost, Districts, 168, true)
+RIV_PREFAB(StairPost, Districts, 209, true)
 RIV_PREFAB(StairRail, Districts, 209, true)
 
 RIV_PREFAB(Girder, Structures, 3400, true)

@@ -174,7 +174,15 @@ template<class Emit> void Build(Emit& emit)
             const auto shift=tilt*(.625/std::sqrt(1.+tilt.dot(tilt)));
             if(const auto* gate=TownPlan::Settlements().Access(s,side); gate && gate->Split(a,b))
             {
-                emit(Placement{gate->model,centre+shift,(za+zb)*.5+shift.dot(tilt),forward.heading(),
+                double datum=(za+zb)*.5;
+                if(gate->model==Prefab::GardenGate || gate->model==Prefab::LodgeGate)
+                {
+                    // The pedestrian doors were modelled over a kerb.
+                    // On an unpaved verge they follow the actual sill too.
+                    const Threshold ramp(*gate,s,side);
+                    datum=(ramp.rows[0][0].z+ramp.rows[0][1].z)*.5-.224;
+                }
+                emit(Placement{gate->model,centre+shift,datum+shift.dot(tilt),forward.heading(),
                                tilt,std::hypot(1.,(zb-za)/span),1.,1.,centre,(za+zb)*.5});
                 return;
             }
