@@ -1582,7 +1582,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         RivCrownReview::Lens(Step,Frame,Hold,Reel==TEXT("Passing"),ShotEye,ShotTarget,ShotFov);
     }
     else if(Reel==TEXT("RoadViews") || Reel==TEXT("Quality") || Reel==TEXT("Rolling") || Reel==TEXT("Traverse") ||
-            Reel==TEXT("Cabins"))
+            Reel==TEXT("Cabins") || Reel==TEXT("FleetChase"))
     {
         // The first four camera stations were surveyed from the roads and
         // north bearings on the driver's minimap. Keep the same tyre patch
@@ -1602,16 +1602,18 @@ void FRivGame::InspectScenery(APadCar& Car)
         const bool Compare=Reel==TEXT("Quality");
         const bool Traverse=Reel==TEXT("Traverse");
         const bool Cabin=Reel==TEXT("Cabins");
+        const bool FleetChase=Reel==TEXT("FleetChase");
+        const bool PerCar=Cabin || FleetChase;
         constexpr int Samples=40;
-        if(Step>=(Cabin ? CarCount : Traverse ? Count+Samples : Count*(Compare ? Graphics::Count : 1))) { End(); return; }
+        if(Step>=(PerCar ? CarCount : Traverse ? Count+Samples : Count*(Compare ? Graphics::Count : 1))) { End(); return; }
         auto V=Views[Step%Count];
         const int Level=Compare ? Step/Count : GraphicsMode();
-        const bool Moving=Reel==TEXT("Rolling") || Traverse;
+        const bool Moving=Reel==TEXT("Rolling") || Traverse || FleetChase;
         Label=FString::Printf(TEXT("%s%d_%s"),Traverse ? TEXT("Traffic") : Moving ? TEXT("Rolling") : TEXT("View"),Level,V.Name);
-        if(Cabin)
+        if(PerCar)
         {
             V.Model=Step;
-            Label=FString(TEXT("Cabin_"))+ANSI_TO_TCHAR(Fleet[Step].mesh);
+            Label=FString(Cabin ? TEXT("Cabin_") : TEXT("Chase_"))+ANSI_TO_TCHAR(Fleet[Step].mesh);
         }
         if(Traverse && Step>=Count)
         {
@@ -1656,7 +1658,9 @@ void FRivGame::InspectScenery(APadCar& Car)
             const auto Station=Nearest(MapPosition(V.Coord.x,V.Coord.y));
             const auto Heading=std::abs(V.Heading)>Pi ? Station.dir.heading()+(V.Heading<0 ? Pi : 0.) : V.Heading;
             auto CameraLane=Lane::From(Station,Heading);
-            const double Travel=Traverse ? 1.08*Hold : 206.;
+            // Drive the whole roster through the same surveyed stations as
+            // the cabin reel, at 32 m/s in the 60 Hz inspection timeline.
+            const double Travel=FleetChase ? 32.*Hold/60. : Traverse ? 1.08*Hold : 206.;
             CameraLane.Advance(Travel*(double(Frame)/Hold-.639));
             auto Ahead=CameraLane,Behind=CameraLane;
             Ahead.Advance(7.);
@@ -1666,6 +1670,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             const Point D=Track*(1./std::max(.001,Track.length()));
             Car.State={At.x,At.y,D.heading()};
             Car.State.mainRoad=CameraLane.Road().main();
+            if(FleetChase) Car.State.speed=32.;
             if(Traverse)
             {
                 // Keep the lens path deterministic while exercising the real
