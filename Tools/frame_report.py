@@ -80,10 +80,18 @@ def analyze(csv_file,log):
             use+=row['readings']*row['gpuPercent']
     if not rows or set(tracks)!=seen or len(levels)!=1:
         raise ValueError('Mismatched log and CSV or mixed graphics presets')
+    baseline={(r.get('beforeGpu'),r.get('beforeMiB')) for r in rows}
+    if len(baseline)!=1:
+        raise ValueError('Mixed adapter baselines')
+    load,used=baseline.pop()
+    if (load is None)!=(used is None) or load is not None and (not 0<=load<=100 or used<0):
+        raise ValueError('Invalid adapter baseline')
+    budgets=[r['budgetMiB'] for r in rows if r.get('budgetMiB',0)>0]
     summary=stats(all_times)
     summary.update(over16=int(sum(r['over16'] for r in rows)),adapter=device,level=LEVELS[levels.pop()],
         gpu=use/samples if samples else None,readings=int(samples),peak=max(r['peakMiB'] for r in rows),
         vram=max((r['adapterMiB'] for r in rows if 'adapterMiB' in r),default=None),
+        beforeGpu=load,beforeMiB=used,minBudget=min(budgets,default=None),maxBudget=max(budgets,default=None),
         worst=min(r['fps'] for r in rows),overBudget=int(sum(r['overBudget'] for r in rows)))
     return summary,rows
 
@@ -145,6 +153,7 @@ a{font-size:14px} hgroup{margin:0} footer{font-size:14px;margin-top:24px}
 <h1>Час кадру на дорогах острова</h1>
 <p id="desc"></p>
 <div id="stats" class="stats"></div>
+<p id="pressure"></p>
 <nav><label>Ділянка &nbsp;<select id="scene"></select></label><button id="peak">Найдовший кадр</button></nav>
 <figure>
 <div><svg viewBox="0 0 660 322" role="slider" aria-label="Перегляд кадрів" tabindex="0" id="chart"></svg>
@@ -171,6 +180,14 @@ el('desc').textContent=data.level+' · 1920 × 1080 · 100% · без генер
 el('stats').innerHTML=mark('Середня частота',f(data.fps)+' FPS')+mark('P95',f(data.p95,2)+' мс')+
  mark('P99',f(data.p99,2)+' мс')+mark('До 16,67 мс',f(100*(1-data.over16/data.frames),2)+'%')+
  mark('Завантаження GPU',pc(data.gpu))+mark('Пік VRAM',mem(data.peak));
+const memory=[];
+if(data.beforeGpu!=null)memory.push('Перед запуском GPU працював на '+pc(data.beforeGpu)+', було зайнято '+mem(data.beforeMiB)+'.');
+if(data.vram!=null)memory.push('Пік на всій відеокарті за показами драйвера — '+mem(data.vram)+'.');
+if(data.minBudget!=null)memory.push('Бюджет гри в кінці проїздів — '+mem(data.minBudget)+
+ (data.maxBudget-data.minBudget>=10.24?' – '+mem(data.maxBudget):'')+'.');
+memory.push('Кадрів понад бюджет пам’яті — '+f(data.overBudget,0)+'.');
+el('pressure').textContent=memory.join(' ');
+if(data.overBudget)el('pressure').style.color='#ffb577';
 let selected=rows.reduce((a,b)=>a.p99>b.p99?a:b), focus=0, X=()=>0;
 const svg=el('chart');
 for(const row of rows)el('scene').add(new Option(row.label,row.key));

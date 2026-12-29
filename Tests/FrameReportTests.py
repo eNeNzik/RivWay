@@ -2,6 +2,8 @@
 from io import StringIO
 from pathlib import Path
 from runpy import run_path
+from subprocess import CompletedProcess,TimeoutExpired
+from unittest.mock import patch
 
 tools=run_path(str(Path(__file__).resolve().parents[1]/'Tools/frame_report.py'))
 analyze=tools['analyze']
@@ -27,8 +29,31 @@ assert summary['gpu']==90 and summary['adapter']=='Sample Device'
 assert summary['level']=='Ultra' and rows[0]['label']=='Розвилка'
 assert rows[0]['trace'][-1]==[116,140,2,7,1,9,10,77]
 assert abs(summary['fps']-200000/2557)<1.e-9
+assert summary['beforeGpu'] is None and summary['minBudget'] is None
+
+bench=run_path(str(Path(__file__).resolve().parents[1]/'Tools/bench_graphics.py'))
+def mock_sample(value):
+    with patch('subprocess.run',return_value=CompletedProcess([],0,value)):
+        return bench['preflight']('nvidia-smi',0)
+before=mock_sample(b'7, 1061\r\n').decode()
+assert not mock_sample(b'[N/A], 0\n') and not mock_sample(b'101, 1061\n')
+with patch('subprocess.run',side_effect=TimeoutExpired('nvidia-smi',5)):
+    assert not bench['preflight']('nvidia-smi',0)
+record='[2026.12.29-08.25.27:125]LogTemp: Display: RivWay meter Traffic3_Fork frames=100 wall=11.57'
+legacy=bench['process'](record,[])
+assert 'beforeGpu' not in legacy[0]
+observed=bench['process'](before+record,[])[0]
+assert observed['beforeGpu']==7 and observed['beforeMiB']==1061
+measured=(header.rstrip()+',beforeGpu,beforeMiB,budgetMiB\n'+a.rstrip()+',7,1061,7189\n'+
+          b.rstrip()+',7,1061,3534\n')
+summary,_=analyze(StringIO(measured),log)
+assert summary['beforeGpu']==7 and summary['beforeMiB']==1061
+assert summary['minBudget']==3534 and summary['maxBudget']==7189
 
 cases=[
+    (measured.replace(',7,1061,3534',',3,2999,3534'),log),
+    (measured.replace(',7,1061,',',110,1061,'),log),
+    (measured.replace(',7,1061,',',7,,'),log),
     (data,log.replace('FG=0','FG=1')),
     (data,log.replace('index=18 ','index=19 ')),
     (data,log.replace('index=18 ','missing ')),
