@@ -428,7 +428,7 @@ class RoadSession
     Point previous;
     void Spawn(int i,Lane lane,double lateral,double speed,bool rival=false);
     void FillRoad(const Car& player,bool initial,const Car* guest);
-    void Arrival(Car& player,double dt);
+    void Arrival(Car& player,double dt,const Car* guest=nullptr);
     void Think(int i,const Car& player,const Car* guest,int guestModel,bool reacted);
     void Patrol(int i);
     void MoveTraffic(double dt,const Car& player,const Car* guest,int guestModel);

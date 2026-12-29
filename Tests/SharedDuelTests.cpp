@@ -350,6 +350,70 @@ void SharedShortcut()
     scene.Send();
     assert(mirror.length==s.route.length);
 }
+void SharedArrival()
+{
+    // The normal join offset on a crossroads used to face the wrong way.
+    // Cover a visit there, a patrol braking behind two cars, and a racer
+    // whose passing lane is blocked before the start.
+    struct Case { int id; double behind; };
+    for(auto test:{Case{4,0.},Case{32,0.},Case{1,24.},Case{56,69.},Case{56,90.}})
+    {
+        const int id=test.id;
+        RoadSession run,mirror;
+        const bool police=Events[id].Police();
+        run.profile.ChangeCareer(police);
+        mirror.profile.ChangeCareer(police);
+        Convoy owner{471,true},client{471,false};
+        Car leader,guest;
+        run.SetSeed(34791+id*93);
+        run.Begin(id,leader);
+        assert(owner.ReadKeys(client.SendKeys(mirror,guest,{})));
+        owner.HostStep(run,leader,0.,false);
+        const auto start=StartLine(id);
+        auto& other=owner.pair.other;
+        assert(other.Direction().dot(leader.Direction())>.8);
+        if(id==1) start.Ahead(-test.behind).Place(other,-5.);
+        if(id==56)
+        {
+            start.Ahead(-test.behind).Place(other,0.);
+            other.speed=7.;
+        }
+        const double first=run.health,second=owner.support.health;
+        bool detour=false;
+        for(int n=0;n<480 && run.phase==Phase::Intro;++n)
+        {
+            const auto before=run.bots;
+            const double dt=1./60;
+            if(n%2==0) assert(owner.ReadKeys(client.SendKeys(mirror,guest,{})));
+            run.Drive(leader,dt,0,0,false,false,run.profile.Specs().tune,false,1.,&other,owner.friendStyle.model);
+            owner.HostStep(run,leader,dt,false);
+            if(n%2==0)
+            {
+                assert(client.ReadWorld(owner.SendWorld(run,leader,false)));
+                assert(client.ReadObjects(owner.SendObjects(run)));
+                client.GuestStep(mirror,guest,{},2*dt);
+                assert(mirror.phase==run.phase);
+            }
+            for(int i=CivilCount;i<BotCount;++i)
+            {
+                const auto& b=run.bots[i];
+                if(!before[i].active || !b.active) continue;
+                assert((b.Pos()-before[i].Pos()).length()<1.15);
+                detour|=b.competitor && b.intervening;
+            }
+        }
+        assert(run.phase==Phase::Running && !run.countdown && !run.elapsed);
+        assert(run.health==first && owner.support.health==second);
+        if(id==1) assert(detour);
+        if(run.grid)
+        {
+            bool close=false;
+            for(const auto& b:run.bots)
+                if(b.competitor && b.body.speed>25. && (b.Pos()-Point{leader.x,leader.y}).length()<12.) close=true;
+            assert(close);
+        }
+    }
+}
 void GuestRacer()
 {
     Session scene;
@@ -394,6 +458,7 @@ int main()
     GuestChallenge();
     SharedShortcut();
     GuestRacer();
+    SharedArrival();
     std::printf("Shared races PASS: two-way invites, same-tick finishes, GPS, dropped packets, repairs, traps and garage (%zu + %zu bytes)\n",
         sizeof(SharedFrame),sizeof(RoadObjects));
 }

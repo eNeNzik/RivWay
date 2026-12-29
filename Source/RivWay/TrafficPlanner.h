@@ -241,7 +241,7 @@ struct Survey
         :self(b),road(r),civil(b.role==Role::Civilian),v(b.body.speed),desired(offset),
          pace(r.pace),brake(spec.tune.brake*(civil ? .48 : .80)) {}
 
-    void Observe(const Car& body,int model,const Motorist* other=nullptr)
+    void Observe(const Car& body,int model,const Motorist* other=nullptr,double buffer=0.)
     {
         const Point pos{body.x,body.y},delta=pos-self.Pos();
         const double horizon=civil ? 315. : Limit(155+v*3.1,215.,415.);
@@ -268,8 +268,8 @@ struct Survey
         const Point nose{std::cos(body.heading),std::sin(body.heading)};
         const double along=std::abs(nose.dot(axis)),across=std::abs(nose.dot(right));
         const double tail=std::abs(std::sin(self.body.slip))*HalfLengthCm[self.model];
-        const double width=.01*(HalfWidthCm[self.model]+tail+HalfWidthCm[model]*along+HalfLengthCm[model]*across);
-        const double length=.01*(HalfLengthCm[self.model]+HalfLengthCm[model]*along+HalfWidthCm[model]*across);
+        const double width=buffer+.01*(HalfWidthCm[self.model]+tail+HalfWidthCm[model]*along+HalfLengthCm[model]*across);
+        const double length=buffer+.01*(HalfLengthCm[self.model]+HalfLengthCm[model]*along+HalfWidthCm[model]*across);
         const bool crossing=std::abs(dot)<.70 && std::abs(vy)>1.5;
         // Predict the gap when we reach the other car. A merging driver
         // can be outside our lane now and inside it by the time we react.

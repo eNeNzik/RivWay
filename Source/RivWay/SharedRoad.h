@@ -421,9 +421,10 @@ struct Convoy
     static Car Behind(const RoadSession& run,const Car& leader)
     {
         Car c;
+        const auto lane=Lane::Aligned(leader);
         for(int i=0;i<12;++i)
         {
-            Lane::Under(leader).Ahead(-10.-(i/2)*7.).Place(c,(i%2 ? -1. : 1.)*2.25);
+            lane.Ahead(-10.-(i/2)*7.).Place(c,(i%2 ? -1. : 1.)*2.25);
             c.speed=std::max(0.,leader.speed);
             const Point p{c.x,c.y};
             bool free=(p-Point{leader.x,leader.y}).length()>6;

@@ -1223,7 +1223,7 @@ void RoadSession::Tick(double dt,Car& player,const Car* guest,int guestModel)
         impact=std::max(0.,impact-step);
         hitFlash=std::max(0.,hitFlash-step);
         impactShake=std::max(0.,impactShake-step/.46);
-        Arrival(player,step);
+        Arrival(player,step,guest);
         if(pursuit) clock+=step;
         MoveTraffic(step,player,guest,guestModel);
         if(crash.Active())
