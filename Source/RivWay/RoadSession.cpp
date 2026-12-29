@@ -50,7 +50,7 @@ bool RoadSession::AtStart(int id,const Car& player,bool checkHeading) const
 
 bool RoadSession::StartEvent(int id,Car& player)
 {
-    if(phase!=Phase::Drive || crash.Active() || health<=0 || !AtStart(id,player)) return false;
+    if(phase!=Phase::Drive || crash.Active() || health<=0 || TooFastToStart(player) || !AtStart(id,player)) return false;
     Begin(id,player,false,true);
     return true;
 }
@@ -907,25 +907,32 @@ void RoadSession::Tick(double dt,Car& player,const Car* guest,int guestModel)
         }
         const double step=std::min(dt,countdown);
         countdown=countdown<=dt+1.e-8 ? 0. : countdown-dt;
+        impact=std::max(0.,impact-step);
+        hitFlash=std::max(0.,hitFlash-step);
         Arrival(player,step);
         if(pursuit)
         {
             clock+=step;
-            hitFlash=std::max(0.,hitFlash-step);
-            if(crash.Active())
-            {
-                crash.Advance(player,{profile.selected,profile.police},step);
-                if(!crash.Active()) EndCrash(player);
-            }
             MoveTraffic(step,player,guest,guestModel);
+        }
+        if(crash.Active())
+        {
+            crash.Advance(player,{profile.selected,profile.police},step);
+            if(!crash.Active()) EndCrash(player);
+            if(phase==Phase::Results) return;
+        }
+        if(pursuit || player.contact)
+        {
             Collision(step,player);
             if(health<=0) { EndCrash(player); return; }
-            CopAI(step,player);
+            if(pursuit) CopAI(step,player);
             if(phase==Phase::Results) return;
         }
         if(countdown<=0)
         {
             for(auto& b:bots) b.intervening=false;
+            previous={player.x,player.y};
+            if(Mission().gates) progress=route.Progress(player,0);
             phase=Phase::Running;
             if(pursuit || RacePolice()) chaseBanner=1.;
             Say(Notice::Start);

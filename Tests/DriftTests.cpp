@@ -33,12 +33,48 @@ Reading Turn(int fps,int dir,bool catchIt,int model)
     assert(r.speed>42 && r.speed<52);
     return r;
 }
+void TapAndHold(int hz,int model,bool hand)
+{
+    const auto tune=BuildPerformance(model,{}).tune;
+    const auto start=MapPosition(421,191);
+    Car c{start.x,start.y,0,42.};
+    const double dir=hand ? -1. : 1.;
+    auto drive=[&](int frames,int gas,double steer,bool pull=false)
+    {
+        for(int n=0;n<frames;++n)
+        {
+            c.x=start.x; c.y=start.y;
+            c.Update(1./hz,gas,dir*steer,pull,tune,pull);
+            assert(!c.contact && !c.spinOut);
+        }
+    };
+    // A 67 ms handbrake pull or a 100 ms brake tap with partial lock.
+    const int tap=hand ? hz/15 : hz/10;
+    drive(tap,hand ? 1 : -1,.45,hand);
+    drive(hz/2-tap,1,.45);
+    assert(c.Drifting() && dir*c.slip<-.09);
+    // A short opposite input, neutral steering and a throttle lift can
+    // each be followed by another turn without touching the brake again.
+    drive(hz/5,1,1.);
+    drive(hz/30,1,-1.);
+    assert(c.Drifting() && c.driftSide*dir>0);
+    drive(hz/5,1,1.);
+    drive(2*hz/15,1,0.);
+    assert(c.Drifting());
+    drive(hz/10,1,.55);
+    drive(4*hz/15,0,.55);
+    drive(hz/5,1,.55);
+    assert(c.Drifting() && dir*c.slip<-.09);
+    drive(hz/2,1,-1.);
+    assert(!c.Drifting() && c.driftSide==0 && c.coastWindow==0);
+}
 int main()
 {
     std::setvbuf(stdout,nullptr,_IONBF,0);
     const auto start=MapPosition(421,191);
     for(int model=0;model<CarCount;++model)
     {
+        for(int hz:{30,60,120}) for(bool hand:{false,true}) TapAndHold(hz,model,hand);
         auto a=Turn(30,1,false,model),b=Turn(120,-1,false,model),c=Turn(60,1,true,model);
         assert(std::abs(a.bearing+b.bearing)<.015 && std::abs(a.speed-b.speed)<.16);
         assert(c.settled<a.settled);
@@ -54,10 +90,10 @@ int main()
     fast.Update(.18,1,1,false,tune);
     assert(!fast.Drifting() && fast.driftSide==0);
     Car ordinary{start.x,start.y,0,42},hand=ordinary;
-    ordinary.Update(.12,0,1,true,tune);
-    hand.Update(.12,0,1,true,tune,true);
+    ordinary.Update(.075,0,1,true,tune);
+    hand.Update(.075,0,1,true,tune,true);
     assert(hand.driftSide>0 && ordinary.driftSide==0);
-    assert(std::abs(ordinary.speed-(42-.12*tune.brake))<.01);
+    assert(std::abs(ordinary.speed-(42-.075*tune.brake))<.01);
     assert(42-hand.speed>(42-ordinary.speed)*1.7);
     for(int i=0;i<24;++i)
     {
@@ -116,5 +152,5 @@ int main()
     }
     std::printf("  RMSE %.2f mph",std::sqrt(error/25));
     assert(std::sqrt(error/25)<2.6);
-    std::puts("\nDrift PASS: delayed entry, counter-steer, loss of grip, handbrake, double yaw, 10 cars and 30/60/120 Hz");
+    std::puts("\nDrift PASS: brake taps, lift and hold, counter-steer, loss of grip, handbrake, double yaw, 10 cars and 30/60/120 Hz");
 }

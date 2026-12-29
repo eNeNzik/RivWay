@@ -369,7 +369,7 @@ class RoadSession
     Point previous;
     void Spawn(int i,Lane lane,double lateral,double speed,bool rival=false);
     void FillRoad(const Car& player,bool initial);
-    void Arrival(const Car& player,double dt);
+    void Arrival(Car& player,double dt);
     void Think(int i,const Car& player,const Car* guest,int guestModel);
     void Patrol(int i);
     void MoveTraffic(double dt,const Car& player,const Car* guest,int guestModel);
@@ -393,6 +393,8 @@ class RoadSession
     void Award(int amount,Notice why);
 public:
     static constexpr double IntroDuration=7.6;
+    static constexpr int StartLimitKmh=50;
+    static bool TooFastToStart(const Car& car) { return car.speed>StartLimitKmh/3.6; }
     static constexpr double LostTime=10., BreakDistance=218.;
     static constexpr double OfficerArrestTime=3.2;
     Profile profile;

@@ -5,6 +5,34 @@
 using namespace RivWay;
 int main()
 {
+    for(int hz:{30,60,120})
+    {
+        Car car;
+        car.speed=32.; car.slip=.54;
+        const double dt=1./hz;
+        CameraRig::Follow follow;
+        const double initial=179.+CameraRig::CourseOffset(car);
+        follow.Update(dt,true,false,false,false,initial,-6.,0.,76.,.5);
+        for(int frame=0;frame<hz;++frame)
+        {
+            // The body rubs the rail on alternate frames. Toggling the
+            // contact flag must not swing the view back to the bonnet.
+            car.contact=frame%2==0;
+            follow.Update(dt,false,false,car.contact,false,179.+CameraRig::CourseOffset(car),
+                          -6.,car.contact ? 1. : -1.,76.,.5);
+            assert(std::abs(follow.yaw-initial)<1.e-6 && std::abs(follow.roll)<.26);
+        }
+        for(int frame=1;frame<=2*hz;++frame)
+        {
+            const double prev=follow.yaw;
+            const double target=initial+frame*60.*dt;
+            follow.Update(dt,false,false,false,false,std::remainder(target,360.),-6.,0.,76.,.5);
+            assert(follow.yaw>=prev && follow.yaw-prev<80.*dt && target-follow.yaw<11.);
+        }
+        const double prev=follow.yaw;
+        follow.Update(dt,false,false,true,false,prev+120.,-6.,0.,76.,.5);
+        assert(follow.yaw-prev<=130.*dt+1.e-6);
+    }
     // An interceptor entering the zone at an angle should still see the
     // single suspect approaching the opposite side of the road.
     for(double side:{-1.,1.})

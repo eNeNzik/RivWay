@@ -230,19 +230,24 @@ struct Car
         }
         // Rear load falls only while braking and steering together. A tap
         // followed later by a turn cannot spend previously accumulated time.
-        const bool counter=driftSide*turn<-.03;
-        const bool prepare=braking && speed>14 && std::abs(turn)>.15 && !counter;
+        const bool counter=driftSide*turn<0;
+        const bool prepare=braking && speed>12 && std::abs(turn)>.15 && !counter;
         brakeWindow=prepare ? std::min(.26,brakeWindow+h) : 0;
-        const bool enter=brakeWindow>=(hand ? .09 : .145);
+        const bool enter=brakeWindow>=(hand ? .055 : .095);
         if(enter || (coastWindow>0 && gas>0 && turn*driftSide>.03)) coastWindow=.22;
-        else coastWindow=counter ? 0 : std::max(0.,coastWindow-h);
-        const double load=coastWindow>0 ? turn : 0.;
-        driftSide=Approach(driftSide,load,h*(counter ? 12 : load==0 ? 5.8 : hand ? 8 : 5.8));
+        else coastWindow=std::max(0.,coastWindow-h*(turn*driftSide>.03 ? .6 : 1.));
+        // Carry rear load through a brief lift, steering tap or correction.
+        // Sustained counter-steering catches the rear without initiating
+        // another slide on the opposite lock.
+        const double load=coastWindow>0 && !counter ? turn*(1.+.65*(1.-std::abs(turn))) : 0.;
+        const double rate=counter ? 6.5 : load==0 && coastWindow>0 ? 2.6 : hand ? 7. : 5.8;
+        driftSide=Approach(driftSide,load,h*rate);
+        if(driftSide==0) coastWindow=0;
     }
     void RearSlip(double h,double v,double rate,const Tuning& tune,bool hand,bool counter)
     {
         const double slide=std::abs(driftSide);
-        const double force=(hand ? 2.35 : 1.)*tune.drift*.021*Limit(v/36,.45,1.4);
+        const double force=(hand ? 1.95 : 1.)*tune.drift*.021*Limit(v/36,.45,1.4);
         const double recovery=counter ? 10. : .33+tune.grip*1.35*(1-slide)*(1-slide);
         slip-=driftSide*force*h;
         const double rolling=-Limit(v/14,0,1)*Limit(rate*.067,-.072,.072)*(1-slide);

@@ -3,7 +3,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/Pawn.h"
-#include "DriveModel.h"
+#include "CameraRig.h"
 #include "PadGameMode.generated.h"
 
 class UCameraComponent;
@@ -107,7 +107,8 @@ private:
     bool bLobbyTest=false;
     double TestStart=0;
     bool bHighView = false;
-    double FollowYaw=0,FollowPitch=0,FollowTime=-1,FollowFov=78,FollowZoom=8;
+    RivWay::CameraRig::Follow Chase;
+    double FollowTime=-1,FollowZoom=8;
     int FollowMode=-1;
     bool bRearView=false;
     bool bTestDrive = false;

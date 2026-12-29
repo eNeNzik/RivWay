@@ -55,13 +55,12 @@ void RoadSession::Spawn(int i,Lane lane,double lateral,double speed,bool rival)
     b.lane.Place(b.body,b.lateral);
 }
 
-void RoadSession::Arrival(const Car& player,double dt)
+void RoadSession::Arrival(Car& player,double dt)
 {
     // The surveyed start can be a junction. Traverse its incoming arm
     // backwards from the line so the approach and the course always meet.
     const auto& start=StartLine(event);
-    const Point at{player.x,player.y};
-    const double along=(at-start.Centre()).dot(start.Dir());
+    const double initial=(previous-start.Centre()).dot(start.Dir());
     const auto line=[&](double distance)
     {
         return distance<0 || !Mission().gates ? start.Ahead(distance) : route.At(distance);
@@ -76,8 +75,41 @@ void RoadSession::Arrival(const Car& player,double dt)
         const auto tangent=line(distance+12.).Centre()-line(distance-12.).Centre();
         return std::pair{middle*.2,tangent.normal()*(1./std::max(1.,tangent.length()))};
     };
-    const auto [centre,normal]=guide(along);
-    const double side=(at-centre).dot(normal);
+    // Reserve the passing lanes from the entry pose. Reclassifying the
+    // player's side while rolling would swap the pack across the road.
+    const auto [centre,normal]=guide(initial);
+    const double side=(previous-centre).dot(normal);
+    if(dt>0. && !crash.Active())
+    {
+        const Point at{player.x,player.y};
+        const double along=(at-start.Centre()).dot(start.Dir());
+        const auto [ahead,right]=guide(along+7.);
+        const double target=(ahead+right*Limit(side,-4.,4.)-at).heading();
+        const double yaw=Limit(std::remainder(target-player.heading,2.*Pi),-.72*dt,.72*dt)*
+            Smooth(std::abs(player.speed)/2.);
+        // Ease into a walking pace while the camera pans. A stationary
+        // driver stays parked, and patrol impacts still change the motion.
+        const double old=player.speed;
+        const double crawl=Limit(old,0.,1.6);
+        player.speed=crawl+(old-crawl)*std::exp(-1.35*dt);
+        player.heading=std::remainder(player.heading+yaw,2.*Pi);
+        player.slip*=std::exp(-5.*dt);
+        player.steer=Approach(player.steer,0.,dt*1.7);
+        player.driftSide=Approach(player.driftSide,0.,dt*4.);
+        player.yawRate=yaw/dt;
+        player.lateralG*=std::exp(-8.*dt);
+        player.longitudinalG*=std::exp(-8.*dt);
+        player.brakeWindow=player.coastWindow=player.spinOut=0.;
+        player.burnout=player.contact=false;
+        player.railSpeed=0.;
+        const double ds=.5*(old+player.speed)*dt;
+        const Point movement=player.Direction()*ds;
+        player.x+=movement.x; player.y+=movement.y;
+        player.wheelAngle=std::remainder(player.wheelAngle+ds/WheelRadius,2.*Pi);
+        if(ds!=0.) player.Confine(dt,{profile.selected,profile.police},movement);
+    }
+    const double along=(Point{player.x,player.y}-start.Centre()).dot(start.Dir());
+    const double advance=along-initial;
     const double outer=side<0 ? 1. : -1.;
     for(int i=CivilCount;i<BotCount;++i)
     {
@@ -85,17 +117,18 @@ void RoadSession::Arrival(const Car& player,double dt)
         if(!Arriving(b)) continue;
         const bool cop=b.Cop();
         const int slot=i-CivilCount-(cop ? RivalCount : 0);
-        const double end=cop ? along-(RacePolice() ? 23. : 48.)-17.*slot : b.progress;
+        const double end=cop ? along-(RacePolice() ? 23. : 48.)-17.*slot : b.progress+advance;
         // Start beyond the camera and accelerate through the line.
         // The derivative of this path is also the initial driving speed.
-        const double approachLength=cop ? 74. : (RacePolice() ? 123. : 88.)+std::max(0.,-along)*1.5;
+        const double approachLength=cop ? 74. : (RacePolice() ? 123. : 88.)+std::max(0.,-initial)*1.5;
         const double t=IntroDuration-countdown;
         const double ramp=std::max(0.,t-IntroDuration+2.6);
         const double acceleration=cop ? 2.4 : 4.1;
         const double base=(approachLength-.5*acceleration*2.6*2.6)/IntroDuration;
-        const double speed=base+acceleration*ramp;
+        const double speed=base+acceleration*ramp+std::max(0.,player.speed);
         const double s=end-approachLength+base*t+.5*acceleration*ramp*ramp;
         const auto lane=line(s);
+        if(!cop && countdown<=0.) b.progress=s;
         const Point before=b.Pos();
         const double angle=b.body.heading;
         b.lane=lane;
@@ -515,6 +548,9 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const bool civil=b.role==Role::Civilian;
         auto& car=b.body;
         const bool sliding=car.driftSide!=0;
+        // A glancing contact leaves velocity tangent to the rail but the
+        // nose still pointing into it. Keep steering authority to pull away.
+        const bool gliding=!sliding && car.contact && car.speed>0 && std::abs(car.slip)>.001;
         const Point forward=sliding ? car.Direction() : Point{std::cos(car.heading),std::sin(car.heading)};
         const double alignment=forward.dot(b.lane.Dir());
         const double turnSpeed=civil ? 4.5 : 5.6;
@@ -603,7 +639,12 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         aim.Advance(look,follow,variant);
         const double margin=std::min(aim.Road().startWidth,aim.Road().endWidth)-
             (civil ? .01*HalfWidthCm[b.model]+.48 : 2.1);
-        const Point ray=aim.At(Limit(b.goal,-margin,margin))-b.Pos();
+        // Leave room for the tail while steering out of a scrape, including
+        // just before a widening where the target is already on a wider lane.
+        const double here=std::min(b.lane.Road().startWidth,b.lane.Road().endWidth)-2.1;
+        const double room=gliding ? std::max(0.,std::min(margin,here)-.85) : margin;
+        const double targetLine=Limit(b.goal,-room,room);
+        const Point ray=aim.At(targetLine)-b.Pos();
         const double axle=tune.axle;
         const double side=ray.dot(forward.normal());
         double angle=std::atan(2*axle*side/(tune.turnFactor*std::max(4.,ray.dot(ray))));
@@ -613,7 +654,9 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         {
             // Commit to one lock for the first half of a U-turn, even as
             // the target crosses from one side of the windscreen to the other.
-            const double sign=alignment<-.94 ? b.lateral : std::abs(car.steer)>.31 ? car.steer : side;
+            // On contact, turn toward the wheel path instead of continuing
+            // to force the nose into the rail to complete the U-turn.
+            const double sign=gliding ? car.slip : alignment<-.94 ? b.lateral : std::abs(car.steer)>.31 ? car.steer : side;
             angle=std::copysign(.64,sign);
         }
         const double speed=(velocity+car.speed)*.5;
@@ -643,7 +686,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const double correction=(requested-car.steer)*(1-std::exp(-(civil ? 11 : 14)*dt));
         car.steer+=Limit(correction,-response*dt,response*dt);
         const double spin=car.yawRate*Smooth(std::abs(speed)/4.);
-        const double shock=Limit((sliding ? 0. : std::abs(car.slip)*7)+std::abs(spin),0,1);
+        const double shock=Limit((sliding || gliding ? 0. : std::abs(car.slip)*7)+std::abs(spin),0,1);
         const double rolling=speed*dt;
         const double yaw=(tune.TurnRate(speed,Limit(car.steer,-lock,lock))*(1-.87*shock)+spin)*dt;
         const double motion=car.heading+yaw*.5+car.slip;
@@ -669,6 +712,14 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
             car.heading=std::remainder(course-car.slip,2*Pi);
             const double loss=tune.SlideLoss(speed,braking ? 0. : pedal);
             car.speed=Approach(car.speed,0.,loss*std::abs(car.driftSide)*dt);
+        }
+        else if(gliding)
+        {
+            // Bring the body back in line with the tyres. Preserve the
+            // course: damping slip alone steers back into the same rail.
+            const double unwind=Limit(car.slip*(1.-std::exp(-7.*dt)),-dt*1.6,dt*1.6);
+            car.heading=std::remainder(car.heading+unwind,2*Pi);
+            car.slip-=unwind;
         }
         else car.slip=std::abs(car.slip)>.0005 ? car.slip*std::exp(-4.9*dt) : 0;
         car.yawRate=std::abs(spin)>.003 ? spin*std::exp(-4.5*dt) : 0;

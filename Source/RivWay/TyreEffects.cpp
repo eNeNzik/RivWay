@@ -40,42 +40,62 @@ void FTyreEffects::Quad(FVector A,FVector B,FVector C,FVector D,FColor Color,dou
     for(int J=0;J<4;++J) Tint[I+J]=Color;
 }
 
-void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt)
+void FTyreEffects::RearAxle(int Index,const FTransform& Body,const FVector& Left,const FVector& Right,double HalfWidth)
+{
+    // Use the same sockets as the wheel meshes, including civilian bodies.
+    auto& Slot=Axles[Index];
+    Slot.Patch[0]=Body.TransformPosition(FVector(Left.X,Left.Y,0.));
+    Slot.Patch[1]=Body.TransformPosition(FVector(Right.X,Right.Y,0.));
+    Slot.Across=Body.GetUnitAxis(EAxis::Y)*HalfWidth;
+    Slot.Placed=true;
+}
+
+void FTyreEffects::Track(int Index,const RivWay::Car& State,double Dt,double Skid)
 {
     auto& Slot=Axles[Index];
-    const RivWay::Point Pos{State.x,State.y};
-    const auto Road=RivWay::DrivingRoad(Pos,State.mainRoad);
-    const double Soil=RivWay::ShoulderLoad(Road,Pos)*RivWay::Smooth((State.speed-5.)/22.);
-    const double Slide=RivWay::Smooth((FMath::Abs(State.slip)*State.speed-1.6)/9.);
+    const double Speed=std::abs(State.speed);
     const bool Burning=State.Burnout();
-    const double Energy=Burning ? 1. : FMath::Max(Slide,Soil);
-    if(Energy<.026 || (!Burning && State.speed<8) || Model<0 || Model>=RivWay::CarCount)
+    if(!Slot.Placed || (!Burning && Speed<2.))
     {
-        Slot.Sliding=false;
+        Slot.Sliding=Slot.Marked=false;
         return;
     }
-    const auto& Spec=RivWay::Fleet[Model];
+    const RivWay::Point Pos{State.x,State.y};
+    const auto Road=RivWay::DrivingRoad(Pos,State.mainRoad);
+    const double Soil=RivWay::ShoulderLoad(Road,Pos)*RivWay::Smooth((Speed-5.)/22.);
+    const double Sideways=FMath::Abs(std::sin(State.slip))*Speed;
+    const double Slide=FMath::Max(Skid,FMath::Max(State.Drifting() ? .56 : 0.,RivWay::Smooth((Sideways-.9)/6.)));
+    const double Energy=Burning ? 1. : FMath::Max(Slide,Soil);
+    if(Energy<.026)
+    {
+        Slot.Sliding=Slot.Marked=false;
+        return;
+    }
     const RivWay::Point Nose{std::cos(State.heading),std::sin(State.heading)};
-    const auto Rear=RivWay::Point{State.x,State.y}-Nose*(Spec.wheelbase*.5);
     FVector Edge[4];
     for(int I=0;I<4;++I)
     {
-        const auto P=Rear+Nose.normal()*((I<2 ? -.5 : .5)*Spec.track+(I%2 ? .14 : -.14));
-        Edge[I]=FVector(P.x,P.y,RivWay::Pavement::Height(P,State.mainRoad)+.009)*100;
+        Edge[I]=Slot.Patch[I/2]+Slot.Across*(I%2 ? 1. : -1.);
+        Edge[I].Z=100.*RivWay::Pavement::Height({Edge[I].X*.01,Edge[I].Y*.01},State.mainRoad)+1.4;
     }
     const double Length=Slot.Sliding ? (Edge[0]-Slot.Edge[0]).Size()*.01 : 0.;
-    if(!Burning && Slot.Sliding && Length<=.29) return;
-    if(Length>.29 && Length<7. && Slide>.025 && Soil<.22)
+    if(!Burning && Slot.Sliding && Length<.35) return;
+    // Do not bridge a respawn, a garage exit or a network correction.
+    Slot.Marked=Length>=.35 && Length<FMath::Min(8.,1.+1.7*Speed*Dt) && Slide>.025 && Soil<.22;
+    if(Slot.Marked)
     {
         for(int I:{0,2})
-            Marks[Start++%Segments]={Slot.Edge[I],Slot.Edge[I+1],Edge[I+1],Edge[I],.08+.75*Energy,Slot.Travel,0};
+        {
+            Marks[Start]={Slot.Edge[I],Slot.Edge[I+1],Edge[I+1],Edge[I],.19+.73*Energy,Slot.Travel,0};
+            Start=(Start+1)%Segments;
+        }
         Slot.Travel+=Length;
     }
     else Slot.Travel=0;
     Slot.Sliding=true;
     for(int I=0;I<4;++I) Slot.Edge[I]=Edge[I];
     // A stationary burnout emits on a timer, with no distance travelled.
-    Slot.LastPuff-=Burning ? Dt : FMath::Max(Dt,Length/State.speed);
+    Slot.LastPuff-=Burning ? Dt : FMath::Max(Dt,Length/Speed);
     if(Slot.LastPuff>0) return;
     Slot.LastPuff=.024+.019*(1-Energy);
     for(int I:{0,2})
@@ -113,14 +133,14 @@ void FTyreEffects::Burst(const RivWay::Car& State,int Model)
 }
 
 void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
-                          const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible)
+                          const RivWay::Car* Friend,double Dt,bool Visible)
 {
     if(!Mesh) return;
-    if(!Visible || Game.phase==RivWay::Phase::Intro)
+    if(!Visible)
     {
         if(Drawing) Mesh->SetVisibility(false);
         Drawing=false; Hit=0;
-        for(auto& Axle:Axles) Axle.Sliding=false;
+        for(auto& Axle:Axles) Axle={};
         for(auto& P:Puffs) P.Life=0;
         for(auto& M:Marks) M.Alpha=0;
         return;
@@ -129,19 +149,26 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
     if(!PC || !PC->PlayerCameraManager) return;
     const FRotationMatrix View(PC->PlayerCameraManager->GetCameraRotation());
     const auto Right=View.GetUnitAxis(EAxis::Y),Up=View.GetUnitAxis(EAxis::Z);
-    if(Dt>0 && !Game.crash.Active())
+    if(Dt>0)
     {
-        Track(0,Local,Game.profile.selected,Dt);
-        if(Friend) Track(1,*Friend,FriendModel,Dt); else Axles[1].Sliding=false;
+        const auto& Shot=Game.crash;
+        // A rolling chassis can touch the ground with its roof or side.
+        // Start a new strip only when the tyres are back on the tarmac.
+        if(Shot.Sliding() && (Shot.lift>.001 || std::cos(Shot.roll)<.995))
+            Axles[0].Sliding=Axles[0].Marked=false;
+        else Track(0,Local,Dt,Shot.Sliding() ? .82 : Shot.tracking ? .47 :
+                   Game.phase==RivWay::Phase::Intro ? .35 : 0.);
+        if(Friend) Track(1,*Friend,Dt); else Axles[1].Sliding=false;
         for(int I=0;I<RivWay::BotCount;++I)
         {
             const auto& B=Game.bots[I];
-            if(B.active && (B.Pos()-RivWay::Point{Local.x,Local.y}).length()<105)
-                Track(I+2,B.body,B.model,Dt);
+            if(B.active && !Game.Concealed(B) && (B.Pos()-RivWay::Point{Local.x,Local.y}).length()<105)
+                Track(I+2,B.body,Dt,Game.phase==RivWay::Phase::Intro && B.competitor ? .35 : 0.);
             else Axles[I+2].Sliding=false;
         }
         if(Game.hitFlash>Hit && Local.speed>8) Burst(Local,Game.profile.selected);
     }
+    for(auto& Axle:Axles) Axle.Placed=false;
     Hit=Game.hitFlash;
     const auto Old=Quads;
     Quads=0;
@@ -149,8 +176,8 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
     {
         if(!M.Alpha) continue;
         M.Age+=Dt;
-        if(M.Age>=4.8) { M.Alpha=0; continue; }
-        const double Opacity=M.Alpha*RivWay::Smooth((4.8-M.Age)*.76);
+        if(M.Age>=7.) { M.Alpha=0; continue; }
+        const double Opacity=M.Alpha*RivWay::Smooth((7.-M.Age)*.62);
         Quad(M.A,M.B,M.C,M.D,FColor(8,10,12,uint8(Opacity*255)),0,M.Travel,(M.A-M.D).Size()*.01);
     }
     for(auto& P:Puffs)

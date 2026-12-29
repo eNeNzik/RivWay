@@ -480,7 +480,11 @@ void Dash::Navigator()
         {
             Shade(46,404,240,61,.28,21);
             Text(Events[Id],58,422,17,White,0,228);
-            if(S.AtStart(Id,Player.State)) Button(G.KeyLabel(EKeys::E),RIV_TEXT("Почати подію"),59,448);
+            if(S.AtStart(Id,Player.State))
+            {
+                if(S.TooFastToStart(Player.State)) Text(G.StartSpeedHint(),58,448,16,Mint,0,218);
+                else Button(G.KeyLabel(EKeys::E),RIV_TEXT("Почати подію"),59,448);
+            }
             else
             {
                 const bool Inside=S.AtStart(Id,Player.State,false);

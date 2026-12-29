@@ -54,6 +54,34 @@ void Check(bool value,const char* why)
     if(!value) { std::printf("FAIL %s\n",why); ok=false; }
 }
 
+// The car is already sliding along a straight rail after a side impact.
+// Its nose points into the metal, but the tyres are moving parallel to it.
+void LeaveRail(int hz,int index,double sign)
+{
+    Scene s(hz);
+    s.road=Lane::From(Nearest({-1894.,-7150.}),2.1);
+    s.Park(-100,3.);
+    auto& b=s.Bot(index,0,sign*6.5,32,52);
+    b.preferred=sign*2.4;
+    auto& car=b.body;
+    car.heading+=sign*.39;
+    car.slip=-sign*.39;
+    car.Confine(1./hz,{b.model,b.Cop()});
+    b.lateral=(b.Pos()-b.lane.Centre()).dot(b.lane.Dir().normal());
+    const double start=std::abs(b.lateral);
+    const bool touching=car.contact;
+    double contact=0;
+    for(int t=0;t<2*hz;++t)
+    {
+        s.Tick();
+        if(car.contact) contact+=1./hz;
+    }
+    std::printf("Rail %d Hz index %d side %.0f initial %.2f touching %d cost %.2f final %.2f along %.2f\n",
+                hz,index,sign,start,touching,contact,b.lateral,s.Along(b));
+    Check(touching && contact<.35 && std::abs(b.lateral)<start-.5 && s.Along(b)>22.,
+          "countersteer off the guardrail and rejoin under power");
+}
+
 void Blocked(int hz,bool oncoming)
 {
     Scene scene(hz);
@@ -475,6 +503,8 @@ int main()
     for(int hz:{30,60,120})
     {
         MissedExit(hz);
+        for(int index:{0,CivilCount,BotCount-1})
+            for(double sign:{-1.,1.}) LeaveRail(hz,index,sign);
         Blocked(hz,false);
         Blocked(hz,true);
         Queue(hz);

@@ -18,6 +18,8 @@ static void Start(RoadSession& game,Car& car,int id,double inset=3.)
     lane.Place(car,2.1);
     car.speed=-5;
     assert(!game.StartEvent(id,car));
+    car.speed=RoadSession::StartLimitKmh/3.6+.01;
+    assert(game.AtStart(id,car) && !game.StartEvent(id,car) && game.phase==Phase::Drive);
     car.x-=lane.Dir().x*inset;
     car.y-=lane.Dir().y*inset;
     car.speed=11;
@@ -38,14 +40,17 @@ static void Start(RoadSession& game,Car& car,int id,double inset=3.)
     for(int tick=0;tick<460 && game.phase==Phase::Intro;++tick)
     {
         const auto bots=game.bots;
+        const Point last{car.x,car.y};
         game.Tick(1./60,car);
+        const Point now{car.x,car.y};
+        assert((now-last).length()>.01 && (now-last).length()<=before.speed/60.+.001);
         for(int i=CivilCount;i<BotCount;++i)
         {
             const auto& b=game.bots[i];
             if(!game.Arriving(b)) continue;
             const auto step=(b.Pos()-bots[i].Pos()).length();
             assert(step>0 && step<1.5);
-            assert((b.Pos()-at).length()>3.2);
+            assert((b.Pos()-now).length()>3.2);
             const ContactBody body(b.body,b.model,b.Cop());
             assert(!Contact::Sweep(body,ContactBody(car,game.profile.selected,game.profile.police),0));
             assert(RoadsideContact::Find(b.Pos(),b.Pos(),body.axis,{b.model,b.Cop()},b.body.mainRoad).depth<.01);
@@ -58,13 +63,42 @@ static void Start(RoadSession& game,Car& car,int id,double inset=3.)
             if(tick>20) assert(!game.Concealed(b));
         }
     }
-    assert(game.phase==Phase::Running && !game.elapsed && car.speed==before.speed);
-    assert(before.x==car.x && before.y==car.y && before.heading==car.heading);
+    const Point current{car.x,car.y};
+    assert(game.phase==Phase::Running && !game.elapsed && car.speed>0. && car.speed<before.speed);
+    assert((current-at).dot(lane.Dir())>10. && (current-at).length()<22.);
     for(const auto& b:game.bots)
     {
-        if(b.competitor) assert((b.Pos()-at).dot(lane.Dir())>5 && b.body.speed>16);
+        if(b.competitor) assert((b.Pos()-current).dot(lane.Dir())>5 && b.body.speed>16);
         if(b.active && b.Cop() && (game.RacePolice() || b.chasing))
-            assert((b.Pos()-at).dot(lane.Dir())< -15 && b.body.speed>0);
+            assert((b.Pos()-current).dot(lane.Dir())< -15 && b.body.speed>0);
+    }
+}
+
+static void CoastingStart()
+{
+    for(int hz:{30,60,120}) for(int id:{1,13}) for(double speed:{0.,.7,RoadSession::StartLimitKmh/3.6})
+    {
+        RoadSession s;
+        Car car;
+        s.profile.police=Events[id].Police();
+        s.Depart(0,StartLine(id),car);
+        car.speed=speed;
+        const Point entry{car.x,car.y};
+        assert(s.StartEvent(id,car));
+        const auto tune=s.profile.Specs().tune;
+        // Held throttle must not launch a stationary car during the pan.
+        for(int frame=0;frame<hz*8 && s.phase==Phase::Intro;++frame)
+            s.Drive(car,1./hz,1,0,false,true,tune);
+        assert(s.phase==Phase::Running && !s.elapsed && !s.cleared);
+        const double distance=(Point{car.x,car.y}-entry).length();
+        if(speed==0.) assert(distance==0. && !car.speed);
+        else
+        {
+            assert(car.speed>0 && car.speed<=speed && distance>4. && distance<23.);
+            const double handoff=car.speed;
+            s.Drive(car,1./hz,1,0,false,false,tune);
+            assert(car.speed>handoff && s.elapsed>0.);
+        }
     }
 }
 
@@ -96,6 +130,7 @@ static void ContestedStart()
 }
 int main()
 {
+    CoastingStart();
     ContestedStart();
     RoadSession s;
     Car c;

@@ -164,5 +164,6 @@ struct FRivGame
     bool OnRoad() const { return Page==ERivPage::Road && Ask==ERivAsk::Nothing; }
     int Price() const;
     FString Prompt() const;
+    FString StartSpeedHint() const;
     const RivWay::Setup& Look() const { return Page==ERivPage::Personalise ? Preview : Run.profile.cars[Model()]; }
 };

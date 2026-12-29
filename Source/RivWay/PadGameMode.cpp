@@ -625,39 +625,28 @@ void APadCar::SyncPose()
         const bool Reverse=Game->bLookBack;
         const bool Above=Game->CameraMode==1;
         const bool Orbit=Game->CameraMode==2;
-        const double Slip=State.contact ? 0. : Deg*RivWay::Limit(State.slip,-.66,.66)*.79;
+        const double Slip=RivWay::CameraRig::CourseOffset(State);
         const double Aim=Rotation.Yaw+(Reverse ? 180. : Orbit ? Game->OrbitYaw : Above ? 0. : Slip);
         const double Pitch=Above ? -76. : Reverse ? -8.-Rotation.Pitch :
             Orbit ? FMath::Clamp(Game->OrbitPitch-12.,-85.,2.) : Rotation.Pitch-6.6+.9*Pace;
         const double Fov=Orbit ? 65. : Above ? 73. : 74.+Pace*7.+(Game->Run.boosting ? 7. : 0.)+std::abs(State.driftSide)*2;
-        if(FollowMode!=Game->CameraMode || bRearView!=Reverse)
-        {
-            FollowYaw=Aim; FollowPitch=Pitch; FollowFov=Fov;
-            FollowZoom=Game->OrbitZoom;
-        }
-        else
-        {
-            // No impact or sudden velocity change can snap the view backwards.
-            const double Rate=Orbit ? 30. : 15.;
-            const double Limit=(Orbit ? 720. : 230.)*Dt;
-            FollowYaw+=FMath::Clamp(std::remainder(Aim-FollowYaw,360.)*(1-std::exp(-Rate*Dt)),-Limit,Limit);
-            FollowPitch+=(Pitch-FollowPitch)*(1-std::exp(-(Orbit ? Rate : 11.)*Dt));
-            FollowFov+=(Fov-FollowFov)*(1-std::exp(-(Game->Run.boosting ? 10. : 5.4)*Dt));
-            FollowZoom+=(Game->OrbitZoom-FollowZoom)*(1-std::exp(-9.*Dt));
-        }
+        const bool Reset=FollowMode!=Game->CameraMode || bRearView!=Reverse;
+        const double Roll=Above || Orbit ? 0. : Rotation.Roll*.25-State.lateralG*.58;
+        Chase.Update(Dt,Reset,Orbit,State.contact,Game->Run.boosting,Aim,Pitch,Roll,Fov,Pace);
+        FollowZoom=Reset ? Game->OrbitZoom : FollowZoom+(Game->OrbitZoom-FollowZoom)*(1-std::exp(-9.*Dt));
         FollowMode=Game->CameraMode;
         bRearView=Reverse;
-        const double Roll=Above || Orbit ? 0. : Rotation.Roll*.25-State.lateralG*.58;
-        const double Hit=RivWay::Smooth(Game->Run.hitFlash/.46);
-        const double Rattle=Hit*std::sin(68*Game->Run.clock);
+        // A single gentle compression replaces the oscillating impact kick.
+        const double Hit=Above || Orbit ? 0. : RivWay::Smooth(Game->Run.hitFlash/.46);
         Arm->bDoCollisionTest=true;
-        Arm->SetRelativeLocation(FVector(0,0,Above ? 115. : 98.+6.*Rattle));
-        double Distance=Above ? 1830. : Orbit ? 100.*FollowZoom : 616+48*Pace+(FollowFov-74)*3.;
+        Arm->SetRelativeLocation(FVector::ZeroVector);
+        Arm->TargetOffset=FVector(0,0,Above ? 115. : 98.);
+        double Distance=Above ? 1830. : Orbit ? 100.*FollowZoom : 616+48*Chase.pace+(Chase.fov-74)*3.-4.*Hit;
         if((Above || Orbit) && RivWay::DrivingRoad(P,State.mainRoad).segment->tunnel())
             Distance=FMath::Min(Distance,594.);
         Arm->TargetArmLength=float(Distance);
-        Arm->SetWorldRotation(FRotator(FollowPitch+.48*Rattle,FollowYaw+Hit*std::sin(41*Game->Run.clock)*.55,Roll));
-        View->SetFieldOfView(float(FollowFov));
+        Arm->SetWorldRotation(FRotator(Chase.pitch,Chase.yaw,Chase.roll));
+        View->SetFieldOfView(float(Chase.fov));
         return;
     }
     Arm->TargetArmLength = bHighView ? 1830.f : 680.f+68.f*Pace;

@@ -3,6 +3,43 @@
 
 namespace RivWay::CameraRig
 {
+// Chase camera in world degrees. A rail constrains the tyre velocity while
+// the nose can still turn into the barrier. Follow that course continuously,
+// even when successive physics steps disagree about surface contact.
+inline double CourseOffset(const Car& car)
+{
+    const double slip=std::remainder(car.slip,2.*Pi);
+    const double blend=Smooth(std::abs(car.speed)/7.)*(1.-Smooth((std::abs(slip)-.86)/.85));
+    return Limit(slip,-.72,.72)*(.79*180./Pi)*blend;
+}
+
+struct Follow
+{
+    double yaw=0.,aim=0.,pitch=0.,roll=0.,fov=74.,pace=0.,wall=0.;
+
+    void Update(double dt,bool reset,bool orbit,bool contact,bool boosting,
+                double bearing,double tilt,double bank,double lens,double speed)
+    {
+        if(reset)
+        {
+            yaw=aim=bearing; pitch=tilt; roll=bank; fov=lens; pace=speed;
+            wall=contact ? 1. : 0.;
+            return;
+        }
+        const auto blend=[dt](double rate){return 1.-std::exp(-rate*dt);};
+        wall=contact ? 1. : std::max(0.,wall-dt*3.);
+        // Filter the target as well as the arm so a single contact impulse
+        // cannot reverse the camera sweep. Manual orbit stays responsive.
+        aim+=std::remainder(bearing-aim,360.)*(orbit ? 1. : blend(32.-18.*wall));
+        const double step=(orbit ? 720. : 210.-80.*wall)*dt;
+        yaw+=Limit(std::remainder(aim-yaw,360.)*blend(orbit ? 30. : 12.-4.*wall),-step,step);
+        pitch+=(tilt-pitch)*blend(orbit ? 30. : 9.);
+        roll+=(bank-roll)*blend(8.);
+        pace+=(speed-pace)*blend(8.);
+        fov+=(lens-fov)*blend(boosting ? 10. : 5.4);
+    }
+};
+
 // Body-relative centimetres and degrees. Keep rear-facing yaw unwrapped
 // across the centre line so cars on either side get the same left pan.
 struct IntroPose

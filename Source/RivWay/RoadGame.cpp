@@ -123,6 +123,14 @@ void FRivGame::ChangeBalance(APadCar& Car,int Direction,bool Reset)
     }
 }
 
+FString FRivGame::StartSpeedHint() const
+{
+    const bool Miles=Run.profile.settings.miles;
+    const int Limit=RivWay::RoadSession::StartLimitKmh;
+    return RivText::Format(TEXT("Зменште швидкість до %d %s"),Miles ? int(Limit/1.609344) : Limit,
+                           Miles ? TEXT("mph") : RIV_TEXT("км/год"));
+}
+
 void FRivGame::ReadCamera(APadCar& Car,APlayerController* PC)
 {
     if(PC->WasInputKeyJustPressed(Bound(EKeys::C)) || PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Down))
@@ -158,7 +166,8 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     FParse::Value(FCommandLine::Get(),TEXT("RivWayGallery="),Gallery);
     bDemo=!Gallery.IsEmpty() || FParse::Param(FCommandLine::Get(),TEXT("RivWayShowcase"));
     bPad=bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayPad"));
-    if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayDriftShot"))) ReplayFrame=14*76;
+    if(bDemo && (FParse::Param(FCommandLine::Get(),TEXT("RivWayDriftShot")) ||
+                 FParse::Param(FCommandLine::Get(),TEXT("RivWayMotionShots")))) ReplayFrame=14*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayProof"))) ReplayFrame=25*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayMenus"))) ReplayFrame=32*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayIsland"))) ReplayFrame=42*76;
@@ -1152,7 +1161,8 @@ void FRivGame::Drive(APadCar& Car,APlayerController* PC,float Dt,bool InputEnabl
                 Workshop(Car);
                 return;
             }
-            Notify(Run.AtStart(Id,State,false) ? RIV_TEXT("Розверніть авто") : RIV_TEXT("Під’їдьте до старту"));
+            if(Run.AtStart(Id,State) && Run.TooFastToStart(State)) Notify(StartSpeedHint(),1.2);
+            else Notify(Run.AtStart(Id,State,false) ? RIV_TEXT("Розверніть авто") : RIV_TEXT("Під’їдьте до старту"));
         }
         if(Press(EKeys::H) && Run.profile.police)
         {
@@ -1299,7 +1309,7 @@ void FRivGame::Showcase(APadCar& Car)
         TEXT("Wreck"),TEXT("PursuitWreck"),
         TEXT("StartGate"),TEXT("LowIntro"),TEXT("PackIntro"),TEXT("OfficerIntro"),TEXT("CheckpointHUD"),
         TEXT("FinishHUD"),TEXT("Busting"),TEXT("Escaping"),TEXT("RankChoices"),TEXT("EditControls"),TEXT("Wheelspin"),TEXT("WrongWay"),TEXT("RollingFinish"),TEXT("FreeCursor")};
-    if(Step>=int(UE_ARRAY_COUNT(Labels)))
+    if(Step>=int(UE_ARRAY_COUNT(Labels)) || (Step==17 && FParse::Param(FCommandLine::Get(),TEXT("RivWayMotionShots"))))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
         {
@@ -1343,7 +1353,11 @@ void FRivGame::Showcase(APadCar& Car)
                 break;
             }
             case 15:
-                Car.State.railSpeed=88; Car.State.contact=true;
+                // A survivable impact exercises the crash shot, body wear
+                // and skid marks instead of cutting straight to a wreck.
+                Car.State.railSpeed=46; Car.State.contact=true;
+                Car.State.railIncoming=Car.State.Direction()*Car.State.speed-
+                    RivWay::Point{std::cos(Car.State.heading),std::sin(Car.State.heading)}.normal()*6.;
                 Run.Tick(1./60,Car.State);
                 break;
             case 16:
@@ -1651,6 +1665,7 @@ void FRivGame::Showcase(APadCar& Car)
         const auto File=FString(Labels[Step])+(PulseSample || Transition ? FString::FromInt(Frame) : FString())+TEXT(".png");
         FScreenshotRequest::RequestScreenshot(Root/File,false,false);
         if(Step==14) bCheckOK&=Car.State.Drifting() && Visuals->Skidding();
+        if(Step==15) bCheckOK&=Run.crash.Sliding() && Run.health>0 && Visuals->Skidding();
         if(Step==14 || Step==15 || Step==16)
             UE_LOG(LogTemp,Display,TEXT("RivWay showcase %s | drift=%d slip=%.2f impact=%d speed=%.1f"),
                 Labels[Step],int(Car.State.Drifting()),Car.State.slip,int(Run.crash.Active()),Car.State.speed*3.6);
@@ -1783,12 +1798,18 @@ void FRivGame::CheckGame(APadCar& Car)
         Car.State.heading+=RivWay::Pi;
         Check(!Run.StartEvent(22,Car.State),TEXT("wrong-direction"));
         Car.State=StartPose;
+        Car.State.speed=20.;
+        Check(!Run.StartEvent(22,Car.State),TEXT("start-speed-limit"));
+        Car.State.speed=10.;
         Check(Run.StartEvent(22,Car.State) && Car.State.x==StartPose.x && Car.State.y==StartPose.y,TEXT("in-place-start"));
         Check(!InGarage() && Run.event==22 && Run.phase==RivWay::Phase::Intro && Run.grid==5,TEXT("grid"));
     }
     else if(N==13)
     {
+        const RivWay::Point Before{Car.State.x,Car.State.y};
         while(Run.phase==RivWay::Phase::Intro) Run.Tick(.2,Car.State);
+        Check(Car.State.speed>0 && (RivWay::Point{Car.State.x,Car.State.y}-Before).length()>10 &&
+              !Run.elapsed,TEXT("coasting-intro"));
         for(int I=0;I<140;++I) Run.Drive(Car.State,1./60,1,0,false,true,P.Specs().tune);
         Check(Run.nitro<P.Specs().nitro && Run.ActivePolice()>0 && Car.State.speed>8,TEXT("pursuit"));
         const double X=Car.State.x,Time=Run.elapsed;

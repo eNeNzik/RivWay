@@ -1,4 +1,5 @@
 #include "../Source/RivWay/VehicleContact.h"
+#include "../Source/RivWay/CoachWear.h"
 #include "../Source/RivWay/SaveBlob.h"
 #include <cassert>
 #include <cstdio>
@@ -431,8 +432,39 @@ static void RamGeometry()
     for(int i=0;i<600;++i) s.Tick(1./60,c);
     assert(s.bots[0].Wreck() && s.bots[0].body.speed==0 && (s.bots[0].Pos()-at).length()==0);
 }
+static void BodyWear()
+{
+    for(int i=0;i<8;++i)
+    {
+        Car car;
+        car.heading=i*Pi/4.;
+        car.speed=24.;
+        const Point axis=car.Direction();
+        for(int panel=0;panel<3;++panel) for(int flank=0;flank<2;++flank)
+        {
+            CoachWear::History wear;
+            assert(!wear.Update(car,1.));
+            car.railSpeed=8.;
+            car.railIncoming=axis*(car.speed+(panel==1 ? 10. : panel==2 ? -10. : 0.))+
+                             axis.normal()*(flank ? 6. : -6.);
+            assert(wear.Update(car,.98) && wear.depth[panel][flank]==1);
+            assert(!wear.Update(car,.98));
+            assert(wear.Update(car,.6) && wear.depth[panel][flank]==2);
+            assert(wear.Update(car,1.));
+            for(const auto& marks:wear.depth) assert(!marks[0] && !marks[1]);
+        }
+        // A rear ram pushes a previously stationary vehicle forward.
+        CoachWear::History struck;
+        car.railSpeed=car.speed=0.;
+        assert(!struck.Update(car,1.));
+        car.speed=12.;
+        assert(struck.Update(car,.84) && struck.depth[2][0]+struck.depth[2][1]==1);
+    }
+    std::puts("Body wear PASS: local impact panel, repeated hits, rear ram and repair");
+}
 int main()
 {
+    BodyWear();
     RamGeometry();
     std::setvbuf(stdout,nullptr,_IONBF,0);
     Boxes(); MeasuredContact(); Boundary(); RailPressure(); Scene(0); Scene(2); CrashDynamics(); Traffic(); Wrecks(); Strikes();

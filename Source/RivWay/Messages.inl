@@ -247,6 +247,7 @@
     LINE("Зв’язок втрачено. Соло", "Connection lost. Solo mode", "Соединение потеряно. Соло")
     LINE("Згладжування", "Anti-aliasing", "Сглаживание")
     LINE("Зменшення затримки керування", "Reduce input latency", "Снижение задержки управления")
+    LINE("Зменште швидкість до %d %s", "Slow down to %d %s", "Снизьте скорость до %d %s")
     LINE("Зміни зберігаються автоматично", "Changes are saved automatically", "Изменения сохраняются автоматически")
     LINE("Змінити", "Change", "Изменить")
     LINE("Змінити Speedlist", "Change Speedlist", "Сменить Speedlist")
