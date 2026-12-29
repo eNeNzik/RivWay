@@ -154,6 +154,15 @@ struct Contact
         const double delta=std::max(0.,closing*share);
         return .048*delta*delta;
     }
+    static double VehicleDamage(double closing,double share,int ram,bool civilian=false)
+    {
+        const double delta=std::max(0.,closing*share);
+        // Civilian contact spends energy on both bodies. No ram bonus,
+        // invulnerability or takedown credit for hitting traffic.
+        if(civilian) return Damage(closing,share)+.17*delta;
+        if(ram) return .146*delta*delta+.95*delta;
+        return Damage(closing,share)+.32*delta;
+    }
     // +1 is A's front hitting B's side or rear, -1 the reverse. Use the
     // swept contact normal, not the centres after a high-speed crossing.
     int Rammer(const ContactBody& a,const ContactBody& b) const
@@ -161,11 +170,16 @@ struct Contact
         if(!*this || mirror || closing<=0) return 0;
         auto nose=[&](const ContactBody& from,const ContactBody& to,Point n)
         {
-            return from.axis.dot(n)>.60 && to.axis.dot(n)>-.55 &&
-                from.velocity.dot(from.axis)>0 && from.velocity.dot(n)>0;
+            const double front=from.axis.dot(n);
+            if(front<.19 || from.velocity.dot(from.axis)<=0 || from.velocity.dot(n)<=0) return false;
+            // A diagonal normal is allowed only on the leading quarter.
+            // A sliding door or a reversing bumper cannot win an impact.
+            const double ahead=(to.centre-from.centre).dot(from.axis);
+            return front>.60 || ahead>from.halfLength*.56;
         };
-        if(nose(a,b,normal)) return 1;
-        if(nose(b,a,normal*(-1))) return -1;
+        const bool first=nose(a,b,normal),second=nose(b,a,normal*(-1));
+        if(a.axis.dot(b.axis)<-.65 && a.axis.dot(normal)>.25 && b.axis.dot(normal)<-.25) return 0;
+        if(first!=second) return first ? 1 : -1;
         return 0;
     }
     enum class Strike { None, Ram, Side };

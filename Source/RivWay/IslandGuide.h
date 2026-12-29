@@ -37,7 +37,9 @@ struct IslandGuide
     int pin=0,filter=0;
     Point centre{},target{};
     double zoom=1.22,desired=1.22,age=0;
-    bool atPlayer=false,patrol=false;
+    bool atPlayer=false,patrol=false,freeAim=false;
+    Point cursor{};
+    double settle=0;
     bool RouteOnly() const { return pin>=EventCount || Events[pin].kind==Event::Cruise; }
     // Offsets are display-only. Navigation, trigger radii and GPS stay on
     // the exact centreline. Compute the same layout for drawing and picking.
@@ -58,7 +60,7 @@ struct IslandGuide
         const double detail=Smooth((zoom-.48)/.49);
         for(int id=0;id<Count;++id)
         {
-            if(!Matches(p,filter,id) || (id==pin && !atPlayer)) continue;
+            if(!Matches(p,filter,id) || (id==pin && !atPlayer && !freeAim)) continue;
             const auto centreline=(Plan(Location(id,p.police))-centre)*zoom;
             if(atPlayer && (centreline-focus).length()<16) continue;
             const bool service=id>=EventCount;
@@ -89,7 +91,7 @@ struct IslandGuide
                 }
                 const auto from=a.pos-focus;
                 const double clear=a.radius+23+6*detail;
-                if(from.dot(from)<clear*clear)
+                if(!freeAim && from.dot(from)<clear*clear)
                 {
                     const auto length=from.length();
                     a.pos=focus+(length>.01 ? from*(clear/length) : Point{clear,0});
@@ -103,6 +105,8 @@ struct IslandGuide
     void Focus(int id)
     {
         if(id<0 || id>=Count) return;
+        freeAim=false;
+        settle=0;
         pin=id;
         atPlayer=false;
         target=Plan(Location(id,patrol));
@@ -142,8 +146,44 @@ struct IslandGuide
             if(Matches(p,filter,n)) { Focus(n); return; }
         }
     }
+    // Cursor and edge scrolling share the same screen-speed at all zooms.
+    void Aim(double x,double y,double dt)
+    {
+        const double length=std::hypot(x,y);
+        if(length<.01) return;
+        if(!freeAim) cursor=target;
+        freeAim=true;
+        atPlayer=false;
+        settle=.12;
+        const double step=360.*dt/(zoom*std::max(1.,length));
+        cursor.x=Limit(cursor.x+x*step,0.,1536.);
+        cursor.y=Limit(cursor.y+y*step,0.,1024.);
+        const Point gap=cursor-centre;
+        target={cursor.x-Limit(gap.x,-236./zoom,236./zoom),
+                cursor.y-Limit(gap.y,-138./zoom,138./zoom)};
+    }
+    bool Snap(const Profile& profile,double dt)
+    {
+        if(!freeAim || settle<=0) return false;
+        settle-=dt;
+        if(settle>0) return false;
+        const auto aim=(cursor-centre)*zoom;
+        const auto layout=Arrange(profile,aim);
+        double nearest=32.;
+        int id=-1;
+        for(int n=0;n<layout.count;++n)
+        {
+            const auto& mark=layout.pins[n];
+            const double gap=(mark.pos-aim).length();
+            if(gap<nearest) { nearest=gap; id=mark.id; }
+        }
+        if(id<0) return false;
+        Focus(id);
+        return true;
+    }
     void Pan(double dx,double dy)
     {
+        freeAim=false;
         target.x=Limit(target.x+dx/zoom,0,1536);
         target.y=Limit(target.y+dy/zoom,0,1024);
         atPlayer=false;

@@ -50,7 +50,7 @@ bool RoadSession::AtStart(int id,const Car& player,bool checkHeading) const
 
 bool RoadSession::StartEvent(int id,Car& player)
 {
-    if(phase!=Phase::Drive || pursuit || suspects || crash.Active() || health<=0 || !AtStart(id,player)) return false;
+    if(phase!=Phase::Drive || crash.Active() || health<=0 || !AtStart(id,player)) return false;
     Begin(id,player,false,true);
     return true;
 }
@@ -81,6 +81,10 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
     const auto other=rivalId>=0 ? bots[rivalId] : Motorist{};
     const double carriedHealth=health,carriedNitro=nitro;
     const auto carriedAmmo=ammo;
+    const bool pursued=inPlace && pursuit && !profile.police && Events[id].kind!=Event::Cruise;
+    const auto former=bots;
+    const double oldArrest=arrest,oldClock=pursuitClock,oldEscape=escape;
+    const int oldHeat=heat;
     event=id;
     bots={};
     traps={};
@@ -149,7 +153,7 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
             const auto specs=b.Specs(profile);
             b.health=specs.armour;
             b.nitro=specs.nitro;
-            b.cruise=specs.top/3.6*(.62+.10*Mission().tier);
+            b.cruise=specs.top/3.6*(.73+.079*Mission().tier);
         }
         if(rolling && other.active)
         {
@@ -160,6 +164,19 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
         }
     }
     FillRoad(player,true);
+    if(pursued)
+    {
+        pursuit=true;
+        arrest=oldArrest; escape=oldEscape; pursuitClock=oldClock;
+        heat=std::max(heat,oldHeat); grace=0;
+        for(int i=CivilCount+RivalCount;i<BotCount;++i)
+        {
+            if(!former[i].active || !former[i].chasing) continue;
+            bots[i]=former[i];
+            bots[i].intervening=true;
+            bots[i].decision=0;
+        }
+    }
     if(phase==Phase::Intro) Arrival(player,0);
     if(rolling) Say(Notice::Start);
 }
@@ -375,13 +392,15 @@ void RoadSession::BeginCrash(Car& player,double energy,Point incoming,bool outsi
     const double lateral=(crash.incoming-crash.velocity).dot(forward.normal());
     crash.spin=Limit(player.yawRate*1.6-lateral*.044,-4.,4.);
     crash.side=(std::abs(lateral)>.1 ? lateral : crash.spin)<0 ? -1. : 1.;
-    // Only a tripping or lateral impulse can lift a wheel. A square frontal
-    // hit dissipates its energy against the obstacle and stays grounded.
-    const double trip=Limit((std::abs(lateral)+4*std::abs(player.yawRate)-19.)/32.,0.,1.);
-    crash.vertical=6.7*trip;
-    crash.tumble=crash.side*7.4*trip;
+    // Glancing hits turn the chassis, a wheel trip adds lift and roll.
+    // A centred hit can dissipate on the road without any airborne arc.
+    const double yaw=std::abs(player.yawRate);
+    const double trip=Limit((std::abs(lateral)+5*yaw-11.)/25.,0.,1.);
+    const double violence=Smooth((energy-19.)/28.);
+    crash.vertical=trip*(3.2+3.6*violence);
+    crash.tumble=crash.side*(3.1+4.8*violence+.55*yaw)*trip;
     player.yawRate=crash.spin;
-    player.steer=player.driftSide=player.brakeWindow=player.coastWindow=0;
+    player.spinOut=player.steer=player.driftSide=player.brakeWindow=player.coastWindow=0;
     boosting=false;
     drift=0;
     dirty=true;
@@ -399,12 +418,12 @@ void CrashShot::Advance(Car& player,Chassis chassis,double dt)
         {
             // Ballistic rise, damped impacts with the ground and torsional
             // suspension settling around the nearest upright orientation.
-            vertical-=9.81*h;
+            vertical-=6.45*h;
             lift+=vertical*h;
             if(lift<=0)
             {
                 lift=0;
-                vertical=vertical< -2 ? -.17*vertical : 0;
+                vertical=vertical< -2 ? -(.13+.08*Smooth(force/80.))*vertical : 0;
                 tumble-=h*(72*std::remainder(roll,2*Pi)+14*tumble);
             }
             roll+=tumble*h;
@@ -472,6 +491,7 @@ void RoadSession::Collision(double dt,Car& player)
     for(int i=0;i<BotCount;++i)
     {
         auto& b=bots[i];
+        if(phase==Phase::Intro && !b.intervening) continue;
         const bool debris=b.Wreck();
         if(!b.active && !debris) continue;
         const Point d=b.Pos()-p;
@@ -488,7 +508,8 @@ void RoadSession::Collision(double dt,Car& player)
         const auto hit=Contact::Sweep(driver,object,dt);
         if(!hit) continue;
         const double split=debris ? 1. : object.mass/(driver.mass+object.mass);
-        const int ram=debris || b.role==Role::Civilian ? 0 : hit.Rammer(driver,object);
+        const bool civilian=b.role==Role::Civilian;
+        const int ram=debris || civilian ? 0 : hit.Rammer(driver,object);
         const double closing=hit.closing;
         const bool fresh=(debris ? impact<=0 : b.impact<=0) && closing>1.5;
         if(fresh && !debris && profile.police && b.role==Role::Racer) Mark(i);
@@ -497,6 +518,12 @@ void RoadSession::Collision(double dt,Car& player)
         const auto push=hit.normal*(hit.depth+.01);
         const auto impulse=hit.normal*(closing*(1+Contact::Restitution(closing)));
         Contact::PushDriver(player,push*(-split),impulse*(-split),hit.Rotation(driver,object,impulse*(-split)),{profile.selected,profile.police});
+        if(ram<0 && b.chasing && driver.velocity.length()<3.6 && closing<21.)
+        {
+            // At parking speed tyres absorb a low-speed push. Hard strikes
+            // still impart their full momentum, including during the intro.
+            player.speed=Limit(player.speed,-3.1,3.1);
+        }
         if(!debris) Shift(b,push*(1-split),impulse*(1-split),hit.Rotation(object,driver,impulse*(1-split)));
         for(int pass=0;pass<3;++pass)
         {
@@ -507,7 +534,13 @@ void RoadSession::Collision(double dt,Car& player)
         }
         if(!fresh) continue;
         penalize();
-        if(ram!=1) hurt(Contact::Damage(closing,split),closing,driver.velocity);
+        if(ram!=1)
+        {
+            const double loss=Contact::VehicleDamage(closing,split,ram,civilian);
+            hurt(loss,closing,driver.velocity);
+            if(ram<0 && closing>24 && health>0 && !crash.Active())
+                BeginCrash(player,closing,driver.velocity);
+        }
         if(debris) { impact=.45; continue; }
         if(ram==1 && !profile.police && b.Cop() && !pursuit && grace<=0)
         {
@@ -521,7 +554,7 @@ void RoadSession::Collision(double dt,Car& player)
                                        (boosting ? Notice::NitroRam : Notice::Ram);
             Award((sideHit ? 250 : 175)+(boosting ? 175 : 0),type);
         }
-        if(ram!=-1) Hit(i,Contact::Damage(closing,1-split),attack ? .7 : .22);
+        if(ram!=-1) Hit(i,Contact::VehicleDamage(closing,1-split,ram,civilian),attack ? .7 : .22,!civilian);
         if(b.Wreck()) impact=.45;
         b.impact=.55;
     }
@@ -617,11 +650,11 @@ void RoadSession::TrackTargets(double dt,const Car& player)
     }
     if(inSight && lostContact>.15) { chaseBanner=1; reacquired=true; }
     if(inSight || !Pursuing()) lostContact=0;
-    else lostContact=std::min(5.,lostContact+dt);
+    else lostContact=std::min(LostTime,lostContact+dt);
     // Interception events use the finish line, deadline and distance.
     // A shortcut or blind bend alone cannot end an interception.
     if(RacePolice()) lostContact=0;
-    else if(lostContact>=5.)
+    else if(lostContact>=LostTime)
     {
         suspects=0;
         lostContact=0;
@@ -680,6 +713,7 @@ void RoadSession::CopAI(double dt,Car& player)
     for(int i=CivilCount+RivalCount;i<BotCount;++i)
     {
         auto& b=bots[i];
+        if(phase==Phase::Intro && !b.intervening) continue;
         if(!b.active || b.stun>0 || !Traffic::Visible(b.body,player,true)) continue;
         const double d=(p-b.Pos()).length();
         // A patrol engaged with another entrant keeps its own target.
@@ -697,8 +731,13 @@ void RoadSession::CopAI(double dt,Car& player)
     pursuitClock+=dt;
     if(pursuitClock>=34) { pursuitClock=0; HeatUp(); }
     arrest=closest<10 && std::abs(player.speed)<3.6 ? arrest+dt : std::max(0.,arrest-2*dt);
-    if(closest<=175 && escape>.15) { chaseBanner=1; reacquired=true; }
-    escape=closest>175 ? escape+dt : 0;
+    if(phase==Phase::Intro)
+    {
+        if(arrest>=balance.arrestTime) Finish(true);
+        return;
+    }
+    if(closest<=BreakDistance && escape>.15) { chaseBanner=1; reacquired=true; }
+    escape=closest>BreakDistance ? escape+dt : 0;
     if(escape>=balance.escapeTime)
     {
         pursuit=false; escape=arrest=0; grace=12;
@@ -867,11 +906,35 @@ void RoadSession::Tick(double dt,Car& player,const Car* guest,int guestModel)
     if(health<=0) { EndCrash(player); return; }
     if(phase==Phase::Intro)
     {
+        // Existing patrols remain live throughout the reveal. Scripted
+        // arrivals use their own approach lanes until the camera settles.
+        if(dt>1./60.+1e-8)
+        {
+            const int parts=int(std::ceil(dt*60.));
+            for(int i=0;i<parts && phase==Phase::Intro;++i) Tick(dt/parts,player,guest,guestModel);
+            return;
+        }
         const double step=std::min(dt,countdown);
-        countdown=std::max(0.,countdown-dt);
+        countdown=countdown<=dt+1.e-8 ? 0. : countdown-dt;
         Arrival(player,step);
+        if(pursuit)
+        {
+            clock+=step;
+            hitFlash=std::max(0.,hitFlash-step);
+            if(crash.Active())
+            {
+                crash.Advance(player,{profile.selected,profile.police},step);
+                if(!crash.Active()) EndCrash(player);
+            }
+            MoveTraffic(step,player,guest,guestModel);
+            Collision(step,player);
+            if(health<=0) { EndCrash(player); return; }
+            CopAI(step,player);
+            if(phase==Phase::Results) return;
+        }
         if(countdown<=0)
         {
+            for(auto& b:bots) b.intervening=false;
             phase=Phase::Running;
             if(pursuit || RacePolice()) chaseBanner=1.;
             Say(Notice::Start);

@@ -35,7 +35,7 @@ static void Start(RoadSession& game,Car& car,int id,double inset=3.)
     }
     const int helpers=game.RacePolice() ? 2 : 0;
     assert(arriving==game.grid+game.ActivePolice()+helpers);
-    for(int tick=0;tick<230 && game.phase==Phase::Intro;++tick)
+    for(int tick=0;tick<460 && game.phase==Phase::Intro;++tick)
     {
         const auto bots=game.bots;
         game.Tick(1./60,car);
@@ -62,14 +62,41 @@ static void Start(RoadSession& game,Car& car,int id,double inset=3.)
     assert(before.x==car.x && before.y==car.y && before.heading==car.heading);
     for(const auto& b:game.bots)
     {
-        if(b.competitor) assert((b.Pos()-at).dot(lane.Dir())>5 && b.body.speed>0);
+        if(b.competitor) assert((b.Pos()-at).dot(lane.Dir())>5 && b.body.speed>16);
         if(b.active && b.Cop() && (game.RacePolice() || b.chasing))
             assert((b.Pos()-at).dot(lane.Dir())< -15 && b.body.speed>0);
     }
 }
 
+static void ContestedStart()
+{
+    for(bool collision:{false,true})
+    {
+        RoadSession session;
+        Car car;
+        const auto lane=StartLine(1);
+        session.Depart(0,lane,car);
+        session.pursuit=true; session.heat=6;
+        session.arrest=collision ? 0 : balance.arrestTime-.06;
+        auto& unit=session.bots[CivilCount+RivalCount];
+        unit.active=unit.chasing=true;
+        unit.role=Role::Patrol;
+        unit.lane=lane.Ahead(collision ? -10. : -6.);
+        unit.lateral=unit.goal=2.1;
+        unit.lane.Place(unit.body,2.1);
+        unit.body.speed=collision ? 29. : 0.;
+        const auto position=unit.Pos();
+        const auto hp=session.health;
+        assert(session.StartEvent(1,car));
+        assert(session.pursuit && session.heat==6 && (unit.Pos()-position).length()==0 && !session.Arriving(unit));
+        for(int j=0;j<45 && session.phase==Phase::Intro;++j) session.Tick(1./60,car);
+        if(collision) assert(session.phase==Phase::Intro && session.health<hp);
+        else assert(session.phase==Phase::Results && session.result.busted);
+    }
+}
 int main()
 {
+    ContestedStart();
     RoadSession s;
     Car c;
     for(int id=0;id<EventCount;++id)

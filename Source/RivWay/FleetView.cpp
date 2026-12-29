@@ -283,6 +283,8 @@ class FRivMesh
     FFleetView& Library;
     AActor* Actor=nullptr;
     UStaticMeshComponent* Shell=nullptr;
+    TArray<UStaticMeshComponent*> Scuffs;
+    int Wear=0;
     UStaticMeshComponent* Wheels[4]{};
     UStaticMeshComponent* Calipers[4]{};
     UStaticMeshComponent* Yoke=nullptr;
@@ -426,6 +428,8 @@ public:
     {
         if(IsValid(Actor)) Actor->Destroy();
         Actor=nullptr;
+        Scuffs.Reset();
+        Wear=0;
         Driver=Rider{};
         for(auto& Flame:Exhaust) Flame=nullptr;
         Last=-1;
@@ -521,6 +525,44 @@ public:
             if(Item->LDMaxDrawDistance>0.f)
                 Item->SetCullDistance(float(Range.Visible(FMath::RoundToInt(Item->LDMaxDrawDistance))));
         }
+    }
+    void BodyWear(double fraction)
+    {
+        const int Stage=fraction>=.99 ? 0 : fraction>.68 ? 1 : fraction>.34 ? 2 : 3;
+        if(Stage==Wear) return;
+        Wear=Stage;
+        // Build once on first damage. Size the folded paint edges to the
+        // measured bumper and door planes for this particular shell.
+        if(Scuffs.IsEmpty())
+        {
+            auto* Primer=Material(0x292b2e,.12f);
+            auto* Alloy=Material(0x928f86,.41f,0.f,.62f);
+            const auto& Skin=RivWay::Body::Outline({Last,false},.49);
+            const double Back=-100.*Skin.reach[8];
+            const double Door=100.*Skin.reach[4];
+            auto Scar=[&](FVector At,double Yaw,double Angle,double Length)
+            {
+                const FRotator Tilt(Angle,Yaw,0);
+                for(int I=0;I<3;++I)
+                {
+                    const auto Bias=Tilt.RotateVector(FVector(I==1 ? -1.5 : I==2 ? 2.8 : 0.,0,I==1 ? .42 : I==2 ? -1.65 : 0));
+                    auto* Line=Part(Actor,Library.Box.Get(),Shell,At+Bias,
+                        FVector(.01*Length*(I==1 ? .68 : I==2 ? .41 : 1.),.026,I==0 ? .008 : .003));
+                    Line->SetRelativeRotation(Tilt);
+                    Line->SetCastShadow(false);
+                    Line->SetMaterial(0,I==1 ? Alloy : Primer);
+                    Scuffs.Add(Line);
+                }
+            };
+            // Keep the licence plate and lamps clear on short bodies.
+            Scar({Back+1.2,-43,54},94,-11,19);
+            Scar({-21,Door-1.2,52},0,6,32);
+            Scar({Back+1.1,47,42},85,8,21);
+            Scar({24,-Door+1.2,49},0,-8,35);
+            Scar({Back+1.3,-45,53},94,-6,15);
+            Scar({11,Door-1.2,55},0,3,39);
+        }
+        for(int I=0;I<Scuffs.Num();++I) Scuffs[I]->SetVisibility(I<6*Stage);
     }
     void Pose(const RivWay::Car& State,const FTransform& Position,double Clock,bool Sirens,bool Boost=false,
               bool Inside=true,bool Airborne=false,bool Cockpit=false)
@@ -821,7 +863,8 @@ FTransform FFleetView::Accident(APadCar& Player,const FRivGame& Game)
     // mass and leave enough ground clearance for the flank on touchdown.
     const double HalfHeight=RivWay::Fleet[Game.Model()].roof*50.;
     const FVector Pivot(0,0,HalfHeight);
-    const FRotator Tilt(0,0,Shot.roll*Degrees);
+    const double Pitch=RivWay::Smooth(Shot.lift/.7)*Shot.vertical*3.2;
+    const FRotator Tilt(Pitch,0,Shot.roll*Degrees);
     const double Clearance=RivWay::HalfWidthCm[Game.Model()]*FMath::Abs(std::sin(Shot.roll))
         +HalfHeight*(FMath::Abs(std::cos(Shot.roll))-1.);
     const FVector Centre=Pivot+FVector(0,0,FMath::Max(100.*Shot.lift,Clearance));
@@ -994,7 +1037,8 @@ void FFleetView::EventEntrances(APadCar& Player,FRivGame& Game)
     auto* PC=Player.GetWorld()->GetFirstPlayerController();
     int Used=0;
     if(Game.OnRoad() && !Game.Solo && S.phase==RivWay::Phase::Drive && !S.crash.Active() &&
-       !S.pursuit && !S.suspects && S.health>0 && PC && PC->PlayerCameraManager)
+       (Game.FinishTime<=0 || std::abs(Player.State.speed)<12.) &&
+       S.health>0 && PC && PC->PlayerCameraManager)
     {
         const FVector Eye=PC->PlayerCameraManager->GetCameraLocation();
         const RivWay::Point Here{Player.State.x,Player.State.y};
@@ -1044,6 +1088,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     const double Time=Room ? Game.Clock : S.clock;
     if(Fragments && (!Impact || S.crash.tracking) && !Fragments->IsHidden()) Fragments->SetActorHiddenInGame(true);
     const FTransform Body=Room ? FTransform(StudioOrigin) : Impact ? Accident(Player,Game) : Player.GetActorTransform();
+    Models[0]->BodyWear(Room ? 1. : S.health/S.profile.Specs().armour);
     Models[0]->Pose(Room ? RivWay::Car{} : Player.State,Body,
                     Time,Room || Emergency || Game.bLights,!Room && S.boosting,true,S.crash.Sliding(),Cockpit);
     if(!Game.Gallery.IsEmpty())
@@ -1055,7 +1100,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
             Camera->GetCameraComponent()->PostProcessBlendWeight=0;
     }
     else if(Room) Studio(Player,Game,Dt);
-    else if(S.phase==RivWay::Phase::Intro) Introduction(Player,Game);
+    else if(!Impact && S.phase==RivWay::Phase::Intro) Introduction(Player,Game);
     else if(Busted)
     {
         const double Travel=RivWay::Smooth(Game.PageAge/5.);
@@ -1086,6 +1131,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         Look.paint=B.paint;
         if(B.role==RivWay::Role::Racer) Look.rims=B.model%4;
         Graphic.Apply(World,B.model,Look,B.Cop(),false,OtherDetail,I+1);
+        Graphic.BodyWear(B.health/B.Specs(S.profile).armour);
         Graphic.Pose(B.body,RoadTransform(B.body),Time+.19*I,!B.Wreck() && (B.Responding() || (B.Cop() && Emergency)),B.active && B.boosting,
                      Cabin.InRange(Distance,51.));
     }
@@ -1094,6 +1140,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     {
         const auto& Friend=Player.Lobby->Style();
         Peer.Apply(World,Friend.model,Friend.Look(),Police,false,OtherDetail,RivWay::BotCount+1);
+        Peer.BodyWear(Player.Lobby->FriendCondition());
         Peer.Pose(*Other,RoadTransform(*Other),Time,Emergency,Player.Lobby->FriendBoost());
     }
     else Peer.Hide();

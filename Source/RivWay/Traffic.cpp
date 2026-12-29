@@ -27,12 +27,12 @@ void RoadSession::Spawn(int i,Lane lane,double lateral,double speed,bool rival)
         b.paint=Fleet[b.model].paint;
     }
     const auto spec=b.Specs(profile);
-    b.cruise=b.role==Role::Civilian ? (38+34*unit())/3.6 : b.Cop() ? 25+unit()*10 : spec.top/3.6*(.66+unit()*.26);
+    b.cruise=b.role==Role::Civilian ? (38+34*unit())/3.6 : b.Cop() ? 25+unit()*10 : spec.top/3.6*(.82+unit()*.17);
     if(rival)
     {
-        const double skill=.78+.052*Mission().tier-.027*(i-CivilCount);
+        const double skill=.875+.04*Mission().tier-.018*(i-CivilCount);
         b.cruise=spec.top/3.6*skill;
-        if(RacePolice()) b.cruise*=.86;
+        if(RacePolice()) b.cruise*=.93;
     }
     b.health=spec.armour; b.nitro=spec.nitro;
     b.body.speed=std::min(speed,b.cruise);
@@ -70,13 +70,15 @@ void RoadSession::Arrival(const Car& player,double dt)
         const bool cop=b.Cop();
         const int slot=i-CivilCount-(cop ? RivalCount : 0);
         const double end=cop ? along-(RacePolice() ? 23. : 48.)-17.*slot : b.progress;
-        const double roll=cop ? 9. : RacePolice() ? 15. : 5.;
-        // Brake into the rolling start. All members of one group share a
-        // speed profile, so the gap between rows cannot collapse.
-        const double deceleration=cop ? 6. : (RacePolice() ? 10. : 10.5)+std::max(0.,-along)*.22;
-        const double braking=std::min(2.7,countdown);
-        const double speed=roll+deceleration*braking;
-        const double s=end-speed*countdown+.5*deceleration*braking*braking;
+        // Start beyond the camera and accelerate through the line.
+        // The derivative of this path is also the initial driving speed.
+        const double approachLength=cop ? 74. : (RacePolice() ? 123. : 88.)+std::max(0.,-along)*1.5;
+        const double t=IntroDuration-countdown;
+        const double ramp=std::max(0.,t-IntroDuration+2.6);
+        const double acceleration=cop ? 2.4 : 4.1;
+        const double base=(approachLength-.5*acceleration*2.6*2.6)/IntroDuration;
+        const double speed=base+acceleration*ramp;
+        const double s=end-approachLength+base*t+.5*acceleration*ramp*ramp;
         const auto lane=line(s);
         const Point before=b.Pos();
         const double angle=b.body.heading;
@@ -261,14 +263,33 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel)
         // a distant target points into the inside fence of a hairpin.
         if(std::abs(gap)<65 && std::abs(to.dot(right))<16)
             desired=b.lateral+to.dot(right)+flank;
-        pace=Limit(pursuitSpeed+.69*gap+5,1.,spec.top/3.6+8.);
-        if(b.impact>0) pace=std::max(1.,pursuitSpeed-15);
-        else if(b.chasing && b.role==Role::Patrol && i%2)
-            pace=Limit(pursuitSpeed+(gap-14)*.54,0.,spec.top/3.6+8.);
-        if(visible && b.seenVelocity.length()<3.6 && to.length()<35)
+        pace=Limit(pursuitSpeed+.76*gap+8.,1.,spec.top/3.6+8.);
+        if(b.impact>0) pace=std::max(1.,pursuitSpeed-12);
+        else if(visible && to.length()<44.)
         {
-            pace=Limit((to.length()-6.2)*1.32,0.,14.);
-            desired=b.lateral+to.dot(right)*.47;
+            // If we overshoot, drop back beside the target before steering
+            // into its rear quarter. Close all the way to a parked suspect.
+            const double across=to.dot(right);
+            const double lead=Limit(gap/22.,.05,.58);
+            const double aim=b.lateral+across+lead*b.seenVelocity.dot(right);
+            if(b.chasing && arrest>.45 && pursuitSpeed<3.6 && to.length()<9.)
+            {
+                // Hold the block after the first strike. Repeated shoves
+                // would keep rolling a stopped car out of arrest range.
+                desired=aim;
+                pace=Limit((gap-4.7)*.85,0.,2.5);
+            }
+            else if(gap<-.9 && pursuitSpeed>3.6)
+            {
+                pace=std::max(0.,pursuitSpeed-10.);
+                desired=aim-std::copysign(2.65,across);
+            }
+            else
+            {
+                desired=aim+.15*flank;
+                const double run=Limit(9.+.48*gap,6.,21.);
+                pace=std::min(spec.top/3.6+8.,pursuitSpeed+run);
+            }
         }
         if(!visible)
         {
@@ -277,7 +298,7 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel)
             pace=gap< -32 && to.length()<180 ? 5.6 : std::max(pace,std::min(24.,b.cruise));
             desired=2.7;
         }
-        if(gap< -32 && b.body.speed<8 && to.length()<180 && std::cos(b.body.heading-axis.heading())>.8)
+        if(gap<(visible && pursuitSpeed<3.6 ? -5. : -32.) && b.body.speed<8 && to.length()<180 && std::cos(b.body.heading-axis.heading())>.8)
         {
             b.lane.Reverse(); b.lateral=-b.lateral; b.goal=-b.goal;
             b.held=5.6; b.commit=0;
@@ -337,7 +358,13 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel)
         b.commit=civil ? 4.5f : 1.16f;
     b.goal=choice.offset;
     b.held=choice.speed;
-    b.queued=scan.stopped || choice.speed<0;
+    // A stopped car facing a barrier needs room to steer back in.
+    // Reverse only when the rear is clear, then retry the merge.
+    if(!civil && std::abs(b.lateral)>road.margin && scan.backRoom>6. &&
+       b.waiting>.85f && b.waiting<2.35f && !scan.stopNow)
+        b.held=-TrafficReverse;
+    b.queued=scan.stopped || choice.speed<0 ||
+        (!civil && b.body.contact && std::abs(b.lateral)>road.margin) || b.held<0;
     b.emergency=scan.stopNow;
 }
 
@@ -432,10 +459,12 @@ void Project(Motorist& b,const RaceRoute& route,Point p,const Point* target,int 
 void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int guestModel)
 {
     spawnDelay-=dt;
-    if(spawnDelay<=0) { FillRoad(player,false); spawnDelay=.55; }
+    if(phase!=Phase::Intro && spawnDelay<=0) { FillRoad(player,false); spawnDelay=.55; }
     for(int i=0;i<BotCount;++i)
     {
         auto& b=bots[i];
+        if(phase==Phase::Intro && !b.intervening) continue;
+        if(b.Wreck() && (b.Pos()-Point{player.x,player.y}).length()<510.) continue;
         b.retired=std::max(0.,b.retired-dt);
         if(!b.active) continue;
         b.impact=std::max(0.,b.impact-dt);
@@ -448,7 +477,8 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         if(b.decision<=0) { Think(i,player,guest,guestModel); b.decision=.095+.028*unit(); }
         const bool civil=b.role==Role::Civilian;
         auto& car=b.body;
-        const Point forward{std::cos(car.heading),std::sin(car.heading)};
+        const bool sliding=car.driftSide!=0;
+        const Point forward=sliding ? car.Direction() : Point{std::cos(car.heading),std::sin(car.heading)};
         const double alignment=forward.dot(b.lane.Dir());
         const double turnSpeed=civil ? 4.5 : 5.6;
         const bool rejoining=b.competitor && !b.finished && route.At(b.progress).edge!=b.lane.edge;
@@ -459,9 +489,9 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         Tuning tune=spec.tune;
         const double velocity=car.speed;
         const double error=desired-velocity;
-        const bool sprinting=b.Responding() || (b.competitor && (RacePolice() || progress+25>b.progress)) || Suspect(i);
+        const bool sprinting=b.Responding() || (b.competitor && !b.finished) || Suspect(i) || (b.role==Role::Racer && b.caution<=0);
         const bool clear=alignment>.994 && std::abs(car.steer)<.018 && std::abs(b.lateral-b.goal)<1.5;
-        b.boosting=!civil && sprinting && clear && velocity>24 && error>5 && b.stun<=0 &&
+        b.boosting=!civil && sprinting && clear && velocity>16 && error>3 && b.stun<=0 &&
                    b.impact<=0 && b.nitro>0 && (b.boosting || b.nitro>.55);
         if(b.boosting)
         {
@@ -525,7 +555,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         }
         const double speed=(velocity+car.speed)*.5;
         const double grip=civil ? 5.6*tune.turnFactor : tune.CornerGrip(speed);
-        const double rack=alignment<.48 || tightTurn ? .64 : tune.SteeringLock(speed);
+        const double rack=tune.SteeringLock(std::abs(speed));
         // The same steering gain and grip as the player, with a minimum
         // radius for the AI so full lock cannot pivot around one wheel.
         const double lock=std::min(rack,std::atan(axle/tune.turnFactor*
@@ -550,13 +580,26 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const double correction=(requested-car.steer)*(1-std::exp(-(civil ? 11 : 14)*dt));
         car.steer+=Limit(correction,-response*dt,response*dt);
         const double spin=car.yawRate*Smooth(std::abs(speed)/4.);
-        const double shock=Limit(std::abs(car.slip)*7+std::abs(spin),0,1);
+        const double shock=Limit((sliding ? 0. : std::abs(car.slip)*7)+std::abs(spin),0,1);
         const double rolling=speed*dt;
         const double yaw=(tune.TurnRate(speed,Limit(car.steer,-lock,lock))*(1-.87*shock)+spin)*dt;
         const double motion=car.heading+yaw*.5+car.slip;
         const Point moved=b.Pos()+Point{std::cos(motion),std::sin(motion)}*rolling;
         car.heading=std::remainder(car.heading+yaw,2*Pi);
-        car.slip=std::abs(car.slip)>.0005 ? car.slip*std::exp(-4.9*dt) : 0;
+        // Rear slip rotates the body about its course. Keep the driver's
+        // steering limited by the same axle, lock and grip as the player.
+        const double effort=Limit(car.steer/std::max(.001,lock),-1.,1.);
+        const bool initiateSlide=!civil && sprinting && speed>19 && b.impact<=0 && b.stun<=0 &&
+            alignment>.80 && std::abs(effort)>.63 && shock<.1 && (sliding || std::sin(.83*clock+2*i)>.08);
+        if(initiateSlide || sliding)
+        {
+            const double course=car.Course();
+            car.driftSide=Approach(car.driftSide,initiateSlide ? effort : 0.,dt*(initiateSlide ? 2.9 : 4.8));
+            car.slip=-.32*car.driftSide;
+            car.heading=std::remainder(course-car.slip,2*Pi);
+            car.speed=Approach(car.speed,0.,1.9*std::abs(car.driftSide)*dt);
+        }
+        else car.slip=std::abs(car.slip)>.0005 ? car.slip*std::exp(-4.9*dt) : 0;
         car.yawRate=std::abs(spin)>.003 ? spin*std::exp(-4.5*dt) : 0;
         car.railSpeed=0;
         Project(b,route,moved,follow,variant,dt);
@@ -575,7 +618,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         car.wheelAngle=std::remainder(car.wheelAngle+rolling/WheelRadius,2*Pi);
         car.longitudinalG=Limit((car.speed-velocity)/(9.81*dt),-1,1);
     }
-    SeparateTraffic(dt);
+    if(phase!=Phase::Intro) SeparateTraffic(dt);
 }
 
 // Keep the bot's path coordinate and its body together. Correcting just
@@ -588,6 +631,7 @@ void RoadSession::Shift(Motorist& b,Point separation,Point impulse,double rotati
     const double lateral=impulse.dot(dir.normal());
     if(std::abs(lateral)>.18 || rotation!=0)
     {
+        b.body.driftSide=0;
         b.body.slip=Limit(b.body.slip+lateral/std::max(13.,old),-.48,.48);
         b.body.yawRate=Limit(b.body.yawRate+rotation,-2,2);
     }
@@ -628,17 +672,18 @@ void RoadSession::SeparateTraffic(double dt)
                 if(b.active) Shift(b,push*(1-split),impulse*(1-split),hit.Rotation(second,first,impulse*(1-split)));
                 if(hit.closing>1.5)
                 {
-                    const int ram=(!a.active || !b.active || a.role==Role::Civilian || b.role==Role::Civilian) ?
+                    const bool civilian=a.role==Role::Civilian || b.role==Role::Civilian;
+                    const int ram=(!a.active || !b.active || civilian) ?
                         0 : hit.Rammer(first,second);
                     if(a.active && a.impact<=0 && ram!=1)
                     {
                         // Racer slots precede all patrol slots. A takedown
                         // by the player's supporting officer counts for the team.
                         const bool assist=phase!=Phase::Results && profile.police && b.active && b.Cop() && b.quarry==i;
-                        Hit(i,Contact::Damage(hit.closing,split),.18,assist);
+                        Hit(i,Contact::VehicleDamage(hit.closing,split,ram,civilian),.18,assist);
                         a.impact=.9;
                     }
-                    if(b.active && b.impact<=0 && ram!=-1) { Hit(j,Contact::Damage(hit.closing,1.-split),.18,false); b.impact=.9; }
+                    if(b.active && b.impact<=0 && ram!=-1) { Hit(j,Contact::VehicleDamage(hit.closing,1.-split,ram,civilian),.18,false); b.impact=.9; }
                     if(!a.active) break;
                 }
                 if(first.axis.dot(second.axis)<-.5)

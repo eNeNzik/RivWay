@@ -219,7 +219,7 @@ static void RollingStart()
     session.profile.police=true;
     session.Begin(15,player);
     assert(host.ReadKeys(client.SendKeys(mirror,guest,{})));
-    for(int k=0;k<115;++k)
+    for(int k=0;k<230;++k)
     {
         session.Tick(1./30,player);
         host.HostStep(session,player,1./30,false);

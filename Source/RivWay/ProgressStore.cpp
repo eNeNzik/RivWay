@@ -198,7 +198,7 @@ FProgressStore::Blob FProgressStore::Snapshot(const FRivGame& Game,const APadCar
     Data.run=Game.Run;
     Data.car=Car.State;
     Data.driving=!Game.InGarage();
-    Data.resume=Game.bResume && !Data.driving;
+    Data.resume=false; // Legacy save field. Departure always goes through the map.
     Data.garage=Game.LastGarage;
     Data.highView=Car.bHighView;
     Data.camera=Game.CameraMode;
@@ -232,7 +232,6 @@ void FProgressStore::Load(FRivGame& Game,APadCar& Car,const Blob& Data)
     // risk on the next outing. Loading a profile must never cash them in.
     if(Data.driving) Game.Run.Begin(Data.garage,Car.State);
     LastGate=Game.Run.cleared;
-    Game.bResume=!Data.driving && Data.resume;
     Game.bMapFromRoad=false;
     Game.SelectDestination(Game.Run.profile.Driver().contract ? Game.Run.profile.Driver().contract : Data.garage);
     Game.Navigate(ERivPage::Garage);

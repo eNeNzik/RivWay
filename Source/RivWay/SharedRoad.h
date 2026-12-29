@@ -113,7 +113,7 @@ struct SharedFrame
     float noticeTime=0,chaseBanner=0;
     float crashTime=0,crashForce=0,crashSide=1;
     float roll=0,lift=0,originX=0,originY=0,incomingX=0,incomingY=0;
-    uint8_t tracking=0;
+    uint8_t tracking=0,condition=255;
     bool Valid() const
     {
         if(!(std::abs(chaseBanner)<=1)) return false;
@@ -128,7 +128,7 @@ struct SharedFrame
            busts<0 || busts>100000 || message>uint8_t(Notice::NitroSide) || suspects>=(1<<RivalCount)) return false;
         if(!(progress>=0 && progress<=Events[event].metres+.01 && elapsed>=0 && elapsed<1e8 &&
              penalty>=0 && penalty<1e8 && health>=0 && health<=475 && nitro>=0 && nitro<=10.01 &&
-             countdown>=0 && countdown<4 && ammo[0]<=TechLimit+2 && ammo[1]<=TechLimit+2)) return false;
+             countdown>=0 && countdown<=RoadSession::IntroDuration+.001 && ammo[0]<=TechLimit+2 && ammo[1]<=TechLimit+2)) return false;
         for(float n:{cooldown[0],cooldown[1],escape,arrest,pulse,turbo,shield,jammer,noticeTime})
             if(!(n>=0 && n<100)) return false;
         for(int i=0;i<BotCount;++i) if(!traffic[i].Valid(i)) return false;
@@ -277,6 +277,7 @@ struct Convoy
         out.incomingX=float(support.crash.incoming.x); out.incomingY=float(support.crash.incoming.y);
         out.tracking=uint8_t(support.crash.tracking);
         out.driver.boost=uint8_t(s.boosting);
+        out.condition=uint8_t(255.*Limit(s.health/s.profile.Specs().armour,0.,1.));
         for(int i=0;i<BotCount;++i) out.traffic[i]=TrafficPose::Pack(s.bots[i]);
         if(!s.route.spans.empty())
         {
@@ -386,10 +387,10 @@ struct Convoy
             {
                 if(session.impact>0) return;
                 const double hp=session.health;
-                session.Damage(Contact::Damage(contact.closing,other.mass/(self.mass+other.mass)));
+                session.Damage(Contact::VehicleDamage(contact.closing,other.mass/(self.mass+other.mass),ram));
                 session.impact=.45;
                 if(session.health<=0) session.EndCrash(car);
-                else if(hp-session.health>=session.profile.Specs().armour*.25)
+                else if((ram && contact.closing>24) || hp-session.health>=session.profile.Specs().armour*.25)
                     session.BeginCrash(car,contact.closing,self.velocity);
             };
             if(ram!=1) apply(s,host,one,two);

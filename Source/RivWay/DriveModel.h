@@ -14,7 +14,7 @@ inline double Approach(double v, double target, double delta)
 struct Balance
 {
     double speed=1,armour=1,accel=1,brakes=1,steering=1,grip=1,handbrake=1,damage=1;
-    double speedLimit=1,escapeTime=5.5,arrestTime=6;
+    double speedLimit=1,escapeTime=11.,arrestTime=6;
     double reverse=1,coast=1,lock=1,response=1,fade=1,drift=1,boost=1;
 };
 inline Balance balance{};
@@ -120,7 +120,7 @@ struct Car
     double driftSide=0,brakeWindow=0,coastWindow=0;
     double railSpeed=0;
     Point railIncoming{};
-    double rearOffset=0;
+    double rearOffset=0,spinOut=0;
     bool burnout=false;
     bool Burnout() const { return burnout && std::abs(speed)<.03; }
     double WheelAngle(int wheel) const { return wheelAngle+(wheel<2 ? 0. : rearOffset); }
@@ -226,14 +226,27 @@ struct Car
         const bool counter=driftSide*turn<-.03;
         const bool prepare=braking && speed>14 && std::abs(turn)>.15 && !counter;
         brakeWindow=prepare ? std::min(.26,brakeWindow+h) : 0;
-        const bool enter=brakeWindow>=(hand ? .16 : .24);
+        const bool enter=brakeWindow>=(hand ? .09 : .145);
         if(enter || (coastWindow>0 && gas>0 && turn*driftSide>.03)) coastWindow=.22;
         else coastWindow=counter ? 0 : std::max(0.,coastWindow-h);
         const double load=coastWindow>0 ? turn : 0.;
-        driftSide=Approach(driftSide,load,h*(counter ? 9 : load==0 ? 5 : hand ? 7 : 4.5));
+        driftSide=Approach(driftSide,load,h*(counter ? 12 : load==0 ? 5.8 : hand ? 8 : 5.8));
     }
     void Corner(double h,double turn,bool stopping,double v,double ds,const Tuning& tune,bool hand)
     {
+        if(spinOut!=0)
+        {
+            const double course=Course();
+            x+=std::cos(course)*ds; y+=std::sin(course)*ds;
+            const bool catchSlide=turn*spinOut<-.4;
+            heading=std::remainder(heading+spinOut*h,2*Pi);
+            slip=std::remainder(course-heading,2*Pi);
+            speed=Approach(speed,0.,19.*h);
+            spinOut=Approach(spinOut,0.,h*(catchSlide ? 10. : 4.4));
+            yawRate=spinOut;
+            brakeWindow=driftSide=coastWindow=0;
+            return;
+        }
         // A rearward impulse is reverse travel, never a target heading for
         // the steering rack. A cinematic impact integrates its full vector
         // separately until the tyres regain traction.
@@ -247,7 +260,7 @@ struct Car
         const double slide=std::abs(driftSide);
         const bool counter=driftSide*turn<0;
         const double rate=std::min(tune.response*Pi/180,lock*(turn!=0 ? 8. : 11.));
-        steer=Approach(steer,turn*lock,h*rate*(counter ? 1.65 : 1.));
+        steer=Approach(steer,turn*lock,h*rate*(counter ? 2.1 : 1.));
         const double input=Limit(steer/std::max(.001,lock),-1,1);
         const double grip=tune.CornerGrip(v)*(1+.35*slide);
         const double cap=grip/std::max(1.,v)*(stopping && slide<.12 ? .89 : 1.);
@@ -258,8 +271,8 @@ struct Car
         const double course=Course(),priorSlip=slip;
         // Integrate rear breakaway against grip recovery. More lock sustains
         // increasing yaw, easing off and counter-steer let the tyres bite.
-        const double force=(hand ? 2.35 : 1.)*tune.drift*.023*Limit(v/36,.45,1.4);
-        const double recovery=counter ? 8. : .28+tune.grip*1.35*(1-slide)*(1-slide);
+        const double force=(hand ? 2.35 : 1.)*tune.drift*.021*Limit(v/36,.45,1.4);
+        const double recovery=counter ? 10. : .33+tune.grip*1.35*(1-slide)*(1-slide);
         slip-=driftSide*force*h;
         const double rolling=-Limit(v/14,0,1)*Limit(yawRate*.067,-.072,.072)*(1-slide);
         slip+=(rolling-slip)*(1-std::exp(-recovery*h));
@@ -267,7 +280,7 @@ struct Car
         {
             // Beyond the tyres' recovery range the rear swings out, scrub
             // removes kinetic energy and a fresh input is required to re-enter.
-            yawRate-=std::copysign(1.5,slip);
+            spinOut=-std::copysign(4.25,slip);
             speed*=.72;
             brakeWindow=coastWindow=driftSide=0;
         }
@@ -304,7 +317,7 @@ struct Car
             if(tune.production) DriftInput(h,gas,turn,handbrake || brake || (gas<0 && pedal>.18),handbrake,tune);
             speed=tune.Roll(speed,h,gas,brake || handbrake,pedal,gravity);
             if(handbrake)
-                speed=Approach(speed,0.,h*tune.brake*.88*balance.handbrake);
+                speed=Approach(speed,0.,h*tune.brake*(.88-.65*std::abs(driftSide))*balance.handbrake);
             // Both pedals first brake normally. At rest the front axle
             // holds the car while torque spins only the driven rear tyres.
             burnout=brake && gas>0 && !handbrake && std::abs(speed)<.03;
@@ -318,7 +331,7 @@ struct Car
                 const double loss=std::abs(driftSide);
                 if(speed>0 && loss>0)
                 {
-                    const double scrub=1.82+.125*v+(!stopping && gas>0 ? .64*pedal*tune.Thrust(v) : 0);
+                    const double scrub=1.+.063*v+(!stopping && gas>0 ? .32*pedal*tune.Thrust(v) : 0);
                     speed=std::max(0.,speed-h*loss*scrub);
                 }
                 Corner(h,turn,stopping,v,speed*h*incline,tune,handbrake);

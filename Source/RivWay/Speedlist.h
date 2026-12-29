@@ -31,7 +31,7 @@ struct Speedlist
     std::array<Row,Count> counts{};
     // Freeze the route and the goal definitions of an accepted list. New
     // content must not reinterpret old progress or re-issue a reward.
-    static constexpr uint8_t Edition=4;
+    static constexpr uint8_t Edition=5;
     std::array<uint8_t,Count> accepted{};
     // -1 means the driver has completed the active list or has a legacy
     // contract. Completion is derived entirely from saved goal counters.
@@ -139,6 +139,15 @@ struct Speedlist
             task.goals={results,pair.a,pair.b};
             if(branch==2 && stage%3==0)
                 task.goals={drift,clean,stage%2 ? pass : distance};
+        }
+        if(edition>=5 && branch==2)
+        {
+            for(auto& goal:task.goals)
+            {
+                if(goal.kind==Medal) continue;
+                if(goal.kind==Peak) goal.amount+=10;
+                else goal.amount+=(goal.amount+3)/4;
+            }
         }
         if(stage==Chapters-1) task.reward+=13000;
         return task;

@@ -300,7 +300,7 @@ struct Motorist
     // this observation, never the target's hidden position.
     Point seen{},seenVelocity{};
     double memory=0,caution=0;
-    bool arrested=false;
+    bool arrested=false,intervening=false;
     bool Wreck() const { return !active && !arrested && retired>0 && health<=0; }
     bool active=false, competitor=false, chasing=false, finished=false, passed=false;
     double progress=0,lateral=0,preferred=0,goal=0,cruise=0,health=100;
@@ -392,7 +392,8 @@ class RoadSession
     void Say(Notice what,int value=0,double duration=2);
     void Award(int amount,Notice why);
 public:
-    static constexpr double IntroDuration=3.8;
+    static constexpr double IntroDuration=7.6;
+    static constexpr double LostTime=10., BreakDistance=218.;
     static constexpr double OfficerArrestTime=3.2;
     Profile profile;
     std::array<Motorist,BotCount> bots{};
@@ -413,7 +414,7 @@ public:
     double EscapeProgress() const
     {
         if(!Pursuing() || Kind()==Event::Sweep) return 0;
-        return Limit(profile.police ? lostContact/5. : escape/balance.escapeTime,0.,1.);
+        return Limit(profile.police ? lostContact/LostTime : escape/balance.escapeTime,0.,1.);
     }
     static double SpeedLimit(const Car& car) { return (car.mainRoad ? 110. : 72.)*balance.speedLimit/3.6; }
     double lockOn=0,escape=0,arrest=0,grace=0;
@@ -438,7 +439,7 @@ public:
     bool RacePolice() const { return Kind()==Event::Intercept || Kind()==Event::Sweep; }
     bool Arriving(const Motorist& b) const
     {
-        return phase==Phase::Intro && b.active && (b.competitor || (b.Cop() && (b.chasing || RacePolice())));
+        return phase==Phase::Intro && b.active && !b.intervening && (b.competitor || (b.Cop() && (b.chasing || RacePolice())));
     }
     bool Concealed(const Motorist& b) const { return Arriving(b) && countdown>IntroDuration-.3; }
     int Position() const;

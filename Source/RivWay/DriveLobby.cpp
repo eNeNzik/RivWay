@@ -340,9 +340,14 @@ void FDriveLobby::Tick(RivWay::Car& Car,RivWay::Input Keys,double Dt,bool Invite
     else Car.Update(Dt,Keys.gas,Keys.turn,Keys.brake,Keys.tune);
 }
 const RivWay::Car* FDriveLobby::Other() const
-{ return Impl->Peer.IsValid() && Impl->Convoy.pair.received ? &Impl->Convoy.pair.other : nullptr; }
+{ return !Waiting() && Impl->Peer.IsValid() && Impl->Convoy.pair.received ? &Impl->Convoy.pair.other : nullptr; }
 const RivWay::DriverStyle& FDriveLobby::Style() const { return Impl->Convoy.friendStyle; }
 FString FDriveLobby::FriendName() const { return Impl->Name; }
+double FDriveLobby::FriendCondition() const
+{
+    const auto& Session=Impl->Convoy;
+    return Hosting() ? Session.support.health/Session.support.profile.Specs().armour : Session.frame.condition/255.;
+}
 bool FDriveLobby::FriendBoost() const { return Impl->Convoy.peerBoost; }
 FString FDriveLobby::Status() const { return Impl->Status(); }
 bool FDriveLobby::Active() const { return Impl->Lobby.IsValid() || Impl->Call; }

@@ -12,7 +12,7 @@ int main()
         CameraRig::ArrivalFrame pack;
         pack.Add({-1290.,side*1530.},80.);
         pack.Add({630.,-side*700.},80.);
-        const auto view=CameraRig::Introduction(RoadSession::IntroDuration-1.2,true,pack.Target(),pack.Height());
+        const auto view=CameraRig::Introduction(RoadSession::IntroDuration-2.4,true,pack.Target(),pack.Height());
         const Point target={-1290.,side*1530.};
         const auto error=std::remainder((target-view.eye).heading()*180./Pi-view.yaw,360.);
         assert(std::abs(error)<view.fov/2.);
@@ -21,7 +21,7 @@ int main()
     {
         const auto at=[&](double t)
         {
-            return CameraRig::Introduction(RoadSession::IntroDuration-t,arrivals,
+            return CameraRig::Introduction(RoadSession::IntroDuration-2*t,arrivals,
                 {-8000.+3000.*t,side*390.},80.);
         };
         // Opponents start outside the camera frustum. The first second
@@ -44,7 +44,7 @@ int main()
             assert(view.height>=55. && view.eye.x<-400.);
             if(!arrivals) assert(view.yaw>=0.);
         }
-        const auto follow=at(RoadSession::IntroDuration);
+        const auto follow=at(RoadSession::IntroDuration*.5);
         assert(std::abs(follow.yaw)<.001 && std::abs(follow.roll)<.001);
         assert(std::abs(follow.eye.y)<.001 && std::abs(follow.fov-74.)<.001);
     }

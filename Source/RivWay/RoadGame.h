@@ -97,7 +97,10 @@ struct FRivGame
     double SelectionAge=0,SlideStart=0,DialogAge=0;
     double BarValues[RivWay::StatCount]{};
     bool bDiagnostics=false;
-    bool bMapFromRoad=false, bDemo=false, bCapture=false, bResume=false;
+    bool bMapFromRoad=false, bDemo=false, bCapture=false;
+    RivWay::Reward FinishReward{};
+    double FinishTime=0;
+    static constexpr double FinishDuration=3.65;
     bool bPlate=false, bYes=false, bLookBack=false;
     bool bPad=false;
     bool bCheck=false,bCheckOK=true,bInputCheck=false;
@@ -135,7 +138,7 @@ struct FRivGame
     void Enter(APadCar& Car,bool Extra=false);
     void Back(APadCar& Car);
     void Confirm(APadCar& Car);
-    void Resume(APadCar& Car);
+    void SettleEvent(APadCar& Car);
     void OpenMap(bool FromRoad);
     void Filter(int Next);
     void RouteTo(APadCar& Car);

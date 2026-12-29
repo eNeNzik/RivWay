@@ -27,6 +27,7 @@ public:
     const RivWay::DriverStyle& Style() const;
     const RivWay::Car* Other() const;
     bool FriendBoost() const;
+    double FriendCondition() const;
     bool Active() const;
     bool Visiting() const;
     bool Waiting() const;

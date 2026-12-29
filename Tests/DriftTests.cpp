@@ -56,7 +56,7 @@ int main()
     Car ordinary{start.x,start.y,0,42},hand=ordinary;
     ordinary.Update(.12,0,1,true,tune);
     hand.Update(.12,0,1,true,tune,true);
-    assert(hand.driftSide==0 && ordinary.driftSide==0);
+    assert(hand.driftSide>0 && ordinary.driftSide==0);
     assert(std::abs(ordinary.speed-(42-.12*tune.brake))<.01);
     assert(42-hand.speed>(42-ordinary.speed)*1.7);
     for(int i=0;i<24;++i)

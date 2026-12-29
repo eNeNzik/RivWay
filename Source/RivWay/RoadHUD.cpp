@@ -356,7 +356,7 @@ void Dash::Markers()
         }
         if(Player.Lobby->Waiting() || (G.Solo && S.phase==RivWay::Phase::Results))
         {
-            Message(Player.Lobby->Other() ? RIV_TEXT("Чекаємо на господаря   /   L   соло") :
+            Message((Player.Lobby->Waiting() || Player.Lobby->Other()) ? RIV_TEXT("Чекаємо на господаря   /   L   соло") :
                 RIV_TEXT("Приєднання…   /   L   вийти"),640,180,480,1,1);
         }
     }
@@ -476,7 +476,7 @@ void Dash::Navigator()
             Text(LocationName(Garage,P.police),58,417,17,White,0,226);
             Button(G.KeyLabel(EKeys::E),P.police ? RIV_TEXT("У штаб") : RIV_TEXT("У гараж"),58,443);
         }
-        else if(!S.Pursuing() && Id>0 && !G.Solo)
+        else if(Id>0 && !G.Solo && (G.FinishTime<=0 || std::abs(Player.State.speed)<12.))
         {
             Shade(46,404,240,61,.28,21);
             Text(Events[Id],58,422,17,White,0,228);
@@ -733,7 +733,13 @@ void Dash::EventBriefing()
 }
 void Dash::Road()
 {
-    if(S.phase==RivWay::Phase::Intro) { EventBriefing(); return; }
+    if(S.phase==RivWay::Phase::Intro && !S.crash.Active())
+    {
+        EventBriefing();
+        if(S.arrest>0) Warnings();
+        if(S.hitFlash>0) Fill(Fade(Red,float(FMath::Min(.22,S.hitFlash*.52))));
+        return;
+    }
     if(S.hitFlash>0) Fill(Fade(Red,float(FMath::Min(.22,S.hitFlash*.52))));
     if(S.boosting)
     {
@@ -755,5 +761,24 @@ void Dash::Road()
     Reward();
     Warnings();
     NoticeText();
+    if(G.FinishTime>0)
+    {
+        const auto& Finish=G.FinishReward;
+        const double Age=G.FinishDuration-G.FinishTime;
+        const double A=RivWay::Smooth(Age/.21)*RivWay::Smooth(G.FinishTime/.45);
+        const double Y=206-12*(1-A);
+        if(Age<.16) Fill(Fade(White,.42*(1-Age/.16)));
+        Gradient(298,Y-43,110,86,Fade(Ink,0),Fade(Ink,.83*A));
+        Rect(408,Y-43,464,86,Fade(Ink,.83*A));
+        Gradient(872,Y-43,110,86,Fade(Ink,.83*A),Fade(Ink,0));
+        Line(418,Y-42,862,Y-42,Fade(White,.52*A));
+        Text(RIV_TEXT("ЗАЇЗД ЗАВЕРШЕНО"),611,Y-17,26,Fade(White,A),.5,342);
+        Text(Time(Finish.seconds),612,Y+17,24,Fade(White,A),.5);
+        if(Finish.place) Text(RivText::Format(TEXT("%d МІСЦЕ"),Finish.place),493,Y+17,15,Fade(White,A),.5,86);
+        if(Finish.payout) Text(TEXT("+ ")+Money(Finish.payout),727,Y+17,15,Fade(Gold,A),.5,92);
+        const auto Tone=Finish.medal ? Medal(Finish.medal) : White;
+        Badge(Finish.medal ? AwardMedal : Flag,818,Y-5,29,Fade(Tone,A));
+        if(Finish.medal) Text(Medals[Finish.medal],818,Y+27,12,Fade(Tone,A),.5,85);
+    }
 }
 }

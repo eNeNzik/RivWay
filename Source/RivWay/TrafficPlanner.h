@@ -240,7 +240,7 @@ struct Survey
                 yielding=true;
             }
         }
-        if(x>0 && x<25 && std::abs(side)<width+.56 && std::abs(vx)<1.75 && !crossing)
+        if(x>0 && x<std::max(32.,v*2.8) && std::abs(side)<width+.56 && std::abs(vx)<1.75 && !crossing)
             stopped=true;
         if(n<BotCount+2) seen[n++]={x,y,vx,vy,length,width,intent,crossing};
     }
@@ -260,7 +260,7 @@ struct Survey
         Choice best{self.lateral,0,-1.e9};
         // A stationary queue gets a chance to move. Only a driver who has
         // actually waited may pull out, and only after checking the return.
-        const bool passing=civil && stopped && (self.waiting>=1.85 || (self.commit>0 && self.goal<1.4));
+        const bool passing=civil && stopped && (self.waiting>=1.15 || (v>5. && frontRoom>v*1.35) || (self.commit>0 && self.goal<1.4));
         const double paceLimit=yielding ? std::min(pace,std::max(6.,v*.82)) : pace;
         auto tryLine=[&](double offset)
         {
@@ -272,15 +272,25 @@ struct Survey
             double risk=0;
             // Probe the same culverts, barriers and service islands used
             // by contact resolution along the proposed line of travel.
-            if(civil)
             {
                 Point prev=self.Pos();
-                for(int k=1;k<road.count && (k-1)*Preview::Step<22+v*1.6;++k)
+                for(int k=1;k<road.count && (k-1)*Preview::Step<26+v*1.9;++k)
                 {
                     const auto& sample=road.track[k];
-                    const Point next=sample.pos+sample.axis.normal()*offset;
-                    if(RoadsideContact::Find(prev,next,sample.axis,{self.model,false},sample.deck))
+                    const double blend=Smooth(k*Preview::Step/std::max(6.,v*time));
+                    const Point next=sample.pos+sample.axis.normal()*(self.lateral+shift*blend);
+                    if(RoadsideContact::Find(prev,next,sample.axis,{self.model,self.Cop()},sample.deck))
                     {
+                        // If a collision pushed us onto the shoulder the
+                        // 16 m chord can cross a barrier before the car has
+                        // steered back. Creep along the actual tyre path,
+                        // checking body clearance each physics step.
+                        if(k==1 && !civil && std::abs(self.lateral)>road.margin && std::abs(v)<4.)
+                        {
+                            speed=std::min(speed,3.5);
+                            risk+=18;
+                            break;
+                        }
                         const double room=std::max(0.,(k-1)*Preview::Step-4.);
                         speed=std::min(speed,std::sqrt(2*brake*room));
                         risk+=38;
@@ -369,6 +379,7 @@ struct Survey
             // road the candidate positions collapse to the usable shoulder.
             for(double side:{1.,-1.})
             {
+                if(!civil) tryLine(1.45*side);
                 tryLine(3.15*side);
                 tryLine(road.margin*side);
                 if(road.margin>7.2) tryLine(5.8*side);

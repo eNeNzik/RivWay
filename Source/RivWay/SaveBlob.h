@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=12;
+    static constexpr uint32_t Version=13;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -259,11 +259,16 @@ private:
         for(auto& b:run.bots)
             f(b.seen.x,b.seen.y,b.seenVelocity.x,b.seenVelocity.y,b.memory,b.caution,b.arrested);
     }
+    template<class A> void HandlingData(A& f)
+    {
+        f(car.spinOut);
+        for(auto& b:run.bots) f(b.body.driftSide,b.intervening);
+    }
     static bool ValidCar(const Car& c)
     {
         return std::abs(c.x)<25000 && std::abs(c.y)<25000 && std::abs(c.speed)<155 &&
             std::abs(c.heading)<6.4 && std::abs(c.steer)<2 && std::abs(c.wheelAngle)<6.4 &&
-            std::abs(c.slip)<4 && std::abs(c.yawRate)<30 && std::abs(c.driftSide)<=1 &&
+            std::abs(c.spinOut)<=4.25 && std::abs(c.slip)<4 && std::abs(c.yawRate)<30 && std::abs(c.driftSide)<=1 &&
             c.brakeWindow>=0 && c.brakeWindow<=.26 && c.coastWindow>=0 && c.coastWindow<=.22;
     }
     static bool ValidLane(const Lane& lane)
@@ -316,7 +321,7 @@ private:
             return false;
         if(s.cleanMetres<0 || s.cleanMetres>1.e7) return false;
         if(gps>=EventCount || gps< -StationCount-1) return false;
-        if(s.suspects<0 || s.suspects>=(1<<RivalCount) || s.lostContact<0 || s.lostContact>5 ||
+        if(s.suspects<0 || s.suspects>=(1<<RivalCount) || s.lostContact<0 || s.lostContact>RoadSession::LostTime ||
            (s.suspects && (!s.profile.police || s.phase!=Phase::Drive))) return false;
         if(s.taskTime<0 || s.taskTime>5 || s.listPrize<0 || s.listPrize>25000) return false;
         if(s.crash.remaining<0 || s.crash.remaining>CrashShot::Duration || s.crash.force<0 ||
@@ -330,7 +335,7 @@ private:
         if(s.grid<0 || s.grid>RivalCount || s.cleared<0 || s.cleared>s.Mission().gates ||
            s.progress<0 || s.progress>s.Mission().metres+.01 || s.multiplier<1 || s.multiplier>10 ||
            s.heat<0 || s.heat>10 || s.unbanked<0 || s.unbanked>99999999 ||
-           s.clock<0 || s.elapsed<0 || s.countdown<0 || s.countdown>4 || s.penalty<0 || s.busts<0 ||
+           s.clock<0 || s.elapsed<0 || s.countdown<0 || s.countdown>RoadSession::IntroDuration || s.penalty<0 || s.busts<0 ||
            s.health<0 || s.health>475 || s.nitro<0 || s.nitro>10.01 ||
            s.result.medal<0 || s.result.medal>3 || s.result.place<0 || s.result.place>RivalCount+1)
             return false;
@@ -377,6 +382,7 @@ private:
         TrafficData(f);
         f(prefs.graphics);
         DrivingData(f);
+        HandlingData(f);
         if(masks)
         {
             f(masks->vehicles,masks->completed[0],masks->completed[1]);
@@ -456,6 +462,7 @@ public:
         if(version>=10) temp.TrafficData(f);
         if(version>=11) f(temp.run.profile.settings.graphics);
         if(version>=12) temp.DrivingData(f);
+        if(version>=13) temp.HandlingData(f);
         else
         {
             temp.camera=int(temp.highView);

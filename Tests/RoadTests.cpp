@@ -14,7 +14,7 @@ void Start(RoadSession& s,Car& c,int id)
     {
         assert(s.countdown>3);
         const auto p=Point{c.x,c.y};
-        for(int j=0;j<230 && s.phase==Phase::Intro;++j) s.Tick(1./60,c);
+        for(int j=0;j<460 && s.phase==Phase::Intro;++j) s.Tick(1./60,c);
         assert(s.phase==Phase::Running && !s.elapsed && (Point{c.x,c.y}-p).length()==0);
     }
 }
@@ -83,8 +83,10 @@ void Course(int id)
         if(s.crash.Active())
         {
             const int passed=s.cleared;
+            const Point before{car.x,car.y};
             s.Tick(step,car);
-            assert(s.cleared==passed);
+            // A physical slide can cross a checkpoint during a crash.
+            assert(s.cleared==passed || (s.cleared==passed+1 && line.Crossed(before,car,passed+1)));
             s0=s.progress;
             ++frames;
             continue;
@@ -235,6 +237,8 @@ int main()
     assert(!s.ammo[0]);
     for(auto& b:s.bots) if(b.Cop()) { b.active=false; b.retired=12; }
     for(int j=0;j<360;++j) s.Tick(1./60,c);
+    assert(s.pursuit && s.EscapeProgress()>.5 && s.EscapeProgress()<.6);
+    for(int j=0;j<310;++j) s.Tick(1./60,c);
     assert(!s.pursuit && s.result.medal==3 && s.profile.Driver().escapes==1);
     Start(s,c,13);
     assert(s.grid==1 && s.profile.police);

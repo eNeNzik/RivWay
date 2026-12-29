@@ -103,10 +103,11 @@ int main()
     // Local v12 appends two integers, two flags, twelve doubles and AI memory.
     constexpr int extras=12+6*BotCount;
     static_assert(extras==162); // 1034 -> 1196 floating-point presence bits in the empty cloud fixture.
-    for(int version:{10,11})
+    constexpr int handling=8+9*BotCount;
+    for(int version:{10,11,12})
     {
         auto legacy=bytes;
-        legacy.resize(legacy.size()-8*extras-10-BotCount-(version==10 ? 4 : 0));
+        legacy.resize(legacy.size()-handling-(version<12 ? 8*extras+10+BotCount : 0)-(version==10 ? 4 : 0));
         legacy[4]=static_cast<unsigned char>(version);
         const auto check=Archive::Check(legacy.data(),legacy.size()-4);
         std::memcpy(legacy.data()+legacy.size()-4,&check,4);
@@ -126,10 +127,11 @@ int main()
         // This fixture's added reals are all zero. Strip their mask bits
         // and the compact v12 flags/integers to reconstruct older payloads.
         const size_t tail=legacy.size()-8-mask-reals;
-        const size_t at=tail-17-2-(4+BotCount);
-        legacy.erase(legacy.begin()+tail+mask-extras/8,legacy.begin()+tail+mask);
+        const size_t at=tail-17-2-(4+2*BotCount);
+        constexpr auto addedMask=(1196+1+BotCount+7)/8-(1034+7)/8;
+        legacy.erase(legacy.begin()+tail+mask-addedMask,legacy.begin()+tail+mask);
         legacy.erase(legacy.begin()+at+2,legacy.begin()+tail-17);
-        mask-=extras/8;
+        mask-=addedMask;
         std::memcpy(legacy.data()+legacy.size()-8,&mask,2);
         assert(legacy[at]==6 && legacy[at+1]==Graphics::Initial && legacy[at+2]==0);
         auto tenth=legacy;

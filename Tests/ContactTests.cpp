@@ -400,8 +400,40 @@ static void Strikes()
     }
     std::puts("Strikes PASS: centred hit, torque, rear ram, side slam, boost bonus, civilian damage without SP, cooldown");
 }
+static void RamGeometry()
+{
+    const Contact oblique{{0,1},.015,26};
+    const ContactBody front({0,0,.38,40},0),side({2,2.6,0,10},0);
+    assert(oblique.Rammer(front,side)==1);
+    assert(oblique.Rammer(ContactBody({0,0,0,32},0),side)==0);
+    assert(oblique.Rammer(ContactBody({0,0,.38,-10},0),side)==0);
+    assert(oblique.Rammer(front,ContactBody({-2.,2.6,0,10},0))==0);
+    const Contact square{{1,0},.015,30};
+    assert(square.Rammer(ContactBody({0,0,0,20},0),ContactBody({4,0,Pi,10},0))==0);
+    assert(Contact::VehicleDamage(26,.5,1)>3*Contact::Damage(26,.5));
+    RoadSession s;
+    Car c;
+    s.Begin(0,c);
+    Empty(s);
+    c={pad.x,pad.y,0,0};
+    Place(s,CivilCount,{pad.x-3.94,pad.y,0,34});
+    auto& rival=s.bots[CivilCount];
+    rival.role=Role::Racer; rival.model=1;
+    s.Tick(.005,c);
+    assert(s.crash.Sliding() && s.health>0 && s.health<s.profile.Specs().armour && rival.health==100);
+    s.Begin(0,c); Empty(s);
+    c={pad.x,pad.y,0,30};
+    Place(s,0,{pad.x+4.,pad.y,0,0});
+    s.bots[0].health=1;
+    s.Tick(.005,c);
+    const auto at=s.bots[0].Pos();
+    assert(s.bots[0].Wreck() && !s.unbanked && s.health<s.profile.Specs().armour);
+    for(int i=0;i<600;++i) s.Tick(1./60,c);
+    assert(s.bots[0].Wreck() && s.bots[0].body.speed==0 && (s.bots[0].Pos()-at).length()==0);
+}
 int main()
 {
+    RamGeometry();
     std::setvbuf(stdout,nullptr,_IONBF,0);
     Boxes(); MeasuredContact(); Boundary(); RailPressure(); Scene(0); Scene(2); CrashDynamics(); Traffic(); Wrecks(); Strikes();
 }

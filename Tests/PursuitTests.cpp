@@ -86,7 +86,7 @@ int main()
     assert(roam.pursuit && unit.chasing && !roam.reacquired && roam.chaseBanner==1);
     line.Ahead(-80).Place(player,2.1);
     for(int t=0;t<90;++t) roam.Tick(1./60,player);
-    assert(roam.EscapeProgress()>.25 && !roam.chaseBanner);
+    assert(roam.EscapeProgress()>.13 && roam.EscapeProgress()<.15 && !roam.chaseBanner);
     line.Ahead(52).Place(player,2.1);
     unit.decision=0;
     player.speed=0;
@@ -114,7 +114,7 @@ int main()
     RoadSession patrol;
     patrol.profile.police=true;
     patrol.Begin(13,player);
-    patrol.Tick(4,player);
+    patrol.Tick(RoadSession::IntroDuration,player);
     auto& assisting=patrol.bots[CivilCount+RivalCount];
     auto& target=patrol.bots[CivilCount];
     assert(assisting.active && assisting.quarry==CivilCount);

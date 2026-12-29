@@ -79,7 +79,7 @@ void Blocked(int hz,bool oncoming)
     }
     std::printf("Civil %d Hz opposing=%d wait=%.2f pull-out=%.2f gap=%.2f pass=%.2f s=%.1f line=%.2f early=%d\n",
         hz,oncoming,stopped,when,near,pass,scene.Along(a),a.lateral,early);
-    Check(stopped>1.15 && !early,"must wait, including for opposing traffic");
+    Check((!oncoming || stopped>1.15) && !early,"wait for opposing traffic, allow clear passes");
     Check(scene.Along(a)>105 && a.lateral>2.5 && pass>2.38 && pass<12,"pass and merge");
     Check(scene.sim.health==hp && a.health==a.Specs(scene.sim.profile).armour,"no civilian impact");
 }
@@ -343,6 +343,9 @@ void Parity()
             const auto reference=id<CarCount ? BuildPerformance(id,p.Current()) : stats;
             for(int part=0;part<StatCount;++part) Check(result.Stat(part)==reference.Stat(part),"six stats parity");
         }
+        // Compare the same powertrain without nitrous first.
+        racer.nitro=0;
+        racer.recharge=12;
         Car driver=racer.body;
         for(int j=0;j<6*60 && driver.speed<100/3.6;++j)
         {
@@ -351,6 +354,10 @@ void Parity()
         }
         std::printf("0-100 %s AI %.2f player %.2f HP %.0f\n",Fleet[model].mesh,racer.body.speed*3.6,driver.speed*3.6,racer.health);
         Check(std::abs(racer.body.speed-driver.speed)<.35 && racer.health==stats.armour,"acceleration and health match");
+        racer.nitro=stats.nitro;
+        racer.recharge=0;
+        s.Tick();
+        Check(racer.boosting && racer.nitro<stats.nitro,"racer uses available nitro on a clear straight");
     }
 }
 }

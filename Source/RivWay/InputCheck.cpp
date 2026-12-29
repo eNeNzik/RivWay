@@ -34,7 +34,8 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
         EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_RightShoulder,
         EKeys::Gamepad_RightShoulder,EKeys::Gamepad_RightShoulder,EKeys::Q,EKeys::Q,EKeys::Q,
         EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,
-        EKeys::Gamepad_FaceButton_Bottom,EKeys::Gamepad_FaceButton_Right,EKeys::Gamepad_FaceButton_Left};
+        EKeys::Gamepad_FaceButton_Bottom,EKeys::Gamepad_FaceButton_Right,EKeys::SpaceBar,
+        EKeys::Gamepad_Special_Left,EKeys::Gamepad_FaceButton_Bottom};
     constexpr int End=4*int(UE_ARRAY_COUNT(Sequence));
     if(Step<End)
     {
@@ -60,7 +61,12 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
             case 22: Check(Home==4,TEXT("skip-parked-rows")); break;
             case 23: Check(Page==P::Performance,TEXT("garage-upgrades")); break;
             case 24: Check(Page==P::Garage,TEXT("garage-back")); break;
-            case 25: Check(OnRoad(),TEXT("free-drive")); break;
+            case 25: Check(InGarage(),TEXT("space-stays-parked")); break;
+            case 26:
+                Check(Page==P::Map,TEXT("choose-departure"));
+                SelectDestination(LastGarage);
+                break;
+            case 27: Check(OnRoad(),TEXT("free-drive")); break;
         }
         return;
     }
@@ -115,7 +121,12 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
             if(I==11) Check(InGarage() && !GPS.Active(),TEXT("e-garage"));
         }
     }
-    if(T==248)
+    if(T==248 || T==250) Button(EKeys::Tab,T==248);
+    if(T==252 || T==254) Button(EKeys::D,T==252);
+    if(T==254) Check(Page==P::Map && Atlas.freeAim,TEXT("map-keyboard-cursor"));
+    if(T==256 || T==258) Button(EKeys::Left,T==256);
+    if(T==258) Check(Page==P::Map && Atlas.freeAim,TEXT("map-arrow-cursor"));
+    if(T==260)
     {
         Check(!Storage && !Solo && !bInvite && !bLeave,TEXT("isolated"));
         UE_LOG(LogTemp,Display,TEXT("RivWay input test %s"),bCheckOK ? TEXT("PASS") : TEXT("FAIL"));

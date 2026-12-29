@@ -495,7 +495,6 @@ void Dash::Home()
     }
     Objectives(899,238,268);
     Button(G.KeyLabel(EKeys::Tab),RIV_TEXT("Карта"),122,641);
-    Button(RIV_TEXT("Пробіл"),G.bResume ? RIV_TEXT("Продовжити поїздку") : RIV_TEXT("Вільна їзда"),221,641);
     Button(TEXT("F1"),RIV_TEXT("Керування"),794,641);
     Button(TEXT("I"),RIV_TEXT("Запросити"),927,641);
     Button(TEXT("Enter"),RIV_TEXT("Вибрати"),1164,641,true);

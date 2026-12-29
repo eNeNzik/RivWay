@@ -105,7 +105,7 @@ static void AlternativeVenues()
 {
     // Complete an ordinary race and a harder race at two other start
     // lines. Award on the live result, independent of the suggested pin.
-    for(int scenario:{24,63})
+    for(int scenario:{61,64})
     {
         ScenarioBot race(scenario);
         auto& career=race.game.profile.Driver();
@@ -213,7 +213,7 @@ static void CleanDrive()
     for(int i=0;i<100;++i) s.Tick(1./60,car);
     assert(career.lists.counts[2][1]==mark);
     for(int i=0;i<490;++i) s.Tick(1./60,car);
-    assert(career.lists.counts[2][1]==220);
+    assert(career.lists.counts[2][1]==275);
     std::puts("Clean relay PASS: a collision breaks the streak but leaves the best distance");
 }
 int main()

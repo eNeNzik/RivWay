@@ -45,11 +45,11 @@ FString GoalText(const RivWay::Assignment& Card,int Index,float Value)
             Site.tier<3 ? Plus : TEXT(""),Medals[Card.minimumMedal],Card.minimumMedal<3 ? Plus : TEXT(""),
             int(Value),Goal.amount);
     }
-    const TCHAR* Names[]={TEXT(""),RIV_TEXT("Швидкість"),RIV_TEXT("Дистанція"),RIV_TEXT("Дрифт"),
-        RIV_TEXT("Близькі обгони"),RIV_TEXT("Витратити нітро"),RIV_TEXT("Використати техніку"),RIV_TEXT("Влучання"),
+    const TCHAR* Names[]={TEXT(""),RIV_TEXT("Розженіться до"),RIV_TEXT("Проїдьте сумарно"),RIV_TEXT("У дрифті сумарно"),
+        RIV_TEXT("Обгони впритул"),RIV_TEXT("Їдьте з нітро"),RIV_TEXT("Використати техніку"),RIV_TEXT("Влучання"),
         RIV_TEXT("Втечі від поліції"),RIV_TEXT("Затримання"),RIV_TEXT("Час погоні"),RIV_TEXT("Контрольні точки"),
-        RIV_TEXT("Тарани"),RIV_TEXT("Удари в бік"),RIV_TEXT("Удари з нітро"),
-        RIV_TEXT("Без зіткнень за раз"),RIV_TEXT("Понад 180 км/год")};
+        RIV_TEXT("Тарани передком"),RIV_TEXT("Передком у бік"),RIV_TEXT("Тарани з нітро"),
+        RIV_TEXT("Без ударів поспіль"),RIV_TEXT("Від 180 км/год")};
     static_assert(UE_ARRAY_COUNT(Names)==int(HighSpeed)+1);
     const TCHAR* Unit=Goal.kind==Peak ? RIV_TEXT(" км/год") : Goal.kind==Travel || Goal.kind==Slide || Goal.kind==Clean ? RIV_TEXT(" м") :
         Goal.kind==Chase || Goal.kind==Boost || Goal.kind==HighSpeed ? RIV_TEXT(" с") : TEXT("");
@@ -199,10 +199,10 @@ void Dash::Goals()
             {
                 Badge(EventSymbol(Card.event),X+53,V,12,Fade(White,StepAlpha));
                 const auto& Site=RivWay::Events[Card.event];
-                Text(FString(Kinds[int(Site.kind)])+TEXT("    /    ")+Levels[Site.tier]+(Site.tier<3 ? TEXT("+") : TEXT("")),
+                Text(FString(Kinds[int(Site.kind)])+TEXT("    /    ")+Levels[Site.tier]+(Site.tier<3 ? RIV_TEXT(" або складніше") : TEXT("")),
                     X+74,V-10,16,Fade(Tone,StepAlpha),0,W-91);
                 Text(FString::Printf(TEXT("%s%s    %d / %d"),Medals[Card.minimumMedal],
-                    Card.minimumMedal<3 ? TEXT("+") : TEXT(""),int(Scores[J]),Card.goals[J].amount),
+                    Card.minimumMedal<3 ? RIV_TEXT(" або краще") : TEXT(""),int(Scores[J]),Card.goals[J].amount),
                     X+74,V+11,17,Fade(Tone,StepAlpha),0,W-91);
             }
             else
@@ -238,6 +238,8 @@ void Dash::Goals()
             }
         }
     }
+    if(!Locked && Book.Card(P.police,G.Row*3+G.Choice).goals[0].kind==RivWay::Objective::Medal)
+        Text(RIV_TEXT("Зараховується будь-яка подія цього типу. Можна повторювати."),640,599,16,White,.5,810);
     Text(Locked ? RIV_TEXT("Виконайте один список попереднього рангу") :
         RivText::Format(TEXT("Виконано списків    %d / 60"),Book.Completed(P.police)),640,569,18,White,.5,657);
     Button(TEXT("Esc"),RIV_TEXT("Назад"),123,640);

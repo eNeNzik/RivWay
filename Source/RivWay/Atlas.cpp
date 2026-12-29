@@ -184,7 +184,7 @@ void Dash::Map()
         PaintRoad();
     };
     for(const auto& Line1:MapLines()) Road(Line1);
-    const Vec Focus=G.bPickSpawn ? Project(G.SpawnLane.Centre()) : View.atPlayer ? Project({Player.State.x,Player.State.y}) : Project(Chart::Location(View.pin,P.police));
+    const Vec Focus=View.freeAim ? Project(RivWay::MapPosition(View.cursor.x,View.cursor.y)) : G.bPickSpawn ? Project(G.SpawnLane.Centre()) : View.atPlayer ? Project({Player.State.x,Player.State.y}) : Project(Chart::Location(View.pin,P.police));
     const auto Pins=View.Arrange(P,{Focus.X-Pivot.X,Focus.Y-Pivot.Y});
     const double PX=113-70*(1-RivWay::Smooth((G.PageAge-.11)/.32))-Wide*(430+L/K);
     const double GoalsX=897+Wide*(424+L/K);
@@ -193,7 +193,7 @@ void Dash::Map()
     const double InfoHeight=SelectedStop ? 94. : 137.;
     const double InfoX=RivWay::Limit(Focus.X-197,104.,782.);
     const double InfoY=Focus.Y>171+InfoHeight ? Focus.Y-InfoHeight-46 : Focus.Y+55;
-    const double Info=Centred && !View.atPlayer && !G.bPickSpawn ? RivWay::Smooth((View.age-.28)/.26) : 0.;
+    const double Info=Centred && !View.freeAim && !View.atPlayer && !G.bPickSpawn ? RivWay::Smooth((View.age-.28)/.26) : 0.;
     // Keep the relief and roads visible through the glass, but fade labels
     // and disable covered hit areas before drawing the panels over them.
     auto Visibility=[&](Vec At,double Rx,double Ry)
@@ -239,7 +239,7 @@ void Dash::Map()
         Stroke(Path,Fade(Turf,.88f),2.25);
     };
     const auto& Route=G.bMapFromRoad && S.event==View.pin && S.Mission().gates ? S.route : G.PreviewRoute;
-    if(Route.gates && View.pin<RivWay::EventCount && !View.atPlayer && !(G.bMapFromRoad && G.GPS.goal==View.pin))
+    if(!View.freeAim && Route.gates && View.pin<RivWay::EventCount && !View.atPlayer && !(G.bMapFromRoad && G.GPS.goal==View.pin))
     {
         const double Total=Route.length*RivWay::Smooth(View.age/.68);
         Path.Reset();
@@ -327,7 +327,7 @@ void Dash::Map()
             }
         }
     }
-    if(G.bMapFromRoad || G.bResume)
+    if(G.bMapFromRoad)
     {
         for(const auto& B:S.bots)
         {
@@ -376,11 +376,11 @@ void Dash::Map()
         Arc(Focus.X,Focus.Y,R,0,360,Fade(White,.89f),1.4);
         for(int J=0;J<2;++J) Arc(Focus.X,Focus.Y,R+5,J*180-19,J*180+19,White,4.3);
         Arc(Focus.X,Focus.Y,R+12-5*Wide,G.Clock*121,G.Clock*121+78,Fade(White,.56f),1.2);
-        if(!View.atPlayer && !G.bPickSpawn) Hot(View.pin,Focus.X-R,Focus.Y-R,R*2,R*2);
-        Badge(View.atPlayer || G.bPickSpawn ? Arrow : EventSymbol(View.pin,P.police),Focus.X,Focus.Y,14-2*Wide,
+        if(!View.freeAim && !View.atPlayer && !G.bPickSpawn) Hot(View.pin,Focus.X-R,Focus.Y-R,R*2,R*2);
+        if(!View.freeAim) Badge(View.atPlayer || G.bPickSpawn ? Arrow : EventSymbol(View.pin,P.police),Focus.X,Focus.Y,14-2*Wide,
             View.atPlayer || G.bPickSpawn ? White : PointColor(View.pin,P.police),G.bPickSpawn ? 90+G.SpawnLane.Dir().heading()*180/RivWay::Pi : View.atPlayer ? 90+Player.State.heading*180/RivWay::Pi : 0);
         const auto Action=View.atPlayer ? RIV_TEXT("Назад") : G.bMapFromRoad ? (G.GPS.goal==View.pin ? RIV_TEXT("Прибрати мітку") : RIV_TEXT("Маршрут")) : RIV_TEXT("Виїхати тут");
-        if(Centred)
+        if(Centred && !View.freeAim)
         {
             if(!View.atPlayer && !G.bPickSpawn) MissionInfo(View.pin,Focus,Info);
             Button(TEXT("Enter"),Action,Focus.X-55,Focus.Y+43);
@@ -411,7 +411,7 @@ void Dash::Map()
     Text(Types[View.filter],641,640,17,White,.5,198);
     Button(TEXT("End"),TEXT(""),764,640);
     if(!G.bMapFromRoad) Text(RIV_TEXT("Клацніть на карті, щоб вибрати найближчу дорогу"),640,681,16,White,.5);
-    Button(TEXT("Enter"),View.atPlayer ? RIV_TEXT("Назад") : G.bMapFromRoad ? (G.GPS.goal==View.pin ? RIV_TEXT("Прибрати мітку") : RIV_TEXT("Маршрут")) : RIV_TEXT("Виїхати тут"),1161,640,true);
+    if(!View.freeAim || !G.bMapFromRoad) Button(TEXT("Enter"),View.atPlayer ? RIV_TEXT("Назад") : G.bMapFromRoad ? (G.GPS.goal==View.pin ? RIV_TEXT("Прибрати мітку") : RIV_TEXT("Маршрут")) : RIV_TEXT("Виїхати тут"),1161,640,true);
     if(G.PageAge<.21) Fill(Fade(Ink,float(.65*(1-RivWay::Smooth(G.PageAge/.21)))));
 }
 }

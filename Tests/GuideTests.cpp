@@ -25,6 +25,18 @@ int main()
                 assert(std::isfinite(g.zoom) && g.zoom>=.48);
             }
         }
+        g.ChangeFilter(p,1);
+        g.Update(2.);
+        g.Aim(1,0,.04);
+        assert(g.freeAim && !g.atPlayer);
+        const auto markers=g.Arrange(p,{});
+        assert(markers.count>0);
+        g.cursor=g.centre+markers.pins[0].pos*(1./g.zoom);
+        assert(!g.Snap(p,.08) && g.freeAim);
+        assert(g.Snap(p,.05) && !g.freeAim && g.pin==markers.pins[0].id);
+        g.Aim(1,1,.04);
+        g.cursor={0,0};
+        assert(!g.Snap(p,.2) && g.freeAim);
         p.Driver().stars.fill(3);
         g.ChangeFilter(p,0);
         assert(!g.ChangeFilter(p,7) && g.filter==0);
