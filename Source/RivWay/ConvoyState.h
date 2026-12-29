@@ -149,9 +149,8 @@ struct RoadObjects
                       uint8_t(int(t.main) | t.spikes<<1)};
         }
     }
-    void Apply(RoadSession& s) const
+    void ApplyTraps(RoadSession& s) const
     {
-        for(int i=0;i<BotCount;++i) cars[i].Apply(s.bots[i]);
         for(int i=0;i<int(traps.size());++i)
         {
             const auto& t=traps[i];

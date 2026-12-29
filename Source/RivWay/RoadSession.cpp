@@ -353,7 +353,7 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
         const double side=(n%2 ? 1 : -1)*2.4;
         Spawn(CivilCount+n,route.At(0.),side,0.,true);
     }
-    FillRoad(player,true);
+    FillRoad(player,true,nullptr);
     if(pursued)
     {
         pursuit=true;

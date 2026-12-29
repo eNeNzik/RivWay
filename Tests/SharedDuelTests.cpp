@@ -212,6 +212,80 @@ void Garage()
     scene.Send();
     assert(!host.parked && !scene.client.parked && NearbyGarage(scene.b)==10);
 }
+void LateObjects()
+{
+    Session scene;
+    auto& server=scene.server;
+    auto& client=scene.client;
+    auto& racer=scene.s.bots[CivilCount];
+    racer.role=Role::Racer; racer.active=true; racer.model=2;
+    scene.start.Ahead(25.).Place(racer.body,2.);
+    racer.body.dents=0x73;
+    server.time=1.;
+    scene.Send();
+    const auto& mirror=scene.t.bots[CivilCount];
+    assert(mirror.body.dents==0x73);
+    server.time+=.033;
+    racer.body.dents=0x39f;
+    assert(client.ReadWorld(server.SendWorld(scene.s,scene.a,false)));
+    const auto delayed=server.SendObjects(scene.s);
+    // The slot is now a fresh instance of the very same car model.
+    server.time+=.033;
+    racer.body.dents=0;
+    scene.start.Ahead(710.).Place(racer.body,-1.8);
+    assert(client.ReadWorld(server.SendWorld(scene.s,scene.a,false)));
+    assert(client.ReadObjects(delayed));
+    client.GuestStep(scene.t,scene.b,{},.016);
+    assert(!mirror.body.dents && (racer.Pos()-mirror.Pos()).length()<.01);
+    // A matching packet still applies even if the next one was lost.
+    racer.body.dents=0x22;
+    const auto update=server.SendObjects(scene.s);
+    server.time+=.033;
+    assert(client.ReadWorld(server.SendWorld(scene.s,scene.a,false)));
+    assert(client.ReadObjects(update));
+    client.GuestStep(scene.t,scene.b,{},.016);
+    assert(mirror.body.dents==0x22);
+}
+void SeparateRoads()
+{
+    Session scene;
+    auto& s=scene.s;
+    auto& peer=scene.server.pair.other;
+    const auto remote=StartLine(3);
+    remote.Place(peer,2.);
+    const Point first{scene.a.x,scene.a.y},second{peer.x,peer.y};
+    assert((first-second).length()>2500.);
+    for(auto& car:s.bots) car.retired=0.;
+    // An existing wreck near the guest cannot expire just because the
+    // lobby owner went to the other end of the island.
+    auto& wreck=s.bots[0];
+    wreck.role=Role::Civilian; wreck.health=0.; wreck.retired=.01; wreck.model=CarCount;
+    wreck.lane=remote.Ahead(60.);
+    wreck.lane.Place(wreck.body,-2.);
+    s.Tick(.02,scene.a,&peer);
+    scene.Send();
+    assert(wreck.Wreck() && scene.t.bots[0].Wreck());
+    int local=0,away=0,racers=0;
+    for(int i=1;i<BotCount;++i)
+    {
+        const auto& b=s.bots[i];
+        if(!b.active) continue;
+        const auto& copy=scene.t.bots[i];
+        assert(copy.active && copy.model==b.model && (copy.Pos()-b.Pos()).length()<.01);
+        const double a=(b.Pos()-first).length(),d=(b.Pos()-second).length();
+        assert(a>300. && d>300.);
+        if(i<CivilCount) { local+=a<1000.; away+=d<1000.; }
+        else if(!b.Cop() && d<1000.) ++racers;
+    }
+    assert(local>=4 && away>=4 && racers>0);
+    auto& car=s.bots[1];
+    car.active=true;
+    car.lane=remote.Ahead(105.);
+    car.lane.Place(car.body,2.);
+    const auto start=car.Pos();
+    for(int n=0;n<42;++n) s.Tick(1./60,scene.a,&peer);
+    assert(car.active && (car.Pos()-start).length()<22. && wreck.Wreck());
+}
 void GuestChallenge()
 {
     Session scene;
@@ -315,6 +389,8 @@ int main()
     Isolation();
     Objects();
     Garage();
+    LateObjects();
+    SeparateRoads();
     GuestChallenge();
     SharedShortcut();
     GuestRacer();

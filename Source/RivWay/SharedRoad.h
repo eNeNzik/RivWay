@@ -77,11 +77,18 @@ struct TrafficPose
     }
     void Apply(Motorist& b,double dt,bool snap) const
     {
-        const bool newCar=!b.active || b.model!=model || std::hypot(x-b.body.x,y-b.body.y)>15;
+        const bool newCar=(!b.active && !b.Wreck()) || b.model!=model || b.paint!=paint ||
+            int(b.role)!=role || std::hypot(x-b.body.x,y-b.body.y)>15;
         const double a=(snap || newCar) ? 1. : 1-std::exp(-24*dt);
         // Derive front wheel lock from the interpolated arc, without adding
         // a second stream of steering data to every network frame.
-        if(newCar) b.body.steer=0;
+        if(newCar)
+        {
+            // Clear the old occupant even while the companion datagram
+            // carrying this car's panels and wheels is still in transit.
+            b.body={}; b.nitro=0.;
+            b.intervening=b.emergency=false;
+        }
         else if(dt>0)
         {
             const double yaw=std::remainder(heading-b.body.heading,2*Pi)*a;
@@ -220,10 +227,37 @@ struct MotionBuffer
             const auto& latest=ring[size-1].traffic[k];
             // A changing siren or boost is not a teleport. Keep the buffered
             // position and apply only the newest presentation flags.
-            if(latest.model!=q.model || ((latest.flags^q.flags)&1)) q=latest;
-            else q.flags=latest.flags;
+            if(latest.model!=q.model || latest.paint!=q.paint || latest.role!=q.role ||
+               ((latest.flags^q.flags)&1) || std::hypot(latest.x-q.x,latest.y-q.y)>34.) q=latest;
+            else
+            {
+                q.flags=latest.flags;
+                // Rank and health refer to the same tick as the humans.
+                q.progress=latest.progress;
+                q.hp=latest.hp;
+            }
             q.Apply(scene.bots[k],(b.flags&4) ? 0. : dt,true);
             scene.bots[k].upgradeFloor=ring[size-1].upgrades[k];
+        }
+    }
+    void Details(const RoadObjects& details,RoadSession& scene) const
+    {
+        // A late packet is useful while it still describes this car.
+        // Join on the original snapshot, not just on a reusable slot.
+        for(int i=size-1;i>=0;--i)
+        {
+            const auto& frame=ring[i];
+            if(frame.driver.link.sequence!=details.sequence) continue;
+            for(int k=0;k<BotCount;++k)
+            {
+                auto& b=scene.bots[k];
+                const auto& pose=frame.traffic[k];
+                if(b.model!=pose.model || b.paint!=pose.paint || int(b.role)!=pose.role ||
+                   std::hypot(b.body.x-pose.x,b.body.y-pose.y)>34.) continue;
+                details.cars[k].Apply(b);
+            }
+            details.ApplyTraps(scene);
+            return;
         }
     }
 };
@@ -760,7 +794,7 @@ struct Convoy
         local.pulse=frame.pulse; local.turbo=frame.turbo; local.shield=frame.shield; local.jammer=frame.jammer;
         local.notice=Notice(frame.message); local.noticeTime=frame.noticeTime;
         motion.Sample(dt,pair.other,guest,local);
-        if(objects.sequence && pair.received-objects.sequence<4) objects.Apply(local);
+        if(objects.sequence && pair.received-objects.sequence<4) motion.Details(objects,local);
         local.crash.velocity=guest.Direction()*guest.speed;
         local.crash.spin=guest.yawRate;
     }

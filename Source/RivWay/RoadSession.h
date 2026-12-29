@@ -418,7 +418,6 @@ class RoadSession
 {
     friend struct Convoy;
     friend struct SaveBlob;
-    friend struct Convoy;
     unsigned seed=19551;
     unsigned Random() { seed=seed*1664525u+1013904223u; return seed>>8; }
     double unit() { return double(Random()%10000)/10000.; }
@@ -428,7 +427,7 @@ class RoadSession
     bool rail=false;
     Point previous;
     void Spawn(int i,Lane lane,double lateral,double speed,bool rival=false);
-    void FillRoad(const Car& player,bool initial);
+    void FillRoad(const Car& player,bool initial,const Car* guest);
     void Arrival(Car& player,double dt);
     void Think(int i,const Car& player,const Car* guest,int guestModel,bool reacted);
     void Patrol(int i);

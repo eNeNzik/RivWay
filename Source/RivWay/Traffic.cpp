@@ -185,17 +185,28 @@ void RoadSession::Arrival(Car& player,double dt)
     }
 }
 
-void RoadSession::FillRoad(const Car& player,bool initial)
+void RoadSession::FillRoad(const Car& player,bool initial,const Car* guest)
 {
-    const Point p{player.x,player.y};
+    const Point owner{player.x,player.y};
+    const Point visitor=guest ? Point{guest->x,guest->y} : owner;
+    // The host owns one pool. When the drivers split, distribute ambient
+    // traffic over both roads without recycling a car in either view.
+    const bool apart=guest && (visitor-owner).length()>720.;
     const auto here=Lane::Under(player);
+    const auto there=apart ? Lane::Under(*guest) : here;
     const int police=ActivePolice();
     for(int i=0;i<BotCount;++i)
     {
         auto& b=bots[i];
         if(b.competitor || b.retired>0) continue;
         const bool civil=i<CivilCount,unitCar=i>=CivilCount+RivalCount;
-        if(b.active && (b.Pos()-p).length()<(b.chasing ? 780 : 930)) continue;
+        const bool guestRoad=apart && !b.chasing && (civil ? (i/4)%2==1 :
+            unitCar ? Kind()==Event::Cruise && !pursuit && i==CivilCount+RivalCount+1 :
+            i==CivilCount+1 || i==CivilCount+2);
+        const auto p=guestRoad ? visitor : owner;
+        const auto second=guestRoad ? owner : visitor;
+        if(b.active && ((b.Pos()-p).length()<(b.chasing ? 780 : 930) ||
+            (guest && (b.Pos()-second).length()<(apart ? 620. : 930.)))) continue;
         b.active=false;
         if(Suspect(i)) suspects&=~(1<<(i-CivilCount));
         if(!civil && !unitCar && Kind()!=Event::Cruise) continue;
@@ -231,7 +242,7 @@ void RoadSession::FillRoad(const Car& player,bool initial)
             if(initial && unitCar && RacePolice()) distance=-23-17*unitIndex;
             if(ambush) distance=370.+320.*(unitIndex-2);
             if(attempt) distance+=std::copysign(10+unit()*105,distance);
-            Lane at=here;
+            Lane at=guestRoad ? there : here;
             if(distance<0) at.Reverse();
             at.Advance(std::abs(distance),nullptr,civil ? i+1+(retry ? attempt-3 : 0) : 0);
             if(distance<0) at.Reverse();
@@ -246,7 +257,8 @@ void RoadSession::FillRoad(const Car& player,bool initial)
                 civil ? (at.Road().main() && !at.Road().carriageway() ? 5.6 : 3.) :
                 unitCar ? 3.5 : 2.7;
             const Point place=at.At(offset);
-            if((place-p).length()<(initial ? 13 : backup ? 160 : 312)) continue;
+            if((place-p).length()<(initial ? 13 : backup ? 160 : 312) ||
+               (guest && (place-second).length()<312.)) continue;
             bool clear=true;
             for(const auto& other:bots)
                 if((other.active || other.Wreck()) && (other.Pos()-place).length()<11) { clear=false; break; }
@@ -576,12 +588,17 @@ void Project(Motorist& b,const RaceRoute& route,Point p,const Point* target,int 
 void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int guestModel)
 {
     spawnDelay-=dt;
-    if(phase!=Phase::Intro && spawnDelay<=0) { FillRoad(player,false); spawnDelay=.55; }
+    if(phase!=Phase::Intro && spawnDelay<=0) { FillRoad(player,false,guest); spawnDelay=.55; }
+    const auto nearby=[&](Point p,double range)
+    {
+        return (p-Point{player.x,player.y}).length()<range ||
+            (guest && (p-Point{guest->x,guest->y}).length()<range);
+    };
     for(int i=0;i<BotCount;++i)
     {
         auto& b=bots[i];
         if(phase==Phase::Intro && !b.intervening) continue;
-        if(b.Wreck() && (b.Pos()-Point{player.x,player.y}).length()<510.) continue;
+        if(b.Wreck() && nearby(b.Pos(),510.)) continue;
         b.retired=std::max(0.,b.retired-dt);
         if(!b.active) continue;
         b.impact=std::max(0.,b.impact-dt);
@@ -824,7 +841,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
             b.finished=true;
             b.preferred=3.1;
         }
-        if(b.finished && (b.Pos()-Point{player.x,player.y}).length()>930.) b.active=false;
+        if(b.finished && !nearby(b.Pos(),930.)) b.active=false;
         car.lateralG+=(Limit(yaw*speed/(9.81*dt),-1.25,1.25)-car.lateralG)*(1-std::exp(-9*dt));
         car.wheelAngle=std::remainder(car.wheelAngle+rolling/RollingRadius(b.model),2*Pi);
         car.longitudinalG=Limit((car.speed-velocity)/(9.81*dt),-1,1);
