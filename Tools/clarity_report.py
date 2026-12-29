@@ -86,6 +86,58 @@ class Run:
             raise ValueError(self.name+' is not at native resolution')
         if any(n not in self.pose or (n.startswith('Route') and n not in self.drive) for n in labels):
             raise ValueError(self.name+' is missing camera coordinates')
+        return self.statistics(labels)
+
+    def full_race(self, expected_gpu):
+        # RouteSigns@6x1 ends two ticks past the line. 3723 ticks reserve
+        # 1241 pre-roll frames followed by every driving tick and 6 for I/O.
+        scene = 'LinePassed'
+        if self.hold != 3723 or list(self.rows) != [scene] or self.gpu != expected_gpu:
+            raise ValueError(self.name+' needs the full race on the same GPU')
+        if ('RivWay gallery RouteSigns PASS' not in self.log
+                or ' FG=0' not in self.log or '-RivWayBurst=' in self.log
+                or '-RivWayGPULog' in self.log or '-RivWayMarkerAudit' in self.log):
+            raise ValueError(self.name+' has debug captures or an invalid timing mode')
+        finish = re.search(r'RivWay sign run LinePassed step=(\d+) race=(\d+) passed=(\d+) '
+                           r'gates=(\d+) kmh=([\d.]+) phase=3 crashes=0\b', self.log)
+        if not finish or finish[3] != finish[4] or not 2473 <= int(finish[1]) <= 2476:
+            raise ValueError(self.name+' did not finish the expected race')
+        indices = [int(i) for i in re.findall(r'RivWay frame LinePassed index=(\d+)', self.log)]
+        if indices != list(range(1242, 3718)):
+            raise ValueError(self.name+' has a missing, reordered or repeated frame')
+        row = self.rows[scene]
+        if int(float(row['overBudget'])) or not self.quality:
+            raise ValueError(self.name+' exceeds the memory budget or has no profile')
+        metrics = self.statistics([scene])
+        samples = self.times[scene]
+        if min(samples) <= 0 or any(abs(float(row[key])-metrics[key]) > .06 for key in ('p95','p99','fps')):
+            raise ValueError(self.name+' has inconsistent frame statistics')
+        metrics['over33'] = sum(ms > 2000/60 for ms in samples)
+        metrics['worst'] = round(max(samples), 2)
+        metrics['level'] = ('Low', 'Medium', 'High', 'Ultra', 'Custom')[int(self.quality[1])]
+        metrics['resolution'] = '×'.join(map(str, self.size))
+        metrics['aa'] = self.method([scene])+' '+str(round(float(row['primary'])))+'%'
+        metrics['optimize'] = self.optimized
+        metrics['race'] = [int(finish[i]) for i in (1,2,3)]
+        pace = re.findall(r'RivWay pace LinePassed index=(\d+) tick=(\d+) passed=(\d+) kmh=([\d.]+)', self.log)
+        if pace:
+            if ([int(frame) for frame, *_ in pace] != indices
+                    or any(int(tick) != min(j+1, int(finish[1])) for j, (_,tick,_,_) in enumerate(pace))):
+                raise ValueError(self.name+' is not a continuous drive')
+            gates = [int(item[2]) for item in pace]
+            if gates != sorted(gates) or sorted(set(gates)) != list(range(int(finish[3])+1)):
+                raise ValueError(self.name+' missed a checkpoint')
+            metrics['marks'] = [gates.index(i) for i in range(1, int(finish[3])+1)]
+            metrics['speed'] = [round(float(item[3])) for item in pace]
+            fast = [ms for ms, item in zip(samples,pace) if float(item[3]) >= 250]
+            if not fast:
+                raise ValueError(self.name+' is missing the high-speed segment')
+            metrics['fast'] = dict(frames=len(fast), fps=round(1000/mean(fast),1),
+                                   p95=round(sorted(fast)[ceil(.95*len(fast))-1],2))
+        metrics['trace'] = samples
+        return metrics
+
+    def statistics(self, labels):
         if '-benchmark ' in self.log:
             raise ValueError(self.name+' uses a fixed time step')
         samples = []
@@ -95,14 +147,21 @@ class Run:
                 raise ValueError(self.name+' needs RivWayTimings for '+label)
             samples.extend(self.times[label])
         samples.sort()
+        readings = sum(float(self.rows[n].get('readings') or 0) for n in labels)
+        load = sum(float(self.rows[n].get('readings') or 0)*float(self.rows[n].get('gpuPercent') or 0)
+                   for n in labels)
+        # The microsecond trace loses some precision on the 16.667 ms boundary.
+        late = sum(int(float(self.rows[n]['over16'])) for n in labels)
+        if not sum(t>1000/60+.0005 for t in samples) <= late <= sum(t>1000/60-.0005 for t in samples):
+            raise ValueError(self.name+' contains mismatched frame data')
         def values(key):
             return [float(self.rows[n][key]) for n in labels if self.rows[n].get(key)]
         return dict(
             fps=round(1000/mean(samples), 1),
             p95=round(samples[ceil(.95*len(samples))-1], 2),
             p99=round(samples[ceil(.99*len(samples))-1], 2),
-            miss=round(100*sum(v>1000/60 for v in samples)/len(samples), 1),
-            load=round(mean(values('gpuPercent')), 1) if values('gpuPercent') else None,
+            miss=round(100*late/len(samples), 1),
+            load=round(load/readings, 1) if readings else None,
             vram=round(max(values('peakMiB'))) if values('peakMiB') else None,
             frameCount=len(samples), scenes=len(labels))
 
@@ -231,7 +290,11 @@ def build(args):
             raise ValueError('The startup shots need the same route and hold')
         display = dict(dpi=round(int(message[3])*100/96), before=old.size, after=new.size,
                        a=old.path(name), b=new.path(name))
-    report = dict(tabs=data, metrics=measured, gpu=end.gpu, display=display)
+    runs = [Run(key).full_race(end.gpu) for key in args.race]
+    if any((run['race'],run.get('marks'),run.get('speed')) !=
+           (runs[0]['race'],runs[0].get('marks'),runs[0].get('speed')) for run in runs):
+        raise ValueError('Complete replays must follow the same race')
+    report = dict(tabs=data, metrics=measured, gpu=end.gpu, display=display, runs=runs)
     result = ROOT / args.out
     result.write_text(PAGE.replace('__CAPTURES__',json.dumps(report, ensure_ascii=False).replace('<','\\u003c')),encoding='utf-8')
     print(result, len(data), 'groups', sum(len(s['shots']) for s in data), 'pairs')
@@ -289,6 +352,12 @@ td span{color:#82979f}tr.active td{background:#172927}
 #foot{max-width:990px;color:var(--ink);font-size:14px}
 @media(max-width:800px){body{padding:12px 0}.links{margin-left:0}.bar{gap:8px}
 #stage{border-radius:6px}.bug{font-size:11px}nav button{font-size:13px}h1{font-size:20px}header{gap:6px}}
+#race{margin-top:20px;padding-top:19px;border-top:1px solid var(--edge)}
+#race label{color:#c8d9db}.trace{position:relative;height:221px;background:#10171d}
+#graph,#cursor{position:absolute;inset:0;width:100%;height:100%}
+#cursor{border:0;margin:0;padding:0;opacity:0;cursor:crosshair;touch-action:pan-y}
+.trace:focus-within{outline:1px solid var(--hi)}#readout{font-variant-numeric:tabular-nums;padding:10px 3px;color:#d8efed}
+#race h2{margin:0 0 9px}#lap{max-width:calc(100vw - 150px)}#laps tr{cursor:pointer}#laps tr:hover td{background:#20323a}
 </style>
 <header><div class="tools"><span class="brand">RIVWAY</span>　<h1>Чіткість у русі</h1></div><div class="subtitle" id="machine"></div></header>
 <nav id="tabs" aria-label="Серія знімків"></nav>
@@ -316,6 +385,21 @@ td span{color:#82979f}tr.active td{background:#172927}
 <div class="scroll"><table><thead><tr><th>Режим</th><th>Розмір</th><th>Кадрів</th><th>FPS</th><th>P95, мс</th><th>P99, мс</th>
 <th>&gt; 16,67 мс, %</th><th>GPU, %</th><th>Відеопам’ять, МіБ</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="foot">FPS обчислено за сумарним часом кадрів. P95 та P99 показують час, у який вклалися 95% і 99% кадрів. Для 60 FPS на кадр є 16,67 мс. Завантаження GPU виміряне на всьому адаптері. Відеопам’ять показана за піковим значенням процесу гри. Серія «Трафік» охоплює вибрані складні ділянки.</div>
+</section>
+<section id="race" hidden>
+<h2>Від старту до фінішу</h2>
+<p class="subtitle" id="course"></p>
+<div class="scroll"><table><thead><tr><th>Розмір</th><th>Якість</th><th>Сцена</th><th>FPS</th><th>P95, мс</th><th>P99, мс</th>
+<th>&gt; 16,67 мс, %</th><th>&gt; 33,33 мс, кадрів</th><th>GPU, %</th><th>Відеопам’ять, МіБ</th></tr></thead><tbody id="laps"></tbody></table></div>
+<div class="bar">
+ <div class="tools"><label for="lap">Час кадру</label><select id="lap"></select></div>
+ <span class="subtitle"><span style="color:#fcc887">┄ 16,67 мс</span>　·　<span style="color:var(--hi)">━ Середнє за 60 кадрів</span></span>
+</div>
+<div class="trace"><canvas id="graph" aria-label="Час кожного кадру вздовж маршруту і середнє за 60 кадрів"></canvas>
+<input id="cursor" type="range" min="0" max="2475" aria-label="Кадр у заїзді"></div>
+<div id="readout" role="status"></div>
+<p id="speed"></p>
+<p class="subtitle">Перетягніть курсор над графіком або скористайтеся стрілками. Сірі піки показують окремі кадри. Для порівняння в усіх прогонах бот робить один крок симуляції на кадр. Час рендерингу виміряно без обмеження до 60 FPS, генерації кадрів і серійного запису зображень.</p>
 </section>
 <script>
 const data=__CAPTURES__,get=s=>document.getElementById(s),stage=get("stage"),a=get("a"),b=get("b");
@@ -388,6 +472,59 @@ for(const m of data.metrics){
  }
 }
 get("metrics").hidden=!data.metrics.length;
+if (data.runs.length){
+ const laps=data.runs, graph=get("graph"), cursor=get("cursor"), combo=get("lap");
+ const info=laps[0];
+ get("race").hidden=false;
+ get("course").textContent=fmt(info.frameCount)+" кадрів у кожному заїзді. Пройдено "+info.race[2]+" з "+info.race[2]+" точок. До вимірювання гра прогрівається на стартовій решітці.";
+ const level=m=>m.level+(m.optimize?"":" без оптимізації");
+ for (const [i,m] of laps.entries()){
+    const tr=get("laps").insertRow();
+    for (const v of [m.resolution,level(m),m.aa,m.fps,m.p95,m.p99,m.miss,m.over33,m.load,m.vram]){
+       const cell=tr.insertCell();cell.textContent=typeof v==="string"?v:fmt(v);
+    }
+    combo.add(new Option([m.resolution,level(m),m.aa].join(" · "),i));
+    tr.onclick=()=>{combo.value=i;chart()};
+ }
+ const scale=Math.ceil(Math.max(26,...laps.map(m=>m.worst))/5)*5;
+ function chart(){
+   const which=+combo.value,m=laps[which],items=m.trace,where=+cursor.value;
+   for(const [i,row] of [...get("laps").children].entries())row.classList.toggle("active",i===which);
+   const ctx=graph.getContext("2d"),box=graph.getBoundingClientRect(),w=box.width,h=box.height,dpr=devicePixelRatio||1;
+   graph.width=Math.round(w*dpr);graph.height=Math.round(h*dpr);ctx.scale(dpr,dpr);
+   const x=i=>w*i/(items.length-1),y=ms=>h-8-(h-18)*ms/scale;
+   ctx.lineWidth=1;ctx.strokeStyle="#243239";ctx.beginPath();
+   for(let j=5;j<scale;j+=5){ctx.moveTo(0,y(j));ctx.lineTo(w,y(j))}
+   ctx.stroke();
+   if(m.marks){
+     ctx.strokeStyle="#36545d";ctx.fillStyle="#9abbbf";ctx.font="12px Segoe UI, sans-serif";
+     m.marks.forEach((tick,i)=>{
+        ctx.fillText((i+1)+"",Math.min(x(tick)+5,w-14),16);ctx.beginPath();
+        ctx.moveTo(x(tick),0);ctx.lineTo(x(tick),h);ctx.stroke();
+     });
+   }
+   ctx.strokeStyle="#8796a6";ctx.lineWidth=.8;ctx.beginPath();
+   items.forEach((v,i)=>ctx.lineTo(x(i),y(v)));ctx.stroke();
+   ctx.strokeStyle="#fcc887";ctx.setLineDash([6,5]);ctx.lineWidth=1.6;ctx.beginPath();
+   ctx.moveTo(0,y(1000/60));ctx.lineTo(w,y(1000/60));ctx.stroke();ctx.setLineDash([]);
+   ctx.strokeStyle="#83f6de";ctx.lineWidth=2;ctx.beginPath();
+   let sum=0,mean=0;
+   items.forEach((v,i)=>{
+      sum+=v;if(i>=60)sum-=items[i-60];
+      const ms=sum/Math.min(i+1,60);ctx.lineTo(x(i),y(ms));if(i===where)mean=ms;
+   });ctx.stroke();
+   ctx.strokeStyle="#eee";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x(where),0);ctx.lineTo(x(where),h);ctx.stroke();
+   ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(x(where),y(items[where]),3.8,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle="#b9ced6";ctx.font="12px Segoe UI, sans-serif";ctx.fillText(fmt(scale)+" мс",8,16);
+   get("speed").textContent=m.fast?
+      "Від 250 км/год　·　"+fmt(m.fast.frames)+" кадрів　·　"+fmt(m.fast.fps)+" FPS　·　P95 "+fmt(m.fast.p95)+" мс. Цифри вгорі позначають контрольні точки та фініш.":"";
+   const kmh=m.speed?"　·　"+fmt(m.speed[where])+" км/год":"";
+   get("readout").textContent="Кадр "+fmt(where+1)+kmh+"　·　"+fmt(items[where])+" мс　·　"+fmt(Math.round(10000/mean)/10)+" FPS за останні "+Math.min(where+1,60)+" кадрів　·　найдовший кадр "+fmt(m.worst)+" мс";
+   cursor.setAttribute("aria-valuetext",get("readout").textContent);
+ }
+ cursor.value=info.trace.indexOf(Math.max(...info.trace));cursor.oninput=chart;combo.onchange=chart;
+ addEventListener("resize",chart);chart();
+}
 data.tabs.forEach((p,j)=>{const n=document.createElement("button");n.textContent=p.title;n.onclick=()=>choose(j);get("tabs").append(n)});
 function frame(n){if(photo().frames?.[n]){step=n;draw()}}
 get("pos").oninput=e=>frame(+e.target.value);
@@ -411,5 +548,6 @@ if __name__ == '__main__':
     p.add_argument('--small')
     p.add_argument('--desktop', nargs=2, metavar=('BEFORE', 'AFTER'))
     p.add_argument('--motion', nargs=2, metavar=('LOW','HIGH'))
+    p.add_argument('--race', action='append', default=[], help='Full RouteSigns@6x1 timed drive with --frames 3723')
     p.add_argument('--out', default='Clarity.html')
     build(p.parse_args())

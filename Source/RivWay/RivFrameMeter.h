@@ -26,7 +26,15 @@ struct FRivFrameMeter
     uint64 PeakVRAM=0,Budget=0;
     int OverBudget=0;
     bool bTrace=FParse::Param(FCommandLine::Get(),TEXT("RivWayTimings"));
-    struct FTiming { int32 Index; double Wall,Game,Render,RHI,GPU; int32 Draws; uint64 Triangles; };
+    struct FTravel { int32 Step,Passed; double Kmh; };
+    struct FTiming
+    {
+        int32 Index;
+        double Wall,Game,Render,RHI,GPU;
+        int32 Draws;
+        uint64 Triangles;
+        FTravel Driver;
+    };
     TArray<FTiming> Trace;
     double Maximum=0.;
     int Missed=0;
@@ -111,7 +119,7 @@ struct FRivFrameMeter
 #endif
     }
 
-    void Record(const FString& Name,int Frame,int Hold)
+    void Record(const FString& Name,int Frame,int Hold,FTravel Driver)
     {
         if(Frame==0)
         {
@@ -149,7 +157,7 @@ struct FRivFrameMeter
         {
             Trace.Add(FTiming{Frame,Samples.Last(),FPlatformTime::ToMilliseconds(GGameThreadTime),
                 FPlatformTime::ToMilliseconds(GRenderThreadTime),FPlatformTime::ToMilliseconds(GRHIThreadTime),
-                FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()),int32(GNumDrawCallsRHI[0]),uint64(GNumPrimitivesDrawnRHI[0])});
+                FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()),int32(GNumDrawCallsRHI[0]),uint64(GNumPrimitivesDrawnRHI[0]),Driver});
         }
         if(Frame!=Hold-6) return;
         const double Duration=(Now-Start)*1000.;
@@ -160,8 +168,15 @@ struct FRivFrameMeter
             *Name,Count,Duration/Count,Total[0],Total[1],Total[2],Total[3],Total[4],Total[5],Quantile(.5),Quantile(.95),Quantile(.99));
         UE_LOG(LogTemp,Display,TEXT("RivWay load %s fps=%.2f low1=%.2f maxMs=%.2f over16=%d peakMiB=%.1f budgetMiB=%.1f overBudget=%d"),
             *Name,1000.*Count/Duration,1000./Quantile(.99),Maximum,Missed,PeakVRAM/1048576.,Budget/1048576.,OverBudget);
+        // Emit telemetry only once all samples have been collected, so logging
+        // the test driver's position never costs time in a measured frame.
         for(const auto& T:Trace)
+        {
+            if(T.Driver.Step>=0)
+                UE_LOG(LogTemp,Display,TEXT("RivWay pace %s index=%d tick=%d passed=%d kmh=%.2f"),
+                    *Name,T.Index,T.Driver.Step,T.Driver.Passed,T.Driver.Kmh);
             UE_LOG(LogTemp,Display,TEXT("RivWay frame %s index=%d ms=%.3f game=%.3f render=%.3f rhi=%.3f gpu=%.3f calls=%d primitives=%llu"),
                 *Name,T.Index,T.Wall,T.Game,T.Render,T.RHI,T.GPU,T.Draws,T.Triangles);
+        }
     }
 };

@@ -2340,7 +2340,8 @@ void FRivGame::InspectScenery(APadCar& Car)
     if(FParse::Param(FCommandLine::Get(),TEXT("RivWayMeter")))
     {
         static FRivFrameMeter Meter;
-        Meter.Record(Label,Frame,Hold);
+        const int32 TickIndex=ReviewDriver && Reel==TEXT("RouteSigns") ? ReviewDriver->frame : -1;
+        Meter.Record(Label,Frame,Hold,{TickIndex,int32(Run.cleared),Car.State.speed*3.6});
         if(Frame==Hold-6)
         {
             // Distinguish real tyre marks from the baked wear on a straight
