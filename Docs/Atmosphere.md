@@ -24,7 +24,10 @@
 ```powershell
 python -I Tools/bench_graphics.py Rubber --reel Tracks --frames 240 --detail 3 --percent 0
 python -I Tools/bench_graphics.py Air --reel Wildlife --frames 192 --detail 3 --percent 0
-python -I Tests/CheckAtmosphere.py Saved/Tests/Rubber.log Saved/Tests/Air.log
+python -I Tools/bench_graphics.py Fast --reel WheelPass --frames 144 --detail 3 --percent 0
+python -I Tests/CheckAtmosphere.py Saved/Tests/Rubber.log Saved/Tests/Air.log Saved/Tests/Fast.log
 ```
+
+`WheelPass` показує гонщика й патруль збоку на швидкості 82 м/с. Порівняй кожен прямий проїзд із заносом. На асфальті пил залишається слабким, під час заносу додається дим уздовж траєкторії коліс. Перевір, чи між окремими хмарками немає прогалин. У повітрі біля самої камери вони поступово стають прозорими.
 
 `Tracks` перевіряє 12 сцен. На кадрах `MudClose` та `Washed` камера, авто й фарба однакові. Другий проїзд зачіпає ремонтну зону. `Wildlife` має дев’ять ракурсів із прискореною появою птахів і перекотиполя для огляду зблизька. Для перевірки низької й середньої якості в цьому сценарії вкажи `--detail 0` і `--detail 1`. Тест вимагає, щоб дрібні рослинні частинки зникли на обох рівнях.

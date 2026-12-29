@@ -75,7 +75,7 @@ void FTyreEffects::Trail(FWheel& Wheel,const RivWay::WheelFX::Patch& Surface,EKi
 }
 
 void FTyreEffects::Spray(const RivWay::WheelFX::Trace& Path,int Wheel,double Velocity,double Smoke,
-                         double Dirt,double Haze,bool Grit)
+                         double Dirt,double Haze,bool Grit,const FVector& Step)
 {
     using RivWay::WheelFX::Cover;
     const auto& Pad=Path.wheel[Wheel];
@@ -89,6 +89,7 @@ void FTyreEffects::Spray(const RivWay::WheelFX::Trace& Path,int Wheel,double Vel
         Dust=(Dust+1)%Particles;
         P.Kind=Kind; P.Shade=Color; P.Age=0.; P.Size=Size; P.Life=Life; P.Opacity=Strength;
         P.Base=Ground.Z;
+        P.Step=Step;
         P.Angle=Noise.FRandRange(-PI,PI);
         P.Spin=Noise.FRandRange(-.63f,.63f);
         return P;
@@ -101,11 +102,15 @@ void FTyreEffects::Spray(const RivWay::WheelFX::Trace& Path,int Wheel,double Vel
         const auto Type=!Loose ? EKind::Smoke : Sand ? EKind::Sand : Earth ? EKind::Loam : EKind::Shingle;
         const auto Shade=!Loose ? FColor(188,198,209) : Sand ? FColor(213,172,116) :
                          Earth ? FColor(137,102,70) : FColor(162,149,130);
-        auto& P=Seed(Type,Shade,Noise.FRandRange(26,52)*(Sand ? 1.2 : 1.),
-                     Noise.FRandRange(.47f,.86f)*(Loose ? 1.34 : 1.),Loose ? Dirt*.55 : Smoke*.385);
-        P.Centre=Ground+FVector(0,0,13)+Side*Noise.FRandRange(-5,11);
-        P.Velocity=Along*(Velocity*(Loose ? 9. : 16.))+Side*SideSpeed+
-                   FVector(Noise.FRandRange(-42,50),Noise.FRandRange(-34,48),Noise.FRandRange(71,147));
+        // Give powder a dense low base and a second, lofted component. Its
+        // rise needs to clear the grass without throwing pebbles into the sky.
+        const double Lift=Loose ? Noise.FRandRange(.88f,1.98f)*RivWay::Smooth(Path.speed/23.) : 0.;
+        const double Radius=Loose ? Noise.FRandRange(47,73)*(Sand ? 1.12 : 1.) : Noise.FRandRange(35,51);
+        auto& P=Seed(Type,Shade,Radius,Noise.FRandRange(.52f,.84f)*(Loose ? 1.47 : 1.),
+                     Loose ? Dirt*(Earth ? .78 : .69) : Smoke*.30);
+        P.Centre=Ground-Step*.32+FVector(0,0,14+Lift*12.)+Side*Noise.FRandRange(-5,11);
+        P.Velocity=Along*(Velocity*(Loose ? 11. : 16.))+Side*SideSpeed+
+                   FVector(Noise.FRandRange(-42,50),Noise.FRandRange(-34,48),Noise.FRandRange(71,147)+Lift*97.);
         if(!Loose || !Grit || Dirt<.12) return;
         // Fine, light grains follow the plume. Larger crumbs and grass
         // fragments spin separately, under gravity, close to the tyre.
@@ -126,8 +131,8 @@ void FTyreEffects::Spray(const RivWay::WheelFX::Trace& Path,int Wheel,double Vel
     if(Haze<.01) return;
     // A light, wide wake of road dust at high speed. Kept low and faint
     // on clean pavement so it reads separately from a lock-up.
-    auto& Wake=Seed(EKind::Haze,FColor(170,169,157),Noise.FRandRange(19,36),.56,Haze*.123);
-    Wake.Centre=Ground+Side*6.+FVector(0,0,10);
+    auto& Wake=Seed(EKind::Haze,FColor(170,169,157),Noise.FRandRange(29,44),.68,Haze*.147);
+    Wake.Centre=Ground-Step*.32+Side*6.+FVector(0,0,14);
     Wake.Velocity=Along*(Velocity*17.)+Side*Noise.FRandRange(56,133)+FVector(0,0,41);
 }
 
@@ -160,12 +165,25 @@ void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt,
         else Tire.Writing=false;
         const double Wake=I>=2 ? Path.wake : 0.;
         if(FMath::Max3(Streak,Dirt,Wake)<.035) { Tire.Delay=0.; continue; }
+        const bool Sweep=Tire.Delay>0. && Tire.Source.bed==Patch.bed;
         Tire.Delay-=Dt;
         if(Tire.Delay>0.) continue;
         const bool Loose=Patch.Loose();
-        const double Interval=Loose ? (I>=2 ? .031 : .069) : Streak>.035 ? .042 : .079;
-        Tire.Delay=FMath::Max(Tire.Delay,-.85*Interval)+Interval*(Index<2 ? 1. : 1.48);
-        Spray(Path,I,State.speed,Streak,Dirt,Wake,I>=2 && (Index<2 || Noise.FRand()<.6));
+        double Interval=(Loose ? (I>=2 ? .031 : .069) : Streak>.035 ? .042 : .079)*(Index<2 ? 1. : 1.48);
+        if(!Loose && Streak>.035 && Path.speed>0.)
+        {
+            // At motorway speeds, crossing two metres takes less than a
+            // normal emission interval. Sample more often during skids only.
+            Interval=FMath::Clamp((Index<2 ? 1.94 : 2.45)/Path.speed,Index<2 ? .023 : .032,Interval);
+        }
+        Tire.Delay=FMath::Max(Tire.Delay,-.85*Interval)+Interval;
+        // Travel between emissions, including on a bend or in a slide. Never
+        // stretch a plume across a teleport, a surface change or a long hitch.
+        const auto Delta=Patch.centre-Tire.Source.centre;
+        const FVector Step=Sweep ? (FVector(Delta.x,Delta.y,Patch.z-Tire.Source.z)*100.).GetClampedToMaxSize(375.) :
+                                   FVector::ZeroVector;
+        Tire.Source=Patch;
+        Spray(Path,I,State.speed,Streak,Dirt,Wake,I>=2 && (Index<2 || Noise.FRand()<.6),Step);
     }
 }
 
@@ -285,8 +303,10 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
             P.Velocity*=Drag;
         }
         const auto C=P.Centre;
-        if(FVector::DistSquared(C,Eye)>(Grain ? 5500.*5500. : 17200.*17200.)) continue;
-        P.Shade.A=uint8(255*P.Opacity*(1.-RivWay::Smooth(Age)));
+        const double RangeSq=FVector::DistSquared(C,Eye);
+        if(RangeSq>(Grain ? 5500.*5500. : 17200.*17200.)) continue;
+        const double Near=Grain || Spark ? 1. : RivWay::Smooth((RangeSq-2500.)/21000.);
+        P.Shade.A=uint8(255*P.Opacity*Near*(1.-RivWay::Smooth(Age)));
         if(!P.Shade.A) continue;
         FVector X,Y;
         if(Spark)
@@ -301,6 +321,19 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
             const double Cos=std::cos(Angle)*Size,Sin=std::sin(Angle)*Size;
             X=Right*Cos+Up*Sin;
             Y=(Up*Cos-Right*Sin)*(P.Kind==EKind::Chaff ? .26 : Grain ? .71 : .93);
+            if(!Grain)
+            {
+                // Stretch only on the projected travel axis. A side view gets a
+                // continuous wake, a chase camera still sees two narrow plumes.
+                const auto Sweep=Right*(Right|P.Step)+Up*(Up|P.Step);
+                const double Length=Sweep.Size();
+                if(Length>1.)
+                {
+                    const double K=.74*(1.-Age)*(1.-Age)/(Size*Length);
+                    X+=Sweep*((Sweep|X)*K);
+                    Y+=Sweep*((Sweep|Y)*K);
+                }
+            }
         }
         Quad(C-X-Y,C+X-Y,C+X+Y,C-X+Y,P.Shade,double(P.Kind));
     }

@@ -896,7 +896,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotFov=Step==6 ? 13. : 19.;
         }
     }
-    else if(Reel==TEXT("Tracks"))
+    else if(Reel==TEXT("Tracks") || Reel==TEXT("WheelPass"))
     {
         // Real collision triangles. The two straight run-outs can take
         // over 400 m of continuous travel without a lane change. Record
@@ -904,22 +904,28 @@ void FRivGame::InspectScenery(APadCar& Car)
         static constexpr const TCHAR* Shots[]={TEXT("CleanRun"),TEXT("Lockup"),TEXT("Rotation"),
             TEXT("FarmlandDust"),TEXT("DuneDust"),TEXT("ConvoyDust"),TEXT("PatrolSlide"),
             TEXT("PassingWake"),TEXT("MudClose"),TEXT("Washed"),TEXT("SandClose"),TEXT("SplitTyres")};
-        if(Step>=int(std::size(Shots))) { End(); return; }
-        Label=Shots[Step];
-        const bool Wash=Step==9;
-        const bool Side=Step>=8 && Step<=10;
-        const bool Bot=Step==5 || Step==6;
-        const bool Sliding=Step==2 || Step==6;
-        const bool Sand=Step==4 || Step==10;
-        const bool Soft=Sand || Step==3 || Step==5 || Step==8 || Wash || Step==11;
-        const int Id=Step==2 ? 2 : Step==4 || Step==10 ? 1 : 0;
+        // Pairs from a broadside camera at 82 m/s reveal gaps between
+        // emissions that would be hidden in a normal chase view.
+        static constexpr const TCHAR* Passes[]={TEXT("FreeRoll"),TEXT("SlideBy"),
+            TEXT("PatrolRoll"),TEXT("PatrolBy")};
+        const bool Fast=Reel==TEXT("WheelPass");
+        if(Step>=int(Fast ? std::size(Passes) : std::size(Shots))) { End(); return; }
+        Label=Fast ? Passes[Step] : Shots[Step];
+        const int Shot=Fast ? (Step<2 ? 2 : 6) : Step;
+        const bool Wash=Shot==9;
+        const bool Side=Shot>=8 && Shot<=10;
+        const bool Bot=Shot==5 || Shot==6;
+        const bool Sliding=Fast ? (Step%2==1) : Shot==2 || Shot==6;
+        const bool Sand=Shot==4 || Shot==10;
+        const bool Soft=Sand || Shot==3 || Shot==5 || Shot==8 || Wash || Shot==11;
+        const int Id=Shot==2 ? 2 : Shot==4 || Shot==10 ? 1 : 0;
         if(!Frame)
         {
             auto& P=Run.profile;
             P.ChangeCareer(false);
             P.selected=Id;
             P.Current().owned=true;
-            P.Current().paint=Step==10 || Step==4 ? 6 : Step>=8 ? 5 : 0;
+            P.Current().paint=Shot==10 || Shot==4 ? 6 : Shot>=8 ? 5 : 0;
             Launch(Car,0);
             Run.bots={};
             Visuals->ResetTrails();
@@ -930,12 +936,12 @@ void FRivGame::InspectScenery(APadCar& Car)
                 Soft ? Point{-.99968433,-.02512466} : Point{.87242178,-.48875376};
         // Put both close-ups at exactly the same inspection point. Only
         // the second replay traverses the actual repair trigger.
-        const double V=Side ? 52. : Step==7 ? 68. : Step==5 ? 21. : 33.;
+        const double V=Fast ? 82. : Side ? 52. : Shot==7 ? 68. : Shot==5 ? 21. : 33.;
         const double T=(Frame-Hold+6)/60.;
         const double Span=Soft ? 194. : 228.;
         double Speed=V;
         double Advance=FMath::Fmod(T*V,Span);
-        if(Step==1 && T>-.85)
+        if(Shot==1 && T>-.85)
         {
             const double Seconds=T+.85;
             Advance-=5.7*Seconds*Seconds;
@@ -943,7 +949,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         bool Main=Sand;
         auto At=Station+D*Advance;
-        if(Step==11)
+        if(Shot==11)
         {
             const auto Lane=DrivingRoad(At,Main);
             At=Lane.centre-D.normal()*Lane.halfWidth;
@@ -971,23 +977,25 @@ void FRivGame::InspectScenery(APadCar& Car)
         TestCar.speed=Speed;
         TestCar.slip=Slip;
         TestCar.steer=Slip*.69;
-        if(Step==1 && T>-.85) TestCar.longitudinalG=-1.16;
+        if(Shot==1 && T>-.85) TestCar.longitudinalG=-1.16;
         if(Bot)
         {
             auto& Vehicle=Run.bots[0];
-            Vehicle.model=Step==5 ? CarCount : FirstCar(true)+1;
-            Vehicle.paint=Step==5 ? 3 : 5;
-            Vehicle.role=Step==5 ? Role::Civilian : Role::Patrol;
+            Vehicle.model=Shot==5 ? CarCount : FirstCar(true)+1;
+            Vehicle.paint=Shot==5 ? 3 : 5;
+            Vehicle.role=Shot==5 ? Role::Civilian : Role::Patrol;
             Vehicle.active=true;
             const Point Local=At-D*35.+D.normal()*3.3;
             Car.State={Local.x,Local.y,D.heading()};
             Car.State.mainRoad=Main;
         }
-        if(Side) View(At,D,Main,{-3.8,-4.94,1.16},{-.38,0,.58},47.);
-        else if(Step==7 || Step==0) View(At,D,Main,{-6.2,0,2.1},{1.5,0,.91},70.);
+        if(Fast) View(At,D,Main,{-8.1,-10.8,2.67},{-4.75,0,.63},70.);
+        else if(Side) View(At,D,Main,{-3.8,-4.94,1.16},{-.38,0,.58},47.);
+        else if(Shot==7 || Shot==0) View(At,D,Main,{-6.2,0,2.1},{1.5,0,.91},70.);
         else View(At,D,Main,{-9.34,Soft ? 4.1 : -3.21,2.37},{-1.51,0,.46},56.);
         if(Frame==Hold-6)
-            UE_LOG(LogTemp,Display,TEXT("RivWay tracks %s %s"),*Label,*Visuals->TrailSummary());
+            UE_LOG(LogTemp,Display,TEXT("RivWay %s %s %s"),Fast ? TEXT("wheelpass") : TEXT("tracks"),
+                *Label,*Visuals->TrailSummary());
     }
     else if(Reel==TEXT("MotorPool"))
     {

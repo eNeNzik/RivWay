@@ -1,5 +1,5 @@
 """Check in-engine VFX telemetry, including performance settings.
-Run on logs from Tracks (240 frames), Wildlife (192 frames) or both.
+Run on logs from Tracks (240 frames), WheelPass (144 frames) and/or Wildlife (192 frames).
 """
 from argparse import ArgumentParser
 from pathlib import Path
@@ -36,6 +36,18 @@ def tracks(log):
           (samples['MudClose']['film'], samples['SandClose']['film'], samples['Washed']['film']))
 
 
+def wheelpass(log):
+    samples = measurements(log, 'wheelpass')
+    assert 'RivWay gallery WheelPass PASS' in log and len(samples) == 4, samples.keys()
+    for clean, skid in (('FreeRoll', 'SlideBy'), ('PatrolRoll', 'PatrolBy')):
+        a, b = samples[clean], samples[skid]
+        for s in (a, b):
+            assert not (s['ruts'] or s['dust'] or s['debris'] or s['film'] or s['bot']), s
+        assert not a['rubber'] and b['rubber'] > 6, (a, b)
+        assert 0 < a['particles'] < b['particles'], (a, b)
+    print('WheelPass PASS | 4 shots | high speed straight and sliding, driver and patrol')
+
+
 def wildlife(log):
     samples = measurements(log, 'airborne')
     assert 'RivWay gallery Wildlife PASS' in log and len(samples) == 9, samples.keys()
@@ -60,7 +72,9 @@ def main():
         log = path.read_text(encoding='utf-8', errors='replace')
         assert not re.search(r'(Ensure condition failed:|LogOutputDevice: Error:|Shader compilation failures|'
                              r'Failed to compile Material|RivWay gallery FAIL|Fatal error:)', log), path
-        assert 'RivWay tracks ' in log or 'RivWay airborne ' in log, path
+        assert any('RivWay '+key+' ' in log for key in ('tracks', 'airborne', 'wheelpass')), path
+        if 'RivWay wheelpass ' in log:
+            wheelpass(log)
         if 'RivWay tracks ' in log:
             tracks(log)
         if 'RivWay airborne ' in log:

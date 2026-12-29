@@ -34,7 +34,7 @@ private:
     };
     struct FEmission
     {
-        FVector Centre,Velocity;
+        FVector Centre,Velocity,Step;
         double Life=0,Age=0,Size=0,Opacity=0,Angle=0,Spin=0,Base=0;
         FColor Shade;
         EKind Kind=EKind::Smoke;
@@ -42,6 +42,7 @@ private:
     struct FWheel
     {
         FVector A,B;
+        RivWay::WheelFX::Patch Source{};
         double Travel=0,Delay=0;
         bool Writing=false;
         EKind Kind=EKind::Rubber;
@@ -71,7 +72,7 @@ private:
     void Trail(FWheel& Wheel,const RivWay::WheelFX::Patch& Surface,EKind Kind,
                RivWay::Point Across,double Alpha,bool Main);
     void Spray(const RivWay::WheelFX::Trace& Path,int Wheel,double Velocity,double Smoke,
-               double Dirt,double Haze,bool Grit);
+               double Dirt,double Haze,bool Grit,const FVector& Step);
     void Burst(const RivWay::Car& State,int Model);
     void Quad(FVector A,FVector B,FVector C,FVector D,FColor Color,double X,double Y=0,double H=1);
 };
