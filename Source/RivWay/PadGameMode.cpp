@@ -382,6 +382,15 @@ void ARivPad::BeginPlay()
     BindWater();
     BindWind();
     FindComponentByClass<USkyLightComponent>()->RecaptureSky();
+    // Both the island and the driver's saved graphics settings are ready here.
+    // Build ground cover under the loading screen instead of on the first frame.
+    GetWorld()->OnWorldBeginPlay.AddWeakLambda(this,[this]()
+    {
+        const auto* Controller=GetWorld()->GetFirstPlayerController();
+        const auto* Driver=Controller ? Cast<APadCar>(Controller->GetPawn()) : nullptr;
+        if(Driver && Driver->Game)
+            SetGraphics(Driver->Game->Picture().distance,Driver->Game->bOptimizeRendering);
+    });
     // Only the initial loading screen joins the outstanding transfers.
     // Driving, camera cuts and future departures from the garage never wait.
     if(Initial.Num() && !IsAssetStreamingSuspended())

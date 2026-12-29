@@ -164,6 +164,8 @@ RivWay отримує нік та ідентифікатор гравця зі S
 
 Запускай перевірки готової збірки з теки `..\RivWay-Win64\Windows`. Для кожної дочекайся завершення процесу. Статус міститься в журналі `RivWay\Saved\Logs\RivWay.log`.
 
+Під час запуску модуль `RivWayStartup` малює нічну трасу в окремому потоці Slate, доки завантажується острів. Для перевірки анімації в збірці Development додай `-RivWayStartupCapture` до команди з `-RivWayGameTest`. Порівняй кадри `RivWay\Saved\Startup-0.png` і `RivWay\Saved\Startup-1.png` та перевір кількість кадрів у рядку `RivWay startup animation`. Параметр `-NoLoadingScreen` вимикає заставку.
+
 ```bat
 RivWay.exe -RivWayTest -RenderOffscreen -unattended
 RivWay.exe -RivWayGameTest -RivWayAudioTest -RenderOffscreen -unattended
