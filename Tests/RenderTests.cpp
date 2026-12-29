@@ -12,7 +12,23 @@ int main()
     static_assert(TrafficDetail(Low,true)==Low && TrafficDetail(Medium,true)==Medium);
     static_assert(Select(Low).Visible(1000)==1000 && Select(Medium).Visible(1000)==2000);
     static_assert(Select(High).Visible(1000)==4000 && Select(Ultra).Visible(1000)==0);
-    static_assert(FarMipBias(High)>0 && FarMipBias(Ultra)==0);
+    static_assert(FarMipBias(High)==0 && FarMipBias(Ultra)==0);
+    static_assert(FarMipBias(Medium)<FarMipBias(Low));
+    static_assert(Sharpness(-2)==0.f && Sharpness(12)==Sharpness(10));
+    static_assert(Sharpness(DefaultSharpness)>0.f && Sharpness(DefaultSharpness)<.5f);
+    for(int i=1;i<=10;++i) assert(Sharpness(i)>Sharpness(i-1));
+    for(int i=Low;i<Count;++i)
+    {
+        const auto defaults=Options::Preset(i);
+        assert(defaults.aa==TSR && defaults.Percent({})==100.f);
+        assert(FilterSamples[defaults.filter]==(i>=High ? 16 : i==Medium ? 8 : 4));
+    }
+    static_assert(ScaledDesktop(2048,1152,2560,1440,120));
+    static_assert(ScaledDesktop(2048,1129,2560,1440,120));
+    static_assert(ScaledDesktop(2560,1440,3840,2160,144));
+    static_assert(!ScaledDesktop(1920,1080,2560,1440,120));
+    static_assert(!ScaledDesktop(2048,820,2560,1440,120));
+    static_assert(!ScaledDesktop(1920,1080,1920,1080,96));
     int cases=0;
     for(int mask=0;mask<16;++mask)
     {
@@ -61,7 +77,7 @@ int main()
             {
                 Options o{bad,bad,bad,bad,bad,bad,bad,bad};
                 o.Validate(gpu);
-                assert(o.scale==0 && o.aa==TAA && o.filter==2 && o.distance==High && !o.frames);
+                assert(o.scale==0 && o.aa==TSR && o.filter==2 && o.distance==High && !o.frames);
                 assert(o.Percent(gpu)==100);
             }
             standard=start;

@@ -2,6 +2,12 @@
 #include "CoreMinimal.h"
 #include "DynamicRHI.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "EngineModule.h"
+#include "Misc/CoreDelegates.h"
+#include "RendererInterface.h"
+#include "UnrealClient.h"
 #include "RenderTimer.h"
 #include "RHIStats.h"
 #include "ContentStreaming.h"
@@ -26,6 +32,49 @@ struct FRivFrameMeter
     int Missed=0;
     // Asset iteration and RHI pool queries live outside the measured
     // frames. The optional audit also checks the actual cooked formats.
+    // Optional one-shot check of actual opaque view rectangles. r.ScreenPercentage
+    // is an input, and may differ from what the renderer really allocated.
+    static void WatchRaster()
+    {
+        if(!FParse::Param(FCommandLine::Get(),TEXT("RivWayRasterAudit"))) return;
+        static FDelegateHandle Probe;
+        if(Probe.IsValid()) return;
+        auto& Renderer=GetRendererModule();
+        Probe=Renderer.RegisterPostOpaqueRenderDelegate(FPostOpaqueRenderDelegate::CreateLambda(
+            [](FPostOpaqueRenderParameters& Params)
+            {
+                static TSet<FIntPoint> Logged;
+                const auto Size=Params.ViewportRect.Size();
+                if(Logged.Contains(Size)) return;
+                Logged.Add(Size);
+                UE_LOG(LogTemp,Display,TEXT("RivWay opaque view %dx%d"),Size.X,Size.Y);
+            }));
+        FCoreDelegates::OnEnginePreExit.AddLambda([]
+        {
+            if(auto* Module=FModuleManager::GetModulePtr<IRendererModule>(TEXT("Renderer")))
+                Module->RemovePostOpaqueRenderDelegate(Probe);
+            Probe.Reset();
+        });
+    }
+
+    static void Optics(const FString& Name)
+    {
+        const UGameViewportClient* Client=GEngine ? GEngine->GameViewport.Get() : nullptr;
+        const auto Pixels=Client && Client->Viewport ? Client->Viewport->GetSizeXY() : FIntPoint::ZeroValue;
+        auto Read=[](const TCHAR* Key)
+        {
+            const auto* C=IConsoleManager::Get().FindConsoleVariable(Key);
+            return C ? C->GetFloat() : -1.f;
+        };
+        UE_LOG(LogTemp,Display,TEXT("RivWay optics %s width=%d height=%d dpi=%d aaMethod=%.0f primary=%.2f secondary=%.2f sharpen=%.3f aniso=%.0f bias=%.2f streamBias=%.2f naniteEdge=%.2f history=%.0f velocity=%.2f update=%.0f flicker=%.0f motion=%.0f"),
+            *Name,Pixels.X,Pixels.Y,int(FPlatformApplicationMisc::IsHighDPIAwarenessEnabled()),
+            Read(TEXT("r.AntiAliasingMethod")),Read(TEXT("r.ScreenPercentage")),Read(TEXT("r.SecondaryScreenPercentage.GameViewport")),
+            Read(TEXT("r.Tonemapper.Sharpen")),Read(TEXT("r.MaxAnisotropy")),Read(TEXT("r.MipMapLODBias")),
+            Read(TEXT("r.Streaming.MipBias")),Read(TEXT("r.Nanite.MaxPixelsPerEdge")),Read(TEXT("r.TSR.History.ScreenPercentage")),
+            Read(TEXT("r.TSR.Velocity.WeightClampingSampleCount")),Read(TEXT("r.TSR.History.UpdateQuality")),
+            Read(TEXT("r.TSR.ShadingRejection.Flickering")),Read(TEXT("r.DefaultFeature.MotionBlur")));
+    }
+
     static void Residency(const FString& Name)
     {
         FTextureMemoryStats Textures;
@@ -66,6 +115,7 @@ struct FRivFrameMeter
     {
         if(Frame==0)
         {
+            WatchRaster();
             Count=0;
             OverBudget=Missed=0;
             PeakVRAM=Budget=0;
@@ -75,7 +125,7 @@ struct FRivFrameMeter
             for(double& Item:Total) Item=0.;
         }
         if(Frame==Hold/3) Start=Last=FPlatformTime::Seconds();
-        if(Frame==Hold-5) Residency(Name);
+        if(Frame==Hold-5) { Optics(Name); Residency(Name); }
         if(Frame<=Hold/3 || Frame>Hold-6) return;
         const double Now=FPlatformTime::Seconds();
         Samples.Add((Now-Last)*1000.);

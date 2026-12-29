@@ -71,7 +71,9 @@ struct FRivGame
     bool bOptimizeRendering=false,bRTX=false;
     bool bGraphicsPage=false;
     RivWay::Graphics::Setup Display;
-    static constexpr int SunRow=RivWay::Graphics::OptionCount,FrontRow=SunRow+1,PictureRows=FrontRow+1;
+    static constexpr int SharpRow=RivWay::Graphics::OptionCount,SunRow=SharpRow+1,
+                         FrontRow=SunRow+1,PictureRows=FrontRow+1;
+    int SceneSharpness=RivWay::Graphics::DefaultSharpness;
     RivWay::Weather::Choice Atmosphere;
     // Captures may request a fixed instant without changing saved preferences.
     double WeatherStamp=-1.;
@@ -83,6 +85,7 @@ struct FRivGame
     void OpenRendering();
     void RestoreReviewWeather();
     void ApplyRendering();
+    void ApplySharpness(bool Restore=false);
     void StoreRendering();
     void CloseRendering();
     TSharedPtr<FFleetView> Visuals;

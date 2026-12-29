@@ -852,7 +852,9 @@ void FFleetView::Create(APadCar& Player)
     Post.bOverride_BloomThreshold=true;
     Post.BloomThreshold=.52f;
     Post.bOverride_SceneFringeIntensity=true;
-    Post.SceneFringeIntensity=.42f;
+    Post.SceneFringeIntensity=0.f;
+    Post.bOverride_MotionBlurAmount=true;
+    Post.MotionBlurAmount=0.f;
     for(int I=0;I<RivWay::BotCount+2;++I)
         Models.Add(MakeShared<FRivMesh>(*this,I==0 ? 0 : I==RivWay::BotCount+1 ? 1 : I+1));
 }
@@ -1166,7 +1168,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         else Lens->RemoveBlendable(BayFocus.Get());
         Lens->PostProcessSettings.BloomIntensity=Room && Police ? .12f : 1.38f;
         Lens->PostProcessSettings.VignetteIntensity=Room && Police ? .48f : .79f;
-        Lens->PostProcessSettings.SceneFringeIntensity=Room ? 0.f : .42f;
+        Lens->PostProcessSettings.SceneFringeIntensity=0.f;
         const auto Tone=Police ? FLinearColor(.31f,.56f,.99f) : FLinearColor(1,.625f,.31f);
         Walls->SetVectorParameterValue(TEXT("Tone"),Tone);
     }

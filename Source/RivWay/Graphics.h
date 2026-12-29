@@ -9,12 +9,12 @@ constexpr int Initial=High;
 constexpr bool GroundCover(int level) { return level==High || level==Ultra; }
 
 // Primitive slot zero is separate from the per-instance planting survey.
-// In surfaces.py the bias grows continuously over 92-415 metres. The full
-// resolution nearest mips and the coverage masks are identical on all modes.
+// High and Ultra sample the projected footprint even beyond the shoulder.
+// A small, gradual filter remains on Low and Medium for distant tiling.
 constexpr int FarMipSlot=0;
 constexpr float FarMipBias(int level)
 {
-    return level==Ultra ? 0.f : level==High ? .375f : level==Medium ? .5625f : .75f;
+    return level>=High ? 0.f : level==Medium ? .125f : .25f;
 }
 
 struct Detail

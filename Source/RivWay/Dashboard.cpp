@@ -854,7 +854,7 @@ void Dash::Settings()
         RIV_TEXT("Оптимізація графіки"),RIV_TEXT("Тонування скла"),RIV_TEXT("Призначення клавіш")};
     const TCHAR* Rendering[]={RIV_TEXT("Деталізація світу"),RIV_TEXT("Якість тіней"),RIV_TEXT("Фільтрація текстур"),
         RIV_TEXT("Якість відбиттів на воді"),RIV_TEXT("Масштаб рендерингу"),RIV_TEXT("Згладжування"),
-        TEXT("NVIDIA Reflex"),TEXT("DLSS Frame Generation"),RIV_TEXT("Час доби"),RIV_TEXT("Погода")};
+        TEXT("NVIDIA Reflex"),TEXT("DLSS Frame Generation"),RIV_TEXT("Різкість зображення"),RIV_TEXT("Час доби"),RIV_TEXT("Погода")};
     const TCHAR* Periods[]={RIV_TEXT("Автоматично"),RIV_TEXT("Ранок"),RIV_TEXT("День"),RIV_TEXT("Захід сонця"),RIV_TEXT("Ніч")};
     const TCHAR* Forecasts[]={RIV_TEXT("Автоматично"),RIV_TEXT("Ясно"),RIV_TEXT("Вітер"),RIV_TEXT("Дощ")};
     static_assert(UE_ARRAY_COUNT(Periods)==RivWay::Weather::PeriodCount &&
@@ -874,7 +874,7 @@ void Dash::Settings()
         Gpu.dlss ? RIV_TEXT("DLSS доступний") : RIV_TEXT("DLSS потребує сумісного плагіна й GPU"),
         Gpu.reflex ? RIV_TEXT("Зменшення затримки керування") : RIV_TEXT("Reflex недоступний на цьому ПК"),
         Gpu.frames ? RIV_TEXT("Використовує NVIDIA Reflex") : RIV_TEXT("Потрібні сумісний GPU і Streamline"),
-        RIV_TEXT("Повний цикл за 24 хвилини їзди"),RIV_TEXT("У пустелі завжди сухо")};
+        RIV_TEXT("Чіткість сцени без зміни інтерфейсу"),RIV_TEXT("Повний цикл за 24 хвилини їзди"),RIV_TEXT("У пустелі завжди сухо")};
     const TCHAR* Views[]={RIV_TEXT("За авто"),RIV_TEXT("Зверху"),RIV_TEXT("Вільна камера"),RIV_TEXT("Із салону")};
     const FString Values[]={Languages[Prefs.language],Prefs.miles ? TEXT("mph") : RIV_TEXT("км/год"),
         Toggle(Prefs.glitch),Toggle(Player.bShowFPS),Views[G.CameraMode],
@@ -884,9 +884,9 @@ void Dash::Settings()
         FString::Printf(TEXT("×%d"),Quality::FilterSamples[Image.filter]),Reflections[Image.water],
         FString::Printf(TEXT("%.0f%%"),Image.Percent(Gpu)),Smoothing[Image.aa],
         Gpu.reflex ? Latency[Image.reflex] : Unavailable,Gpu.frames ? Toggle(Image.frames!=0) : Unavailable,
-        Periods[G.Atmosphere.period],Forecasts[G.Atmosphere.forecast]};
+        FString::Printf(TEXT("%d%%"),G.SceneSharpness*10),Periods[G.Atmosphere.period],Forecasts[G.Atmosphere.forecast]};
     constexpr int Icons[]={Person,Speed,Signal,Grid,Auto,Speaker,DisplayIcon,Tune,Auto,ControlsIcon};
-    constexpr int VideoIcons[]={DisplayIcon,SunShadow,TexelGrid,ReflectIcon,ScaleFrame,SampleIcon,LatencyIcon,FramesIcon,SunShadow,Signal};
+    constexpr int VideoIcons[]={DisplayIcon,SunShadow,TexelGrid,ReflectIcon,ScaleFrame,SampleIcon,LatencyIcon,FramesIcon,Tune,SunShadow,Signal};
     static_assert(UE_ARRAY_COUNT(Presets)==Quality::ProfileCount && UE_ARRAY_COUNT(Details)==Quality::ProfileCount);
     static_assert(UE_ARRAY_COUNT(General)==FRivGame::OptionCount && UE_ARRAY_COUNT(Values)==FRivGame::OptionCount &&
                   UE_ARRAY_COUNT(Icons)==FRivGame::OptionCount && UE_ARRAY_COUNT(Rendering)==FRivGame::PictureRows && UE_ARRAY_COUNT(Numbers)==FRivGame::PictureRows &&
@@ -897,25 +897,27 @@ void Dash::Settings()
     if(Advanced) Text(Presets[Mode],1041,178,20,White,1,245);
     Line(209,200,1055,200,Fade(White,.4f));
     const int Rows=Advanced ? FRivGame::PictureRows : FRivGame::OptionCount;
-    const auto Editable=[&](int Index){ return !Advanced || Index>=FRivGame::SunRow || Image.Enabled(Index,Gpu); };
+    const auto Editable=[&](int Index){ return !Advanced || Index>=FRivGame::SharpRow || Image.Enabled(Index,Gpu); };
     for(int I=0;I<Rows;++I)
     {
         const bool Active=I==G.Row;
         const bool Adjustable=Editable(I);
         const double Ease=RivWay::Smooth((G.PageAge-.038*I)/.203);
-        const double Y=205+33*I,X=205-32*(1-Ease);
-        Hot(I,X,Y,864,32);
-        Selection(X,Y,855,32,Active,G.Cursor==I);
+        const double Pitch=Advanced ? 30. : 33.;
+        const double Y=205+Pitch*I,X=205-32*(1-Ease);
+        const double Mid=Y+(Advanced ? 16.5 : 20.);
+        Hot(I,X,Y,864,Pitch-1);
+        Selection(X,Y,855,Pitch-1,Active,G.Cursor==I);
         const Color Light=Fade(White,float(Ease*(Active ? 1 : Adjustable ? .72 : .48)));
-        Badge(Advanced ? VideoIcons[I] : Icons[I],X+29,Y+20,12.5,Light);
-        Text(Advanced ? Rendering[I] : General[I],X+61,Y+20,Active ? 24 : 21,Light,0,416);
-        Text(Advanced ? Numbers[I] : Values[I],X+611,Y+20,22,Light,.5,226);
+        Badge(Advanced ? VideoIcons[I] : Icons[I],X+29,Mid,12.5,Light);
+        Text(Advanced ? Rendering[I] : General[I],X+61,Mid,Active ? 24 : 21,Light,0,416);
+        Text(Advanced ? Numbers[I] : Values[I],X+611,Mid,22,Light,.5,226);
         if(Adjustable) for(int Side:{-1,1})
         {
             const double Centre=X+611+Side*(143+3*Active*std::sin(G.Clock*5.7));
-            Badge(Chevron,Centre,Y+20,10,Light,Side<0 ? -90 : 90);
+            Badge(Chevron,Centre,Mid,10,Light,Side<0 ? -90 : 90);
         }
-        if(I+1<Rows) Gradient(X+17,Y+32,807,1,Fade(White,.25f),Fade(White,0));
+        if(I+1<Rows) Gradient(X+17,Y+Pitch-1,807,1,Fade(White,.25f),Fade(White,0));
     }
     const bool Open=!Advanced && (G.Row==6 || G.Row==9);
     Text(Open ? RIV_TEXT("Натисніть для детальних налаштувань") :

@@ -11,6 +11,10 @@ enum FilterAA : int { TAA, TSR, DLSS };
 inline constexpr int ScreenPercent[]={100,90,80,75,67,60,50};
 inline constexpr int FilterSamples[]={4,8,16};
 inline constexpr int ScaleCount=int(sizeof(ScreenPercent)/sizeof(*ScreenPercent));
+// Local scene sharpness. Never run a sharpening pass on the HUD.
+inline constexpr int DefaultSharpness=4;
+constexpr int ClampSharpness(int value) { return value<0 ? 0 : value>10 ? 10 : value; }
+constexpr float Sharpness(int step) { return .08f*ClampSharpness(step); }
 constexpr int Wrap(int value,int step,int count) { return (value+step%count+count)%count; }
 constexpr int InRange(int value,int count,int fallback)
 {
@@ -25,6 +29,17 @@ constexpr int TrafficDetail(int quality,bool optimize)
     return optimize && quality>=High ? int(Medium) : quality;
 }
 
+
+// Early game-user settings may contain a DPI-virtualized desktop (2048 x
+// 1152 on a 1440p display at 125%) or that same window minus its chrome.
+// Preserve deliberate smaller windows and exclusive-fullscreen choices.
+constexpr bool ScaledDesktop(int w,int h,int width,int height,int dpi)
+{
+    if(dpi<=96 || dpi>768 || width<=0 || height<=0) return false;
+    const int logicalW=(width*96+dpi/2)/dpi, logicalH=(height*96+dpi/2)/dpi;
+    return w>=logicalW-1 && w<=logicalW+1 && h>=logicalH-96 && h<=logicalH+1;
+}
+
 struct Support
 {
     bool reflex=false,boost=false,dlss=false,frames=false;
@@ -32,13 +47,13 @@ struct Support
 };
 struct Options
 {
-    int distance=Initial,shadows=High,filter=2,water=1,scale=0,aa=TAA,reflex=1,frames=0;
+    int distance=Initial,shadows=High,filter=2,water=1,scale=0,aa=TSR,reflex=1,frames=0;
 
     static constexpr Options Preset(int level)
     {
         const int quality=InRange(level,Count,Initial);
         return {quality,quality,quality>=High ? 2 : quality,quality==Low ? 0 : quality==Ultra ? 2 : 1,
-                0,TAA,1,0};
+                0,TSR,1,0};
     }
     constexpr void Validate(const Support& device)
     {
@@ -47,7 +62,7 @@ struct Options
         filter=InRange(filter,3,2);
         water=InRange(water,3,1);
         scale=InRange(scale,ScaleCount,0);
-        aa=InRange(aa,device.dlss ? 3 : 2,TAA);
+        aa=InRange(aa,device.dlss ? 3 : 2,TSR);
         reflex=device.reflex ? InRange(reflex,device.boost ? 3 : 2,1) : 0;
         frames=device.frames && device.reflex && frames==1 ? 1 : 0;
         if(frames && !reflex) reflex=1;

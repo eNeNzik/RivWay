@@ -149,6 +149,7 @@ void FRivGame::OpenRendering()
     auto& Manual=Display.manual;
     if(Storage && GConfig && !bCheck && !bCapture && !bDemo)
     {
+        GConfig->GetInt(Section,TEXT("SceneSharpness"),SceneSharpness,GGameUserSettingsIni);
         GConfig->GetInt(Section,TEXT("TimeOfDay"),Atmosphere.period,GGameUserSettingsIni);
         GConfig->GetInt(Section,TEXT("Weather"),Atmosphere.forecast,GGameUserSettingsIni);
         GConfig->GetBool(Section,TEXT("Optimize"),bOptimizeRendering,GGameUserSettingsIni);
@@ -171,7 +172,12 @@ void FRivGame::OpenRendering()
             const FString Key=FString(TEXT("RivWay"))+Item.Key+TEXT("=");
             FParse::Value(Args,*Key,Manual.*(Item.Field));
         }
-    if(bDemo || bCheck || bCapture) RestoreReviewWeather();
+    if(bDemo || bCheck || bCapture)
+    {
+        RestoreReviewWeather();
+        FParse::Value(Args,TEXT("RivWaySharpness="),SceneSharpness);
+    }
+    SceneSharpness=RivWay::Graphics::ClampSharpness(SceneSharpness);
     Atmosphere.Validate();
     Manual.Validate(Display.gpu);
     UE_LOG(LogTemp,Display,TEXT("RivWay GPU | %s RTX=%d optimized=%d supportsReflex=%d supportsDLSS=%d supportsFG=%d"),
@@ -191,6 +197,18 @@ void FRivGame::RestoreReviewWeather()
     Atmosphere.Validate();
 }
 
+void FRivGame::ApplySharpness(bool Restore)
+{
+    // The tonemapper only sees 3D scene colour. Post-tonemap markers and
+    // Canvas text are already rasterised in physical viewport pixels.
+    static const FName Tag(TEXT("RivWayOptics"));
+    if(auto* Value=IConsoleManager::Get().FindConsoleVariable(TEXT("r.Tonemapper.Sharpen")))
+    {
+        if(Restore) Value->Unset(ECVF_SetByGameOverride,Tag);
+        else Value->Set(RivWay::Graphics::Sharpness(SceneSharpness),ECVF_SetByGameOverride,Tag);
+    }
+}
+
 void FRivGame::ApplyRendering()
 {
     using namespace RivRendering;
@@ -203,11 +221,12 @@ void FRivGame::ApplyRendering()
     const bool UsingDLSS=Cap.dlss && SuperResolution(Settings.aa==DLSS);
     if(Settings.aa==DLSS && !UsingDLSS)
     {
-        Display.manual.aa=Settings.aa=TAA;
+        Display.manual.aa=Settings.aa=TSR;
         Cap.dlss=false;
         UE_LOG(LogTemp,Warning,TEXT("RivWay DLSS unavailable, restored native antialiasing"));
     }
     Values(Settings,Cap,bOptimizeRendering);
+    ApplySharpness();
     const bool Generating=Settings.frames && LatencyMode!=0 && Frames(true);
     if(Settings.frames && !Generating) Display.manual.frames=0;
     UE_LOG(LogTemp,Display,TEXT("RivWay picture | preset=%d world=%d shadows=%d filter=%d water=%d aa=%d percent=%.2f reflex=%d DLSS=%d FG=%d"),
@@ -219,6 +238,7 @@ void FRivGame::StoreRendering()
 {
     using namespace RivRendering;
     if(!Storage || !GConfig || bDemo || bCheck || bCapture) return;
+    GConfig->SetInt(Section,TEXT("SceneSharpness"),SceneSharpness,GGameUserSettingsIni);
     GConfig->SetInt(Section,TEXT("TimeOfDay"),Atmosphere.period,GGameUserSettingsIni);
     GConfig->SetInt(Section,TEXT("Weather"),Atmosphere.forecast,GGameUserSettingsIni);
     GConfig->SetBool(Section,TEXT("Optimize"),bOptimizeRendering,GGameUserSettingsIni);
@@ -237,4 +257,5 @@ void FRivGame::CloseRendering()
     if(Display.gpu.dlss) SuperResolution(false);
     if(Display.gpu.reflex) Latency(0);
     Values(Picture(),Display.gpu,bOptimizeRendering,true);
+    ApplySharpness(true);
 }

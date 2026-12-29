@@ -220,7 +220,15 @@ void FRivGame::ChangeOption(APadCar& Car,int Direction)
     SelectionAge=0;
     if(bGraphicsPage)
     {
-        if(Row==SunRow || Row==FrontRow)
+        if(Row==SharpRow)
+        {
+            const int Desired=RivWay::Graphics::ClampSharpness(SceneSharpness+Direction);
+            if(Desired==SceneSharpness) return;
+            SceneSharpness=Desired;
+            ApplySharpness();
+            StoreRendering();
+        }
+        else if(Row==SunRow || Row==FrontRow)
         {
             if(Row==SunRow) Atmosphere.period=Cycle(Atmosphere.period,Direction,RivWay::Weather::PeriodCount);
             else Atmosphere.forecast=Cycle(Atmosphere.forecast,Direction,RivWay::Weather::ForecastCount);
@@ -1796,7 +1804,17 @@ void FRivGame::CheckGame(APadCar& Car)
         ChangeOption(Car,-1);
         Check(Picture().scale==1,TEXT("scene-scale"));
         const auto SavedWeather=Atmosphere;
-        Row=SunRow;
+        const int SavedSharpness=SceneSharpness;
+        Row=SharpRow;
+        ChangeOption(Car,-11);
+        Check(SceneSharpness==0,TEXT("no-sharpen"));
+        ChangeOption(Car,12);
+        Check(SceneSharpness==10,TEXT("sharpen-clamp"));
+        ChangeOption(Car,SavedSharpness-10);
+        Check(Atmosphere==SavedWeather && SceneSharpness==SavedSharpness && Picture().scale==1,
+              TEXT("independent-sharpness"));
+        Move(0,1);
+        Check(Row==SunRow,TEXT("sun-row"));
         for(int I=1;I<=RivWay::Weather::PeriodCount;++I)
         {
             ChangeOption(Car,1);
