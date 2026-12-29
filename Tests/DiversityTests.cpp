@@ -96,8 +96,9 @@ int main()
         ++planted;
         record(v);
     });
-    int ridges=0,plates=0;
-    std::array<int,7> tunnel{};
+    int ridges=0,plates=0,roots=0,off=0;
+    std::array<int,7> tunnel{},trees{},plants{},stones{};
+    std::array<bool,int(Prefab::Count)> ridgeSpecies{};
     Ridge::Mantles([&](const Plot& plot,int number,bool portal){
         assert(plot.Size()<=Plot::Capacity && plot.nx<16 && plot.ny<16);
         ++plates;
@@ -106,12 +107,43 @@ int main()
             ++ridges; ++tunnel[number];
             const auto lane=Nearest(p.position);
             assert(lane.distance>lane.halfWidth+8. || p.height>Surface(lane.centre,lane.main())+12.);
+            assert(p.height<=Ridge::ShellZ(plot,p.position)+.001);
+            assert(std::isfinite(p.height+p.grade.x+p.grade.y+p.heading));
+            ridgeSpecies[int(p.model)]=true;
+            if(p.model>=Prefab::Fir && p.model<=Prefab::Palm)
+            {
+                ++trees[number];
+                assert(!portal);
+                if(FirStand::Belt(p.position)) assert(p.model<=Prefab::Cypress);
+            }
+            else if(p.model>=Prefab::BentGrass && p.model<=Prefab::Fireweed)
+            {
+                ++plants[number];
+                const double radius=Botany::RootSpread(p.model)*std::max(p.sx,p.sy);
+                for(auto axis:Botany::Rim) for(double sign:{-1.,1.})
+                {
+                    const auto d=axis*(radius*sign);
+                    const double floor=Ridge::ShellZ(plot,p.position+d);
+                    assert(p.height+p.grade.dot(d)<floor+.001);
+                    ++roots;
+                }
+            }
+            else ++stones[number];
             record(p);
         };
         Ridge::Grow(plot,portal,LayoutSettings{},stand);
+        auto disabled=[&](const auto&){++off;};
+        Ridge::Grow(plot,portal,{392,0.},disabled);
     });
-    for(int k=1;k<=6;++k) assert(tunnel[k]>0);
-    std::printf("Tunnel ridges %d stands, %d surface plots\n",ridges,plates);
+    assert(!off);
+    for(int k=1;k<=6;++k)
+    {
+        assert(tunnel[k]>1000 && trees[k]>80 && plants[k]>600 && stones[k]>200);
+        std::printf("Ridge %d trees %d plants %d rocks %d\n",k,trees[k],plants[k],stones[k]);
+    }
+    const int varieties=int(std::count(ridgeSpecies.begin(),ridgeSpecies.end(),true));
+    assert(varieties>=24 && roots>100000);
+    std::printf("Tunnel ridges %d stands, %d surface plots, %d varieties, %d root samples\n",ridges,plates,varieties,roots);
     int species=0;
     for(int i=0;i<int(Prefab::Count);++i) species+=entries[i]>0;
     std::printf("Stands %d objects, %d different models\n",planted,species);
