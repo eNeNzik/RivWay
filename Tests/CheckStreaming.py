@@ -11,7 +11,9 @@ policy=importlib.util.module_from_spec(source)
 source.loader.exec_module(policy)
 # These are the only disk-backed T_* exceptions. Vector icons and the
 # generated per-texel planting and yard lookup tables never enter the pool.
-portraits=set('Cayman GTS SLS R8 Spider GTO Aventador Hybrid P1 Veneno'.split())
+garage=(root/'Source/RivWay/Garage.h').read_text(encoding='utf-8')
+portraits=set(re.findall(r'^\s*\{"[^"]+","[^"]+","(\w+)",\d{4},',garage,re.M))
+assert len(portraits)==20,portraits
 texture=re.compile(r'RivWay texture (\S+) T_(\w+) size=(\d+)x(\d+) fmt=(\S+) resident=(\d+) total=(\d+) fixed=(\d) virtual=(\d)')
 pools=re.compile(r'RivWay pool (\S+) enabled=(\d) streamingMiB=([\d.]+) fixedMiB=([\d.]+) poolMiB=([\d.]+) pending=(-?\d+) screen=([\d.]+)')
 

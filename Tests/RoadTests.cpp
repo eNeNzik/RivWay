@@ -8,7 +8,7 @@ using namespace RivWay;
 
 void Start(RoadSession& s,Car& c,int id)
 {
-    s.profile.police=Events[id].Police();
+    s.profile.ChangeCareer(Events[id].Police());
     s.Begin(id,c);
     if(s.phase==Phase::Intro)
     {

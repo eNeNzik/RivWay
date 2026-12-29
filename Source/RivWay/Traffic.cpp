@@ -13,17 +13,18 @@ void RoadSession::Spawn(int i,Lane lane,double lateral,double speed,bool rival)
     b.active=true;
     b.competitor=rival;
     b.lateral=b.goal=b.preferred=lateral;
-    b.model=b.Cop() ? (b.role==Role::Enforcer ? 2 : b.role==Role::Interceptor ? 6 : 3) : int(Random()%CarCount);
+    b.model=b.Cop() ? FirstCar(true)+(b.role==Role::Enforcer ? 3 :
+        b.role==Role::Interceptor ? 6+int((unsigned(profile.selected+i))%4) : i%6) : int(Random()%ModelsPerCareer);
     b.paint=Fleet[b.model].paint;
     if(b.role==Role::Civilian)
     {
         constexpr int colours[]={5,8,4,9,6,10,3,11};
-        b.model=CarCount+int(Random()%3);
+        b.model=CarCount+int(Random()%CivilModels);
         b.paint=colours[Random()%8];
     }
     else if(rival)
     {
-        b.model=(profile.selected+1+i-CivilCount)%CarCount;
+        b.model=(profile.selected+1+i-CivilCount)%ModelsPerCareer;
         b.paint=Fleet[b.model].paint;
     }
     const auto spec=b.Specs(profile);

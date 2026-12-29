@@ -329,6 +329,7 @@ void Parity()
     {
         Scene s(60);
         auto& p=s.sim.profile;
+        p.ChangeCareer(InGarage(true,model));
         p.selected=model;
         p.Current().levels.fill(model%2 ? 4 : 0);
         const auto stats=p.Specs();
@@ -388,6 +389,6 @@ int main()
         Check(!bot.error,"traffic replay");
     }
     if(!ok) return 1;
-    std::puts("Traffic flow PASS: yielding, queue recovery, opposing traffic, free lanes, six stats and 10 accelerations");
+    std::puts("Traffic flow PASS: yielding, queue recovery, opposing traffic, free lanes, six stats and all production accelerations");
     return 0;
 }

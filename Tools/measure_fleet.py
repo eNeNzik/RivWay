@@ -17,6 +17,7 @@ def vertices(m):
 
 def measure(name,spec,bar):
     m=Kit()
+    m.mirror_ranges={}
     body(m,name)
     hub=np.array(m.sockets['Axle1'])*.01
     guard=bar+np.array(m.sockets['Pushbar'])*.01
@@ -30,14 +31,18 @@ def measure(name,spec,bar):
             rolling*(-1,-1,1)+np.array(m.sockets['Axle2'])*.01,
             rolling+np.array(m.sockets['Axle3'])*.01]
     all_points=np.concatenate([vertices(m),*wheels])
-    abs_y=np.abs(all_points[:,1])
-    # Wing mirrors overhang the door waist. A sill, road sign and parapet
-    # can make contact with very different parts of the silhouette.
-    mirror=all_points[(abs_y>spec.width+.087)&(all_points[:,2]>.49),2]
-    mirror_height=round(1000*min(mirror)) if len(mirror) else 1024
+    # Measure the lower edge of each actual housing. Inboard mirror
+    # vertices on a short stalk must not silently increase the door width.
+    fixed=np.ones(len(all_points),dtype=bool)
+    mirrors=[]
+    for start,housing,stop in m.mirror_ranges.values():
+        fixed[start:stop]=False
+        mirrors.append(np.min(all_points[housing:stop,2]))
+    assert len(mirrors)==2 and abs(mirrors[0]-mirrors[1])<.001
+    mirror_height=round(1000*min(mirrors))
     assert 530<=mirror_height<=1420,(name,mirror_height)
-    sill=all_points[all_points[:,2]<=.372]
-    waist=all_points[all_points[:,2]<mirror_height*.001-.008]
+    sill=all_points[fixed & (all_points[:,2]<=.372)]
+    waist=all_points[fixed & (all_points[:,2]<mirror_height*.001-.008)]
     def project(points):
         x=points[:,0]
         y=np.abs(points[:,1])

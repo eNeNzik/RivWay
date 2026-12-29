@@ -1,15 +1,32 @@
 #include "../Source/RivWay/Garage.h"
 #include <cassert>
 #include <cstdio>
+#include <string_view>
 
 using namespace RivWay;
 
 int main()
 {
-    static_assert(CarCount==10);
+    static_assert(ModelsPerCareer==10 && CarCount==20);
+    for(int i=0;i<ModelsPerCareer;++i)
+    {
+        const auto& a=Fleet[i];
+        const auto& b=Fleet[i+ModelsPerCareer];
+        assert(std::string_view(a.make)==b.make && std::string_view(a.model)!=b.model);
+        assert(a.price==b.price && (!i || a.price>Fleet[i-1].price));
+        for(int j=0;j<i+ModelsPerCareer;++j)
+            assert(std::string_view(Fleet[j].mesh)!=b.mesh);
+    }
+    for(bool onDuty:{false,true})
+    {
+        const int first=FirstCar(onDuty),last=first+ModelsPerCareer-1;
+        assert(BrowseCar(onDuty,first,-1)==first && BrowseCar(onDuty,last,1)==last);
+        assert(BrowseCar(onDuty,last,-75)==first && BrowseCar(onDuty,first,50)==last);
+        assert(BrowseCar(onDuty,last-1,1)==last && BrowseCar(onDuty,first+1,-1)==first);
+    }
     Profile p;
     assert(p.Current().owned && p.selected==0);
-    for(int i=1;i<CarCount;++i) assert(!p.cars[i].owned);
+    for(int i=0;i<CarCount;++i) assert(p.cars[i].owned==(i%ModelsPerCareer==0));
     assert(!p.Select(9) && p.bank==25000 && p.selected==0);
     assert(!p.Select(-1) && !p.Select(CarCount));
     assert(!p.Select(8) && p.bank==25000 && p.selected==0);
@@ -20,10 +37,20 @@ int main()
     assert(p.Current().Equip(1,Gadget::Emp) && p.Current().Equip(0,Gadget::Emp));
     assert(p.Current().slots[1]==Gadget::Pulse && !p.Research(2));
     assert(p.Select(0) && p.Current().levels[1]==0 && p.Current().tech[2]==0);
+    assert(p.Select(2) && !p.Select(FirstCar(true)));
+    p.ChangeCareer(true);
+    assert(p.selected==FirstCar(true) && !p.Select(2) && !p.Select(12) && !p.cars[12].owned);
+    p.bank=50000;
+    assert(p.Select(12) && p.bank==32000 && p.Current().levels[1]==0);
+    p.ChangeCareer(false);
+    assert(p.selected==2 && p.Current().levels[1]==1);
+    p.ChangeCareer(true);
+    assert(p.selected==12 && p.Current().levels[1]==0);
     p=Profile();
-    p.bank=5000000;
+    p.bank=CarCount*500000;
     for(int i=0;i<CarCount;++i)
     {
+        p.ChangeCareer(i>=ModelsPerCareer);
         assert(p.Select(i));
         const auto spec=p.Specs();
         // Use the flat lake bridge to isolate the launch from the grade.
@@ -67,5 +94,5 @@ int main()
         }
         assert(p.Specs().tune.acceleration>spec.tune.acceleration);
     }
-    std::puts("PASS: 10 cars, 300 upgrades, equipment, purchase limits, launch and limiter");
+    std::puts("PASS: 20 cars, 600 upgrades, independent careers, finite browsing, equipment, purchase limits, launch and limiter");
 }

@@ -10,7 +10,7 @@ from fleet import Coach,models,FRAMES,wheel_id
 from kit import init,Kit
 from cabin import PANEL
 from aero import motor
-from coach import seq,glass
+from coach import seq,glass,MID_ENGINE
 from mathutils.bvhtree import BVHTree
 
 init()
@@ -65,7 +65,10 @@ def mounting(name,sockets):
         a,b=loc(lamp+'L'),loc(lamp+'R')
         assert a.y<0<b.y and (a-Vector((b.x,-b.y,b.z))).length<.0005,(name,lamp)
     assert loc('HeadR').x>shape.axle and loc('TailR').x<-shape.axle
-    assert (loc('ExhaustL').z>.75)==(name=='Hybrid')
+    for port in ('ExhaustL','ExhaustR'):
+        pipe=loc(port)
+        assert .225<pipe.z<.767 and abs(pipe.x+shape.half)<.25,(name,pipe)
+        assert (pipe.z>.45)==(name in ('Huayra','Utopia','Revuelto','STO','Senna','M750','F8')),name
 
 def sightlines(key,body):
     # Match FRivMesh::DriverEye, the column rake and the straight-ahead
@@ -100,7 +103,7 @@ def sightlines(key,body):
         print('DIAL',key,name,seen,'/ 81')
 
 def glass_fit(key):
-    if key not in ('Aventador','Veneno','P1','R8'):
+    if key not in MID_ENGINE:
         return
     for level in range(2):
         m=Kit(level)
@@ -119,9 +122,20 @@ def glass_fit(key):
 def lamp_aim(key):
     # A convex arch beyond a recessed bonnet can turn lenses inwards.
     # Sample both headlamp seats from eye height and a three-quarter view.
-    pockets={'Cayman':(.297,.736),'Hybrid':(.312,.761),'GTO':(.318,.764),
-             'P1':(.334,.723),'Spider':(.227,.723),'Aventador':(.406,.762),
-             'Veneno':(.481,.768)}
+    pockets={'GT3':(.30,.726),'Panamera':(.328,.705),'Huayra':(.399,.746),'Utopia':(.348,.746),
+             'M750':(.293,.744),'Senna':(.293,.744),'Divo':(.184,.488),
+             'Revuelto':(.389,.729),'STO':(.39,.761),'F8':(.24,.718),'F812':(.329,.695),
+             'Stingray':(.31,.741),'ZR1':(.273,.681)}
+    if key=='Chiron':
+        car=Coach(Kit(),key)
+        for side in (-1,1):
+            for j in range(4):
+                y=side*(.464+j*.111)*car.width(car.L)
+                z=.533+j*.013
+                lens=car.face(1,y,z)
+                assert z+.035<car.height(car.L,y/car.width(car.L))
+                aim=(car.face(1,y+.001,z)-lens).cross(car.face(1,y,z+.001)-lens).normalized()
+                assert aim.x>.6,(key,side,j,aim)
     if key not in pockets:
         return
     c=Coach(Kit(),key)

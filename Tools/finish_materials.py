@@ -89,7 +89,10 @@ if(Pattern>3.5) {
   // using screen derivatives, including when viewed obliquely.
   float side=step(57.,y);
   float2 front=float2(-Body.y/10.,(168.-x)/14.);
-  float2 flank=float2(sign(Body.y)*(x-3.)/12.1,(z-51.5)/17.1);
+  // Short doors above an intake or a lower observation window.
+  bool highMark=Pattern>4.5;
+  float2 flank=highMark ? float2(sign(Body.y)*(x-12.)/9.6,(z-61.5)/12.6)
+                        : float2(sign(Body.y)*(x-3.)/12.1,(z-51.5)/17.1);
   float2 q=lerp(front,flank,side);
   q.x-=.119*q.y;
   float lx=q.x+2.5;
@@ -110,7 +113,7 @@ if(Pattern>3.5) {
   float aa=clamp(fwidth(glyph)*.61,.004,.149);
   float marking=(1.-smoothstep(-aa,aa,glyph))*smoothstep(24.,39.,z);
   c=lerp(c,lerp(light,midnight,side),marking);
-  float2 unit=float2((x-56.)*.93,z-52.);
+  float2 unit=highMark ? float2((x-55.)*1.16,(z-62.)*1.28) : float2((x-56.)*.93,z-52.);
   float d=length(unit);
   float patch=1.-smoothstep(10.6,11.4,d);
   float rim=1.-smoothstep(.47,1.17,abs(d-9.4));

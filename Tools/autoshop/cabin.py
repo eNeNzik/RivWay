@@ -1,13 +1,16 @@
 """Seats, consoles, instruments and a separately posed steering wheel."""
-from coach import (X,Y,Z,V,TAU,pi,sin,cos,unit,seq,clamp,mix,smooth,circle,loop,perimeter,
+from coach import (TRACK,FRONT_ENGINE,MID_ENGINE,X,Y,Z,V,TAU,pi,sin,cos,unit,seq,clamp,mix,smooth,circle,loop,perimeter,
                    finish,shade,trim,cut,piano,rubber,metal,steel,carbon,chrome,
                    pearl,scarlet,indicator,violet,mirror,bronze)
 from math import atan2
 
 LEATHER={
-    'Cayman':0x83402a,'GTS':0x232732,'SLS':0x272a30,'R8':0x1d2129,'Spider':0x9e2d25,
-    'GTO':0x22232b,'Aventador':0xbe2820,'Hybrid':0x373d43,'P1':0x27272a,
-    'Veneno':0x282b2b,'Saloon':0x554737,'Wagon':0x484648,'Hatch':0x283751,
+    'Challenger':0x38292a,'M4':0x252935,'GT3':0x28282b,'RS5':0x401c1f,
+    'Stingray':0x812629,'Huayra':0x9b522e,'F8':0x353338,'M750':0x143d50,
+    'Chiron':0x99502d,'Revuelto':0x282932,'Charger':0x29313a,'M5':0x593524,
+    'Panamera':0x252022,'RS6':0x232327,'ZR1':0x303033,'Utopia':0x614837,
+    'F812':0x22232b,'Senna':0x35373c,'Divo':0x115765,'STO':0x142331,
+    'Saloon':0x554737,'Wagon':0x484648,'Hatch':0x283751,
 }
 cloth=finish(0x22232b,.821,ao=.712,tile=.182)
 skin=finish(0x272832,.582,tile=.328)
@@ -21,9 +24,11 @@ lime=finish(0x9bcc42,.322,.188,.581)
 # Steering column adjustment and binnacle height above the base column.
 # Calibrated through the actual steering rim from the driver's eye, in m.
 PANEL={
-    'Cayman':(.020,.072),'GTS':(0.,.070),'SLS':(.010,.078),'R8':(.020,.078),
-    'Spider':(.015,.074),'GTO':(.010,.072),'Aventador':(.010,.088),
-    'Hybrid':(.010,.086),'P1':(.010,.086),'Veneno':(.020,.094),
+    'Challenger':(-.010,.070),'M4':(.005,.076),'GT3':(.015,.082),'RS5':(.0,.08),
+    'Stingray':(.008,.086),'Huayra':(.014,.084),'F8':(.022,.088),'M750':(.009,.086),
+    'Chiron':(.019,.086),'Revuelto':(.012,.088),'Charger':(-.005,.074),'M5':(.002,.078),
+    'Panamera':(.015,.082),'RS6':(-.006,.080),'ZR1':(.012,.08),'Utopia':(.024,.090),
+    'F812':(.012,.082),'Senna':(.009,.088),'Divo':(.020,.088),'STO':(.013,.088),
 }
 
 def insert(c,rows,back,hue,seam):
@@ -32,8 +37,8 @@ def insert(c,rows,back,hue,seam):
     """
     m=c.m
     up=X if back else Z
-    formal=c.name in ('R8','Aventador','Veneno','SLS','GTS')
-    sporty=c.name in ('P1','GTO','Spider','Hybrid')
+    formal=c.name in FRONT_ENGINE or c.name in ('Chiron','Divo','Utopia')
+    sporty=c.name in TRACK+('F8','M750','Stingray')
     material=shade(hue,.82) if not c.civil else shade(cloth,1.49)
     stations=rows[1:6] if back else rows[1:-2]
     # Follow the actual bucket's centres and interpolate along its length.
@@ -108,7 +113,7 @@ def seat(c,k):
     m=c.m
     sporty=not c.civil
     hue=finish(LEATHER[c.name],.621,.027,tile=.268)
-    seam=finish(c.frame.tint,.43) if sporty and c.name not in ('GTO','Cayman') else thread
+    seam=finish(c.frame.tint,.43) if sporty and c.name not in ('F812','GT3','Utopia') else thread
     # Sculpted bucket profiles with a recessed spine and raised bolsters.
     y=k*(.373 if c.civil else .354)
     bottom=.373 if c.civil else .302
@@ -157,8 +162,8 @@ def seat(c,k):
             if sporty:
                 m.box((-.065,.096*s,.694*height),(.081,.063,.065),cut,.018,pitch=-.19)
                 loop(m,[(-.021,.098*s+.041*cos(a),.696*height+.037*sin(a)) for a in circle(14)],.0051,steel,5)
-                if c.name in ('GTS','GTO','SLS','Veneno','P1','Hybrid'):
-                    webbing(m,s,height,harness if c.name!='Hybrid' else lime)
+                if c.name in TRACK or c.name=='M4':
+                    webbing(m,s,height,harness if c.name!='Revuelto' else lime)
             else:
                 m.cylinder((-.143,.073*s,height*.835),.011,.271,metal,8)
         if not sporty:
@@ -248,12 +253,12 @@ def cluster(c):
     m=c.m
     # Reading the dashboard from -X, the entire active face must be nearer
     # than the moulded binnacle. The same centres are exported at every LOD.
-    digital=c.name in ('P1','Veneno','Aventador','Hybrid')
-    twin=c.name in ('GTS','SLS','R8') or c.civil
-    accent=finish(0xedba27,.41,0,.219) if c.name in ('GTO','Spider') else cut
+    digital=c.name in ('M750','Senna','STO','Revuelto','Stingray','RS5','RS6')
+    twin=c.name in ('M4','M5','Huayra','Utopia','Charger','Challenger') or c.civil
+    accent=finish(0xedba27,.41,0,.219) if c.name in ('F812','F8','GT3') else cut
     if digital:
         # Raised dial on a wide glass panel, speed on the right.
-        layout=[('Tach',-.055,.005,.052,lime if c.name=='Hybrid' else led,cut),
+        layout=[('Tach',-.055,.005,.052,lime if c.name=='Revuelto' else led,cut),
                 ('Speed',.065,0,.051,led,cut)]
     elif twin:
         layout=[('Tach',-.060,0,.056,led,cut),('Speed',.060,0,.056,led,cut)]
@@ -393,15 +398,15 @@ def console(c):
     m.box((x+.084,0,z),(.468,.212,.057),carbon,.019)
     if not c.near:
         return
-    if c.name in ('P1','Hybrid','Veneno','Aventador','Spider'):
+    if c.name in MID_ENGINE+('F812','ZR1'):
         # Glass-faced drive selector and twin gauges on the lower console.
         with m.local((x+.041,0,z+.049),pitch=-.362):
             m.box((0,0,0),(.414,.191,.079),piano,.016)
             m.box((.071,0,.043),(.202,.14,.011),navy,.004)
-            luminous=lime if c.name=='Hybrid' else violet
+            luminous=lime if c.name=='Revuelto' else violet
             m.box((.15,0,.049),(.028,.129,.002),trim)
             with m.local((.15,0,.051),pitch=pi/2):
-                m.sign((0,0,0),'E-DRIVE' if c.name=='Hybrid' else 'SPORT',.014,luminous,.103,-pi/2)
+                m.sign((0,0,0),'E-DRIVE' if c.name=='Revuelto' else 'SPORT',.014,luminous,.103,-pi/2)
             for s in (-1,1):
                 with m.local((.093,.033*s,.05),pitch=pi/2):
                     m.cylinder((0,0,0),.03,.002,cut,30,X)
@@ -420,7 +425,7 @@ def console(c):
                     m.box((offset,.005+j*.01,.051),(.014,.0065,.0025),luminous if j<4+i else steel)
             m.box((-.125,0,.048),(.113,.127,.017),carbon,.006)
             m.cylinder((-.129,0,.06),.038,.037,metal,24)
-            m.cylinder((-.129,0,.081),.029,.011,scarlet if c.name!='Hybrid' else lime,22,Z,.003)
+            m.cylinder((-.129,0,.081),.029,.011,scarlet if c.name!='Revuelto' else lime,22,Z,.003)
             m.torus((-.129,0,.086),Z,.025,.0029,chrome,18,6)
             for y in (-.037,0,.037):
                 m.box((-.051,y,.049),(.029,.027,.022),steel,.004)
@@ -454,9 +459,11 @@ def interior(c):
     h=s.hip-.013
     w=c.W*c.belt
     m.box(((a+b)*.5,0,.205),(a-b,w*1.936,.098),cloth,.018)
-    m.box((b+.012,0,h*.541),(.066,1.984*w,h*.898),cloth,.027)
+    rear_row=c.four or c.civil or c.name in ('Challenger','M4')
+    wall=b-.738 if rear_row else b
+    m.box((wall+.012,0,h*.541),(.066,1.984*w,h*.898),cloth,.027)
     if not c.open:
-        rear=min(c.back-.011,s.rear)
+        rear=min(wall-.011,s.rear)
         m.box(((rear+s.tail)*.5,0,h-.196),(max(.036,rear-s.tail+.12),1.96*w,.106),cut,.024)
     for k in (-1,1):
         seat(c,k)
@@ -484,18 +491,37 @@ def interior(c):
     console(c)
     if not c.middle:
         return
-    if c.name=='GTS':
+    if c.name=='GT3':
         cage=finish(0xf85412,.323,.171)
         for k in (-1,1):
             m.tube([(b,.559*k,.215),(b,.564*k,.843),(b-.104,.451*k,c.frame.roof-.108),
                     (b-.104,0,c.frame.roof-.096)],.027,cage,9)
             m.tube([(b-.122,k*.496,c.frame.roof-.166),(s.tail+.294,k*.514,s.hip-.076)],.027,cage,8)
             m.tube([(b-.113,k*.468,c.frame.roof-.17),(b-.059,-k*.49,.437)],.026,cage,8)
-    if c.civil:
+    if rear_row:
         m.box((b-.287,0,.439),(.537,1.21,.142),skin,.055)
         m.box((b-.585,0,.638),(.181,1.244,.607),cloth,.054,pitch=-.228)
         for k in (-1,1):
             m.box((b-.649,k*.373,.948),(.173,.258,.176),skin,.027,pitch=-.113)
+            if c.near:
+                # Stitched rear bench, outboard belts and latch tongues.
+                for stripe in (-1,1):
+                    y=k*.373+stripe*.139
+                    m.tube([(b-.501,y,.798),(b-.447,y,.52),(b-.103,y,.504)],.004,thread,6)
+                m.tube([(b-.646,k*.586,.964),(b-.436,k*.399,.742),(b-.397,k*.193,.497)],.014,rubber,6)
+                m.box((b-.356,k*.192,.51),(.043,.03,.061),scarlet,.006)
+    if c.near and c.name in ('Charger','M5','Panamera','RS6','ZR1','Utopia','F812','Senna','Divo','STO'):
+        # A compact incident terminal beside the passenger airbag.
+        with m.local((c.seat+.526,.178,s.cowl-.159),yaw=.301,pitch=-.141):
+            m.box((0,0,0),(.034,.262,.169),rubber,.009)
+            m.box((-.019,0,0),(.007,.236,.135),navy,.003)
+            for j in range(6):
+                m.box((-.024,-.061+j*.005,.041-.016*j),(.002,.084-j*.009,.003),led)
+            for j in range(3):
+                m.tube([(-.024,.015,.041-.015*j),(-.024,.065-.015*j,.022-.024*j),
+                        (-.024,.11,.028-.018*j)],.0016,red_light if j==1 else violet,5)
+            for j in range(5):
+                m.cylinder((-.018,.118,.061-.024*j),.005,.008,trim,10,X)
     p=c.screen_at(0,.833)-X*.14
     m.tube([c.screen_at(0,.914),p+Z*.029],.014,rubber,7)
     m.box(p,(.046,.25,.081),trim,.014,yaw=-.093,pitch=.179)

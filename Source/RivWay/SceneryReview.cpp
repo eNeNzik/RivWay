@@ -1,4 +1,5 @@
 #include "RoadGame.h"
+#include "VehicleContact.h"
 #include "PadGameMode.h"
 #include "Scenery.h"
 #include "Waterline.h"
@@ -75,7 +76,8 @@ void FRivGame::InspectScenery(APadCar& Car)
             if(Step>=CarCount*2) { End(); return; }
             const bool Rear=Step%2!=0;
             Choice=Step/2;
-            const double Zoom=(Choice==9 ? 1.09 : Choice==0 ? .96 : 1.);
+            Run.profile.ChangeCareer(RivWay::InGarage(true,Choice));
+            const double Zoom=FMath::Max(1.,HalfLengthCm[Choice]/232.);
             ShotEye=Origin+Zoom*(Rear ? FVector(-571,-462,177) : FVector(582,-477,191));
             ShotTarget=Origin+FVector(0,0,62);
             ShotFov=44.;
@@ -88,10 +90,10 @@ void FRivGame::InspectScenery(APadCar& Car)
                 {TEXT("Cluster"),0,{-18,-26,100},{59,-21,63},85},
                 {TEXT("Cockpit"),4,{133,-59,187},{24,0,64},67},
                 {TEXT("Wheel"),1,{163,-169,52},{135,-77,35},56},
-                {TEXT("Airfoil"),9,{-383,-173,211},{-155,1,83},63},
-                {TEXT("RoofScoop"),8,{-329,-203,242},{-64,-8,86},52},
-                {TEXT("Engine"),3,{-168,7,219},{-114,0,79},67},
-                {TEXT("Roadster"),7,{-304,225,196},{-46,4,71},57},
+                {TEXT("Airfoil"),2,{-383,-173,211},{-155,1,83},63},
+                {TEXT("RoofScoop"),7,{-329,-203,242},{-64,-8,86},52},
+                {TEXT("Engine"),4,{-168,7,219},{-114,0,79},67},
+                {TEXT("Roadster"),5,{-304,225,196},{-46,4,71},57},
                 {TEXT("Patrol"),1,{481,-413,145},{0,2,67},52,true},
                 {TEXT("Interceptor"),6,{334,-556,162},{0,0,66},52,true},
                 {TEXT("LightBar"),0,{-244,296,249},{-4,0,107},51,true},
@@ -99,12 +101,12 @@ void FRivGame::InspectScenery(APadCar& Car)
             };
             if(Step>=int(std::size(Shots))) { End(); return; }
             const auto& D=Shots[Step];
-            Choice=D.Id;
+            Choice=FirstCar(D.Police)+D.Id;
             Label=D.Name;
             ShotEye=Origin+D.Eye;
             ShotTarget=Origin+D.Aim;
             ShotFov=D.Angle;
-            Run.profile.police=D.Police;
+            Run.profile.ChangeCareer(D.Police);
         }
         Run.profile.cars[Choice].paint=Fleet[Choice].paint;
     }
@@ -124,8 +126,8 @@ void FRivGame::InspectScenery(APadCar& Car)
         if(Step>=int(std::size(Shots))) { End(); return; }
         const auto& D=Shots[Step];
         Page=ERivPage::Cars;
-        Choice=D.Model;
-        Run.profile.police=D.Cop;
+        Choice=FirstCar(D.Cop)+D.Model;
+        Run.profile.ChangeCareer(D.Cop);
         Run.profile.cars[Choice].paint=Fleet[Choice].paint;
         Label=D.Name;
         ShotEye=FVector(0,0,150000)+D.Eye;
@@ -384,10 +386,10 @@ void FRivGame::InspectScenery(APadCar& Car)
         if(Frame==0)
         {
             auto& Profile=Run.profile;
-            Profile.selected=D.Model;
-            Profile.police=D.Patrol;
+            Profile.ChangeCareer(D.Patrol);
+            Profile.selected=FirstCar(D.Patrol)+D.Model;
             Profile.Current().owned=true;
-            Profile.Current().paint=Fleet[D.Model].paint;
+            Profile.Current().paint=Fleet[Profile.selected].paint;
             Launch(Car,0);
             Run.bots={};
             const auto Into=F.normal()*std::cos(D.Angle)+F*std::sin(D.Angle);
@@ -847,16 +849,16 @@ void FRivGame::InspectScenery(APadCar& Car)
     {
         struct RoadModel { const TCHAR* Name; int Id,Paint; double X,Y,H; bool Police=false; };
         const RoadModel Shots[]={
-            {TEXT("Hatch"),11,8,4.88,-4.64,1.71},
-            {TEXT("Saloon"),10,3,-5.88,-4.64,1.63},
-            {TEXT("Wagon"),12,6,5.85,-5.28,2.5},
+            {TEXT("Hatch"),CarCount+1,8,4.88,-4.64,1.71},
+            {TEXT("Saloon"),CarCount,3,-5.88,-4.64,1.63},
+            {TEXT("Wagon"),CarCount+2,6,5.85,-5.28,2.5},
             {TEXT("County"),2,5,5.45,-4.71,1.46,true},
-            {TEXT("RoadCayman"),0,3,5.26,-4.87,1.38},
-            {TEXT("RoadGTS"),1,1,-6.41,4.19,1.39},
-            {TEXT("RoadVeneno"),9,9,-6.12,-5.06,1.57},
-            {TEXT("RoadHybrid"),7,8,5.9,5.16,2.01},
-            {TEXT("RoadSpider"),4,0,-5.39,-5.18,1.41},
-            {TEXT("RoadP1"),8,2,6.22,-4.49,1.42}
+            {TEXT("RoadChallenger"),0,3,5.26,-4.87,1.38},
+            {TEXT("RoadM4"),1,1,-6.41,4.19,1.39},
+            {TEXT("RoadRevuelto"),9,9,-6.12,-5.06,1.57},
+            {TEXT("RoadM750"),7,8,5.9,5.16,2.01},
+            {TEXT("RoadStingray"),4,0,-5.39,-5.18,1.41},
+            {TEXT("RoadChiron"),8,2,6.22,-4.49,1.42}
         };
         if(Step>=int(std::size(Shots))) { End(); return; }
         const auto& Shot=Shots[Step];
@@ -871,7 +873,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             PhotoCar.lane=Lane;
             Lane.Place(PhotoCar.body,1.6);
             PhotoCar.role=Shot.Police ? Role::Patrol : Shot.Id>=CarCount ? Role::Civilian : Role::Racer;
-            PhotoCar.model=Shot.Id;
+            PhotoCar.model=FirstCar(Shot.Police)+Shot.Id;
             PhotoCar.paint=Shot.Paint;
             PhotoCar.active=true;
             View(PhotoCar.Pos(),Lane.Dir(),Lane.Road().main(),{Shot.X,Shot.Y,Shot.H},{0,0,.659},47);
@@ -966,7 +968,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         const auto Socket=SiteSocket(Stop,Shot.Cop);
         if(Frame==0)
         {
-            Run.profile.police=Shot.Cop;
+            Run.profile.ChangeCareer(Shot.Cop);
             Launch(Car,0);
             Stop.lane.Ahead(-4).Place(Car.State,1.65);
             Run.bots={};
@@ -1441,15 +1443,15 @@ void FRivGame::InspectScenery(APadCar& Car)
             const auto& Road=Track[(2*ViewIndex+1)*Track.size()/(2*Samples)];
             V.Coord=Plan((Road.a+Road.b)*.5);
             V.Heading=ViewIndex%2 ? -10. : 10.;
-            V.Model=ViewIndex%CarCount;
+            V.Model=ViewIndex%ModelsPerCareer;
             Label=FString::Printf(TEXT("Route%d_%02d"),Level,ViewIndex);
         }
         if(Frame==0)
         {
             auto& P=Run.profile;
             if(Compare) { Display.SelectProfile(P.settings.graphics,Level); ApplyRendering(); }
+            P.ChangeCareer(RivWay::InGarage(true,V.Model));
             P.selected=V.Model;
-            P.police=false;
             P.Current().owned=true;
             P.Current().paint=Fleet[V.Model].paint;
             Launch(Car,0);

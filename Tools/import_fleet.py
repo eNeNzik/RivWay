@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import re
 import unreal as u
 
 root=Path(os.environ.get('RIVWAY_ASSETS',Path(__file__).resolve().parents[1]))
@@ -14,10 +15,21 @@ source=root/'Saved/Scenery'
 dest='/Game/Models/Vehicles/Fleet'
 tools=u.AssetToolsHelpers.get_asset_tools()
 editor=u.get_default_object(u.StaticMeshEditorSubsystem)
+# Only import models in the live roster. FBX intermediates in Saved/
+# can outlive a vehicle replacement or be shared by selective exports.
+garage=(root/'Source/RivWay/Garage.h').read_text(encoding='utf-8')
+playable=re.findall(r'^\s*\{"[^"]+","[^"]+","(\w+)",\d{4},',garage,re.M)
+assert len(set(playable))==len(playable)==20
+traffic=['Saloon','Hatch','Wagon']
+roster=playable+traffic
+components='Caliper Yoke Steering Pointer Patrol NudgeBar Pilot Commuter RaceLid Cap Glove UpperArm Forearm'.split()
+fleet=roster+['Wheel'+model for model in roster]+components
 task=os.environ.get('RIVWAY_TASK','')
 only_previews=task=='Portraits' or '-RivWayPreviewsOnly' in u.SystemLibrary.get_command_line()
 if not only_previews and task!='Verify':
-    os.environ['RIVWAY_TASK']='Vehicles'
+    targets=task.split()[1:] or fleet
+    assert set(targets)<=set(fleet),set(targets)-set(fleet)
+    os.environ['RIVWAY_TASK']='Vehicles '+' '.join(targets)
     runpy.run_path(str(root/'Tools/scenery/import_world.py'),run_name='__main__')
 
 def configure(obj,**settings):
@@ -26,8 +38,8 @@ def configure(obj,**settings):
     return obj
 
 def portraits():
-    images=sorted((source/'Portraits').glob('T_*.png'))
-    assert len(images)==10
+    images=[source/'Portraits'/('T_'+name+'.png') for name in playable]
+    assert all(p.is_file() for p in images)
     tasks=[configure(u.AssetImportTask(),filename=str(p),destination_name=p.stem,
                      destination_path=dest,automated=True,save=False,replace_existing=True,
                      replace_existing_settings=True) for p in images]
@@ -44,8 +56,8 @@ def portraits():
     u.log(f'RIVWAY PORTRAITS IMPORT PASS {len(images)}')
 
 def audit():
-    items=sorted(p for p in (source/'Vehicles').glob('SM_*.json') if '_LOD' not in p.stem)
-    assert len(items)==39 and any(p.stem=='SM_Pointer' for p in items),len(items)
+    items=[source/'Vehicles'/('SM_'+name+'.json') for name in fleet]
+    assert all(p.is_file() for p in items)
     bodies=[]
     wheels=[]
     for path in items:
@@ -99,14 +111,12 @@ def audit():
                     assert shape.find_socket(name)
             assert len(lods)==2
         u.log('RIV FLEET '+key+' '+str([row['tris'] for row in lods]))
-    assert len(bodies)==len(wheels)==13
-    for name in bodies:
-        suffix={'SM_Cayman':'','SM_GTS':'GT'}.get(name,name[3:])
-        assert 'SM_Wheel'+suffix in wheels
-    u.log('RIVWAY FLEET AUDIT PASS 13 bodies, 13 wheels, 6 attachments, 7 driver parts')
+    assert set(bodies)=={'SM_'+model for model in roster}
+    assert set(wheels)=={'SM_Wheel'+model for model in roster}
+    u.log(f'RIVWAY FLEET AUDIT PASS {len(bodies)} bodies, {len(wheels)} wheels, {len(components)} attachments')
 
 if not only_previews:
     audit()
-if task!='Verify':
+if task.split(' ',1)[0] not in ('Verify','Meshes'):
     portraits()
 u.log('RIVWAY_FLEET_IMPORT_PASS')

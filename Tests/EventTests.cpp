@@ -6,7 +6,7 @@ using namespace RivWay;
 
 static void Start(RoadSession& game,Car& car,int id)
 {
-    game.profile.police=Events[id].Police();
+    game.profile.ChangeCareer(Events[id].Police());
     const auto lane=StartLine(id);
     game.Depart(0,lane,car);
     assert(game.phase==Phase::Drive && game.AtStart(id,car));

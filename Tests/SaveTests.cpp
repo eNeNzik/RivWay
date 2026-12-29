@@ -1,5 +1,5 @@
 #include "../Source/RivWay/ScenarioBot.h"
-#include "../Source/RivWay/SaveBlob.h"
+#include "LegacyFleet.h"
 #include <cassert>
 #include <cstdio>
 
@@ -92,7 +92,7 @@ int main()
     for(auto& b:old.run.bots) if(b.active) b.health=b.role==Role::Enforcer ? 125 : b.Cop() ? 85 : 75;
     for(int version=1;version<=9;++version)
     {
-        auto legacy=old.Encode();
+        auto legacy=Fixtures::LegacyFleet(old);
         const size_t length[]={0,7440,7464,7496,9212,9224,9235,9363,10579,10583};
         legacy.resize(length[version]);
         legacy[4]=static_cast<unsigned char>(version);
@@ -105,7 +105,7 @@ int main()
     static_assert(extras==162); // 1034 -> 1196 floating-point presence bits in the empty cloud fixture.
     for(int version:{10,11})
     {
-        auto legacy=bytes;
+        auto legacy=Fixtures::LegacyFleet(saved);
         legacy.resize(legacy.size()-8*extras-10-BotCount-(version==10 ? 4 : 0));
         legacy[4]=static_cast<unsigned char>(version);
         const auto check=Archive::Check(legacy.data(),legacy.size()-4);
@@ -119,7 +119,7 @@ int main()
     {
         auto empty=saved;
         for(auto& botState:empty.run.bots) botState.active=false;
-        auto legacy=empty.ForCloud();
+        auto legacy=Fixtures::LegacyFleet(empty,true);
         uint16_t mask=0,reals=0;
         std::memcpy(&mask,legacy.data()+legacy.size()-8,2);
         std::memcpy(&reals,legacy.data()+legacy.size()-6,2);
@@ -143,6 +143,32 @@ int main()
         const auto check=Archive::Check(legacy.data(),legacy.size()-4);
         std::memcpy(legacy.data()+legacy.size()-4,&check,4);
         assert(Read(recovered,legacy) && recovered.Encode()==empty.Encode());
+    }
+    // A v12 purchase survives on its original job, even for police players.
+    for(bool onDuty:{false,true}) {
+        auto single=saved;
+        auto& p=single.run.profile;
+        p=Profile{};
+        p.ChangeCareer(onDuty);
+        p.bank=250000;
+        const int slot=FirstCar(onDuty)+4,other=FirstCar(!onDuty)+4;
+        assert(p.Select(slot) && p.Improve(2));
+        p.Current().plate={'S','T','A','R',0,0,0,0};
+        // The shared garage is available in both jobs, unlike a racer-only event.
+        single.run.Begin(0,single.car);
+        for(auto& b:single.run.bots) b.active=false;
+        for(bool compact:{false,true}) {
+            assert(Read(recovered,Fixtures::LegacyFleet(single,compact)));
+            auto& restored=recovered.run.profile;
+            assert(restored.selected==slot && restored.bank==p.bank);
+            assert(restored.Current().levels[2]==1 && restored.Current().plate==p.Current().plate);
+            assert(!restored.cars[other].owned && restored.standby==FirstCar(!onDuty));
+            restored.ChangeCareer(!onDuty);
+            assert(restored.Select(other) && restored.Current().levels[2]==0 && restored.Improve(3));
+            auto both=recovered;
+            assert(Read(recovered,both.ForCloud()) && recovered.Encode()==both.Encode());
+            assert(Read(recovered,both.Encode()) && recovered.run.profile.standby==slot);
+        }
     }
     for(int level=-1;level<=Graphics::Count;++level)
     {
@@ -238,6 +264,10 @@ int main()
     auto sliding=saved; sliding.car.driftSide=-.82; sliding.car.coastWindow=.18;
     assert(Read(recovered,sliding.Encode()) && recovered.car.driftSide==-.82 && recovered.car.coastWindow==.18);
     auto bad=saved; bad.run.profile.selected=CarCount;
+    assert(!Read(recovered,bad.Encode()));
+    bad=saved; bad.run.profile.standby=bad.run.profile.selected;
+    assert(!Read(recovered,bad.ForCloud()));
+    bad=saved; bad.run.profile.cars[FirstCar(true)].owned=false;
     assert(!Read(recovered,bad.Encode()));
     bad=saved; bad.run.bots[0].lane.edge=999999;
     assert(!Read(recovered,bad.Encode()));

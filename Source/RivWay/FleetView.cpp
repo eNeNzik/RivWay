@@ -26,7 +26,7 @@
 namespace
 {
 constexpr double Degrees=180./RivWay::Pi;
-constexpr int FleetBodyCount=RivWay::CarCount+3;
+constexpr int FleetBodyCount=RivWay::BodyCount;
 enum : int { CaliperKit=2*FleetBodyCount,YokeKit,SteeringKit,PatrolKit,NudgeBarKit,
     PilotKit,CommuterKit,RaceLidKit,CapKit,UpperArmKit,ForearmKit,GloveKit,PointerKit,KitCount };
 constexpr auto& HalfLength=RivWay::HalfLengthCm;
@@ -230,8 +230,7 @@ class FRivMesh
         // Defer the four components until a driver actually presses boost.
         Mat* Blue=Material(0x007bff,.05f,4);
         Mat* White=Material(0x95faff,.05f,6);
-        const bool Overhead=Last==7;
-        const FRotator JetAngle(Overhead ? 36.2 : 90.,0.,0.);
+        const FRotator JetAngle(90.,0.,0.);
         Thrust=JetAngle.RotateVector(FVector::UpVector);
         Ports[0]=Socket(TEXT("ExhaustL"));
         Ports[1]=Socket(TEXT("ExhaustR"));
@@ -295,11 +294,13 @@ public:
         Glass=Shell->CreateDynamicMaterialInstance(Shell->GetMaterialIndex(TEXT("Glazing")),Library.CabinGlass.Get());
         const bool Civil=Id>=RivWay::CarCount;
         Rear=Material(0xf20b16,.59f,.73f);
-        Shell->SetMaterialByName(TEXT("Paint"),Material(RivWay::Paints[Paint],.932f,0,.49f,Police ? 4 : Stripe));
+        const bool HighMark=Id==15 || Id==17 || Id==18 || Id==19;
+        Shell->SetMaterialByName(TEXT("Paint"),Material(RivWay::Paints[Paint],.932f,0,.49f,
+            Police ? (HighMark ? 5 : 4) : Stripe));
         Shell->SetMaterialByName(TEXT("Ice"),Material(0xbde7ff,.86f,Room ? (Id==9 ? 68.f : 22.f) : 3.11f));
         Shell->SetMaterialByName(TEXT("Lamp"),Rear);
         constexpr uint32 RimPaint[]={0x8994a1,0x242932,0xb7bec9,0xb98446,0xe7ebed,0xba2421};
-        const bool Black=Id==1 || Id==2 || Id==6 || Id==8 || Id==9;
+        const bool Black=Id==1 || Id==7 || Id==9 || Id==13 || Id==16 || Id==17 || Id==19;
         Mat* Alloy=Material(!Rims && Black ? 0x333840 : RimPaint[Rims%6],.81f,0,.79f);
         Mat* Brake=Material(Civil ? 0x58585d : Id==7 ? 0xb4e936 : Id==5 ? 0xf4cf33 : 0xe72a16,.63f,0,.38f);
         // The four centres, track, rolling radius and column all come from
@@ -476,8 +477,7 @@ void FFleetView::Create(APadCar& Player)
     }
     for(int I=0;I<FleetBodyCount;++I)
     {
-        const FString Suffix=I==0 ? TEXT("") : I==1 ? TEXT("GT") : Names[I];
-        Names.Add(TEXT("Wheel")+Suffix);
+        Names.Add(TEXT("Wheel")+Names[I]);
     }
     for(const TCHAR* Name:{TEXT("Caliper"),TEXT("Yoke"),TEXT("Steering"),TEXT("Patrol"),TEXT("NudgeBar"),
             TEXT("Pilot"),TEXT("Commuter"),TEXT("RaceLid"),TEXT("Cap"),TEXT("UpperArm"),TEXT("Forearm"),TEXT("Glove"),

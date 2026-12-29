@@ -21,9 +21,8 @@ struct Instruments
         const double fraction=speed/perf.top;
         // Relative speed at each upshift, independent of the display units.
         constexpr double ratios[7]={.234,.372,.514,.647,.777,.903,1.025};
-        constexpr double limits[CarCount]={7700,8300,8000,8700,9000,8500,8500,9150,8500,8500};
         model=profile.selected;
-        const double redline=limits[model];
+        const double redline=Fleet[model].redline;
         if(first || speed<.5) { gear=1; shift=0; }
         if(car.speed<-.25) gear=-1;
         else

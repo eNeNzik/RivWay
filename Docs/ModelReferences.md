@@ -4,20 +4,32 @@
 
 ## Візуальні орієнтири
 
-Фотографії використано для порівняння форм. Рік у назві галереї іноді відповідає ринковому модельному року. Усі поверхні кузова, диски, прилади, оптика й інші деталі будуються з власної геометрії.
+Для кожного авто звірено види спереду, ззаду й збоку. Для оцінки глибини та параметрів камери використано MoGe-2. Відстань між осями задає масштаб. Для перевірки проєкції в Blender машину рендерили на прозорому тлі у вихідній роздільності бокового фото та порівнювали з обведеним вручну силуетом. IoU — відношення площі перетину масок до площі їх об’єднання. Воно залежить від перспективи, рисунка коліс і положення камери. Оцінка не вимірює якість салону чи точність розмірів у трьох вимірах.
 
-| Галерея | Що відрізняє модель у грі |
-|---|---|
-| [Porsche Cayman 981](https://www.caricos.com/cars/p/porsche/2014_porsche_cayman/images/25.html) | Округлі передні крила, подвійні лінзи, бічні повітрозабірники й два центральні патрубки |
-| [BMW M3 GTS](https://www.caricos.com/cars/b/bmw/2011_bmw_m3_gts/) | Розділена решітка, кільця у фарах, каркас безпеки, чорне антикрило |
-| [Mercedes-Benz SLS AMG Black Series](https://www.caricos.com/cars/m/mercedes-benz/2013_mercedes-benz_sls_amg_black_series/) | Довгий капот, зміщена назад кабіна, вентиляційні отвори в крилах |
-| Audi R8 V10 plus [ззаду](https://www.caricos.com/cars/a/audi/2013_audi_r8_v10_plus/images/124.html) і [зсередини](https://www.caricos.com/cars/a/audi/2013_audi_r8_v10_plus/images/19.html) | Широкі накладки за дверима, парні круглі шкали, скло над двигуном і горизонтальні жалюзі |
-| [Ferrari 458 Spider](https://www.ferrari.com/en-EN/auto/458-spider) | Відкритий салон, обтічники за сидіннями, три виходи вихлопу й довгі ряди світлодіодів |
-| [Ferrari 599 GTO](https://noticias.coches.com/fotos-de-coches/ferrari-599-gto-2010/65614) | Рельєф капота, круглі задні ліхтарі, дві пари патрубків |
-| [Lamborghini Aventador LP 700-4](https://www.caricos.com/cars/l/lamborghini/2012_lamborghini_aventador_lp700-4/images/4.html) | Кутасті боковини, Y-подібні світлові елементи, секції над моторним відсіком |
-| [Porsche 918 Spyder](https://www.caricos.com/cars/p/porsche/2014_porsche_918_spyder/images/1.html) | Верхні виходи вихлопу, чотири світлові точки на фару, салатові супорти |
-| [McLaren P1](https://www.caricos.com/cars/m/mclaren/2014_mclaren_p1/) | Вигнуті контури оптики, повітрозабірник над кабіною, тонкі задні світлові дуги |
-| [Lamborghini Veneno](https://www.caricos.com/cars/l/lamborghini/2013_lamborghini_veneno/) | Центральний кіль, двоплощинне антикрило, канали в дифузорі, червона крайка сплітера |
+Середнє значення для двадцяти кузовів у контрольній серії становило 0,844. Приховані частини кузова, інтер’єри, поліцейські обвіси та оздоблення змодельовані наближено. Фотографії й тимчасові сітки глибини не постачаються з грою.
+
+| Автомобіль | Візуальні джерела | IoU бокового силуету |
+|---|---|---:|
+| Dodge Challenger R/T Scat Pack | [Галерея](https://www.caranddriver.com/dodge/challenger/photos) | 0,780 |
+| BMW M4 Competition | [Галерея](https://www.caranddriver.com/photos/g35799640/2021-bmw-m4-competition-drive-gallery/) | 0,854 |
+| Porsche 911 GT3 | [Галерея](https://www.caranddriver.com/photos/g36164993/2022-porsche-911-gt3-drive-gallery/) | 0,882 |
+| Audi RS 5 Sportback Competition | [Галерея](https://www.caranddriver.com/photos/g41462662/2023-audi-rs5-competition-drive-gallery/) | 0,896 |
+| Chevrolet Corvette Stingray Z51 | [Галерея](https://www.caranddriver.com/news/g28410220/2020-chevy-corvette-c8-photos-info-gallery/) | 0,884 |
+| Pagani Huayra Roadster BC | [Галерея](https://www.caranddriver.com/photos/g37963466/pagani-huayra-roadster-bc-by-the-numbers-gallery/) · [Додаткові ракурси](https://www.roadandtrack.com/reviews/a38293477/pagani-huayra-roadster-bc-review/) | 0,818 |
+| Ferrari F8 Tributo | [Галерея](https://www.caranddriver.com/photos/g32703148/2020-ferrari-f8-tributo-us-drive-gallery/) | 0,833 |
+| McLaren 750S | [Галерея](https://www.caranddriver.com/photos/g45822751/2024-mclaren-750s-drive-gallery/) | 0,851 |
+| Bugatti Chiron Super Sport | [Галерея](https://www.caranddriver.com/photos/g37789314/2021-bugatti-chiron-super-sport-drive-gallery/) · [Додаткові ракурси](https://www.caranddriver.com/photos/g39452791/2022-bugatti-chiron-super-sport-by-the-numbers-gallery/) | 0,862 |
+| Lamborghini Revuelto | [Галерея](https://www.caranddriver.com/photos/g43380041/2024-lamborghini-revuelto-revealed-gallery/) | 0,832 |
+| Dodge Charger Scat Pack | [Галерея](https://www.caranddriver.com/dodge/charger-2023/photos) | 0,853 |
+| BMW M5 Competition | [Галерея](https://www.caranddriver.com/bmw/m5-2023/photos) | 0,813 |
+| Porsche Panamera Turbo S | [Галерея](https://www.caranddriver.com/photos/g34103104/2021-porsche-panamera-turbo-s-drive-gallery/) | 0,831 |
+| Audi RS 6 Avant | [Галерея](https://www.caranddriver.com/audi/rs6-avant-2021/photos) | 0,864 |
+| Chevrolet Corvette ZR1 | [Галерея](https://www.roadandtrack.com/new-cars/future-cars/a13517850/2019-chevrolet-corvette-zr1-release-date-specs-photos/) | 0,854 |
+| Pagani Utopia | [Галерея](https://www.caranddriver.com/photos/g63305481/2024-pagani-utopia-drive-gallery/) · [Додаткові ракурси](https://www.roadandtrack.com/photos/g63229970/2024-pagani-utopia-original-photos-by-road-and-track/) | 0,830 |
+| Ferrari 812 Competizione | [Галерея](https://www.caranddriver.com/photos/g38189323/2022-ferrari-812-competizione-drive-gallery/) · [Додаткові ракурси](https://www.roadandtrack.com/reviews/a38201038/ferrari-812-competizione-first-drive/) | 0,833 |
+| McLaren Senna | [Галерея](https://www.caranddriver.com/reviews/a25293693/2019-mclaren-senna-supercar-drive/) | 0,840 |
+| Bugatti Divo | [Галерея](https://www.caranddriver.com/bugatti/divo) · [Додаткові ракурси](https://www.roadandtrack.com/car-shows/monterey-car-week/a22803030/bugatti-divo-debut-photos-specs-price/) | 0,895 |
+| Lamborghini Huracán STO | [Галерея](https://www.caranddriver.com/photos/g38580008/2021-lamborghini-huracan-sto-by-the-numbers-gallery/) | 0,778 |
 
 ## Як улаштовані моделі
 
@@ -25,17 +37,17 @@
 - `shell.py`, `panels.py`, `fascia.py`, `lamps.py`, `vents.py` та `aero.py` задають зовнішні деталі. `cabin.py` створює салон, `rims.py` формує колеса, гальма й поліцейське оснащення. Для трьох цивільних кузовів передбачено власні колеса й салони.
 - `occupants.py` будує костюм, шолом, цивільний одяг і рухомі частини рук водія. У гаражі салон порожній. На дорозі положення плечей залежить від сидіння й даху, зап’ястя слідують за ободом, положення ліктів обчислюється між плечем і зап’ястям.
 - Кузови й колеса мають по чотири рівні деталізації. Колеса зберігають орієнтацію написів з обох боків. Керма, супорт, стрілка, світлова балка та захист бампера мають по два рівні.
-- `FleetView.cpp` зчитує радіус і зміщення гальмівного диска з точки `BrakeOuter` на колесі. Супорт повертається з керованою віссю. Під час гальмування змінюється яскравість задніх вогнів. Для 918 струмені нітро виходять угору з моторного відсіку.
+- `FleetView.cpp` зчитує радіус і зміщення гальмівного диска з точки `BrakeOuter` на колесі. Супорт повертається з керованою віссю. Під час гальмування змінюється яскравість задніх вогнів.
 - У салоні довжину кожної стрілки задає відстань від осі до крайньої позначки на шкалі. Тахометр використовує оберти з панелі водія, шкала швидкості на самому приладі проградуйована в км/год. Стрілки з’являються під час їзди з видом із салону. Для трафіку окремі рухомі стрілки не створюються.
 - `M_Coach` використовує колір вершини, шорсткість і металевість з UV1, світіння та затінення з UV2. Від’ємні позначки світіння вибирають плетіння карбону чи стільники решітки. Для фарби `M_Enamel` канал UV1 містить координати вздовж і поперек усього кузова. `M_Glazing` керує прозорістю вікон та лінз.
 
 ## Як відтворити й перевірити
 
-1. Запусти Blender з `--background --factory-startup --python-exit-code 1 --python Tools/fleet.py`. З’являться FBX і JSON у `Saved/Scenery/Vehicles`. Для окремої пари додай `-- Cayman Wheel`. З `Tools/check_fleet.py` замість генератора Blender перевірить 130 рівнів геометрії, трикутники, UV, дотичні, симетрію та точки кріплення. `Tools/check_carriers.py` перевіряє зазори дисків і супортів в обох орієнтаціях на всіх LOD.
-2. Запусти з тими ж параметрами `Tools/fleet_preview.py`. Десять прозорих зображень 1440×688 потраплять у `Saved/Scenery/Portraits`. Для додаткових ракурсів використовуй `-- review Spider` або `-- cabin GTS`. `-- close R8` показує колесо, оптику й моторний відсік.
-3. Параметри UnrealEditor-Cmd наведено в [описі модулів](IslandKit.md). Для оновлення матеріалів запусти `Tools/scenery/surfaces.py` з `RIVWAY_TASK=Cars` та `Tools/finish_materials.py`. Далі запусти `Tools/import_fleet.py`. Для зміни однієї пари використай `Tools/scenery/import_world.py` із `RIVWAY_TASK=Vehicles Cayman Wheel`.
+1. Запусти Blender з `--background --factory-startup --python-exit-code 1 --python Tools/fleet.py`. З’являться FBX і JSON у `Saved/Scenery/Vehicles`. Для окремої пари додай `-- M4 WheelM4`. З `Tools/check_fleet.py` замість генератора Blender перевірить усі рівні геометрії, трикутники, UV, дотичні, симетрію та точки кріплення. `Tools/check_carriers.py` перевіряє зазори дисків і супортів в обох орієнтаціях на всіх LOD.
+2. Запусти з тими ж параметрами `Tools/fleet_preview.py`. Двадцять прозорих зображень 1440×688 потраплять у `Saved/Scenery/Portraits`. Для додаткових ракурсів використовуй `-- review F8` або `-- cabin M5`. `-- close Chiron` показує колесо, оптику й моторний відсік.
+3. Параметри UnrealEditor-Cmd наведено в [описі модулів](IslandKit.md). Для оновлення матеріалів запусти `Tools/scenery/surfaces.py` з `RIVWAY_TASK=Cars` та `Tools/finish_materials.py`. Далі запусти `Tools/import_fleet.py`. Для зміни однієї пари використай `Tools/scenery/import_world.py` із `RIVWAY_TASK=Vehicles M4 WheelM4`.
 4. Режим `RIVWAY_TASK=Verify` для `Tools/import_fleet.py` перевіряє збережені ресурси, LOD, секції матеріалів, UV та 19 точок кріплення кожного кузова. Режим `Portraits` оновлює тільки портрети.
-5. В Unreal використовуй `-RenderOffscreen -unattended` і один із наборів `-RivWayGallery=Cars`, `-RivWayGallery=Details` або `-RivWayGallery=MotorPool`. Вони знімають автомобілі в гаражі, деталі крупним планом та цивільні, службові й спортивні машини на дорогах. Набір `-RivWayGallery=Cabins` дає десять ракурсів із місця водія при 115,2 км/год і 4 250 об/хв. Кадри в `Saved/Screenshots/Gallery` не входять до Git.
+5. В Unreal використовуй `-RenderOffscreen -unattended` і один із наборів `-RivWayGallery=Cars`, `-RivWayGallery=Details` або `-RivWayGallery=MotorPool`. Вони знімають автомобілі в гаражі, деталі крупним планом та цивільні, службові й спортивні машини на дорогах. Набір `-RivWayGallery=Cabins` дає ракурси із місця водія при 115,2 км/год і 4 250 об/хв. Кадри в `Saved/Screenshots/Gallery` не входять до Git.
 
 ## Контакт між автомобілями
 

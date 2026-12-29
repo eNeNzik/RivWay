@@ -96,12 +96,13 @@ class Panel:
             loop(self.m,rows[0],*seam,self.c.steps(7,5,4,3))
         return q
 
-    def well(self,pts,rounded=.085,lining=mesh,border=piano,rim=None,gap=.075,h=.009,depth=.016):
+    def well(self,pts,rounded=.085,lining=mesh,border=piano,rim=None,gap=.075,h=.009,depth=.016,pivot=None):
         c=self.c
-        q=self.patch(pts,lining,h,rounded)
+        # A deep V-shaped intake may have its centroid outside the duct.
+        q=self.patch(pts,lining,h,rounded,pivot=pivot)
         if not c.middle:
             return
-        mid=sum(q,V((0.,0.)))/len(q)
+        mid=V(pivot) if pivot else sum(q,V((0.,0.)))/len(q)
         def ring(t,z):
             return self.ring([p.lerp(mid,t) for p in q],z)
         lip=h+depth

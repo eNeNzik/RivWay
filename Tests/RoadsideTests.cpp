@@ -125,7 +125,7 @@ int main()
         if(e.kind==Event::Cruise) continue;
         const auto& line=StartLine(i);
         RoadSession s;
-        s.profile.police=e.Police();
+        s.profile.ChangeCareer(e.Police());
         for(int direction:{-1,1})
         {
             auto approach=line.Ahead(18*direction);

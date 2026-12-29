@@ -1,5 +1,5 @@
 """Render garage previews from the same high geometry and attachment sockets.
-Blender --background --factory-startup --python Tools/fleet_preview.py -- Cayman GTS
+Blender --background --factory-startup --python Tools/fleet_preview.py -- Challenger M4
 Use review, close or cabin after -- to render additional art-review angles.
 """
 from pathlib import Path
@@ -18,7 +18,7 @@ cabin='cabin' in args
 patrol='patrol' in args
 choices=[n for n in args if n in FRAMES]
 if not choices:
-    choices=list(FRAMES)[:10]
+    choices=list(FRAMES)[:20]
 folder=OUT/('Review' if review or cabin or close else 'Portraits')
 folder.mkdir(exist_ok=True,parents=True)
 recipes=models()
@@ -40,7 +40,69 @@ scene.world.color=(.437,.453,.482)
 scene.view_settings.view_transform='AgX'
 scene.view_settings.look='AgX - Medium High Contrast'
 
-def material(mat,pigment,rim):
+def police_sheet(high_mark):
+    """Evaluate the game livery on two flanks and a hood for Cycles.
+    Mapping and units match the body-space shader in finish_materials.py.
+    This image only lives for the duration of the Blender process.
+    """
+    import numpy as np
+    title='Patrol projection high' if high_mark else 'Patrol projection'
+    existing=bpy.data.images.get(title)
+    if existing is not None:
+        return existing
+    w,h=2160,720
+    out=np.ones((3*h,w,4),dtype=np.float32)
+    navy=(.008,.019,.041)
+    silver=(.78,.828,.882)
+    blue=(.011,.161,.549)
+    gold=(.838,.586,.174)
+    x=((np.arange(w,dtype=np.float32)+.5)*.25-270)[None,:]
+    v=((np.arange(h,dtype=np.float32)+.5)*.25)[:,None]
+    for i,side in enumerate((0,-1,1)):
+        page=out[i*h:(i+1)*h,:,:3]
+        page[:]=navy
+        if side:
+            z=v
+            belt=z+.079*x
+            page[(np.abs(x-2.-(z-54.)*.386)<58.55)&(z>20)]=silver
+            page[(np.abs(belt-32)<3.15)|(np.abs(belt-36.2)<.69)]=blue
+            check=(np.floor((x+420)*.176)+np.floor((belt+150)*.177))%2>0
+            page[check&(np.abs(x)>89)&(np.abs(belt-48)<5.42)]=silver
+            u=side*(x-12.)/9.6 if high_mark else side*(x-3.)/12.1
+            t=(z-61.5)/12.6 if high_mark else (z-51.5)/17.1
+        else:
+            y=v-90
+            page[np.broadcast_to(np.abs(np.abs(y)-28.6)<1.28,page.shape[:2])]=blue
+            u=y/10.
+            t=(168.-x)/14.
+        lx=u-.119*t+2.5
+        letter=np.clip(np.floor(lx+.5),0,5)
+        a=lx-letter
+        bar=(np.abs(a+.268)<.108)&(np.abs(t)<.5)
+        arm=(np.abs(a)<.344)&(np.abs(np.abs(t)-.4)<.1)
+        mid=(np.abs(a)<.273)&(np.abs(t)<.085)
+        def ring(u,v,rx,ry,r,width):
+            dx,dy=np.abs(u)-rx,np.abs(v)-ry
+            edge=np.hypot(np.maximum(dx,0),np.maximum(dy,0))+np.minimum(0,np.maximum(dx,dy))
+            return np.abs(edge-r)<width
+        bowl=ring(a,t-.207,.108,.064,.139,.094)
+        oval=ring(a,t,.077,.193,.211,.099)
+        strokes=[bar|bowl,oval,bar|(arm&(t<0)),(np.abs(a)<.123)&(np.abs(t)<.5),
+                 oval&((a<0)|(np.abs(t)>.142)),arm|bar|mid]
+        for j,stroke in enumerate(strokes):
+            page[stroke&(letter==j)]=navy if side else silver
+        if side:
+            dx,dy=((x-55.)*1.16,(z-62.)*1.28) if high_mark else ((x-56.)*.93,z-52.)
+            d=np.hypot(dx,dy)
+            page[d<11.]=navy
+            page[(np.abs(d-9.4)<.82)|(d<5.54+2.38*np.cos(5.*np.arctan2(dx,dy)))]=gold
+    img=bpy.data.images.new(title,width=w,height=3*h,float_buffer=True)
+    img.colorspace_settings.name='Non-Color'
+    img.pixels.foreach_set(out.ravel())
+    img.update()
+    return img
+
+def material(mat,pigment,rim,duty,high_mark):
     slot=mat.name
     mat.use_nodes=True
     nodes=mat.node_tree.nodes
@@ -78,6 +140,23 @@ def material(mat,pigment,rim):
     emit=maths('MAXIMUM',channel('EmissionAO',0),0.)
     if slot=='Paint':
         color=rgb(pigment)
+        if duty:
+            point=nodes.new('ShaderNodeTexCoord')
+            xyz=nodes.new('ShaderNodeSeparateXYZ')
+            link(point.outputs['Object'],xyz.inputs[0])
+            x,y,z=xyz.outputs[:3]
+            hood=maths('LESS_THAN',maths('ABSOLUTE',y,0.),57.)
+            flank=maths('ADD',1.,maths('LESS_THAN',y,0.))
+            height=maths('ADD',z,maths('MULTIPLY',flank,180.))
+            v=maths('ADD',maths('MULTIPLY',hood,maths('ADD',y,90.)),
+                    maths('MULTIPLY',maths('SUBTRACT',1.,hood),height))
+            coords=nodes.new('ShaderNodeCombineXYZ')
+            set_pin(coords,0,maths('DIVIDE',maths('ADD',x,270.),540.))
+            set_pin(coords,1,maths('DIVIDE',v,540.))
+            sheet=nodes.new('ShaderNodeTexImage')
+            sheet.image=police_sheet(high_mark)
+            link(coords.outputs[0],sheet.inputs[0])
+            color=sheet.outputs['Color']
         rough=.217
         metal=.52
         set_pin(shader,'Coat Weight',.512)
@@ -184,19 +263,20 @@ for key in choices:
         needle.scale.y=(socket(pins,kind+'Tip')-needle.location).length/6
         # X forward, minus Y right after Kit.build's Blender conversion.
         needle.rotation_euler=(-math.pi*(1.24-1.52*fraction),-.114,0)
-    if patrol:
+    duty=patrol or (key in list(FRAMES)[10:20] and not review and not cabin)
+    if duty:
         for name,pin in [('Patrol','Beacon'),('NudgeBar','Pushbar')]:
             tip,_=asset(name)
             tip.location=socket(pins,pin)
     for mat in bpy.data.materials:
         if mat.users:
-            color=0x363940 if key in ('GTS','SLS','Aventador','Veneno','P1') else 0xa5b2bf
-            material(mat,f.tint,color)
+            color=0x363940 if key in ('M4','F812','Revuelto','STO','M750','Senna','RS6') else 0xa5b2bf
+            material(mat,f.tint,color,duty,key in ('Senna','STO','Divo','Utopia'))
     size=f.half/2.22
     if close:
         tyre=socket(pins,'Axle0')
         render(key+'Hub',tyre+V((22,132,23)),tyre+V((0,9,0)),33)
-        if key in ('Veneno','R8','Aventador','P1'):
+        if key in ('Revuelto','STO','Senna','M750','F8','Chiron'):
             render(key+'Intake',(-187,43,202),(-107,0,76),43)
         beam=socket(pins,'HeadL')
         render(key+'Prism',beam+V((84,47,65)),beam,54)
@@ -212,7 +292,7 @@ for key in choices:
         render(key+'Cabin',seat+V((-54,-21,33)),seat+V((30,-15,-6)),20)
         render(key+'Seats',(189,110,239),(seat.x-15,0,63),64)
     else:
-        render('T_'+key,V((564,639,234))*size,(0,0,60 if key!='Veneno' else 63),56)
+        render('T_'+key,V((564,639,234))*size,(0,0,f.roof*49.),56)
     for ob in list(bpy.data.objects):
         if ob.type=='MESH':
             data=ob.data

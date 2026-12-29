@@ -67,7 +67,7 @@ struct TrafficPose
     bool Valid(int slot) const
     {
         if(role>uint8_t(Role::Enforcer) || paint>=PaintCount || ((flags&128) && ((flags&1) || hp!=0 || speed!=0)) ||
-            model>=CarCount+(role==0 ? 3 : 0)) return false;
+            model>=CarCount+(role==0 ? CivilModels : 0)) return false;
         if((flags&1) && ((slot<CivilCount)!=(role==0) || (slot>=CivilCount+RivalCount)!=(role>=2))) return false;
         return std::abs(x)<25000 && std::abs(y)<25000 && std::abs(heading)<6.4 && speed>=-TrafficReverse-.001 &&
             speed<=145 && progress>=0 && progress<50000 && std::abs(hp)<1500;
@@ -120,7 +120,8 @@ struct SharedFrame
         if(!(crashTime>=0 && crashTime<=3.06 && crashForce>=0 && crashForce<=108 && std::abs(crashSide)==1)) return false;
         if(!(std::abs(roll)<25 && lift>=0 && lift<=15 && std::abs(originX)<25000 && std::abs(originY)<25000 &&
             std::abs(incomingX)<155 && std::abs(incomingY)<155 && tracking<2)) return false;
-        if(!(time>=0 && time<1.e9) || !driver.style.Valid() || event<0 || event>=EventCount || phase<0 || phase>int(Phase::Results) ||
+        if(!(time>=0 && time<1.e9) || !driver.style.Valid() || !InGarage((flags&1)!=0,driver.style.model) ||
+           event<0 || event>=EventCount || phase<0 || phase>int(Phase::Results) ||
            edge<0 || edge>=int(Roads().size())*2 || !(origin>=0 && origin<=Lane{edge}.Road().length+.001) ||
            !Events[event].Available((flags&1)!=0) || flags>=32 || driver.boost>1 ||
            cleared<0 || cleared>Events[event].gates || grid<0 || grid>RivalCount ||
@@ -220,7 +221,7 @@ struct Convoy
     SharedFrame frame;
     MotionBuffer motion;
     double time=0;
-    bool waiting=true,peerBoost=false,first=true;
+    bool waiting=true,peerBoost=false,first=true,awaitingCareer=false;
     explicit Convoy(uint64_t id=0,bool owner=false):pair(id,owner) {}
 
     static Car Behind(const RoadSession& run,const Car& leader)
@@ -250,9 +251,12 @@ struct Convoy
     {
         const bool initial=pair.received==0;
         if(!pair.host || !in.style.Valid() || in.boost>1 || !pair.Read(in.link,false)) return false;
-        // The visitor's car is fixed for the visit, including all upgrades.
-        if(initial)
+        // A role switch permits exactly one new loadout for that role.
+        // Never apply a racer's owned car or upgrades to the police post.
+        if(initial || (awaitingCareer && InGarage(support.profile.police,in.style.model)))
         {
+            awaitingCareer=false;
+            support.profile.ChangeCareer(InGarage(true,in.style.model));
             friendStyle=in.style;
             support.profile.selected=friendStyle.model;
             support.profile.Current()=friendStyle.Look();
@@ -334,7 +338,13 @@ struct Convoy
             pair.other=Behind(s,host);
             first=false;
         }
-        support.profile.police=s.profile.police;
+        if(support.profile.police!=s.profile.police)
+        {
+            support.profile.ChangeCareer(s.profile.police);
+            friendStyle=DriverStyle::Pack(support.profile);
+            support.Refill();
+            awaitingCareer=true;
+        }
         if(paused || s.phase==Phase::Intro || s.phase==Phase::Results) return;
         Input keys=pair.remote;
         if(pair.silence>.35) { keys={}; keys.brake=true; }
@@ -396,7 +406,7 @@ struct Convoy
         if(!pair.received) return;
         const bool change=first || local.event!=frame.event;
         first=false;
-        local.event=frame.event; local.phase=Phase(frame.phase); local.profile.police=(frame.flags&1)!=0;
+        local.event=frame.event; local.phase=Phase(frame.phase); local.profile.ChangeCareer((frame.flags&1)!=0);
         local.pursuit=(frame.flags&2)!=0; local.boosting=(frame.flags&8)!=0;
         const auto& e=local.Mission();
         if(!e.gates) local.route={};

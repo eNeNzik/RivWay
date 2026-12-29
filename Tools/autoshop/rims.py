@@ -1,5 +1,5 @@
 """Profiled tyres, wheel designs, brake packs and emergency fittings."""
-from coach import (X,Y,Z,V,TAU,pi,sin,cos,mix,unit,smooth,FRAMES,circle,loop,seq,clamp,
+from coach import (CIVIL,X,Y,Z,V,TAU,pi,sin,cos,mix,unit,smooth,FRAMES,circle,loop,seq,clamp,
                    coat,finish,shade,trim,cut,piano,metal,chrome,carbon,pearl,
                    steel,rubber,scarlet,indicator,glass,lens,ice,bronze,smoke)
 
@@ -10,11 +10,16 @@ tread=finish(0x252629,.744,.037,0,.853,.17)
 cast=finish(0x676970,.357,.694,0,.954,.539)
 # groups / spread angle / spoke tilt / diameter in inches / centre lock
 WHEELS={
-    'Cayman':(5,.126,.081,19,False),'GTS':(8,.089,.019,19,False),
-    'SLS':(10,0,.095,20,False),'R8':(5,.123,-.039,19,False),
-    'Spider':(5,0,.068,20,False),'GTO':(5,.181,.042,20,False),
-    'Aventador':(5,.142,-.081,20,False),'Hybrid':(10,.066,.161,20,True),
-    'P1':(5,.164,.132,20,True),'Veneno':(5,.211,.086,20,True),
+    'Challenger':(5,.167,-.013,20,False), 'M4':(5,.184,.047,20,False),
+    'GT3':(10,.058,.096,21,True), 'RS5':(5,.204,.093,20,False),
+    'Stingray':(5,.145,.093,20,False), 'Huayra':(7,.138,-.032,21,True),
+    'F8':(5,.104,.064,20,False), 'M750':(10,0,.174,20,False),
+    'Chiron':(8,.084,.071,21,False), 'Revuelto':(5,.241,.107,21,True),
+    'Charger':(5,.216,.011,20,False), 'M5':(5,.154,-.023,20,False),
+    'Panamera':(10,.088,.047,21,False), 'RS6':(5,.206,.161,22,False),
+    'ZR1':(5,.143,.118,20,False), 'Utopia':(9,.088,.172,21,True),
+    'F812':(5,.174,-.042,20,False), 'Senna':(9,0,.172,20,True),
+    'Divo':(10,.084,.145,21,False), 'STO':(6,.11,-.151,20,True),
     'Saloon':(9,0,.083,17,False),'Hatch':(6,.101,-.041,16,False),
     'Wagon':(6,0,.068,18,False)
 }
@@ -127,7 +132,7 @@ def disc(m,y,r,performance):
         m.cylinder(p+Y*.002,.0038,.002,cut,6,Y)
 
 def spoke(m,name,centre,splay,slope,h,r,count):
-    blade=name in ('Aventador','Veneno','SLS','P1','Hybrid')
+    blade=name in ('Revuelto','STO','Divo','M750','Senna','Utopia','RS6')
     spoke_width=.027 if count<7 else .018
     if not splay:
         spoke_width*=1.54
@@ -143,7 +148,7 @@ def spoke(m,name,centre,splay,slope,h,r,count):
             mid=radial(a,r*ratio,h+depth)
             v=radial(a+pi*.5,1)
             w=gain*spoke_width
-            if name=='Veneno':
+            if name=='STO':
                 w*=.774+ratio*.628
             if m.lod==0:
                 profile=[(-1,-.026),(-1,-.007),(-.783,-.002),(.477,.004),(.843,.003),(1,-.003),(1,-.027)]
@@ -153,11 +158,11 @@ def spoke(m,name,centre,splay,slope,h,r,count):
             rows.append([mid+v*(w*dt)+Y*max(-.052-depth,dy) for dt,dy in profile])
         def finish_at(i,j):
             if m.lod==0 and j==2 and blade: return shade(metal,.839)
-            if m.lod==0 and j in (0,5) and name=='Veneno': return scarlet
+            if m.lod==0 and j in (0,5) and name=='STO': return scarlet
             return rim
         # Cross section winds about the radial spoke direction.
         m.sheet([row[::-1] for row in rows],finish_at,ring=True,cap=True,smooth=False)
-    if name in ('Veneno','Hybrid') and m.lod<2:
+    if name in ('STO','Utopia','Divo') and m.lod<2:
         with m.local(pitch=centre):
             m.box((r*.812,h-.036,0),(.093,.018,.104),carbon,.006,pitch=.188)
 
@@ -169,7 +174,7 @@ def wheel(m,name):
     h=clamp((f.width-f.track-.008)*.34/f.tyre,.099,.153)
     r=inches*.0127*.34/f.tyre
     r=clamp(r,.194,.254)
-    performance=name not in ('Wagon','Hatch','Saloon')
+    performance=name not in CIVIL
     rotor=r*(.789 if performance else .718)
     bearing=h-.086
     m.socket('BrakeOuter',(rotor,bearing,0))
@@ -182,7 +187,7 @@ def wheel(m,name):
     m.lathe((0,0,0),Y,rings,rim,n)
     if m.lod<2:
         disc(m,bearing,rotor,performance)
-        m.torus((0,h+.008,0),Y,r-.002,.0027,scarlet if name=='Veneno' else chrome,n,5)
+        m.torus((0,h+.008,0),Y,r-.002,.0027,scarlet if name=='STO' else chrome,n,5)
     else:
         m.cylinder((0,bearing,0),rotor,.026,steel,n,Y)
     for j,a in enumerate(circle(count if m.lod<3 else min(count,6))):
@@ -192,7 +197,7 @@ def wheel(m,name):
     if not m.lod:
         m.torus((0,h-.007,0),Y,.035,.0031,chrome,22,6)
         if lock:
-            m.cylinder((0,h-.011,0),.031,.053,scarlet if name!='Hybrid' else bronze,6,Y)
+            m.cylinder((0,h-.011,0),.031,.053,scarlet if name!='Utopia' else bronze,6,Y)
             m.cylinder((0,h+.018,0),.021,.009,steel,10,Y)
         else:
             for a in circle(5):

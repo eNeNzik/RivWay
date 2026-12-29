@@ -1,5 +1,5 @@
 """Airfoils, roll hoops, rear clamshells and visible engine bays."""
-from coach import (X,Y,Z,V,TAU,pi,sin,cos,unit,seq,mix,smooth,clamp,loop,circle,perimeter,bezier,
+from coach import (MID_ENGINE,X,Y,Z,V,TAU,pi,sin,cos,unit,seq,mix,smooth,clamp,loop,circle,perimeter,bezier,
                    finish,cut,piano,carbon,trim,steel,chrome,metal,rubber,glass,
                    scarlet,ruby,lamp,indicator,pearl,refl,smoke,bronze,limette,bottle)
 from panels import Panel,vent,mesh,wire,oval,satin,aluminium
@@ -12,49 +12,62 @@ def airfoil(c,center,half,chord,sweep,arc,coat=carbon):
         off=sweep*abs(t)**2
         a=center+V((off,t*half,arc*t*t))
         d=chord*(1-.114*abs(t)**3)
-        thick=.049 if c.name=='Veneno' else .029
+        thick=.049 if c.name=='STO' else .029
         rows.append([a+V((u*d,0,h*thick)) for u,h in
                      ((.51,-.174),(.483,.126),(.42,.286),(.263,.344),
                       (.021,.384),(-.31,.682),(-.537,1.069),(-.553,.774),
                       (-.426,.454),(-.206,.037),(.087,-.37),(.331,-.428),(.473,-.311))])
     m.sheet(rows,coat,ring=True,cap=True)
     if c.middle:
-        m.tube([r[6] for r in rows],.0072,scarlet if c.name=='Veneno' else piano,6)
+        m.tube([r[6] for r in rows],.0072,scarlet if c.name=='STO' else piano,6)
         if c.near:
             m.tube([r[1] for r in rows],.0036,steel,5)
 
 def spoiler(c):
     m=c.m
     n=c.name
-    if n in ('Cayman','Hybrid','Aventador','R8','GTO','Spider'):
-        # A flush mounting lip echoes the edge of the hatch.
-        pos=V((-c.L+.104,0,c.style.deck+.053))
-        span=.63 if n=='Cayman' else .718
-        coat=carbon if n in ('GTO','Aventador','Hybrid') else c.paint
-        airfoil(c,pos,span,.188,.092,-.007,coat)
-        for k in (-1,1):
-            m.box(pos+V((.019,k*.436,-.032)),(.138,.057,.062),piano,.009)
-    if n in ('Wagon','Hatch'):
+    if n in ('F8','Charger','Challenger','M4','M5','RS5','Panamera','F812','Chiron','Revuelto','GT3'):
+        # The trailing ledge blends upward into the boot lid.
+        for i in (-1,1):
+            lip=[]
+            for t in seq(c.steps(24,12,6),0,.91):
+                edge=c.top(-c.L+.108,i*t)
+                lift=(.062 if n in ('Charger','Challenger','F812') else .038)*(1.-t**4)
+                lip.append([edge+V((x,0,z)) for x,z in (
+                    (.119,-.041),(.047,lift*.33),(-.034,lift),(-.083,lift+.003),(-.051,-.04))])
+            c.m.sheet(lip,carbon if n in ('M4','M5','Challenger','Charger','F812') else c.paint,Z)
+    if c.wagon:
         p=V((c.style.rear-.031,0,c.frame.roof-.031))
         airfoil(c,p,c.W*c.style.rail,.222,.073,-.034,c.paint)
-    if n not in ('Veneno','SLS','GTS','P1'):
+    # Axial inset, height, half span, chord, sweep, dihedral, support spacing.
+    foils={'GT3':(.333,1.122,.818,.258,.098,.011,.367),
+           'Senna':(.273,1.232,.867,.362,.093,.038,.478),
+           'ZR1':(.202,1.044,.819,.229,.074,.034,.386),
+           'STO':(.241,1.182,.83,.27,.129,.036,.482),
+           'Divo':(.306,1.056,.87,.256,.109,.021,.436),
+           'M750':(.262,.994,.776,.255,.127,.032,.413),
+           'Huayra':(.182,1.047,.797,.226,.087,.035,.417)}
+    if n not in foils:
         return
-    x=c.L-(.267 if n=='P1' else .243 if n!='Veneno' else .138)
-    h={'GTS':1.193,'SLS':1.019,'Veneno':1.203,'P1':1.078}[n]
-    span={'GTS':.729,'SLS':.811,'Veneno':.964,'P1':.846}[n]
-    chord=.372 if n=='Veneno' else .292 if n=='P1' else .231
-    sweep=.276 if n=='Veneno' else .128 if n=='P1' else .049
-    arc=.044 if n=='Veneno' else .023 if n=='P1' else .012
+    inset,h,span,chord,sweep,arc,mount=foils[n]
+    x=c.L-inset
     main=V((-x,0,h))
-    airfoil(c,main,span,chord,sweep,arc,c.paint if n=='P1' else carbon)
-    if n=='Veneno' and c.middle:
-        airfoil(c,main+V((.073,0,-.063)),span*.961,chord*.751,sweep,arc,carbon)
+    airfoil(c,main,span,chord,sweep,arc,c.paint if n in ('M750','Divo') else carbon)
+    if n=='Senna' and c.middle:
+        airfoil(c,main+V((.089,0,-.065)),span*.921,chord*.577,sweep,arc,carbon)
     for k in (-1,1):
         with m.local(scale=(1,k,1)):
-            mount={'GTS':.372,'SLS':.349,'Veneno':.513,'P1':.425}[n]
             a=c.top(-x+sweep*(mount/span)**2+.043,mount/c.width(-x))-.017*Z
             b=main+V((sweep*(mount/span)**2,mount,arc*(mount/span)**2))
-            if n=='P1':
+            if n in ('GT3','Senna'):
+                # Swan-neck mounts curl around the leading wing edge.
+                path=[a-X*.048,a+Z*.061,b+V((chord*.604,0,-.052)),b+V((chord*.569,0,.041)),b+V((.008,0,.019))]
+                foot=[q-X*t for q,t in zip(path,(.106,.077,.035,.028,.013))]
+                for offset in (-.013,.013):
+                    m.sheet([[q+Y*offset for q in chain] for chain in (path,foot)],carbon,Y*offset)
+                for chain in (path,foot):
+                    m.sheet([[q+Y*d for q in chain] for d in (-.013,.013)],carbon,X)
+            elif n in ('M750','Divo'):
                 m.cylinder((a+b)*.5,.029,(b-a).length,steel,c.steps(16,9,6),b-a)
                 m.cylinder(a.lerp(b,.21),.041,(b-a).length*.63,carbon,10,b-a)
             else:
@@ -68,25 +81,24 @@ def spoiler(c):
                 for u in (-.047,.041):
                     m.cylinder(b+Y*.029+X*u-Z*.009,.0082,.009,metal,7,Y)
                     m.cylinder(a+X*(u*1.629)+Z*.038,.0072,.009,steel,6,Z)
-                if n in ('GTS','SLS'):
+                if n in ('GT3','STO','ZR1'):
                     m.cylinder(a.lerp(b,.51)+Y*.013,.025,.004,piano,13,Y)
                     m.cylinder(a.lerp(b,.51)+Y*.016,.016,.004,metal,13,Y)
-            if n!='P1':
+            if n not in ('M750','Divo'):
                 yp=main+V((sweep,span,arc))
                 contour=[(-.566,.077),(.469,.049),(.607,.004),(.544,-.061),(-.54,-.033)]
-                if n=='Veneno':
+                if n=='STO':
                     contour=[(-.636,.081),(.487,.031),(.692,-.057),(.369,-.126),(-.497,-.158)]
                 m.sheet([[yp+V((u*chord,t,v)) for u,v in contour] for t in (-.008,.009)],
-                        c.paint if n=='Veneno' else carbon,ring=True,smooth=False,cap=True)
+                        c.paint if n=='STO' else carbon,ring=True,smooth=False,cap=True)
                 if c.middle:
                     m.tube([yp+V((u*chord,.012,v)) for u,v in contour],.005,
-                           scarlet if n=='Veneno' else piano,5)
+                           scarlet if n=='STO' else piano,5)
 
 def roadster(c):
     s,m=c.style,c.m
     hood=Panel(c,'deck')
-    n=c.name
-    spider=n=='Spider'
+    # Open V12 cabin with separate rollover hoops.
     b=c.back
     top=c.frame.roof-.062
     base=c.style.hip-.012
@@ -94,8 +106,8 @@ def roadster(c):
     for k in (-1,1):
         with m.local(scale=(1,k,1)):
             rows=[]
-            end=-1.652 if spider else -1.326
-            centre=.389 if spider else .427
+            end=-1.647
+            centre=.392
             for t in seq(c.steps(25,13,7,4)):
                 x=mix(b-.024,end,t)
                 h=(top-base)*(.991-smooth(t)**.826)+.04*sin(pi*t)
@@ -117,23 +129,16 @@ def roadster(c):
             path=bezier((b-.041,centre-.18,base-.044),(b-.057,centre-.194,top+.035),
                         (b-.038,centre+.167,top+.084),(b-.049,centre+.224,base-.044),
                         c.steps(25,13,7,4))
-            m.tube(path,.031 if spider else .027,carbon if spider else metal,c.steps(11,7,5))
+            m.tube(path,.027,carbon,c.steps(11,7,5))
             if c.middle:
                 m.tube([q+X*.027 for q in path],.0053,satin,5)
                 m.tube([r[-5 if c.near else -3]+Z*.003 for r in rows],.0041,cut,5)
-                if not spider:
-                    # Heat shields under the upward exhausts.
-                    g=[(.553,.181),(.718,.098),(1.321,.097),(1.454,.409),
-                       (1.138,.481),(.721,.469)]
-                    hood.well(g,.151,mesh,carbon,h=.016,depth=.024)
-                else:
-                    # Three near-horizontal louvres cut into each haunch.
-                    for i in range(3):
-                        x=.354+i*.128
-                        u=.561+i*.034
-                        g=[(x,u),(x+.079,u+.061),(x+.116,.859),(x+.042,.862)]
-                        hood.well(g,.101,vent,carbon,h=.009,depth=.012)
-                        hood.line(g[1:3],.0074,piano,.023)
+                for i in range(3):
+                    x=.354+i*.128
+                    u=.561+i*.034
+                    g=[(x,u),(x+.079,u+.061),(x+.116,.859),(x+.042,.862)]
+                    hood.well(g,.101,vent,carbon,h=.009,depth=.012)
+                    hood.line(g[1:3],.0074,piano,.023)
     if c.middle:
         # The transparent windblock is clamped between the two fairings.
         for k in (-1,1):
@@ -141,12 +146,9 @@ def roadster(c):
         m.box((b-.039,0,base+.127),(.013,.332,.249),glass,.004)
         m.box((b-.039,0,base+.249),(.021,.328,.021),piano,.007)
         g=[(.279,-.363),(.618,-.462),(1.122,-.18),(1.122,.18),(.618,.462),(.279,.363)]
-        if not spider:
-            g=[(.294,-.318),(.538,-.429),(.793,-.303),(.793,.303),(.538,.429),(.294,.318)]
         hood.well(g,.237,mesh,carbon,h=.011,depth=.014)
-        hood.slats(g,9 if spider else 5,True,mat=satin,h=.021,r=.0092)
-        if spider:
-            m.tube([hood(x,0,.024) for x in seq(9,.318,1.13)],.026,c.paint,7)
+        hood.slats(g,9,True,mat=satin,h=.021,r=.0092)
+        m.tube([hood(x,0,.024) for x in seq(9,.318,1.13)],.026,c.paint,7)
 
 def charge(c,x,base,high,count):
     """One bank in local +Y. The fuel rail, harness and clamps mount to
@@ -157,8 +159,8 @@ def charge(c,x,base,high,count):
     casting=finish(0x454953,.437,.66)
     jacket=finish(0x161d22,.762,.038)
     belt=finish(0x1b191c,.73)
-    anodised=scarlet if c.name=='R8' else bronze if c.sharp else metal
-    cable=finish(0xda773e,.383,.32) if c.name=='P1' else rubber
+    anodised=scarlet if c.name=='F8' else bronze if c.sharp else metal
+    cable=finish(0xda773e,.383,.32) if c.name=='Senna' else rubber
     def coupling(p,axis,radius,depth=.017):
         m.lathe(p,axis,[(-depth*.5,radius*.968),(-depth*.36,radius*1.087),
                       (depth*.34,radius*1.087),(depth*.5,radius*.968)],metal_cap,16)
@@ -232,7 +234,7 @@ def motor(c):
     x=mix(s.tail,s.rear,.409)
     bottom=s.hip-.121
     high=c.screen_at(0,.387,False).z-.144
-    count={'R8':5,'P1':4,'Aventador':6,'Veneno':6}[n]
+    count={'STO':5,'Revuelto':6,'Utopia':6,'Chiron':8,'Divo':8}.get(n,4)
     m.box((x,0,bottom-.058),(1.183,1.356,.121),cut,.041)
     m.box((x+.011,0,bottom+.018),(.766,.676,.146),steel,.031)
     m.box((c.back-.071,0,bottom+.087),(.134,1.332,.21),rubber,.031)
@@ -240,7 +242,7 @@ def motor(c):
         return
     for k in (-1,1):
         with m.local(scale=(1,k,1)):
-            tint=scarlet if n=='R8' else c.paint if n=='P1' else carbon
+            tint=scarlet if n=='F8' else c.paint if n=='Senna' else carbon
             m.box((x+.045,.289,bottom+.098),(.662,.199,.123),tint,.027,roll=.22)
             m.box((x+.013,.291,bottom+.158),(.577,.144,.043),carbon,.017,roll=.22)
             m.tube([(x-.354,.319,bottom+.094),(x-.408,.449,bottom+.079),
@@ -255,7 +257,7 @@ def motor(c):
     if c.near:
         m.box((x+.021,0,high+.01),(.48,.073,.014),piano,.004)
         with m.local((x+.024,0,high+.018),yaw=-pi*.5,roll=-pi*.5):
-            m.sign((0,0,0),'V'+str(2*count),.062,pearl,.061,bold=True)
+            m.sign((0,0,0),('W' if count==8 else 'V')+str(2*count),.062,pearl,.061,bold=True)
         for s in (-1,1):
             for i in range(5):
                 m.box((x+.021+s*(.082+i*.033),0,high+.019),(.008,.049,.006),metal,.0016)
@@ -276,7 +278,7 @@ def induction(c):
             m.sheet([[screen(u,q)+Z*.003 for u in (.747,.881)] for q in seq(13,.083,.914)],vent,Z)
             for q in seq(12,.15,.88):
                 m.tube([screen(u,q)+Z*.011 for u in (.728,.831,.897)],.0092,
-                       satin if n=='R8' else piano,6)
+                       satin if n=='F8' else piano,6)
             m.tube([screen(.677,q)+Z*.006 for q in rr],.0068,rubber,6)
     if not c.middle:
         return
@@ -289,7 +291,7 @@ def induction(c):
 def scoop(c):
     s,m=c.style,c.m
     n=c.name
-    span=.174 if n=='P1' else .127
+    span=.174 if n=='Senna' else .127
     front=-.018
     rear=s.rear-.179
     def location(x,q):
@@ -306,20 +308,17 @@ def scoop(c):
             p.z+=arc*max(0,1-abs(u)**2.821)**.47-.013
             grille.append(p)
         rows.append(grille)
-    m.sheet(rows,carbon if n=='Veneno' else c.paint,Z)
+    m.sheet(rows,carbon if n=='STO' else c.paint,Z)
     m.sheet([rows[0],[V((p.x,p.y,c.frame.roof-.036)) for p in rows[0]]],vent,X)
     m.tube(rows[0],.014,carbon,7)
-    if n!='Veneno':
+    if n!='STO':
         return
     # The central vertical fin reaches from the induction scoop to the
     # tailplane. Its trailing edge continues underneath the main element.
-    profile=[(-.411,c.frame.roof+.045),(-.997,1.226),(-1.551,1.234),(-2.317,1.238),
-             (-2.398,1.058),(-2.291,.808),(-1.771,.799),(-1.039,.991),(-.503,1.09)]
-    m.sheet([[(x,y,h) for x,h in profile] for y in (-.018,.018)],carbon,ring=True,smooth=False,cap=True)
-    m.tube([(x,0,h) for x,h in profile[:5]],.021,c.paint,c.steps(9,6,4))
-    if c.middle:
-        for k in (-1,1):
-            m.tube([(x,k*.021,h-.014) for x,h in profile[:4]],.0064,scarlet,5)
+    profile=[(-.391,c.frame.roof+.041),(-.804,1.183),(-1.518,1.124),(-1.893,1.019),
+             (-1.895,.787),(-1.313,.806),(-.925,.978),(-.503,1.063)]
+    m.sheet([[(x,y,h) for x,h in profile] for y in (-.012,.012)],carbon,ring=True,smooth=False,cap=True)
+    m.tube([(x,0,h) for x,h in profile[:4]],.012,c.paint,c.steps(9,6,4))
 
 def utility(c):
     # Hatchglass, short roof antenna, rear arm, lamps and the wagon's
@@ -327,8 +326,14 @@ def utility(c):
     n=c.name
     s=c.style
     m=c.m
-    if not c.middle or not c.civil:
+    if not c.middle or not (c.civil or c.wagon):
         return
+    if c.wagon:
+        for k in (-1,1):
+            rail=[c.crown(mix(s.rear,s.brow,t),k*.817)+Z*(.021+.046*sin(pi*t)) for t in seq(20)]
+            m.tube(rail,.016,satin,8)
+            for leg in (rail[1],rail[-2]):
+                m.box(leg-Z*.021,(.092,.038,.054),piano,.008)
     if n=='Wagon':
         for t in (.189,.776):
             x=mix(s.rear,s.brow,t)
@@ -336,7 +341,7 @@ def utility(c):
             m.tube(path,.0181,steel,8)
             for q in (-.816,.816):
                 m.box(c.crown(x,q)+Z*.071,(.126,.093,.073),trim,.015)
-    if n!='Saloon':
+    if c.wagon:
         x=s.rear+.266
         b=c.crown(x,0)
         m.ellipse(b,(.074,.036,.026),smoke,12,5)
@@ -356,8 +361,8 @@ def aero(c):
     utility(c)
     if c.open:
         roadster(c)
-    if c.name in ('Veneno','R8','Aventador','P1'):
+    if c.name in MID_ENGINE:
         induction(c)
-    if c.name in ('P1','Veneno'):
+    if c.name in ('Senna','STO'):
         scoop(c)
     spoiler(c)

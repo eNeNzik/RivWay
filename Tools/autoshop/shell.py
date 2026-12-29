@@ -1,5 +1,5 @@
 """Panel work, window apertures and trim shared by the RivWay fleet."""
-from coach import (X,Y,Z,V,TAU,pi,cos,sin,unit,seq,mix,curve,clamp,smooth,
+from coach import (MID_ENGINE,GLASS_ROOF,TRACK,X,Y,Z,V,TAU,pi,cos,sin,unit,seq,mix,curve,clamp,smooth,
                    bezier,perimeter,loop,circle,finish,shade,rubber,trim,piano,carbon,steel,
                    cut,metal,chrome,glass,mirror,indicator,scarlet,pearl,smoke,paint)
 
@@ -56,12 +56,20 @@ def hull(c):
                 p=c.side(x,0,side)
                 v=p-V((cx,p.y,c.r))
                 v=unit(v)
-                ring=.019 if c.civil else .014 if c.name!='Veneno' else .028
+                # Roll pressed flanges back into the arch. The flare follows
+                # the available shoulder above both the wide rear tyre and
+                # the lower, more tapered crown of the front wing.
+                muscle=c.name in ('Challenger','Charger')
+                room=max(.016,c.height(x,1.)-p.z-.009)
+                ring=min(room,.072 if muscle else .036 if c.name in ('GT3','RS6','STO') else
+                         .026 if c.civil or c.name in ('M4','M5','RS5') else .017)
+                swell=.032 if muscle else .013 if c.long else .0095
                 lip.append([p+v*d+Y*(side*offset) for d,offset in
-                            ((-.005,-.041),(-.003,.002),(.003,.008),(ring,.009),(ring+.003,.003))])
-            m.sheet(lip,carbon if c.name in ('Wagon','Veneno') else c.paint,Y*side)
+                            ((-.005,-.041),(-.003,.002),(.003,swell*.84),
+                             (ring*.48,swell),(ring*.86,swell*.78),(ring,.003),(ring+.004,-.006))])
+            m.sheet(lip,carbon if c.name in ('Wagon','STO','RS6') else c.paint,Y*side)
             if c.near:
-                line=[verts[-1] for verts in lip]
+                line=[verts[-2] for verts in lip]
                 m.tube(line,.0019,trim,4)
         sill(c,side)
         if c.lod<3:
@@ -91,21 +99,24 @@ def sill(c,k):
         verts.append([p+V((0,k*dy,dz)) for dy,dz in
                       ((-.089,.072),(-.006,h),(.009,.024),(flare,.004),(flare,-.021),(-.131,-.014))])
     def coating(i,j):
-        return c.paint if j<2 and c.name not in ('SLS','Veneno','P1') else carbon
+        return c.paint if j<2 and c.name not in ('ZR1','STO','M750','Senna','Revuelto') else carbon
     m.sheet(verts,coating,Y*k,smooth=False,cap=True)
-    if c.name=='Veneno' and c.middle:
-        m.tube([p[3]+Y*k*.004 for p in verts],.008,scarlet,6)
+    if c.name=='STO' and c.middle:
+        m.tube([p[3]+Y*k*.004 for p in verts],.011,finish(0xf47817,.28,.18),6)
 
 def doors(c,side):
     m,s=c.m,c.style
     front=min(c.a-c.arch-.071,s.screen-.141)
     rear=max(-c.a+c.arch+.073,front-(1.015 if c.civil else 1.191))
-    if c.name in ('R8','Cayman','Hybrid','Spider','P1','Veneno','Aventador'):
-        rear=max(-c.a+c.arch+.321,front-1.323)
-    if not c.long:
-        rear-=.109 if c.name=='P1' else 0
-    if c.civil and c.name!='Hatch':
+    if not c.four and not c.civil:
+        rear=max(-c.a+c.arch+.073,s.rear+(s.brow-s.rear)*.193)
+        if c.name in MID_ENGINE or c.open:
+            rear=max(rear,-c.a+c.arch+.398)
+        if c.name in ('Chiron','Divo'):
+            rear=max(rear,-c.a+c.arch+.454)
+    if c.four:
         rear=-c.a+c.arch+.021
+    partition=s.rear+(s.brow-s.rear)*.537
     if c.middle:
         crease=[(front,1),(front-.036,.776),(front-.067,.372),(front-.082,.166),
                 (front-.123,.125),(front-.266,.109),(rear+.108,.118),(rear+.04,.171),
@@ -125,9 +136,10 @@ def doors(c,side):
             if not c.long:
                 path=[c.side(x,.197+.079*smooth(-x-.041),side,.0029) for x in xx]
                 m.tube(path,.0041,carbon if c.sharp else c.paint,5)
-        if c.civil and c.name!='Hatch':
-            m.tube([c.side(-.084+.033*t,t,side,.002) for t in seq(12,.128,1)],.004,cut,5)
-    for x in ([rear+.167,.029] if c.civil and c.name!='Hatch' else [rear+.15]):
+        if c.four:
+            m.tube([c.side(partition-.044*(1.-t),t,side,.002) for t in seq(12,.128,1)],.004,cut,5)
+            m.tube([c.top(partition,side*t,.0021) for t in seq(7,c.belt,1)],.0037,cut,5)
+    for x in ([rear+.167,partition+.13] if c.four else [rear+.15]):
         p=c.side(x,.769,side,.007)
         n=.013 if c.sharp else .022
         m.ellipse(p,(.088,.011,n*1.054),cut,12,5)
@@ -140,10 +152,11 @@ def mirrors(c,k):
     first=len(m.vertices)
     style=c.style
     base=c.glass_foot(min(style.screen-.184,c.a-c.arch-.157),k)+Z*.012
-    out=V((base.x-.117,k*(c.W+.079),base.z+.064))
-    if c.name in ('P1','Veneno'):
+    offset=.042 if c.civil or c.name in ('Challenger','Charger') else .026 if c.long else .017
+    out=V((base.x-.117,k*(c.W+offset),base.z+.064))
+    if c.name in ('M750','Senna','STO','Huayra','Utopia'):
         out+=V((.216,.018*k,.063))
-    if c.name=='Spider':
+    if c.open:
         out+=V((.041,.011*k,.036))
     m.tube([base-Z*.022,base+Y*k*.055,out-Y*.101*k-Z*.038,out-Y*.041*k],
            [.048,.029,.024,.026],piano,c.steps(12,7,4))
@@ -166,7 +179,7 @@ def canopy(c):
     m,s=c.m,c.style
     vs=seq(c.steps(29,17,11,8),-1.,1.)
     front_ts=seq(c.steps(18,10,6,4))
-    rail=piano if c.name in ('Aventador','Hybrid','P1','Veneno','GTO') else c.paint
+    rail=piano if c.name in GLASS_ROOF or c.sharp else c.paint
     canopy_mat=glass if c.middle else smoke
     panels=(True,) if c.open else (True,False)
     for windscreen in panels:
@@ -186,18 +199,18 @@ def canopy(c):
             m.tube([pt(u,1) for u in vs],.024,rail,9)
     if not c.open:
         xs=seq(c.steps(19,9,4,3),s.rear,s.brow)
-        material=carbon if c.name in ('GTS','P1','R8','GTO','Veneno') else c.paint
+        material=carbon if c.name in TRACK+GLASS_ROOF+('M4','M5','Challenger') else c.paint
         m.sheet([[c.crown(x,t) for t in vs] for x in xs],material,Z)
         if c.middle:
             m.sheet([[c.crown(x,t)-Z*.032 for t in vs] for x in xs],trim,-Z)
             for side in (-1,1):
                 m.tube([c.crown(x,side*.927)+Z*.002 for x in xs],.0055,piano,6)
-                if c.name=='Wagon':
+                if c.name in ('Wagon','RS6'):
                     rail_path=[c.crown(x,side*.821)+Z*(.04+.045*sin(t*pi))
                                for t,x in zip(seq(len(xs)-1),xs)]
                     m.tube(rail_path,.027,metal,8)
     for side in (-1,1):
-        col=rail if c.name not in ('SLS','GTS') else c.paint
+        col=rail if c.name not in ('Challenger','M4','M5') else c.paint
         pillar=[c.screen_at(side,t) for t in front_ts]
         m.tube(pillar,.034 if not c.sharp else .039,col,c.steps(14,8,5))
         if c.middle:
@@ -212,27 +225,30 @@ def canopy(c):
             if x>s.brow: return c.screen_at(side,(s.screen-x)/(s.screen-s.brow),True)
             return c.crown(x,side)
         def window(x,t):
-            if c.name in ('Cayman','GTO','SLS','GTS'):
+            if c.name in ('GT3','M4','F812','ZR1'):
                 adjacent=min(s.rear-s.tail,s.brow-s.rear)*.38
                 x+=.122*(t**2-.276)*smooth(1.-abs(x-edge)/adjacent)
             a=c.glass_foot(x,side)
             p=a.lerp(upper(x),t)
             p.y+=side*sin(pi*t)*.019*clamp((upper(x).z-a.z)*3.1)
             return p
-        partition=s.rear+(s.brow-s.rear)*(.338 if c.civil else .151)
-        edge=s.rear-(s.rear-s.tail)*(.307 if c.name=='Cayman' else .157)
-        if c.name in ('R8','Aventador','P1','Veneno'):
+        partition=s.rear+(s.brow-s.rear)*(.537 if c.four else .193)
+        edge=s.rear-(s.rear-s.tail)*(.307 if c.name=='GT3' else .157)
+        if c.name in MID_ENGINE:
             edge=s.rear+.017
-        if c.civil:
-            edge=s.rear-.119
+        if c.four:
+            edge=s.rear-(.151 if c.wagon else .272)
         xs=sorted(set(seq(len(front_ts)-1,s.tail,s.rear)+seq(c.steps(19,9,4,3),s.rear,s.brow)
                       +seq(len(front_ts)-1,s.brow,s.screen)+[edge,partition]))
-        xs=sorted(set(round(x,6) for x in xs))
+        # Avoid double slivers when an exact door pillar lands on a
+        # sample of the rear screen. Always retain the authored station.
+        xs=sorted({round(x,6) for x in xs
+                   if x in (edge,partition) or min(abs(x-edge),abs(x-partition))>.002})
         xs[0]+=.003
         xs[-1]-=.003
         def panel(i,j):
             if (xs[i]+xs[i+1])*.5<edge:
-                return carbon if c.name in ('P1','R8','Veneno') else c.paint
+                return carbon if c.name in GLASS_ROOF or c.sharp else c.paint
             return canopy_mat
         m.sheet([[window(x,t) for t in seq(c.steps(7,4,2))] for x in xs],panel,Y*side)
         sill=[window(x,0)+Z*.008 for x in xs]
@@ -241,9 +257,9 @@ def canopy(c):
         if c.middle:
             m.tube([window(edge,t)+Y*side*.004 for t in seq(8)],.012,rubber,6)
             m.tube([window(x,.966)+Y*side*.007 for x in xs if x>=edge],.011,piano,6)
-            if c.name not in ('P1','Veneno','SLS','Aventador'):
+            if c.name not in MID_ENGINE:
                 mid=[window(partition+.083*t,t)+Y*side*.006 for t in seq(8)]
-                m.tube(mid,.043 if c.civil else .018,piano,7)
+                m.tube(mid,.043 if c.civil else .036 if c.four else .018,piano,7)
             if c.civil:
                 m.tube([p+Y*side*.009 for p in sill],.0073,chrome,5)
     if c.near:
@@ -259,5 +275,5 @@ def canopy(c):
             m.tube(arm,[.009,.008,.007],trim,7)
             m.cylinder(arm[0],.018,.018,trim,9)
         if not c.open:
-            for u in (seq(10,.063,.883) if c.long or c.name=='Cayman' else []):
+            for u in (seq(10,.063,.883) if c.long or c.name=='GT3' else []):
                 m.tube([c.screen_at(t,u,False)+Z*.002 for t in seq(15,-.93,.93)],.00087,trim,3)

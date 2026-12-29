@@ -17,20 +17,49 @@ struct Vehicle
     double top, sprint, handling, stop, armour, nitro;
     double wheelbase, track, tyre, roof;
     int paint, price;
+    int cylinders, redline;
+    double resonance;
 };
 constexpr Vehicle Fleet[]={
-    {"Porsche","Cayman S","Cayman",2013,283,5.00,1.03,34.8,270,5.2,2.475,1.53,.333,1.295,3,0},
-    {"BMW","M3 GTS","GTS",2010,305,4.40,1.01,33.0,315,4.8,2.761,1.55,.341,1.39,1,14500},
-    {"Mercedes-Benz","SLS AMG Black Series","SLS",2013,315,3.60,.98,36.3,340,4.6,2.68,1.68,.348,1.26,5,18000},
-    {"Audi","R8 V10 plus","R8",2013,317,3.50,.96,35.5,310,5.0,2.65,1.62,.34,1.25,6,24000},
-    {"Ferrari","458 Spider","Spider",2011,320,3.40,1.04,32.8,260,5.6,2.65,1.64,.343,1.211,0,32000},
-    {"Ferrari","599 GTO","GTO",2010,335,3.35,1.02,32.5,330,5.0,2.75,1.65,.35,1.326,4,40000},
-    {"Lamborghini","Aventador LP 700-4","Aventador",2011,350,2.90,.95,32.7,320,5.1,2.70,1.71,.355,1.136,7,52000},
-    {"Porsche","918 Spyder","Hybrid",2013,345,2.60,1.10,34.1,285,5.8,2.73,1.64,.35,1.167,8,64000},
-    {"McLaren","P1","P1",2013,350,2.80,1.09,30.2,280,6.0,2.67,1.63,.346,1.188,2,72000},
-    {"Lamborghini","Veneno","Veneno",2013,355,2.80,1.07,31.5,300,5.4,2.70,1.74,.352,1.165,9,125000}
+    // Racer hideout. The first vehicle in each career is issued free.
+    {"Dodge","Challenger R/T Scat Pack","Challenger",2020,270,5.1,0.98,35.9,320,4.9,2.951,1.653,0.361,1.459,1,0,8,6400,1.012},
+    {"BMW","M4 Competition","M4",2021,290,3.9,1.03,33.2,305,5.1,2.857,1.612,0.343,1.393,6,14500,6,7200,1.093},
+    {"Porsche","911 GT3","GT3",2022,318,3.4,1.16,30.6,285,5.4,2.457,1.589,0.35,1.279,3,18000,6,9000,1.171},
+    {"Audi","RS 5 Sportback Competition","RS5",2023,290,3.8,1.04,33.5,335,5.4,2.826,1.593,0.335,1.399,0,24000,6,6800,1.105},
+    {"Chevrolet","Corvette Stingray Z51","Stingray",2020,296,3.1,1.03,32.5,312,5.5,2.722,1.617,0.347,1.234,2,32000,8,6600,1.077},
+    {"Pagani","Huayra Roadster BC","Huayra",2020,350,3,1.1,31.7,282,5.6,2.795,1.686,0.36,1.169,5,40000,12,6700,0.874},
+    {"Ferrari","F8 Tributo","F8",2020,340,2.9,1.08,32,303,5.7,2.65,1.647,0.351,1.206,0,52000,8,8000,1.177},
+    {"McLaren","750S","M750",2024,332,2.8,1.11,30.8,290,5.9,2.67,1.637,0.344,1.193,1,64000,8,8500,1.118},
+    {"Bugatti","Chiron Super Sport","Chiron",2022,440,2.4,1.05,33.7,350,5.4,2.711,1.694,0.352,1.212,8,89000,16,7100,0.832},
+    {"Lamborghini","Revuelto","Revuelto",2024,350,2.5,1.12,30.9,337,6,2.779,1.711,0.367,1.16,1,125000,12,9500,0.973},
+    // Mobile command post, in the same manufacturer order.
+    {"Dodge","Charger Scat Pack","Charger",2020,282,4.5,0.98,35.2,340,4.8,3.048,1.659,0.361,1.478,5,0,8,6400,0.989},
+    {"BMW","M5 Competition","M5",2021,305,3.3,1.02,33.7,318,5,2.982,1.611,0.351,1.469,6,14500,8,7200,0.934},
+    {"Porsche","Panamera Turbo S","Panamera",2021,315,3.1,1.01,33.1,326,5.3,2.95,1.663,0.357,1.427,4,18000,8,6800,1.011},
+    {"Audi","RS 6 Avant","RS6",2021,305,3.6,1,34.5,345,5.4,2.929,1.66,0.366,1.487,0,24000,8,6800,0.907},
+    {"Chevrolet","Corvette ZR1","ZR1",2019,341,3,1.13,31.5,317,5.5,2.71,1.606,0.34,1.234,2,32000,8,6600,1.054},
+    {"Pagani","Utopia","Utopia",2024,350,3,1.08,31.9,292,5.6,2.795,1.68,0.36,1.169,9,40000,12,6700,0.902},
+    {"Ferrari","812 Competizione","F812",2022,340,2.85,1.11,30.9,310,5.8,2.72,1.658,0.354,1.276,2,52000,12,9500,1.032},
+    {"McLaren","Senna","Senna",2019,335,2.8,1.21,29.6,295,6,2.67,1.653,0.34,1.195,1,64000,8,8500,1.099},
+    {"Bugatti","Divo","Divo",2020,380,2.4,1.12,32.3,350,5.6,2.711,1.694,0.352,1.212,9,89000,16,6700,0.804},
+    {"Lamborghini","Huracán STO","STO",2021,310,3,1.15,30,314,5.9,2.62,1.658,0.343,1.22,3,125000,10,8500,1.192}
 };
 constexpr int CarCount=sizeof(Fleet)/sizeof(Vehicle);
+constexpr int ModelsPerCareer=10;
+static_assert(CarCount==2*ModelsPerCareer);
+constexpr int CivilModels=3;
+constexpr int BodyCount=CarCount+CivilModels;
+constexpr int FirstCar(bool police) { return police ? ModelsPerCareer : 0; }
+constexpr bool InGarage(bool police,int id)
+{
+    return id>=FirstCar(police) && id<FirstCar(police)+ModelsPerCareer;
+}
+constexpr int BrowseCar(bool police,int id,int step)
+{
+    const int first=FirstCar(police),last=first+ModelsPerCareer-1;
+    if(id<first || id>last) return first;
+    return id+std::clamp(step,first-id,last-id);
+}
 constexpr uint32_t Paints[]={0xec2825,0xff640f,0xffc800,0x30a8e8,0x9c172b,0xf2f3f5,0x2656e2,
     0x9ad633,0xadb8c3,0x354155,0x17191f,0x05a298,0x7942ce,0xff477b};
 constexpr int PaintCount=sizeof(Paints)/sizeof(uint32_t);
@@ -79,7 +108,9 @@ struct Performance
     }
     double Bar(int i) const
     {
-        const double values[]={(top-130)/260,2.05/sprint,(handling-.44)/.82,23/stop,armour/475,nitro/10};
+        // Leave room for the final level on the quickest-launching,
+        // highest-grip and shortest-stopping production models.
+        const double values[]={(top-130)/340,1.90/sprint,(handling-.44)/.94,22.5/stop,armour/475,nitro/10};
         return Limit(values[i],0,1);
     }
 };
@@ -142,7 +173,7 @@ struct Preferences
 struct Profile
 {
     Preferences settings;
-    int bank=25000, selected=0;
+    int bank=25000, selected=0, standby=FirstCar(true);
     bool police=false;
     std::array<Setup,CarCount> cars;
     std::array<Career,2> careers{};
@@ -159,9 +190,15 @@ struct Profile
     Career& Driver() { return careers[int(police)]; }
     const Career& Driver() const { return careers[int(police)]; }
     Performance Specs() const { return BuildPerformance(selected,Current()); }
+    void ChangeCareer(bool onDuty)
+    {
+        if(police==onDuty) return;
+        std::swap(selected,standby);
+        police=onDuty;
+    }
     bool Select(int id)
     {
-        if(id<0 || id>=CarCount) return false;
+        if(!InGarage(police,id)) return false;
         if(!cars[id].owned)
         {
             if(bank<Fleet[id].price) return false;

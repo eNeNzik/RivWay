@@ -9,7 +9,7 @@ static void ShapesAndSweep()
 {
     int checks=0;
     const Solid wall{{.132,0},{0,1},8,.132,.833,false,PartKind::Rail};
-    for(int id=0;id<CarCount+3;++id)
+    for(int id=0;id<BodyCount;++id)
     for(bool police:{false,true})
     for(double height:{.234,.671,.836,1.32})
     {
@@ -61,7 +61,7 @@ static void SpansAndJunctions()
         // edge of a hash cell, on both layers of the interchange.
         const bool right=serial%2==0;
         const auto n=s.axis.normal()*(right ? 1. : -1.);
-        const int id=int(serial++%(CarCount+3));
+        const int id=int(serial++%(BodyCount));
         const Chassis shape{id,serial%3==0};
         const auto& car=Body::Outline(shape,s.height);
         const auto start=s.middle-n*(s.width+car.reach[0]+.242);
@@ -129,7 +129,7 @@ static void Stations()
             assert(gap>.05);
         });
         for(int side:{-1,1})
-        for(int id=0;id<CarCount+3;++id)
+        for(int id=0;id<BodyCount;++id)
         {
             const Chassis spec{id,(id%2)==0};
             // All models fit between the columns. The outside lane is

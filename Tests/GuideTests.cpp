@@ -10,7 +10,7 @@ int main()
     Events[0].Line().Place(car,2);
     for(bool cop:{false,true})
     {
-        p.police=cop;
+        p.ChangeCareer(cop);
         g.Open(0,&car,cop);
         g.Update(.5);
         assert(g.atPlayer && g.zoom>1.1);
@@ -32,7 +32,7 @@ int main()
     double minGap=1.e6,displacement=0;
     for(bool police:{false,true})
     {
-        p.police=police;
+        p.ChangeCareer(police);
         g.Open(0,nullptr,police);
         g.filter=0;
         for(double z:{.48,.52,.62,.85,1.,1.25,2.,3.7})

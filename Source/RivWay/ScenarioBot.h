@@ -35,9 +35,9 @@ struct ScenarioBot
         const int event=type<original ? events[type] : type-8;
         game.SetSeed(unsigned(id)*7919u+3433u);
         auto& p=game.profile;
-        p.selected=(7*type+3*cycle)%CarCount;
+        p.ChangeCareer(Events[event].Police());
+        p.selected=FirstCar(p.police)+(7*type+3*cycle)%ModelsPerCareer;
         p.cars[p.selected].owned=true;
-        p.police=Events[event].Police();
         auto& setup=p.Current();
         for(int i=0;i<StatCount;++i) setup.levels[i]=(id*5+i*7+cycle)%6;
         setup.tech.fill(1+cycle%TechLimit);

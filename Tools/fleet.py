@@ -1,5 +1,5 @@
 """Generate the RivWay fleet, including component rigs and four body LODs.
-Run Blender in the background. Pass -- Cayman Wheel for a single car / rim.
+Run Blender in the background. Pass -- Challenger WheelChallenger for a single car / rim.
 All intermediate files are kept beneath Saved/Scenery/Vehicles.
 """
 from functools import partial
@@ -29,7 +29,7 @@ def body(m,name):
     aero(c)
 
 def wheel_id(name):
-    return {'Cayman':'Wheel','GTS':'WheelGT'}.get(name,'Wheel'+name)
+    return 'Wheel'+name
 
 def models():
     recipes={n:(partial(body,name=n),4) for n in FRAMES}

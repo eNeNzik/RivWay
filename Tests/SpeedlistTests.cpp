@@ -1,5 +1,5 @@
 #include "../Source/RivWay/ScenarioBot.h"
-#include "../Source/RivWay/SaveBlob.h"
+#include "LegacyFleet.h"
 #include <cassert>
 #include <cstdio>
 #include <set>
@@ -91,7 +91,7 @@ static void PreviousEdition()
     assert(b.counts[2][1]==1 && !b.Done(true,2));
     for(bool compact:{true,false})
     {
-        auto bytes=data.Encode();
+        auto bytes=Fixtures::LegacyFleet(data);
         // v6 used fixed-width Cloud fields followed by three restore
         // masks. Leave the vehicle data intact and recover completed card 0.
         bytes.resize(9231);
@@ -133,7 +133,7 @@ static void ExistingRoute()
     assert(c.Choose(false,8));
     c.lists.Report(false,Objective::Slide,15.375);
     const int old=c.lists.Card(false,8).event;
-    auto bytes=data.Encode();
+    auto bytes=Fixtures::LegacyFleet(data);
     bytes.resize(9363);
     bytes[4]=7;
     const auto check=Archive::Check(bytes.data(),bytes.size()-4);
@@ -150,7 +150,7 @@ static void CleanDrive()
 {
     RoadSession s;
     Car car;
-    s.profile.police=true;
+    s.profile.ChangeCareer(true);
     s.Begin(0,car);
     for(auto& b:s.bots) { b.retired=100; b.active=false; }
     auto& career=s.profile.Driver();

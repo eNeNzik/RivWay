@@ -43,25 +43,45 @@ Style=namedtuple('Style','tail rear brow screen rail nose deck cowl hood hip fla
 # rear glass foot, roof start and finish, wiper line, roof width ratio,
 # centre line elevations, shoulder, arch crowns and bumper corner radii.
 STYLES={
-    'Cayman':    (-1.76,-.712, .196,1.034,.675,.577,.854,.822,.682,.811,.817,.782,.198,.048),
-    'GTS':       (-1.63,-.964, .271,1.032,.719,.735,.969,.918,.841,.937,.906,.879,.164,.016),
-    'SLS':       (-1.581,-1.041,-.188,.551,.663,.691,.833,.872,.783,.849,.875,.839,.174,.041),
-    'R8':        (-1.81,-.681, .272,1.178,.691,.583,.844,.801,.676,.832,.822,.79,.191,.042),
-    'Spider':    (-1.374,-.517,.369,1.358,.685,.487,.852,.802,.621,.805,.838,.764,.241,.078),
-    'GTO':       (-1.688,-.969,-.11,.789,.692,.612,.912,.883,.751,.876,.879,.846,.212,.044),
-    'Aventador': (-1.79,-.635, .209,1.421,.632,.458,.817,.766,.588,.798,.799,.748,.149,.057),
-    'Hybrid':    (-1.49,-.595, .295,1.285,.682,.524,.807,.769,.635,.809,.817,.768,.213,.072),
-    'P1':        (-1.77,-.674, .315,1.284,.574,.489,.863,.791,.603,.787,.857,.73,.237,.078),
-    'Veneno':    (-1.86,-.717, .185,1.471,.606,.435,.782,.728,.522,.786,.824,.736,.206,.093),
+    'Challenger':(-1.688,-1.01, .166, .828,.735,.869,1.069,.985,.947,1.006, .962,.962,.092,.012),
+    'M4':        (-1.859,-.786, .196, .973,.718,.756, .974,.923,.851, .942, .886,.889,.142,.032),
+    'GT3':       (-1.757,-.610, .219, .948,.681,.499, .811,.866,.681, .823, .859,.809,.281,.064),
+    'RS5':       (-1.913,-.963, .219,1.025,.746,.789, .981,.926,.834, .948, .91, .903,.137,.024),
+    'Stingray':  (-1.754,-.648, .327,1.258,.629,.501, .961,.853,.617, .864, .813,.798,.211,.083),
+    'Huayra':    (-1.721,-.605, .407,1.272,.578,.488, .897,.809,.654, .837, .819,.742,.238,.092),
+    'F8':        (-1.817,-.571, .287,1.309,.631,.487, .921,.796,.606, .861, .788,.738,.243,.086),
+    'M750':      (-1.711,-.534, .360,1.247,.591,.512, .872,.811,.664, .857, .812,.758,.270,.102),
+    'Chiron':    (-1.962,-.627, .319,1.124,.638,.612, .807,.809,.673, .840, .822,.799,.215,.064),
+    'Revuelto':  (-1.924,-.609, .334,1.489,.607,.426, .847,.763,.579, .812, .811,.742,.184,.077),
+    'Charger':   (-1.875,-1.074,.338,1.055,.734,.821,1.025,.974,.897, .977, .945,.908,.108,.018),
+    'M5':        (-1.826,-1.187,.284,1.103,.766,.807,1.023,.949,.879, .966, .94, .939,.147,.017),
+    'Panamera':  (-2.073,-1.052,.310,1.106,.711,.643, .941,.901,.765, .942, .901,.865,.253,.025),
+    'RS6':       (-2.313,-1.769,.332,1.193,.757,.812,1.062,.98, .878, .981, .938,.936,.146,.018),
+    'ZR1':       (-1.803,-.886, .076, .914,.674,.554, .927,.874,.668, .898, .839,.795,.192,.061),
+    'Utopia':    (-1.734,-.617, .298,1.181,.566,.554, .84, .771,.626, .842, .82, .737,.248,.103),
+    'F812':      (-1.913,-1.014,-.136,.677,.677,.551, .923,.887,.736, .881, .86, .804,.225,.058),
+    'Senna':     (-1.690,-.512, .356,1.261,.568,.509, .837,.832,.624, .861, .819,.751,.194,.098),
+    'Divo':      (-1.846,-.672, .331,1.093,.641,.533, .876,.812,.678, .845, .827,.793,.213,.071),
+    'STO':       (-1.796,-.526, .263,1.378,.599,.49,  .831,.796,.593, .814, .816,.758,.197,.05),
     'Saloon':    (-1.832,-1.023,.434,1.203,.76,.747,.965,.932,.884,.942,.917,.901,.185,.021),
     'Hatch':     (-1.956,-1.549,.436,1.161,.753,.714,.963,.933,.856,.936,.902,.884,.149,.016),
     'Wagon':     (-2.256,-1.846,.497,1.193,.792,.866,1.056,1.01,.972,1.023,.997,.982,.177,.017),
 }
 
+CIVIL=('Saloon','Hatch','Wagon')
+ESTATES=('Wagon','Hatch','RS6')
+SALOONS=('Charger','M5','RS5','RS6','Panamera','Wagon','Saloon')
+FRONT_ENGINE=('Challenger','Charger','M4','M5','RS5','RS6','Panamera','ZR1','F812')
+MID_ENGINE=('Stingray','F8','Senna','M750','Chiron','Divo','Utopia','Revuelto','STO')
+MUSCLE=('Challenger','Charger')
+WEDGES=('Revuelto','STO')
+TRACK=('GT3','Senna','ZR1','F812','STO','Divo')
+GLASS_ROOF=('Senna','M750','Utopia','F8','Divo')
+
 def read():
     defs=(ROAD/'VehicleContact.h').read_text(encoding='utf-8')
     def dimension(kind):
-        row=re.search(r'Half'+kind+r'Cm\[.+?\]=\{(.+?)\};',defs)
+        row=re.search(r'Half'+kind+r'Cm\[.+?\]=\{(.+?)\};',defs,re.S)
         return [float(k)*.01 for k in row.group(1).split(',')]
     lengths,widths=dimension('Length'),dimension('Width')
     garage=(ROAD/'Garage.h').read_text(encoding='utf-8')
@@ -70,9 +90,9 @@ def read():
     for line in garage.splitlines():
         if line.lstrip().startswith('{"'):
             row=next(csv.reader([line.strip().strip(',{}')]))
-            if len(row)==16:
+            if len(row)==19:
                 data[row[2]]=(*map(float,row[10:14]),palette[int(row[14])])
-    assert len(data)==10
+    assert len(data)==20
     data.update(Saloon=(2.76,1.54,.335,1.45,0x506594),Hatch=(2.56,1.52,.32,1.48,0xb9b5b1),
                 Wagon=(2.82,1.61,.35,1.66,0x3b4c39))
     assert list(STYLES)==list(data) and len(lengths)==len(widths)==len(data)
@@ -162,17 +182,19 @@ class Coach:
         self.style=s=Style(*STYLES[name])
         self.name=name
         self.L,self.W,self.a,self.r=f.half,f.width,f.axle,f.tyre
-        self.civil=name in ('Hatch','Wagon','Saloon')
-        self.long=name in ('GTO','SLS','GTS') or self.civil
-        self.sharp=name in ('Aventador','Veneno')
-        self.open=name in ('Spider','Hybrid')
-        self.wide=name in ('Veneno','GTO','P1','Aventador','SLS','Hybrid','Spider')
+        self.civil=name in CIVIL
+        self.four=name in SALOONS
+        self.wagon=name in ESTATES
+        self.long=name in FRONT_ENGINE or self.civil
+        self.sharp=name in WEDGES
+        self.open=name=='Huayra'
+        self.wide=not self.civil and (name in MID_ENGINE or name in ('F812','ZR1','Huayra'))
         self.ground=.193 if self.civil else .112 if self.sharp else .142
         self.arch=f.tyre+(.049 if self.civil else .036)
         self.belt=.835 if self.civil else .806 if self.long else .773
         self.shoulder=.852 if self.long else .811
         self.center=(s.rear+s.brow)*.5
-        self.seat=clamp(self.center+.027,-.49,.029) if name not in ('Wagon','Hatch') else -.043
+        self.seat=clamp(self.center+.027,-.49,.029) if not self.wagon else -.043
         self.back=self.seat-.384
         self.paint=paint._replace(rgb=f.tint)
         self.chord=[(-self.L,s.deck),(-self.L*.86,s.deck+.044),(-self.a,s.hip+.043),
@@ -183,7 +205,7 @@ class Coach:
                     (.143,s.waist+.009),(.765,s.waist), (self.a,s.flare),
                     (self.L*.822,mix(s.flare,s.nose,.221)),(self.L,s.nose+.03)]
         assert all(l[0]<r[0] for l,r in zip(self.ridge,self.ridge[1:]))
-        self.widths=[(-self.L,self.W-(.139 if self.name=='P1' else .111)),
+        self.widths=[(-self.L,self.W-(.139 if self.name=='M750' else .111)),
                      (-self.L+.176,self.W-.046),(-self.a,self.W),(-.64,self.W-s.pinch*.58),
                      (.03,self.W-s.pinch),(.561,self.W-s.pinch*.64),
                      (self.a,self.W-.011),(self.L-.342,self.W-.046),
@@ -191,6 +213,9 @@ class Coach:
         self.ring=self.stations()
         assert self.frame.track+self.r*.28 < self.W+.034
         beacon=(self.center,0,f.roof-.008)
+        if name in ('Senna','STO'):
+            # Leave the roof intake behind the light bar unobstructed.
+            beacon=(.119,0,self.crown(.119,0).z-.003)
         if self.open:
             beacon=(self.back-.204,0,f.roof-.064)
         m.socket('Beacon',beacon)
@@ -233,7 +258,7 @@ class Coach:
         entry=self.a+self.arch+.018
         a=smooth((abs(x)-entry)/(self.L-entry))
         shape=u**(3.25 if self.sharp else 3.7)+.271*u*u*(1.-u)
-        reach=self.style.corner if x>0 else (.174 if self.name!='P1' else .238)
+        reach=self.style.corner if x>0 else (.174 if self.name!='M750' else .238)
         # The crown rounds down over the return. An extra lip on the
         # bumper carries its highlight to the side instead of a sharp edge.
         return x-copysign(a*(shape*reach+self.roundover(x)),x)
@@ -244,6 +269,10 @@ class Coach:
     def apron(self,k,h):
         lip=self.roundover(k)
         cutaway=(.082 if k>0 else .157)*(1.-h)**2
+        if k>0 and self.sharp:
+            cutaway-=.035*(1.-h)*sin(pi*h)
+        if k<0 and self.wide:
+            cutaway+=.032*sin(pi*h)**2
         return lip*(1.-(1.-sqrt(max(.0,1-h*h)))**5)-cutaway+.011*sin(2*pi*(h-.461))*(1-h)
 
     def tuck(self,k,h):
@@ -254,9 +283,9 @@ class Coach:
         s=self.style
         centre=curve(x,self.chord)
         crest=curve(x,self.ridge)
-        if self.name in ('GTS','GTO','SLS'):
+        if self.name in FRONT_ENGINE:
             centre+=.041*smooth((x-.573)/.49)*smooth((self.L-x)/.838)*(1-smooth((u-.251)/.105))
-        if self.name in ('Veneno','P1','Hybrid'):
+        if self.name in ('Divo','Senna','M750','Revuelto'):
             centre-=.061*smooth((x-.983)/.51)*smooth((self.L-x)/.383)*exp(-((u-.386)/.139)**2)
         radius=.14 if self.sharp else .194
         drop=.041 if self.sharp else (.056 if not self.civil else .047)
@@ -273,10 +302,12 @@ class Coach:
         # The headlamp pockets follow the swept outer skin in world
         # coordinates. Interpolating between the bonnet and a tall wheel
         # arch across the lens itself would turn its normal inwards.
-        if x>self.a and self.name in ('Cayman','Spider','GTO','Hybrid','P1','Aventador','Veneno'):
+        if x>self.a and self.name not in MUSCLE+('M4','M5','RS5','RS6')+CIVIL:
             span=self.L-self.a
-            shoulder_in=.284 if self.sharp else .336
-            footprint=smooth((u-shoulder_in)/(.614-shoulder_in))*smooth((span-inset)/.372)
+            bugatti=self.name in ('Divo','Chiron')
+            shoulder_in=.158 if bugatti else .284 if self.sharp else .336
+            edge=.397 if bugatti else .614
+            footprint=smooth((u-shoulder_in)/(edge-shoulder_in))*smooth((span-inset)/.372)
             # Use the *swept* nose here, including its setback at the
             # corner. A small fall towards the wing aims the outer prism.
             run=clamp((self.L-self.nose(x,u))/span)
@@ -305,6 +336,11 @@ class Coach:
         direction=1 if x>0 else -1
         hip=.019 if self.civil else .031
         delta=(.013*sin(t*pi)-hip*(1-t)**4-waist-sculpt+.007*exp(-((t-.762)/.066)**2))
+        if self.name in MUSCLE:
+            # Full-length shoulder crease and a small waist below it.
+            delta+=reach*(.012*exp(-((t-.76)/.042)**2)-.018*exp(-((t-.554)/.137)**2))
+        if self.wide:
+            delta-=reach*.038*exp(-((t-.266)/.229)**2-((x+.481)/.75)**2)
         delta*=min(1.,(top-floor)*4.41)*(1-end)
         px=self.nose(x,1.)+direction*self.apron(direction,t)*end
         py=w*mix(1.,self.tuck(direction,t),end)+delta+extra
@@ -337,7 +373,7 @@ class Coach:
         v=a.lerp(b,q)
         bow=sin(pi*q)
         v.z+=bow*(.025 if self.sharp else .066 if not self.long else .049)
-        if not front and self.name=='Cayman':
+        if not front and self.name in ('GT3','Panamera'):
             v.z+=bow*.031*q
         v.x+=bow*(1 if front else -1)*(.037-.014*abs(t))
         v.y+=t*bow*.011
