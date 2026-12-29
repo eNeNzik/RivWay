@@ -8,7 +8,7 @@
 #include "Ridge.h"
 #include "RivSceneryGroup.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
-#include "Engine/Texture2D.h"
+#include "RivLinearTexture.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/Float16Color.h"
@@ -160,14 +160,7 @@ struct FRivSurvey
         Surface.SetNumZeroed(Height*Line);
         const TConstArrayView64<uint8> Pixels(reinterpret_cast<const uint8*>(Surface.GetData()),
                                               int64(Surface.Num())*sizeof(FFloat16Color));
-        auto* Table=UTexture2D::CreateTransient(Line,Height,PF_FloatRGBA,NAME_None,Pixels);
-        if(!Table) return nullptr;
-        Table->SRGB=false;
-        Table->NeverStream=true;
-        Table->Filter=TF_Nearest;
-        Table->AddressX=TA_Clamp;
-        Table->AddressY=TA_Clamp;
-        Table->UpdateResource();
+        auto* Table=RivTextures::Linear(Line,Height,PF_FloatRGBA,Pixels,TF_Nearest);
         Surface.Empty();
         return Table;
     }
@@ -192,13 +185,8 @@ void ARivPad::BindYards(UMaterialInstanceDynamic* Material)
         Pixels.SetNumZeroed(Rows*Ground::Stride);
         const TConstArrayView64<uint8> Data(reinterpret_cast<const uint8*>(Pixels.GetData()),
                                              int64(Pixels.Num())*sizeof(FFloat16Color));
-        auto* Atlas=UTexture2D::CreateTransient(Ground::Stride,Rows,PF_FloatRGBA,NAME_None,Data);
+        auto* Atlas=RivTextures::Linear(Ground::Stride,Rows,PF_FloatRGBA,Data,TF_Nearest);
         if(!Atlas) return;
-        Atlas->SRGB=false;
-        Atlas->NeverStream=true;
-        Atlas->Filter=TF_Nearest;
-        Atlas->AddressX=Atlas->AddressY=TA_Clamp;
-        Atlas->UpdateResource();
         YardAtlas=Atlas;
     }
     Material->SetTextureParameterValue(TEXT("YardPlan"),YardAtlas.Get());

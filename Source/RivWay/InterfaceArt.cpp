@@ -1,6 +1,6 @@
 #include "InterfaceArt.h"
 #include "WorkshopArt.h"
-#include "Engine/Texture2D.h"
+#include "RivLinearTexture.h"
 #include "UObject/StrongObjectPtr.h"
 
 THIRD_PARTY_INCLUDES_START
@@ -76,14 +76,8 @@ struct FRivSymbols
         }
         if(!Edge && W>20)
             UE_LOG(LogTemp,Verbose,TEXT("RivWay pixel-aligned symbol %d at %d"),Kind,W);
-        UTexture2D* Texture=UTexture2D::CreateTransient(W,H,PF_B8G8R8A8,NAME_None,MakeArrayView(Mask));
+        UTexture2D* Texture=RivTextures::Linear(W,H,PF_B8G8R8A8,MakeArrayView(Mask),TF_Bilinear);
         if(!Texture) return nullptr;
-        Texture->NeverStream=true;
-        Texture->SRGB=false;
-        Texture->Filter=TF_Bilinear;
-        Texture->AddressX=TA_Clamp;
-        Texture->AddressY=TA_Clamp;
-        Texture->UpdateResource();
         // Bound memory across repeated live viewport resizes.
         if(Masks.Num()>=320) Masks.Reset();
         Masks.Emplace(Key,TStrongObjectPtr<UTexture2D>(Texture));
