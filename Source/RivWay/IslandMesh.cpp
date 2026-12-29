@@ -598,29 +598,35 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                   {},S.X,S.Y,S.Z});
     }
     using FCorner=Breakers::Water;
-    auto AddWave=[](FIslandSection& Mesh,FCorner A,FCorner B,FCorner C,Breakers::Pair Mask)
+    Breakers::SurfaceIndex Surfaces[3];
+    int32 WaterCorners=0,WaterVertices=0;
+    auto AddWave=[&](int Body,FCorner A,FCorner B,FCorner C,Breakers::Pair Mask)
     {
+        auto& Mesh=Water[Body];
+        const auto Position=[](FCorner Q){ return FVector(Q.p.x,Q.p.y,Q.z); };
+        const FVector P=Position(A);
+        const FVector N=((Position(C)-P)^(Position(B)-P)).GetSafeNormal();
         auto Corner=[&](FCorner Q) {
-            const Point U=Mask.First(Q.p),V=Mask.Second(Q.p);
-            Mesh.Coordinates.Emplace(Q.depth,double(Mask.Code()));
-            Mesh.Widths.Emplace(U.x,U.y);
-            Mesh.Shoulders.Emplace(V.x,V.y);
-            return FVector(Q.p.x,Q.p.y,Q.z);
+            return Surfaces[Body].Corner(Q,Mask,[&]() {
+                const Point U=Mask.First(Q.p),V=Mask.Second(Q.p);
+                Mesh.Coordinates.Emplace(Q.depth,double(Mask.Code()));
+                Mesh.Widths.Emplace(U.x,U.y);
+                Mesh.Shoulders.Emplace(V.x,V.y);
+                Mesh.Normals.Add(N);
+                return Mesh.Positions.Add(Position(Q)*100.);
+            });
         };
-        // Attributes in the vertex arrays must be appended in this order.
-        const FVector P=Corner(A);
-        const FVector Q=Corner(B);
-        const FVector R=Corner(C);
-        Mesh.Triangle(P,Q,R);
+        Mesh.Indices.Append({Corner(A),Corner(B),Corner(C)});
     };
     Breakers::Tile Contact;
-    auto Wet=[&](int Body,FVector A,FVector B,FVector C,double ZA,double ZB,double ZC)
+    auto Wet=[&](int Body,FVector A,FVector B,FVector C,double ZA,double ZB,double ZC,
+                 int IA=-1,int IB=-1,int IC=-1)
     {
         if(FMath::Max3(ZA-A.Z,ZB-B.Z,ZC-C.Z)<=0.) return;
         auto Write=[&](FCorner U,FCorner V,FCorner W,Breakers::Pair Mask){
-            AddWave(Water[Body],U,V,W,Mask);
+            AddWave(Body,U,V,W,Mask);
         };
-        const FCorner U{{A.X,A.Y},ZA,ZA-A.Z},V{{B.X,B.Y},ZB,ZB-B.Z},W{{C.X,C.Y},ZC,ZC-C.Z};
+        const FCorner U{{A.X,A.Y},ZA,ZA-A.Z,IA},V{{B.X,B.Y},ZB,ZB-B.Z,IB},W{{C.X,C.Y},ZC,ZC-C.Z,IC};
         if(Contact.close.empty()) Write(U,V,W,{});
         else Contact.Slice(Body,U,V,W,Write);
     };
@@ -629,6 +635,9 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         {
             auto& Mesh=Water[Body];
             if(Mesh.Positions.IsEmpty()) continue;
+            WaterCorners+=Mesh.Indices.Num();
+            WaterVertices+=Mesh.Positions.Num();
+            Surfaces[Body].index.clear();
             auto* Tile=NewObject<UProceduralMeshComponent>(this);
             Tile->CreationMethod=EComponentCreationMethod::UserConstructionScript;
             Tile->SetupAttachment(GetRootComponent());
@@ -707,7 +716,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         if(OpenSea)
         {
             auto Deep=[&](FCorner A,FCorner B,FCorner C,Breakers::Pair Mask){
-                AddWave(Water[0],A,B,C,Mask);
+                AddWave(0,A,B,C,Mask);
             };
             Contact.Shelf(Low,N*Grid,Deep);
             PublishWater();
@@ -758,14 +767,14 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 const int B=Vertex(I,J,Cell,Face.b);
                 const int C=Vertex(I,J,Cell,Face.c);
                 const FVector P=Soil.Positions[A]*.01,Q=Soil.Positions[B]*.01,R=Soil.Positions[C]*.01;
-                Wet(0,P,Q,R,SeaLevel,SeaLevel,SeaLevel);
+                Wet(0,P,Q,R,SeaLevel,SeaLevel,SeaLevel,A,B,C);
                 if(FMath::Min3(P.Z,Q.Z,R.Z)<SeaLevel+1.2) Span.keep=true;
                 const bool Seabed=FMath::Max3(P.Z,Q.Z,R.Z)<SeaLevel;
                 if(!Seabed) Soil.Indices.Append({A,B,C});
                 else if(!Stream) return;
                 const Point Mid{(P.X+Q.X+R.X)/3.,(P.Y+Q.Y+R.Y)/3.};
                 if(LakeBed && LakeDistance(Mid)<LakeRadius+120.)
-                    Wet(1,P,Q,R,LakeLevel,LakeLevel,LakeLevel);
+                    Wet(1,P,Q,R,LakeLevel,LakeLevel,LakeLevel,A,B,C);
                 if(Stream && RiverDistance(Mid)<162.)
                 {
                     auto Flow=[](FVector V) { return RiverLevel({V.X,V.Y}); };
@@ -807,6 +816,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         if(Merge && Child) MemberTiles.Add(Child);
     }
     PublishParent();
+    UE_LOG(LogTemp,Display,TEXT("RivWay water mesh | corners=%d vertices=%d savedCPUVertexMiB=%.2f"),
+           WaterCorners,WaterVertices,(WaterCorners-WaterVertices)*double(sizeof(FProcMeshVertex))/1048576.);
     UE_LOG(LogTemp,Display,TEXT("RivWay terrain HLOD | parents=%d children=%d source=%d distant=%d"),
            Proxies,Members,FullFaces,ProxyFaces);
 }
