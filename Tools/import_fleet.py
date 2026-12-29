@@ -45,7 +45,7 @@ def portraits():
 
 def audit():
     items=sorted(p for p in (source/'Vehicles').glob('SM_*.json') if '_LOD' not in p.stem)
-    assert len(items)==38,len(items)
+    assert len(items)==39 and any(p.stem=='SM_Pointer' for p in items),len(items)
     bodies=[]
     wheels=[]
     for path in items:
@@ -73,6 +73,7 @@ def audit():
         if 'Column' in sockets:
             assert len(lods)==4
             assert set(sockets)=={'Axle0','Axle1','Axle2','Axle3','HeadL','HeadR',
+                                  'Tach','TachTip','Speed','SpeedTip',
                                   'TailL','TailR','Pushbar','Beacon','DriverSeat','ExhaustL','ExhaustR','Column','Plate'}
             assert set(slot_names)=={'Paint','Coach','Glazing','Lamp','Ice'}
             for name,pos in sockets.items():
@@ -87,6 +88,9 @@ def audit():
             bodies.append(key)
         elif key.startswith('SM_Wheel'):
             assert len(lods)==4 and set(slot_names)=={'Coach','Rim'}
+            outer=shape.find_socket('BrakeOuter').get_editor_property('relative_location')
+            for a,b in zip(sockets['BrakeOuter'],[outer.x,outer.y,outer.z]):
+                assert abs(a-b)<.001,(key,outer,sockets)
             wheels.append(key)
         else:
             if key in ('SM_Pilot','SM_Commuter'):
@@ -99,7 +103,7 @@ def audit():
     for name in bodies:
         suffix={'SM_Cayman':'','SM_GTS':'GT'}.get(name,name[3:])
         assert 'SM_Wheel'+suffix in wheels
-    u.log('RIVWAY FLEET AUDIT PASS 13 bodies, 13 wheels, 5 attachments, 7 driver parts')
+    u.log('RIVWAY FLEET AUDIT PASS 13 bodies, 13 wheels, 6 attachments, 7 driver parts')
 
 if not only_previews:
     audit()

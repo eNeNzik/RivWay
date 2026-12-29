@@ -15,7 +15,7 @@ from aero import aero
 from vents import vents
 from fascia import fascia
 from lamps import lighting
-from cabin import interior,steering
+from cabin import interior,steering,pointer
 from rims import wheel,brake,police_light,police_guard
 
 def body(m,name):
@@ -35,7 +35,7 @@ def models():
     recipes={n:(partial(body,name=n),4) for n in FRAMES}
     recipes.update({wheel_id(n):(partial(wheel,name=n),4) for n in FRAMES})
     recipes.update({'Caliper':(brake,2),'Yoke':(partial(steering,race=True),2),
-                    'Steering':(partial(steering,race=False),2),
+                    'Steering':(partial(steering,race=False),2),'Pointer':(pointer,2),
                     'Patrol':(police_light,2),'NudgeBar':(police_guard,2)})
     recipes.update({'Pilot':(partial(torso,race=True),2),'Commuter':(partial(torso,race=False),2),
                     'RaceLid':(full_face,2),'Cap':(town_head,2),'Glove':(glove,2),

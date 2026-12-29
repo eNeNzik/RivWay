@@ -16,6 +16,7 @@
 #include "Components/RectLightComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSocket.h"
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -27,7 +28,7 @@ namespace
 constexpr double Degrees=180./RivWay::Pi;
 constexpr int FleetBodyCount=RivWay::CarCount+3;
 enum : int { CaliperKit=2*FleetBodyCount,YokeKit,SteeringKit,PatrolKit,NudgeBarKit,
-    PilotKit,CommuterKit,RaceLidKit,CapKit,UpperArmKit,ForearmKit,GloveKit,KitCount };
+    PilotKit,CommuterKit,RaceLidKit,CapKit,UpperArmKit,ForearmKit,GloveKit,PointerKit,KitCount };
 constexpr auto& HalfLength=RivWay::HalfLengthCm;
 const FVector StudioOrigin(0,0,150000);
 FLinearColor RGB(uint32 Hex)
@@ -109,6 +110,7 @@ class FRivMesh
     UStaticMeshComponent* Wheels[4]{};
     UStaticMeshComponent* Calipers[4]{};
     UStaticMeshComponent* Yoke=nullptr;
+    UStaticMeshComponent* Needles[2]{};
     FVector Hubs[4]{};
     FVector Thrust{};
     double BrakeOffset=0.;
@@ -250,6 +252,7 @@ public:
         if(IsValid(Actor)) Actor->Destroy();
         Actor=nullptr;
         Driver=Rider{};
+        for(auto& Needle:Needles) Needle=nullptr;
         for(auto& Flame:Exhaust) Flame=nullptr;
         Last=-1;
     }
@@ -303,17 +306,23 @@ public:
         // sockets on the specific body, also used for the menu portraits.
         const double WheelSize=Socket(TEXT("Axle0")).Z;
         const double Scale=WheelSize/34.;
-        const double Track=FMath::Abs(Socket(TEXT("Axle0")).Y);
-        const double Width=FMath::Clamp((RivWay::HalfWidthCm[Id]-1.6-Track)/Scale,9.9,15.3);
-        BrakeOffset=(Width-4.1)*Scale;
+        // The rim carries the rotor radius and the centre between its
+        // friction faces. Only scale the carrier in the plane of the disc.
+        auto* WheelModel=Library.Cars[FleetBodyCount+Id].Get();
+        const auto* BrakeSeat=WheelModel ? WheelModel->FindSocket(TEXT("BrakeOuter")) : nullptr;
+        const auto Disc=BrakeSeat ? BrakeSeat->RelativeLocation : FVector(20.,4.,0.);
+        BrakeOffset=Disc.Y*Scale;
+        const double CarrierScale=Scale*Disc.X/20.;
         for(int I=0;I<4;++I)
         {
-            const FVector Size(Scale,Scale*(I%2 ? 1 : -1),Scale);
+            const double Outside=I%2 ? Scale : -Scale;
             const FName Axle(*FString::Printf(TEXT("Axle%d"),I));
             Hubs[I]=Socket(Axle);
-            Wheels[I]=Part(Actor,Library.Cars[FleetBodyCount+Id].Get(),nullptr,Hubs[I],Size);
+            // Turn the left wheel 180 degrees instead of mirroring the lettering.
+            Wheels[I]=Part(Actor,WheelModel,nullptr,Hubs[I],FVector(Outside,Outside,Scale));
             Wheels[I]->SetMaterialByName(TEXT("Rim"),Alloy);
-            Calipers[I]=Part(Actor,Library.Cars[CaliperKit].Get(),nullptr,Hubs[I],Size);
+            Calipers[I]=Part(Actor,Library.Cars[CaliperKit].Get(),nullptr,Hubs[I],
+                             FVector(CarrierScale,Outside,CarrierScale));
             Calipers[I]->SetMaterialByName(TEXT("Caliper"),Brake);
             Calipers[I]->SetCullDistance(3650.f);
         }
@@ -345,8 +354,31 @@ public:
                 Item->SetCullDistance(float(Range.Visible(FMath::RoundToInt(Item->LDMaxDrawDistance))));
         }
     }
+    void Instruments(bool Visible,double RPM,double Speed)
+    {
+        // The moulded dials use 0-10,000 rpm and 0-400 km/h. Share the
+        // HUD's filtered revs, including gear shifts, without another timer.
+        if(!Visible && !Needles[0]) return;
+        for(int I=0;I<2;++I)
+        {
+            auto*& Needle=Needles[I];
+            if(!Needle)
+            {
+                const FVector Pin=Socket(I ? TEXT("Speed") : TEXT("Tach"));
+                const FVector Rim=Socket(I ? TEXT("SpeedTip") : TEXT("TachTip"));
+                Needle=Part(Actor,Library.Cars[PointerKit].Get(),Shell,Pin,
+                    FVector(1.,FVector::Distance(Pin,Rim)/6.,1.));
+                Needle->SetCastShadow(false);
+            }
+            if(Needle->IsVisible()!=Visible) Needle->SetVisibility(Visible);
+            if(!Visible) continue;
+            const double Ratio=I ? std::abs(Speed)*3.6/400. : RPM/10000.;
+            const double Angle=UE_DOUBLE_PI*(1.24-1.52*FMath::Clamp(Ratio,0.,1.));
+            Needle->SetRelativeRotation(FQuat(FVector::YAxisVector,-.114)*FQuat(FVector::XAxisVector,Angle));
+        }
+    }
     void Pose(const RivWay::Car& State,const FTransform& Position,double Clock,bool Sirens,bool Boost=false,
-              bool Inside=true,bool Airborne=false,bool Cockpit=false)
+              bool Inside=true,bool Airborne=false,bool Cockpit=false,double RPM=0.)
     {
         Actor->SetActorTransform(Position);
         // Keep wheel contact patches on the road as the sprung body rolls.
@@ -358,6 +390,7 @@ public:
         Yoke->SetRelativeRotation(FRotator(-16.39,0,Twist));
         if(!Studio && Inside) PoseDriver(State,Clock,Twist);
         if(Driver.Head) Driver.Head->SetVisibility(!Cockpit);
+        if(Cockpit || Needles[0]) Instruments(Cockpit,RPM,State.speed);
         // Keep the road readable from inside even at maximum external tint.
         const int Film=Cockpit ? Library.Tint/3 : Library.Tint;
         if(Glass && Film!=Tint)
@@ -447,7 +480,8 @@ void FFleetView::Create(APadCar& Player)
         Names.Add(TEXT("Wheel")+Suffix);
     }
     for(const TCHAR* Name:{TEXT("Caliper"),TEXT("Yoke"),TEXT("Steering"),TEXT("Patrol"),TEXT("NudgeBar"),
-            TEXT("Pilot"),TEXT("Commuter"),TEXT("RaceLid"),TEXT("Cap"),TEXT("UpperArm"),TEXT("Forearm"),TEXT("Glove")})
+            TEXT("Pilot"),TEXT("Commuter"),TEXT("RaceLid"),TEXT("Cap"),TEXT("UpperArm"),TEXT("Forearm"),TEXT("Glove"),
+            TEXT("Pointer")})
         Names.Add(Name);
     for(const FString& Name:Names)
         Cars.Emplace(LoadObject<UStaticMesh>(nullptr,*(Root+TEXT("SM_")+Name)));
@@ -538,11 +572,15 @@ bool FFleetView::Ready() const
         if(Model->GetNumLODs()!=4 || Cars[FleetBodyCount+I]->GetNumLODs()!=4) return false;
         for(const TCHAR* Socket:{TEXT("Axle0"),TEXT("Axle1"),TEXT("Axle2"),TEXT("Axle3"),
             TEXT("Plate"),TEXT("Column"),TEXT("DriverSeat"),TEXT("Beacon"),TEXT("Pushbar"),TEXT("ExhaustL"),TEXT("ExhaustR"),
+            TEXT("Tach"),TEXT("TachTip"),TEXT("Speed"),TEXT("SpeedTip"),
             TEXT("HeadL"),TEXT("HeadR"),TEXT("TailL"),TEXT("TailR")})
             if(!Model->FindSocket(FName(Socket))) return false;
         for(const TCHAR* Slot:{TEXT("Coach"),TEXT("Glazing"),TEXT("Paint"),TEXT("Ice"),TEXT("Lamp")})
             if(Model->GetMaterialIndex(FName(Slot))==INDEX_NONE) return false;
-        if(Cars[FleetBodyCount+I]->GetMaterialIndex(TEXT("Rim"))==INDEX_NONE) return false;
+        const auto* Rim=Cars[FleetBodyCount+I].Get();
+        const auto* Seat=Rim->FindSocket(TEXT("BrakeOuter"));
+        if(Rim->GetMaterialIndex(TEXT("Rim"))==INDEX_NONE || !Seat ||
+           Seat->RelativeLocation.X<=0. || Seat->RelativeLocation.Y<=0.) return false;
     }
     return true;
 }
@@ -836,14 +874,16 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     Models[0]->Apply(World,Game.Model(),Game.Look(),Police,Room,Detail);
     const bool Impact=!Room && S.crash.Active();
     const bool Busted=Game.Page==ERivPage::Results && S.result.busted && S.health>0;
-    const bool Cockpit=!Room && !Busted && !Impact && Game.CameraMode==3 && !Game.bLookBack &&
-        S.phase!=RivWay::Phase::Intro && Game.Gallery.IsEmpty();
+    const bool CabinReview=Game.Gallery.StartsWith(TEXT("Cabins"));
+    const bool Cockpit=CabinReview || (!Room && !Busted && !Impact && Game.CameraMode==3 && !Game.bLookBack &&
+        S.phase!=RivWay::Phase::Intro && Game.Gallery.IsEmpty());
     const double Time=Room ? Game.Clock : S.clock;
     if(Fragments && (!Impact || S.crash.tracking) && !Fragments->IsHidden()) Fragments->SetActorHiddenInGame(true);
     const FTransform Body=Room ? FTransform(StudioOrigin) : Impact ? Accident(Player,Game) : Player.GetActorTransform();
     Models[0]->Pose(Room ? RivWay::Car{} : Player.State,Body,
-                    Time,Room || Emergency || Game.bLights,!Room && S.boosting,true,S.crash.Sliding(),Cockpit);
-    if(!Game.Gallery.IsEmpty())
+                    Time,Room || Emergency || Game.bLights,!Room && S.boosting,true,S.crash.Sliding(),Cockpit,
+                    CabinReview ? 4250. : Game.Dials.rpm);
+    if(!Game.Gallery.IsEmpty() && !CabinReview)
     {
         FrameScene(Player,Game.ShotEye,Game.ShotTarget,Game.ShotFov);
         // The garage camera also acts as the survey camera. Switch off

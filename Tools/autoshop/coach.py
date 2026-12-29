@@ -270,6 +270,19 @@ class Coach:
         inset=self.L-abs(x)
         turn=self.roundover(x)
         z+=turn*sqrt(max(0.,1-max(0.,1-inset/(turn*1.89))**2))*smooth((.45-inset)/.39)
+        # The headlamp pockets follow the swept outer skin in world
+        # coordinates. Interpolating between the bonnet and a tall wheel
+        # arch across the lens itself would turn its normal inwards.
+        if x>self.a and self.name in ('Cayman','Spider','GTO','Hybrid','P1','Aventador','Veneno'):
+            span=self.L-self.a
+            shoulder_in=.284 if self.sharp else .336
+            footprint=smooth((u-shoulder_in)/(.614-shoulder_in))*smooth((span-inset)/.372)
+            # Use the *swept* nose here, including its setback at the
+            # corner. A small fall towards the wing aims the outer prism.
+            run=clamp((self.L-self.nose(x,u))/span)
+            height=s.nose+(s.flare-s.nose)*run*(1.691-.691*run)
+            lens_seat=height+.02-.084*(u-.678)-.026*(u-.678)**2
+            z=mix(z,max(lens_seat,self.arcs(x)+drop+.026),footprint)
         return z-drop*chamfer**2.16
 
     def top(self,x,t,up=0.):

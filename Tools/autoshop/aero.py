@@ -148,32 +148,94 @@ def roadster(c):
         if spider:
             m.tube([hood(x,0,.024) for x in seq(9,.318,1.13)],.026,c.paint,7)
 
-def induction(c):
+def charge(c,x,base,high,count):
+    """One bank in local +Y. The fuel rail, harness and clamps mount to
+    the cam cover and each velocity stack rather than flat floating plates.
+    """
+    m=c.m
+    metal_cap=finish(0xb4b7bc,.233,.782)
+    casting=finish(0x454953,.437,.66)
+    jacket=finish(0x161d22,.762,.038)
+    belt=finish(0x1b191c,.73)
+    anodised=scarlet if c.name=='R8' else bronze if c.sharp else metal
+    cable=finish(0xda773e,.383,.32) if c.name=='P1' else rubber
+    def coupling(p,axis,radius,depth=.017):
+        m.lathe(p,axis,[(-depth*.5,radius*.968),(-depth*.36,radius*1.087),
+                      (depth*.34,radius*1.087),(depth*.5,radius*.968)],metal_cap,16)
+        m.torus(p,axis,radius*1.091,.0012,steel,16,4)
+    # Curved runners with separate throttle housings and heat-stained headers.
+    for i in range(count):
+        a=x+.012+(i-(count-1)/2)*.482/(count-1)
+        top=high-.014*max(0.,(x-a)*4)
+        tube=bezier((a,.227,base+.116),(a,.149,top-.007),
+                    (a-.009,.145,top+.031),(a-.022,.034,top-.034),13)
+        m.tube(tube,[.029+.008*sin(pi*k) for k in seq(13)],aluminium,14)
+        for step in (2,9):
+            coupling(tube[step],unit(tube[step+1]-tube[step-1]),.0349,.012)
+        stud=V((a,.203,base+.147))
+        m.cylinder(stud,.0112,.048,steel,10)
+        m.cylinder(stud+Z*.018,.0135,.016,anodised,8)
+        m.tube(bezier(stud+Z*.025,stud+Z*.056,(a,.251,base+.222),
+                      (a,.259,base+.205),7),.0042,cable,6)
+        exhaust=bezier((a,.335,base+.097),(a,.421,base+.077),
+                       (a+.037,.444,base-.017),(a+.041,.488,base-.046),9)
+        m.tube(exhaust,.021,bronze,9)
+        m.torus(exhaust[3],unit(exhaust[4]-exhaust[2]),.0214,.00165,metal,10,4)
+        # Ignition coil plugs with spring clips and flexible leads.
+        p=V((a,.301,base+.193))
+        m.box(p,(.046,.061,.025),casting,.0055,roll=.22)
+        m.box(p+Z*.013,(.034,.042,.012),jacket,.0029,roll=.22)
+        m.box(p+Z*.021,(.006,.033,.003),anodised,.0011,roll=.22)
+        m.cylinder(p+V((.017,.02,.016)),.0036,.008,metal_cap,6)
+        m.tube(bezier(p+Y*.015+Z*.014,p+V((.017,.055,.041)),
+                      p+V((-.026,.076,.008)),(a-.007,.385,base+.173),8),.0043,jacket,7)
+    # Fuel rail, retaining straps and continuous cable raceway.
+    m.cylinder((x+.012,.222,base+.18),.009,.55,metal_cap,16,X)
+    m.cylinder((x+.012,.386,base+.173),.0115,.557,belt,14,X)
+    for side in (-1,1):
+        for v,h in ((.222,.18),(.386,.173)):
+            m.cylinder((x+.012+side*.276,v,base+h),.013,.021,metal,6,X)
+            m.cylinder((x+.012+side*.289,v,base+h),.009,.009,steel,10,X)
+        m.tube(bezier((x+.012+side*.29,.386,base+.173),
+                (x+.012+side*.362,.386,base+.173),(x+.012+side*.31,.489,base+.166),
+                (x+.012+side*.31,.491,base+.106),9),.0098,belt,8)
+    for i in range(33):
+        m.torus((x-.232+i*.015,.386,base+.173),X,.0114,.00154,steel if i%10==1 else rubber,10,4)
+    for u in seq(4,-.196,.217):
+        m.box((x+u,.239,base+.179),(.012,.053,.013),satin,.0038)
+        m.cylinder((x+u,.254,base+.186),.006,.004,chrome,6)
+    # Reservoir with rolled cap, moulding ribs and a return line.
+    p=V((x+.262,.465,base+.146))
+    m.lathe(p,Z,[(-.064,.054),(-.046,.068),(.021,.068),(.035,.059),
+                 (.044,.032),(.054,.032)],steel,28,cap=True)
+    m.torus(p,Z,.068,.0034,satin,28,5)
+    m.cylinder(p+Z*.057,.038,.019,indicator,24,Z,.003)
+    m.cylinder(p+Z*.067,.031,.007,cut,28,Z,.002)
+    m.torus(p+Z*.07,Z,.023,.0026,indicator,24,5)
+    for a in circle(14):
+        m.box(p+V((cos(a)*.038,sin(a)*.038,.058)),(.004,.0067,.011),indicator,.0012,yaw=a)
+    loop(m,[p+Z*.072+X*.007+Y*.009,p+Z*.072-X*.012,
+            p+Z*.072+X*.007-Y*.009],.0019,indicator,6)
+    for i in range(3):
+        path=bezier((x+.39,.446+i*.029,base+.086),(x+.367,.425+i*.029,base+.243),
+                    (x+.353,.315+i*.029,base+.193),(x+.344,.139+i*.029,base+.161),16)
+        m.tube(path,.009,trim if i else scarlet,8)
+        for j in (4,13):
+            coupling(path[j],unit(path[j+1]-path[j-1]),.0096,.009)
+
+def motor(c):
     # Mid-engine models have a visible bay under the glass. Hoses,
     # fasteners, two intake banks and runners share the Coach material.
     m=c.m
     n=c.name
     s=c.style
     x=mix(s.tail,s.rear,.409)
-    bottom=s.hip-.096
-    high=c.screen_at(0,.387,False).z-.124
-    height=high-bottom
+    bottom=s.hip-.121
+    high=c.screen_at(0,.387,False).z-.144
     count={'R8':5,'P1':4,'Aventador':6,'Veneno':6}[n]
     m.box((x,0,bottom-.058),(1.183,1.356,.121),cut,.041)
     m.box((x+.011,0,bottom+.018),(.766,.676,.146),steel,.031)
     m.box((c.back-.071,0,bottom+.087),(.134,1.332,.21),rubber,.031)
-    if c.middle:
-        # Black ceramic surround and longitudinal heat ducts.
-        for t in (-1,1):
-            def screen(u,v):
-                return c.screen_at(t*u,v,False)+Z*.007
-            rr=seq(c.steps(26,14,6))
-            m.sheet([[screen(u,q) for u in (.672,.878,.969)] for q in rr],carbon,Z)
-            m.sheet([[screen(u,q)+Z*.003 for u in (.747,.881)] for q in seq(13,.083,.914)],vent,Z)
-            for q in seq(12,.15,.88):
-                m.tube([screen(u,q)+Z*.011 for u in (.728,.831,.897)],.0092,
-                       satin if n=='R8' else piano,6)
-            m.tube([screen(.677,q)+Z*.006 for q in rr],.0068,rubber,6)
     if not c.middle:
         return
     for k in (-1,1):
@@ -188,22 +250,36 @@ def induction(c):
                     m.cylinder((x+u,.347,bottom+.207),.0063,.012,chrome,6)
                     m.cylinder((x+u,.243,bottom+.17),.0063,.012,metal,6)
                 m.box((x+.067,.291,bottom+.184),(.321,.049,.011),tint,.004,roll=.22)
-                for i in range(count):
-                    a=x+(i-(count-1)/2)*.499/(count-1)
-                    m.tube([(a,.201,bottom+.126),(a,.166,high-.044),
-                            (a-.014,.09,high),(a-.024,.031,high-.046)],.038,aluminium,10)
-                    m.tube([(a,.343,bottom+.083),(a,.46,bottom+.061),
-                            (a-.072,.49,bottom-.044)],[.022,.022,.019],bronze,8)
-                    m.box((a,.286,bottom+.193),(.018,.091,.016),satin,.004,roll=.22)
-                m.cylinder((x+.262,.465,bottom+.148),.073,.106,steel,14)
-                m.cylinder((x+.262,.465,bottom+.209),.052,.039,indicator,12)
-                for i in range(3):
-                    m.tube([(x+.379,.458+i*.029,bottom+.091),(x+.361,.373+i*.029,bottom+.19),
-                            (x+.344,.129+i*.029,bottom+.165)],.011,trim if i else scarlet,7)
+                charge(c,x,bottom,high,count)
     m.box((x,0,high-.043),(.682,.105,.096),carbon,.021)
     if c.near:
-        for i in range(count):
-            m.box((x-.198+i*.373/(count-1),0,high+.009),(.026,.059,.009),metal,.003)
+        m.box((x+.021,0,high+.01),(.48,.073,.014),piano,.004)
+        with m.local((x+.024,0,high+.018),yaw=-pi*.5,roll=-pi*.5):
+            m.sign((0,0,0),'V'+str(2*count),.062,pearl,.061,bold=True)
+        for s in (-1,1):
+            for i in range(5):
+                m.box((x+.021+s*(.082+i*.033),0,high+.019),(.008,.049,.006),metal,.0016)
+            for k in (-1,1):
+                m.cylinder((x+.021+s*.221,.026*k,high+.017),.0049,.005,metal,6)
+
+
+def induction(c):
+    motor(c)
+    n,m=c.name,c.m
+    if c.middle:
+        # Black ceramic surround and longitudinal heat ducts.
+        for t in (-1,1):
+            def screen(u,v):
+                return c.screen_at(t*u,v,False)+Z*.007
+            rr=seq(c.steps(26,14,6))
+            m.sheet([[screen(u,q) for u in (.672,.878,.969)] for q in rr],carbon,Z)
+            m.sheet([[screen(u,q)+Z*.003 for u in (.747,.881)] for q in seq(13,.083,.914)],vent,Z)
+            for q in seq(12,.15,.88):
+                m.tube([screen(u,q)+Z*.011 for u in (.728,.831,.897)],.0092,
+                       satin if n=='R8' else piano,6)
+            m.tube([screen(.677,q)+Z*.006 for q in rr],.0068,rubber,6)
+    if not c.middle:
+        return
     if c.sharp:
         for q in (.263,.524,.781):
             path=[c.screen_at(u,q,False)+Z*(.017+.021*(1-u*u)) for u in seq(19,-.739,.739)]

@@ -1401,7 +1401,8 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         RivCrownReview::Lens(Step,Frame,Hold,Reel==TEXT("Passing"),ShotEye,ShotTarget,ShotFov);
     }
-    else if(Reel==TEXT("RoadViews") || Reel==TEXT("Quality") || Reel==TEXT("Rolling") || Reel==TEXT("Traverse"))
+    else if(Reel==TEXT("RoadViews") || Reel==TEXT("Quality") || Reel==TEXT("Rolling") || Reel==TEXT("Traverse") ||
+            Reel==TEXT("Cabins"))
     {
         // The first four camera stations were surveyed from the roads and
         // north bearings on the driver's minimap. Keep the same tyre patch
@@ -1420,12 +1421,18 @@ void FRivGame::InspectScenery(APadCar& Car)
         constexpr int Count=int(std::size(Views));
         const bool Compare=Reel==TEXT("Quality");
         const bool Traverse=Reel==TEXT("Traverse");
+        const bool Cabin=Reel==TEXT("Cabins");
         constexpr int Samples=40;
-        if(Step>=(Traverse ? Count+Samples : Count*(Compare ? Graphics::Count : 1))) { End(); return; }
+        if(Step>=(Cabin ? CarCount : Traverse ? Count+Samples : Count*(Compare ? Graphics::Count : 1))) { End(); return; }
         auto V=Views[Step%Count];
         const int Level=Compare ? Step/Count : GraphicsMode();
         const bool Moving=Reel==TEXT("Rolling") || Traverse;
         Label=FString::Printf(TEXT("%s%d_%s"),Traverse ? TEXT("Traffic") : Moving ? TEXT("Rolling") : TEXT("View"),Level,V.Name);
+        if(Cabin)
+        {
+            V.Model=Step;
+            Label=FString(TEXT("Cabin_"))+ANSI_TO_TCHAR(Fleet[Step].mesh);
+        }
         if(Traverse && Step>=Count)
         {
             const int ViewIndex=Step-Count;
@@ -1453,6 +1460,7 @@ void FRivGame::InspectScenery(APadCar& Car)
                                       Point{std::cos(V.Heading),std::sin(V.Heading)};
             if(Along) At=S.centre+D.normal()*2.3;
             Car.State={At.x,At.y,D.heading()};
+            if(Cabin) Car.State.speed=32.;
             Car.State.mainRoad=S.main();
             const double Pitch=std::atan(Gradient(At,S.main()).dot(D))-6.6*Pi/180.;
             const FVector Aim(D.x*std::cos(Pitch),D.y*std::cos(Pitch),std::sin(Pitch));

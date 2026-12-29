@@ -18,6 +18,92 @@ red_light=finish(0xfb320d,.21,.201,1.08)
 harness=finish(0xc44027,.563)
 lime=finish(0x9bcc42,.322,.188,.581)
 
+# Steering column adjustment and binnacle height above the base column.
+# Calibrated through the actual steering rim from the driver's eye, in m.
+PANEL={
+    'Cayman':(.020,.072),'GTS':(0.,.070),'SLS':(.010,.078),'R8':(.020,.078),
+    'Spider':(.015,.074),'GTO':(.010,.072),'Aventador':(.010,.088),
+    'Hybrid':(.010,.086),'P1':(.010,.086),'Veneno':(.020,.094),
+}
+
+def insert(c,rows,back,hue,seam):
+    """Padded inlay draped between existing seams on the bucket shell.
+    The stitching is on the raised ribs, including the two front corners.
+    """
+    m=c.m
+    up=X if back else Z
+    formal=c.name in ('R8','Aventador','Veneno','SLS','GTS')
+    sporty=c.name in ('P1','GTO','Spider','Hybrid')
+    material=shade(hue,.82) if not c.civil else shade(cloth,1.49)
+    stations=rows[1:6] if back else rows[1:-2]
+    # Follow the actual bucket's centres and interpolate along its length.
+    def aft(t,u):
+        x=t*(len(stations)-1)
+        i=min(int(x),len(stations)-2)
+        span=[]
+        for band in stations[i:i+2]:
+            mid=V(band[6])
+            edge=V(band[2 if u<0 else 10])
+            a=mid.lerp(edge,abs(u)*.611)
+            a[0 if back else 2]=mid[0 if back else 2]
+            span.append(a)
+        return span[0].lerp(span[1],x-i)
+    def point(t,u):
+        crown=sin(t*pi)*cos(u*pi*.5)
+        ribs=(t*6 if back else t*5)
+        if formal:
+            groove=abs(sin((ribs+1.5*u)*pi)*sin((ribs-1.5*u)*pi))
+        elif sporty:
+            groove=abs(sin((ribs-.44*abs(u))*pi))
+        else:
+            groove=abs(sin(ribs*pi))
+        return aft(t,u)+up*(.009+.007*crown+.009*groove**.711)
+    vs=seq(30 if formal else 18,-1,1)
+    ts=seq(42 if back else 35)
+    skin=[[point(t,u) for u in vs] for t in ts]
+    m.sheet(skin,shade(cloth,1.58) if sporty else material,up)
+    for k in (0,-1):
+        edge=[r[k] for r in skin]
+        m.sheet([edge,[p-up*.020 for p in edge]],cloth,-Y if k==0 else Y)
+        m.tube([p+up*.0016 for p in edge],.00185,shade(seam,.746),5)
+        lip=skin[k]
+        m.sheet([lip,[p-up*.019 for p in lip]],cloth,(-1 if k==0 else 1)*(Z if back else X))
+    # Double topstitch on smooth Italian-style hides. On the pleated
+    # seats use a shadowed thread along each channel instead.
+    if sporty or c.civil:
+        bands=6 if back else 5
+        for i in range(1,bands):
+            line=[point((i+(.44*abs(u) if sporty else 0.))/bands,u)+up*.001 for u in vs]
+            m.tube(line,.0016,shade(hue,.691) if sporty else trim,5)
+
+def webbing(m,s,h,strap):
+    # Flat webbing, folded ends and a cinch bar between two slotted rails.
+    path=[(-.017,.099,h*.692),(-.012,.095,h*.623),(-.003,.087,h*.486),
+          (.019,.079,h*.381),(.031,.081,h*.252),(.046,.091,h*.174),
+          (.068,.109,.086),(.104,.126,.079),(.137,.155,.105)]
+    centres=[V((x,y*s,z)) for x,y,z in path]
+    section=[(-.023,-.002),(-.023,.001),(-.019,.003),(.019,.003),(.023,.001),(.023,-.002)]
+    bands=[]
+    for i,p in enumerate(centres):
+        dir=unit(centres[max(0,i-1)]-centres[min(i+1,len(path)-1)])
+        normal=unit(Y.cross(dir))
+        axis=unit(dir.cross(normal))
+        bands.append([p+axis*u+normal*v for u,v in section])
+    m.sheet(bands,strap,ring=True,cap=True,smooth=False)
+    for idx in (1,4):
+        m.tube([q[idx]+X*.0013 for q in bands],.0013,shade(strap,1.441),5)
+    with m.local(centres[3],pitch=-.16):
+        for k in (-1,1):
+            m.box((.003,.028*k,0),(.011,.008,.056),steel,.002)
+            m.box((.003,0,.024*k),(.011,.056,.008),metal,.002)
+        m.cylinder((.006,0,0),.006,.051,chrome,10,Y)
+        m.box((.004,0,.069),(.008,.048,.041),cloth,.0025)
+        m.box((.009,0,.069),(.003,.029,.004),thread)
+    with m.local(centres[-1],pitch=-.811,roll=-.33*s):
+        m.box((0,0,0),(.013,.057,.047),steel,.004)
+        m.box((.002,.047*s,0),(.008,.051,.027),metal,.002)
+        m.box((.007,.057*s,0),(.003,.017,.011),cut)
+
 def seat(c,k):
     m=c.m
     sporty=not c.civil
@@ -72,11 +158,7 @@ def seat(c,k):
                 m.box((-.065,.096*s,.694*height),(.081,.063,.065),cut,.018,pitch=-.19)
                 loop(m,[(-.021,.098*s+.041*cos(a),.696*height+.037*sin(a)) for a in circle(14)],.0051,steel,5)
                 if c.name in ('GTS','GTO','SLS','Veneno','P1','Hybrid'):
-                    a=V((-.02,s*.093,height*.688))
-                    b=V((.019,s*.079,height*.381))
-                    d=V((.135,s*.122,.093))
-                    m.tube([a,b,d],.018,harness if c.name!='Hybrid' else lime,6)
-                    m.box(b,(.033,.068,.048),steel,.009)
+                    webbing(m,s,height,harness if c.name!='Hybrid' else lime)
             else:
                 m.cylinder((-.143,.073*s,height*.835),.011,.271,metal,8)
         if not sporty:
@@ -91,20 +173,23 @@ def seat(c,k):
                         p=a.lerp(b,(j+.07)/5)+Y*sign*.011
                         q=a.lerp(b,(j+.71)/5)+Y*sign*.011
                         m.beam(p,q,.0021,.0022,seam)
-            for t in seq(6,.21,.59):
-                m.tube([(-.029-.133*(t-.342),q*.129,t*height+.012*q*q) for q in seq(8,-1,1)],
-                       .0035,trim,5)
+            insert(c,rows,True,hue,seam)
+            insert(c,base,False,hue,seam)
             m.box((.067,-k*.241,.151),(.094,.043,.079),rubber,.01,pitch=.133)
             m.box((.072,-k*.241,.19),(.078,.036,.014),scarlet,.006)
 
 def vent(m,point,radius):
     with m.local(point):
-        m.cylinder((0,0,0),radius,.052,cut,18,X)
-        m.torus((-.032,0,0),X,radius,.0057,metal,20,6)
+        m.cylinder((0,0,0),radius,.052,cut,30,X)
+        m.torus((-.032,0,0),X,radius,.0057,metal,30,6)
+        m.torus((-.037,0,0),X,radius*.879,.0021,steel,30,5)
         for j in (-2,-1,0,1,2):
             v=j*.301
-            m.box((-.034,0,v*radius),(.022,1.81*radius*(1-v*v)**.5,.0052),trim,pitch=.146)
+            width=1.746*radius*(1-v*v)**.5
+            m.box((-.034,0,v*radius),(.022,width,.0052),trim,pitch=.146)
+            m.box((-.045,0,v*radius+.0017),(.0017,width,.0018),steel)
         m.box((-.049,0,0),(.009,.033,.009),steel)
+        m.box((-.054,0,0),(.002,.012,.0023),thread)
 
 def digit(m,value,p,size,mat):
     # Moulded seven-segment figures on the dial and gear selector.
@@ -121,28 +206,95 @@ def digit(m,value,p,size,mat):
             m.box(position,(.00092,(.184 if up else .953)*size,
                             (.918 if up else .174)*size),mat)
 
-def instrument(m,y,z,r,color=led,face=cut):
+def pointer(m):
+    # A six centimetre sweep from the spindle to the tip. Both gauges share
+    # this part. FleetView scales it using the calibrated rim on each car.
+    if m.lod:
+        m.tube([(0,-.009,0),(0,.06,0)],[.003,.0011],red_light,5)
+        m.cylinder((-.002,0,0),.008,.006,trim,9,X)
+        return
+    m.tube([(0,-.012,0),(0,.008,0),(0,.06,0)],[.003,.0026,.001],red_light,8)
+    m.tube([(-.0023,.007,0),(-.0009,.058,0)],[.00096,.00049],led,5)
+    m.cylinder((-.0016,0,0),.0071,.0054,metal,24,X,.00092)
+    m.cylinder((-.0047,0,0),.0053,.0017,piano,18,X)
+
+def instrument(m,kind,y,z,r,color,face):
+    tach=kind=='Tach'
+    ink=trim if face.rgb==0xedba27 else color
     with m.local((0,y,z)):
-        m.cylinder((0,0,0),r,.039,rubber,24,X)
-        m.cylinder((-.021,0,0),r*.923,.0063,face,24,X)
-        m.torus((-.026,0,0),X,r*.951,.004,metal,26,6)
-        for j in range(27):
-            a=pi*(1.238-1.52*j/26)
-            line=.217 if j%4==0 else .117
-            k=r*(.834-line*.5)
-            tint=red_light if j>21 else color
-            m.box((-.0263,k*cos(a),k*sin(a)),(.0019,line*r,.00273),tint,roll=a)
-        if r>.06:
-            for j in range(9):
-                a=pi*(1.24-1.52*j/8)
-                d=r*.498
-                digit(m,j,(-.0269,d*cos(a),d*sin(a)),.0051,red_light if j>=7 else color)
-            m.box((-.023,0,-.032),(.005,.059,.015),navy)
-            for j in range(9):
-                m.box((-.0266,(j-4)*.0057,-.031),(.002,.0039,.006),lime if j<7 else steel)
-        a=pi*1.157
-        m.tube([(-.031,0,0),(-.031,.783*r*cos(a),.783*r*sin(a))],[.0033,.00096],red_light,5)
-        m.cylinder((-.034,0,0),.0074,.0069,metal,8,X)
+        m.cylinder((0,0,0),r,.039,rubber,40,X)
+        m.cylinder((-.021,0,0),r*.923,.0063,face,40,X)
+        m.torus((-.026,0,0),X,r*.951,.0031,metal,40,7)
+        m.torus((-.025,0,0),X,r*.87,.00083,steel,40,5)
+        stops=10 if tach else 8
+        for j in range(5*stops+1):
+            a=pi*(1.24-1.52*j/(5*stops))
+            major=j%5==0
+            line=.178 if major else .082
+            k=r*(.85-line*.5)
+            tint=red_light if tach and j>=40 else ink
+            m.box((-.0263,k*cos(a),k*sin(a)),(.0018,line*r,.0026 if major else .0013),tint,roll=a)
+            if major:
+                d=r*.519
+                digit(m,j//5 if tach else 10*j,(-.0269,d*cos(a),d*sin(a)),
+                      (.071 if tach else .053)*r,tint)
+        m.sign((-.0262,0,-r*.424),'x1000' if tach else 'km/h',.102*r,ink,.58*r,-pi/2)
+        m.box((-.025,0,-r*.651),(.0026,r*.667,.009),trim)
+        for j in range(9):
+            m.box((-.0272,(j-4)*.067*r,-r*.651),(.0018,.046*r,.0046),
+                  (lime if tach else violet) if j<6 else steel)
+
+def cluster(c):
+    m=c.m
+    # Reading the dashboard from -X, the entire active face must be nearer
+    # than the moulded binnacle. The same centres are exported at every LOD.
+    digital=c.name in ('P1','Veneno','Aventador','Hybrid')
+    twin=c.name in ('GTS','SLS','R8') or c.civil
+    accent=finish(0xedba27,.41,0,.219) if c.name in ('GTO','Spider') else cut
+    if digital:
+        # Raised dial on a wide glass panel, speed on the right.
+        layout=[('Tach',-.055,.005,.052,lime if c.name=='Hybrid' else led,cut),
+                ('Speed',.065,0,.051,led,cut)]
+    elif twin:
+        layout=[('Tach',-.060,0,.056,led,cut),('Speed',.060,0,.056,led,cut)]
+    else:
+        layout=[('Tach',-.055,.005,.052,led,accent),('Speed',.068,0,.049,led,cut)]
+    depth=-.042 if digital else -.012
+    with m.local((depth,0,0)):
+        for kind,y,z,r,color,face in layout:
+            m.socket(kind,(-.032,y,z))
+            m.socket(kind+'Tip',(-.032,y+.808*r,z))
+            if c.near:
+                instrument(m,kind,y,z,r,color,face)
+    if not c.near:
+        return
+    if digital:
+        m.box((-.044,0,0),(.024,.342,.151),navy,.012)
+        for i in range(2):
+            y=-.141 if not i else .143
+            m.box((-.058,y,0),(.006,.036,.099),trim,.004)
+            for j in range(8):
+                m.box((-.062,y,-.029+j*.009),(.002,.021,.0053),
+                      (lime if i else violet) if j<6-i else steel)
+            m.sign((-.062,y,-.039),('OIL','FUEL')[i],.0058,led,.027,-pi/2)
+        for j in range(10):
+            m.box((-.059,-.0265+.0059*j,.063),(.003,.0038,.0056),lime if j<5 else indicator if j<8 else red_light)
+    elif twin:
+        m.box((-.029,0,.049),(.025,.035,.023),trim,.004)
+        m.box((-.043,0,.049),(.005,.031,.019),navy,.002)
+        for j in range(6):
+            m.box((-.047,-.01125+.0045*j,.049),(.002,.0026,.011),violet if j<4 else steel)
+    else:
+        # An oil temperature arc flanks the centre tachometer.
+        with m.local((-.012,-.155,-.019)):
+            m.cylinder((-.011,0,0),.046,.03,cut,32,X)
+            m.torus((-.027,0,0),X,.044,.003,metal,32,6)
+            for i in range(19):
+                a=pi*(1.122-1.244*i/18)
+                m.box((-.027,.034*cos(a),.034*sin(a)),(.002,.01,.003),violet if i<4 else led if i<15 else red_light,roll=a)
+            m.sign((-.027,0,-.017),'OIL',.008,led,.027,-pi/2)
+            m.tube([(-.03,0,0),(-.03,-.005,.033)],[.0026,.0012],red_light,6)
+            m.cylinder((-.031,0,0),.0048,.004,chrome,10,X)
 
 def dashboard(c):
     m=c.m
@@ -152,7 +304,8 @@ def dashboard(c):
     dash=min(s.screen-.172,c.seat+.834)
     wheel=dash-.266
     z=min(s.cowl-.114,c.frame.roof-.394)
-    c.m.socket('Column',(wheel,driver,z))
+    lift,cluster_height=PANEL.get(c.name,(0.,.092))
+    c.m.socket('Column',(wheel,driver,z+lift))
     w=c.width(dash)*c.belt
     dark=skin if c.civil else carbon
     h=min(s.cowl-.064,c.height(dash+.177,0)-.033)
@@ -167,42 +320,24 @@ def dashboard(c):
                      (mix(dash,s.screen,.63),v,min(high-.006,.936*c.height(s.screen,i*c.belt)+.033)),
                      (s.screen+.019,i*c.belt*c.width(s.screen),c.height(s.screen,i*c.belt)-.053)])
     m.sheet(rows,skin,Z)
+    centre=V((dash-.11,driver,z+cluster_height))
+    with m.local(centre,pitch=-.114):
+        cluster(c)
     if not c.middle:
         return
     m.tube([p[1] for p in rows],.007,metal,6)
     m.tube([(dash-.108,y,h-.131) for y in seq(9,-w*.955,w*.955)],.014,dark,7)
-    centre=V((dash-.11,driver,z+.092))
     with m.local(centre,pitch=-.114):
         # An overhanging binnacle keeps the dials readable under the sun.
-        frame=seq(19,0.,pi)
+        frame=seq(23,0.,pi)
         m.sheet([[(x,t*cos(a),.114*sin(a)-.012) for a in frame]
-                 for x,t in [( .012,.204),(-.024,.207),(-.093,.212)]],skin,Z)
+                 for x,t in [(.012,.204),(-.024,.207),(-.093,.212)]],skin,Z)
         if c.near:
-            if c.name in ('P1','Veneno','Aventador','Hybrid'):
-                m.box((-.047,0,0),(.024,.327,.149),navy,.015)
-                instrument(m,0,0,.069,lime if c.name=='Hybrid' else led)
-                for i in (-1,1):
-                    for j in range(7):
-                        m.box((-.059,i*.119,-.033+j*.012),(.004,.029+.041*j/6,.004),violet)
-            elif c.name in ('GTS','SLS','R8'):
-                instrument(m,-.091,.002,.079)
-                instrument(m,.091,.002,.079,led,cut)
-                m.box((-.041,0,.028),(.026,.048,.084),navy,.004)
-                for j in range(6):
-                    m.box((-.057,-.002,.054-j*.011),(.003,.027-j*.002,.0022),red_light if j==5 else led)
-            elif c.civil:
-                instrument(m,-.096,.001,.073)
-                instrument(m,.096,.001,.073)
-                m.box((-.037,0,.013),(.019,.056,.065),navy,.004)
-            else:
-                accent=finish(0xedba27,.41,0,.219) if c.name in ('GTO','Spider') else cut
-                instrument(m,0,0,.078,led,accent)
-                instrument(m,-.119,-.016,.051)
-                instrument(m,.119,-.016,.051)
+            m.tube([(-.093,.212*cos(a),.114*sin(a)-.012) for a in frame],.0038,steel,6)
             for sgn in (-1,1):
                 stalk=V((-.113,sgn*.093,-.104))
                 m.tube([(-.102,0,-.091),stalk,stalk+Y*(sgn*.089)+Z*.027],[.016,.009,.014],trim,8)
-    m.tube([(dash-.064,driver,z-.062),(wheel,driver,z)],[.083,.036],trim,12)
+    m.tube([(dash-.064,driver,z-.062),(wheel,driver,z+lift)],[.083,.036],trim,12)
     if not c.near:
         return
     for y in (-w*.87,w*.87,-.077,.077):
@@ -211,11 +346,28 @@ def dashboard(c):
     with m.local((dash-.13,.011,h-.221),pitch=.21):
         m.box((0,0,0),(.056,.297,.216),dark,.023)
         m.box((-.031,0,.023),(.016,.239,.121),navy,.006)
-        for j in range(5):
-            m.box((-.041,.019,-.023+j*.022),(.002,.181,.0028),steel,roll=.127)
-        line=[(-.043,-.096,-.014),(-.043,-.043,.023),(-.043,-.012,.01),
-              (-.043,.038,.056),(-.043,.1,.044)]
-        m.tube(line,.0032,violet,5)
+        # Dashboard navigation insert with a shaded inlet, an interchange,
+        # a hill road and a raised car chevron, all in the coach material.
+        inlet=[(-.114,.08),(-.073,.08),(-.067,.059),(-.076,.041),
+               (-.062,.016),(-.079,-.009),(-.094,-.005),(-.114,-.012)]
+        m.poly([(-.04,y,u) for y,u in inlet],finish(0x206397,.54,0,.51),-X)
+        lanes=[
+            [(-.105,.058),(-.075,.032),(-.019,.018),(.037,.014),(.111,-.015)],
+            [(-.094,-.029),(-.055,.011),(-.047,.054),(-.028,.079)],
+            [(-.112,.064),(-.04,.041),(.008,.041),(.036,-.007),(.026,-.032)],
+            [(-.039,-.033),(-.033,.001),(-.003,.019),(.005,.072)],
+            [(.029,.073),(.025,.046),(.085,.01),(.079,-.028)],
+            [(.058,.076),(.073,.059),(.075,.027),(.116,.047)]]
+        for road in lanes:
+            m.tube([(-.041,y,u) for y,u in road],.00143,steel,5)
+        m.torus((-.042,.034,.019),X,.014,.0016,steel,14,5)
+        line=[(-.098,-.027),(-.061,.004),(-.038,.003),(-.016,.011),(.008,.041),
+              (.031,.045),(.046,.037),(.067,.044),(.094,.067)]
+        m.tube([(-.044,y,u) for y,u in line],.0028,violet,7)
+        m.torus((-.045,.094,.067),X,.007,.002,red_light,16,6)
+        with m.local((-.048,-.015,.012),roll=-.678):
+            m.poly([(0,y,u) for y,u in [(-.01,-.008),(0,.014),(.01,-.008),(0,-.004)]],led,-X)
+        m.sign((-.044,-.104,.031),'N',.012,led,.013,-pi/2)
         for j in range(-3,4):
             m.box((-.037,.026*j,-.071),(.023,.022,.016),steel,.003)
         for sgn in (-1,1):
@@ -228,7 +380,9 @@ def dashboard(c):
         for j in range(4):
             m.box((dash+.066+.011*j,y,.241+.032*j),(.012,.064,.011),rubber,pitch=.344)
     m.tube([(dash-.129,.238,h-.122),(dash-.129,.514,h-.122)],.012,metal,7)
-    m.cylinder((dash-.134,-.176,h-.177),.022,.021,red_light,14,X)
+    m.torus((dash-.147,-.176,h-.177),X,.022,.0029,chrome,25,6)
+    m.cylinder((dash-.134,-.176,h-.177),.021,.021,scarlet,24,X)
+    m.sign((dash-.146,-.176,h-.177),'START',.0062,thread,.029,-pi/2)
 
 def console(c):
     m=c.m
@@ -240,19 +394,30 @@ def console(c):
     if not c.near:
         return
     if c.name in ('P1','Hybrid','Veneno','Aventador','Spider'):
-        # Driver settings, fuel segments, and a thumb wheel in the lower
-        # centre console are distinct from the switchable navigation panel.
+        # Glass-faced drive selector and twin gauges on the lower console.
         with m.local((x+.041,0,z+.049),pitch=-.362):
             m.box((0,0,0),(.414,.191,.079),piano,.016)
             m.box((.071,0,.043),(.202,.14,.011),navy,.004)
-            for i in range(5):
-                offset=.147-.037*i
-                m.box((offset,0,.049),(.0027,.132,.0023),steel)
-                m.box((offset-.009,-.036,.05),(.006,.044,.0023),led,.001)
-                m.box((offset-.019,-.04,.05),(.003,.037,.0023),violet)
-                for j in range(4):
-                    m.box((offset-.013,.018+j*.013,.051),(.015,.009,.0025),
-                          (lime if c.name=='Hybrid' else violet) if i+j<5 else steel)
+            luminous=lime if c.name=='Hybrid' else violet
+            m.box((.15,0,.049),(.028,.129,.002),trim)
+            with m.local((.15,0,.051),pitch=pi/2):
+                m.sign((0,0,0),'E-DRIVE' if c.name=='Hybrid' else 'SPORT',.014,luminous,.103,-pi/2)
+            for s in (-1,1):
+                with m.local((.093,.033*s,.05),pitch=pi/2):
+                    m.cylinder((0,0,0),.03,.002,cut,30,X)
+                    for i in range(17):
+                        a=pi*(1.23-1.46*i/16)
+                        k=.024
+                        m.box((-.002,k*cos(a),k*sin(a)),(.0018,.006,.003),
+                              luminous if i<(10 if s<0 else 13) else steel,roll=a)
+                    m.sign((-.003,0,-.013),'OIL' if s<0 else 'TEMP',.0063,led,.027,-pi/2)
+                    m.tube([(-.004,0,0),(-.004,.009*s,.015)],[.0028,.001],red_light,6)
+            for i in range(3):
+                offset=.048-.028*i
+                with m.local((offset,-.036,.051),pitch=pi/2):
+                    m.sign((0,0,0),('DAMPER','STEER','POWER')[i],.0081,led,.055,-pi/2)
+                for j in range(6):
+                    m.box((offset,.005+j*.01,.051),(.014,.0065,.0025),luminous if j<4+i else steel)
             m.box((-.125,0,.048),(.113,.127,.017),carbon,.006)
             m.cylinder((-.129,0,.06),.038,.037,metal,24)
             m.cylinder((-.129,0,.081),.029,.011,scarlet if c.name!='Hybrid' else lime,22,Z,.003)
@@ -262,10 +427,15 @@ def console(c):
                 m.box((-.05,y,.061),(.003,.017,.002),led)
     else:
         m.box((x+.093,0,z+.034),(.238,.113,.029),piano,.015)
-        m.lathe((x+.086,0,z+.035),Z,[(0,.059),(.029,.05),(.077,.026),
-                 (.084,.018),(.134,.013)],rubber,14,True)
-        m.ellipse((x+.086,0,z+.194),(.041,.037,.046),trim)
-        m.cylinder((x+.086,0,z+.235),.024,.008,chrome,12)
+        m.lathe((x+.086,0,z+.035),Z,[(0,.059),(.023,.055),(.031,.039),(.046,.044),
+                 (.066,.026),(.076,.033),(.09,.013)],rubber,22,True)
+        m.cylinder((x+.086,0,z+.135),.014,.043,metal,16)
+        m.ellipse((x+.086,0,z+.175),(.041,.037,.044),trim)
+        m.cylinder((x+.086,0,z+.215),.024,.008,chrome,24)
+        m.cylinder((x+.086,0,z+.22),.019,.003,piano,22)
+        m.box((x+.086,0,z+.222),(.002,.027,.002),thread)
+        for i in range(-1,2):
+            m.box((x+.086,.011*i,z+.222),(.021,.002,.002),thread)
     for s in (-1,1):
         for i in range(6):
             a=x-.019+i*.049
@@ -335,9 +505,20 @@ def steering(m,race):
     # Local axis X rotates with steering. Wheel, spokes and paddles are
     # independent of the main mesh to avoid rotating an entire dashboard.
     r=.17 if race else .185
-    n=56 if not m.lod else 28
+    n=104 if not m.lod else 28
     pts=[(0,r*cos(a),max(-.135 if race else -.175,r*sin(a))) for a in circle(n)]
-    loop(m,pts,.0217,skin,10 if not m.lod else 6)
+    loop(m,pts,.0217,skin,16 if not m.lod else 6)
+    if not m.lod:
+        for i,a in enumerate(circle(n)):
+            if abs(r*sin(a))>.135 and sin(a)<0:
+                continue
+            with m.local(roll=a):
+                for k in (-1,1):
+                    m.beam((-.017,r-.011,-.0025*k),(-.021,r-.0046,.0025*k),
+                           .00125,.00125,shade(thread,.59) if not race else harness)
+            if i%13==0 and abs(cos(a))>.621:
+                with m.local(roll=a):
+                    m.torus((0,r,0),Z,.02176,.00142,trim,18,5)
     m.cylinder((0,0,0),.076,.068,trim,24,X,.012)
     m.cylinder((-.031,0,0),.069,.033,piano,24,X,.009)
     for a in (-pi*.052,pi*1.052,-pi*.5):
@@ -349,7 +530,15 @@ def steering(m,race):
                 for j in range(3):
                     m.box((-.027,.083+j*.022,.007),(.008,.016,.016),trim,.002)
     m.cylinder((-.05,0,0),.025,.011,metal,16,X,.004)
-    m.cylinder((-.055,0,0),.019,.008,scarlet if race else trim,16,X,.002)
+    m.cylinder((-.055,0,0),.019,.008,scarlet if race else trim,28,X,.002)
+    if not m.lod:
+        for k in (-1,1):
+            m.poly([(-.06,.011*u,.004*k+d) for u,d in
+                    ((-1,-.004),(0,.001),(1,-.004),(0,.005))],pearl,-X)
+            m.box((.032,k*.112,.041),(.004,.016,.0026),pearl)
+            if k>0:
+                m.box((.032,k*.112,.041),(.004,.0026,.016),pearl)
+        m.torus((-.048,0,0),X,.058,.00186,steel,44,6)
     if not m.lod:
         m.cylinder((0,0,r),.0226,.014,indicator,12,Y)
         for k in (-1,1):

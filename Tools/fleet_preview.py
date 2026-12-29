@@ -1,6 +1,6 @@
 """Render garage previews from the same high geometry and attachment sockets.
 Blender --background --factory-startup --python Tools/fleet_preview.py -- Cayman GTS
-Use review or cabin after -- to render additional art-review angles.
+Use review, close or cabin after -- to render additional art-review angles.
 """
 from pathlib import Path
 import math,sys
@@ -12,19 +12,20 @@ from fleet import models,FRAMES,wheel_id
 from kit import init,Kit,OUT
 
 args=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
+close='close' in args
 review='review' in args
 cabin='cabin' in args
 patrol='patrol' in args
 choices=[n for n in args if n in FRAMES]
 if not choices:
     choices=list(FRAMES)[:10]
-folder=OUT/('Review' if review or cabin else 'Portraits')
+folder=OUT/('Review' if review or cabin or close else 'Portraits')
 folder.mkdir(exist_ok=True,parents=True)
 recipes=models()
 init()
 scene=bpy.context.scene
 scene.render.engine='CYCLES'
-scene.cycles.samples=5 if review else 9 if cabin else 22
+scene.cycles.samples=5 if review else 9 if cabin or close else 22
 scene.cycles.max_bounces=4
 scene.cycles.use_denoising=True
 scene.cycles.transparent_max_bounces=12
@@ -155,7 +156,7 @@ def socket(sockets,name):
 for key in choices:
     f=FRAMES[key]
     shell,pins=asset(key)
-    wheel,_=asset(wheel_id(key))
+    wheel,marks=asset(wheel_id(key))
     brake,_=asset('Caliper')
     for j in range(4):
         for obj in (wheel,brake):
@@ -165,14 +166,24 @@ for key in choices:
             part.location=socket(pins,'Axle'+str(j))
             s=f.tyre/.34
             part.scale=(s,s*(1 if j%2 else -1),s)
+            if obj==wheel:
+                part.scale.x=part.scale.y
             if obj==brake:
-                inset=max(.099,min(.153,(f.width-f.track-.008)/s))-.041
-                part.location.y+=inset*s*(1 if j%2==0 else -1)*100
+                radius,inset,_=marks["BrakeOuter"]
+                part.location.y+=inset*s*(1 if j%2==0 else -1)
+                part.scale.x*=radius/20
+                part.scale.z*=radius/20
                 if j>=2:
                     part.rotation_euler.y=math.pi
     yoke,_=asset('Steering' if key in ('Hatch','Saloon','Wagon') else 'Yoke')
     yoke.location=socket(pins,'Column')
     yoke.rotation_euler.y=.286
+    for kind,fraction in (('Tach',.336),('Speed',.287)):
+        needle,_=asset('Pointer')
+        needle.location=socket(pins,kind)
+        needle.scale.y=(socket(pins,kind+'Tip')-needle.location).length/6
+        # X forward, minus Y right after Kit.build's Blender conversion.
+        needle.rotation_euler=(-math.pi*(1.24-1.52*fraction),-.114,0)
     if patrol:
         for name,pin in [('Patrol','Beacon'),('NudgeBar','Pushbar')]:
             tip,_=asset(name)
@@ -182,7 +193,14 @@ for key in choices:
             color=0x363940 if key in ('GTS','SLS','Aventador','Veneno','P1') else 0xa5b2bf
             material(mat,f.tint,color)
     size=f.half/2.22
-    if review:
+    if close:
+        tyre=socket(pins,'Axle0')
+        render(key+'Hub',tyre+V((22,132,23)),tyre+V((0,9,0)),33)
+        if key in ('Veneno','R8','Aventador','P1'):
+            render(key+'Intake',(-187,43,202),(-107,0,76),43)
+        beam=socket(pins,'HeadL')
+        render(key+'Prism',beam+V((84,47,65)),beam,54)
+    elif review:
         for tag,where,target,lens in [('Front',(666,513,214),(0,0,59),53),
                                      ('Tail',(-626,526,174),(0,0,63),53),
                                      ('Side',(78,948,139),(0,0,62),62),

@@ -22,9 +22,14 @@ def measure(name,spec,bar):
     guard=bar+np.array(m.sockets['Pushbar'])*.01
     tyre=Kit()
     wheel(tyre,name)
-    front=vertices(tyre)*(hub[2]/.34)+hub
-    rear=front-np.array((2*hub[0],0.,0.))
-    all_points=np.concatenate((vertices(m),front,rear))
+    rolling=vertices(tyre)*(hub[2]/.34)
+    # The left assembly is rotated about Z to keep the sidewall readable.
+    # Its tread blocks and spoke backs need not be symmetric about X.
+    wheels=[rolling*(1,1,1)+hub,
+            rolling*(-1,-1,1)+np.array(m.sockets['Axle0'])*.01,
+            rolling*(-1,-1,1)+np.array(m.sockets['Axle2'])*.01,
+            rolling+np.array(m.sockets['Axle3'])*.01]
+    all_points=np.concatenate([vertices(m),*wheels])
     abs_y=np.abs(all_points[:,1])
     # Wing mirrors overhang the door waist. A sill, road sign and parapet
     # can make contact with very different parts of the silhouette.

@@ -3,11 +3,15 @@ from pathlib import Path
 import sys
 import bmesh
 import bpy
-from mathutils import Vector
-from math import isfinite
+from mathutils import Matrix,Vector
+from math import isfinite,cos,sin,pi
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from fleet import models,FRAMES,wheel_id
+from fleet import Coach,models,FRAMES,wheel_id
 from kit import init,Kit
+from cabin import PANEL
+from aero import motor
+from coach import seq,glass
+from mathutils.bvhtree import BVHTree
 
 init()
 recipes=models()
@@ -48,6 +52,12 @@ def mounting(name,sockets):
     seat=loc('DriverSeat')
     steering=loc('Column')
     assert abs(steering.y-seat.y)<.001 and .46<steering.x-seat.x<.61
+    for dial in ('Tach','Speed'):
+        centre=loc(dial)
+        tip=loc(dial+'Tip')-centre
+        assert .07<centre.x-steering.x<.14 and .042<centre.z-steering.z<.11,(name,dial,centre)
+        assert .035<tip.y<.067 and abs(tip.x)+abs(tip.z)<.0001,(name,dial,tip)
+    assert .11<(loc('Speed')-loc('Tach')).length<.20,name
     assert seat.z+.844*min(1.085,(shape.roof-.068-seat.z)/.844)<shape.roof-.066
     assert loc('Plate').x<0 and abs(loc('Plate').x+shape.half)<.156
     assert -.131<loc('Pushbar').x-shape.half<-.07
@@ -57,11 +67,80 @@ def mounting(name,sockets):
     assert loc('HeadR').x>shape.axle and loc('TailR').x<-shape.axle
     assert (loc('ExhaustL').z>.75)==(name=='Hybrid')
 
+def sightlines(key,body):
+    # Match FRivMesh::DriverEye, the column rake and the straight-ahead
+    # steering pose. Test the physical gauge sweep, not its bounding box.
+    if key not in PANEL:
+        return
+    pilot,yoke=Kit(),Kit()
+    recipes['Pilot'][0](pilot)
+    recipes['Yoke'][0](yoke)
+    def at(name):
+        return Vector(body.sockets[name])*.01
+    seat=at('DriverSeat')
+    height=max(.89,min(1.085,(FRAMES[key].roof-.068-seat.z)/.844))
+    neck=Vector(pilot.sockets['Neck'])*.01
+    eye=seat+Vector((neck.x+.11,neck.y,(neck.z+.15)*height))
+    rake=Matrix.Rotation(16.39*pi/180,3,'Y')
+    wheel=BVHTree.FromPolygons([at('Column')+rake@p for p in yoke.vertices],yoke.faces)
+    shell=BVHTree.FromPolygons(body.vertices,[f for f,d in zip(body.faces,body.data) if d[0].slot!='Glazing'])
+    def clear(tree,p):
+        ray=p-eye
+        return tree.ray_cast(eye,ray.normalized(),ray.length-.0005)[0] is None
+    for name in ('Tach','Speed'):
+        pivot=at(name)
+        radius=(at(name+'Tip')-pivot).length
+        seen=0
+        for j in range(81):
+            angle=pi*(1.24-1.52*j/80.)
+            p=pivot+Matrix.Rotation(-.114,3,'Y')@Vector((0,cos(angle),sin(angle)))*radius
+            assert clear(shell,p),(key,name,j,'dial behind fascia')
+            seen+=clear(wheel,p)
+        assert seen>=77,(key,name,seen,'scale obscured by wheel')
+        print('DIAL',key,name,seen,'/ 81')
+
+def glass_fit(key):
+    if key not in ('Aventador','Veneno','P1','R8'):
+        return
+    for level in range(2):
+        m=Kit(level)
+        c=Coach(m,key)
+        motor(c)
+        power=BVHTree.FromPolygons(m.vertices,m.faces)
+        canopy=Kit(level)
+        canopy.sheet([[c.screen_at(u,t,False) for u in seq(c.steps(29,17,11),-1,1)]
+                      for t in seq(c.steps(18,10,6))],glass)
+        pane=BVHTree.FromPolygons(canopy.vertices,canopy.faces)
+        overlap=power.overlap(pane)
+        if overlap:
+            ids=m.faces[overlap[0][0]]
+            raise RuntimeError((key,level,'rear glass',len(overlap),[tuple(m.vertices[i]) for i in ids]))
+
+def lamp_aim(key):
+    # A convex arch beyond a recessed bonnet can turn lenses inwards.
+    # Sample both headlamp seats from eye height and a three-quarter view.
+    pockets={'Cayman':(.297,.736),'Hybrid':(.312,.761),'GTO':(.318,.764),
+             'P1':(.334,.723),'Spider':(.227,.723),'Aventador':(.406,.762),
+             'Veneno':(.481,.768)}
+    if key not in pockets:
+        return
+    c=Coach(Kit(),key)
+    depth,v=pockets[key]
+    for side in (-1,1):
+        for i in range(-5,6):
+            for j in range(-5,6):
+                x=c.L-depth+i*.017
+                t=(v+j*.015)*side
+                p=c.top(x,t)
+                facing=(c.top(x+.0002,t)-p).cross(c.top(x,t+.0002)-p).normalized()
+                for camera in ((5.82,4.77*side,1.77),(6.5,0,1.14)):
+                    assert facing.dot((Vector(camera)-p).normalized())>.22,(key,camera,x,t,facing)
+
 levels=0
 for key,(recipe,lods) in recipes.items():
     if targets and key not in targets:
         continue
-    prev=325000
+    prev=float('inf')
     baseline={}
     for level in range(lods):
         geometry=Kit(level)
@@ -69,12 +148,18 @@ for key,(recipe,lods) in recipes.items():
         model=geometry.build(key)
         data=model.data
         count=corners(key,level,data)
-        assert count<prev,(key,level,count)
+        assert 0<count<prev,(key,level,count)
+        if key.startswith('Wheel'):
+            radius,offset,z=geometry.sockets['BrakeOuter']
+            assert 13<radius<21 and offset>1 and not z,key
         prev=count
         if not level:
             baseline=geometry.sockets
             if key in FRAMES:
                 mounting(key,baseline)
+                sightlines(key,geometry)
+                lamp_aim(key)
+                glass_fit(key)
         else:
             assert geometry.sockets==baseline,(key,level)
         bpy.data.objects.remove(model,do_unlink=True)

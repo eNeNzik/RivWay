@@ -18,7 +18,7 @@ def vane(p,a,b,offset=.044,mat=carbon,h=.014):
     if p.c.near:
         p.m.tube([r[2] for r in rows],.0028,steel,5)
 
-def scoops(c):
+def scoops(c,side):
     s=Panel(c,'side')
     m=c.m
     n=c.name
@@ -47,7 +47,8 @@ def scoops(c):
                 vane(s,(front-.432,h-.015),(front-.021,h+.027),.036,carbon)
                 s.line([(front-.391,h+.003),(front-.113,h+.031)],.0059,metal,.036)
             if c.near:
-                m.sign(s(front-.161,.561,.03),'6.3',.03,metal,.078,pi)
+                with m.local(s(front-.161,.561,.03),scale=(side,1,1)):
+                    m.sign((0,0,0),'6.3',.03,metal,.078,pi)
     elif n=='GTO':
         g=[(front-.39,.548),(front-.031,.739),(front-.097,.316),(front-.31,.432)]
         s.well(g,.103,mesh,carbon)
@@ -72,7 +73,8 @@ def scoops(c):
         if c.middle:
             s.line([(rear+.132,.133),(rear+.441,.943)],.0132,satin,.027)
             if c.near:
-                m.sign(s(front-.167,.704,.017),'V10',.029,metal,.095,pi)
+                with m.local(s(front-.167,.704,.017),scale=(side,1,1)):
+                    m.sign((0,0,0),'V10',.029,metal,.095,pi)
     elif n=='Hybrid':
         g=[(rear+.023,.277),(rear+.131,.218),(rear+.47,.502),(rear+.527,.793),
            (rear+.406,.748),(rear+.123,.631)]
@@ -215,7 +217,7 @@ def bonnet(c):
 def vents(c):
     for side in (-1,1):
         with c.m.local(scale=(1,side,1)):
-            scoops(c)
+            scoops(c,side)
             tank(c,side)
             bonnet(c)
             if c.middle:
