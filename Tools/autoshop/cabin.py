@@ -326,13 +326,17 @@ def dashboard(c):
     m.box((dash+.037,0,h-.112),(.281,2*w,.228),trim,.048)
     m.box((dash+.004,0,h-.251),(.217,2*w-.065,.176),skin,.038)
     rows=[]
+    cowl=mix(dash,s.screen,.63)
+    def clearance(x):
+        return mix(w,min(w,c.inboard),smooth((x-c.a+c.arch+.28)/.276))
     for i in seq(c.steps(43,18,9),-1,1):
         v=w*i
         high=h+.037*sin(i*pi*.723)**2
         rows.append([(dash-.112,v,high-.126),(dash-.127,v,high-.051),
                      (dash-.094,v,high-.004),(dash+.003,v,high+.026),
-                     (mix(dash,s.screen,.63),v,min(high-.006,.936*c.height(s.screen,i*c.belt)+.033)),
-                     (s.screen+.019,i*c.belt*c.width(s.screen),c.height(s.screen,i*c.belt)-.053)])
+                     (cowl,i*clearance(cowl),min(high-.006,.936*c.height(s.screen,i*c.belt)+.033)),
+                     (s.screen+.019,i*min(c.belt*c.width(s.screen),clearance(s.screen)),
+                      c.height(s.screen,i*c.belt)-.053)])
     m.sheet(rows,skin,Z)
     centre=V((dash-.11,driver,z+cluster_height))
     with m.local(centre,pitch=-.114):
@@ -440,7 +444,8 @@ def console(c):
             m.tube([(x-.37,.061,.276),(x-.351,.061,.33),(x-.139,.061,.376)],.013,steel,9)
             m.tube([(x-.271,.061,.347),(x-.142,.061,.375)],.018,rubber,10)
         return
-    m.box((x-.083,0,.272),(1.141,.236,.296),skin,.035)
+    base=c.ground+.007
+    m.box((x-.083,0,(.42+base)*.5),(1.141,.236,.42-base),skin,.035)
     m.box((x-.334,0,z-.019),(.543,.201,.106),trim,.036)
     m.box((x+.084,0,z),(.468,.212,.057),carbon,.019)
     if not c.near:
@@ -497,6 +502,57 @@ def console(c):
         m.cylinder((x0,0,z+.036),.044,.014,cut,16)
         m.torus((x0,0,z+.041),Z,.044,.0041,metal,16,5)
 
+def rear_compartment(c,wall,h):
+    # The shelf narrows at the strut towers and stops inside the rounded
+    # tailgate. Leave a void for each loaded tyre under the rear armrests.
+    m,s=c.m,c.style
+    inner=c.inboard
+    floor=c.ground+.053
+    ceiling=h-.046
+    front=s.screen
+    m.box(((front+wall)*.5,0,floor),(front-wall,inner*2,.068),cloth,.016)
+    m.box((wall+.012,0,(floor+ceiling)*.5),(.066,inner*2,ceiling-floor),cloth,.019)
+    back=max(s.tail+.031,-c.L+.327)
+    end=wall+.011
+    shelf=[]
+    for x in seq(c.steps(18,11,6),back,end):
+        # A shallow stamped channel, return lip and carpeted top.
+        half=mix(inner-.004,c.width(x)*.847,smooth((x-back)/.248)*smooth((x+c.a-c.arch+.019)/.197))
+        z=min(h-.044,c.height(x,.856)-.053)
+        shelf.append([V((x,u*half,z+rise)) for u,rise in
+                      ((-.96,-.054),(-1.,-.034),(-.973,.002),(-.918,.009),
+                       (-.877,.0),(.877,.0),(.918,.009),(.973,.002),(1.,-.034),(.96,-.054))])
+    m.sheet(shelf[::-1],cloth,ring=True,cap=True,smooth=False)
+    if c.middle:
+        for j in (3,6):
+            m.tube([r[j] for r in shelf],.0051,skin,6)
+        if c.near:
+            # A latch and two fabric handles on the retractable shade.
+            for k in (-1,1):
+                p=V((back+.096,.213*k,shelf[1][4].z))
+                path=[p+V((.017*sin(pi*t),.066*cos(pi*t),.017*sin(pi*t))) for t in seq(10)]
+                m.tube(path,.0057,rubber,6)
+
+
+def door_return(c,k,p):
+    inner=c.inboard
+    floor=c.ground+.069
+    # Pull the lower card towards the cabin without turning a strip
+    # inside out on the short overhang of a hatchback.
+    end=max(0.,-p.x-c.L+.607)*.587
+    panel=[]
+    for offset,d in ((.017,-.036),(.0,.002),(-.031,-.019),(-.047,-.082),
+                     (-.043,-.214),(-.084,-.291),(-.067,-.355),(-.047,floor-p.z)):
+        z=p.z+d
+        turn=end*smooth((p.z-z)/.281)
+        u=p.x+turn
+        skirt=smooth((c.arch+.269-abs(abs(u)-c.a))/.148)
+        inward=skirt*max(smooth((c.r*2+.133-z)/.098),smooth((-d-.016)/.066))
+        y=abs(p.y)+offset-.437*turn
+        panel.append(V((u,k*mix(y,min(y,inner),inward),z)))
+    return panel
+
+
 def interior(c):
     m=c.m
     s=c.style
@@ -505,23 +561,44 @@ def interior(c):
     # The opaque rear bulkhead separates the cockpit from the engine bay.
     h=s.hip-.013
     w=c.W*c.belt
-    m.box(((a+b)*.5,0,.205),(a-b,w*1.936,.098),cloth,.018)
     rear_row=c.four or c.civil or c.name in ('Challenger','M4')
     wall=-.994 if c.name=='ZAZ' else b-.738 if rear_row else b
-    m.box((wall+.012,0,h*.541),(.066,1.984*w,h*.898),cloth,.027)
-    if not c.open:
-        rear=min(wall-.011,s.rear)
-        m.box(((rear+s.tail)*.5,0,h-.196),(max(.036,rear-s.tail+.12),1.96*w,.106),cut,.024)
+    if c.pressed or c.name=='RS6':
+        rear_compartment(c,wall,h)
+    else:
+        # On a mid-engine car leave the upper deck open for the engine.
+        # Keep the floor and transverse bulkheads inside the wheel tubs.
+        inner=min(w,c.inboard)
+        floor=max(.171,c.ground+.024)
+        m.box(((a+b)*.5,0,floor+.032),(a-b,inner*2,.061),cloth,.015)
+        m.box((wall+.012,0,(floor+h)*.5),(.066,inner*2,h-floor),cloth,.023)
+        if not c.open:
+            rear=min(wall-.011,s.rear)
+            m.box(((rear+s.tail)*.5,0,h-.196),(max(.036,rear-s.tail+.062),2*inner,.106),cut,.024)
     for k in (-1,1):
         seat(c,k)
         # Interior door skins return into the windowsill.
         stop=b if c.open else s.tail
         rows=[]
-        for x in seq(c.steps(38,18,9),stop,a):
+        xs=seq(c.steps(38,18,9),stop,a)
+        # Even a distant car has to turn in ahead of the wheel, rather
+        # than stretching the last quad across the arch.
+        for sign in (-1,1):
+            start=sign*(c.a-c.arch-.048)
+            if stop<start<a and all(abs(u-start)>.028 for u in xs):
+                xs.append(start)
+        for x in sorted(xs):
             p=c.glass_foot(x,k)
-            rows.append([p+V((0,k*t,d)) for t,d in ((.043,-.039),(.0,.003),(-.036,-.018),
-                         (-.048,-.086),(-.042,-.218),(-.078,-.296),(-.048,-.369),(-.028,.204-p.z))])
-        m.sheet(rows,skin,-Y*k)
+            rows.append(door_return(c,k,p))
+        # Distance along the sill and the rolled panel are stable UV
+        # directions even above a return that changes its dominant axis.
+        uvs=[]
+        for x,row in zip(sorted(xs),rows):
+            line=[(x/skin.tile,0.)]
+            for lower,upper in zip(row[1:],row):
+                line.append((x/skin.tile,line[-1][1]+(lower-upper).length/skin.tile))
+            uvs.append(line)
+        m.sheet(rows,skin,-Y*k,uvs=uvs)
         if c.near:
             m.tube([r[2] for r in rows],.0052,metal,6)
             p=c.glass_foot(c.seat+.355,k)-Z*.191-Y*(.081*k)
@@ -548,9 +625,9 @@ def interior(c):
     if c.name=='ZAZ':
         # Short vinyl bench ends below the louvred rear engine cover.
         vinyl=finish(LEATHER[c.name],.59,.019,tile=.154)
-        m.box((-.716,0,.365),(.425,1.056,.122),vinyl,.039)
+        m.box((-.716,0,.365),(.425,2*c.inboard,.122),vinyl,.039)
         with m.local((-.923,0,.572),pitch=-.157):
-            m.box((0,0,0),(.142,1.061,.474),vinyl,.044)
+            m.box((0,0,0),(.142,2*c.inboard,.474),vinyl,.044)
             if c.near:
                 for j in range(-10,11):
                     m.tube([(.071,.046*j,-.143),(.071,.046*j,.201)],.0025,skin,6)
@@ -559,8 +636,8 @@ def interior(c):
             for j in range(-10,11):
                 m.tube([(-.557,.046*j,.426),(-.824,.046*j,.426)],.0025,skin,6)
     elif rear_row:
-        m.box((b-.287,0,.439),(.537,1.21,.142),skin,.055)
-        m.box((b-.585,0,.638),(.181,1.244,.607),cloth,.054,pitch=-.228)
+        m.box((b-.287,0,.439),(.537,2*min(c.inboard,.605),.142),skin,.055)
+        m.box((b-.585,0,.638),(.181,2*min(c.inboard,.622),.607),cloth,.054,pitch=-.228)
         for k in (-1,1):
             m.box((b-.649,k*.373,.948),(.173,.258,.176),skin,.027,pitch=-.113)
             if c.near:

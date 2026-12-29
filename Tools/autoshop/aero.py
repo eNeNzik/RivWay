@@ -37,8 +37,9 @@ def spoiler(c):
                     (.119,-.041),(.047,lift*.33),(-.034,lift),(-.083,lift+.003),(-.051,-.04))])
             c.m.sheet(lip,carbon if n in ('M4','M5','Challenger','Charger','F812') else c.paint,Z)
     if c.wagon:
-        p=V((c.style.rear-.031,0,c.frame.roof-.031))
-        airfoil(c,p,c.W*c.style.rail,.222,.073,-.034,c.paint)
+        p=V((c.style.rear-.031,0,c.crown(c.style.rear,0).z+.011))
+        finish=piano if n=='Leaf' else c.paint
+        airfoil(c,p,c.W*c.style.rail,.264 if n=='Clio' else .222,.073,-.034,finish)
     # Axial inset, height, half span, chord, sweep, dihedral, support spacing.
     foils={'GT3':(.333,1.122,.818,.258,.098,.011,.367),
            'Senna':(.273,1.232,.867,.362,.093,.038,.478),
@@ -320,6 +321,30 @@ def scoop(c):
     m.sheet([[(x,y,h) for x,h in profile] for y in (-.012,.012)],carbon,ring=True,smooth=False,cap=True)
     m.tube([(x,0,h) for x,h in profile[:4]],.012,c.paint,c.steps(9,6,4))
 
+def roof_aerial(c):
+    m,s=c.m,c.style
+    if c.name=='Clio':
+        b=c.crown(s.rear+.227,0)
+        m.ellipse(b,(.058,.032,.022),smoke,15,6)
+        m.tube([b,b+V((-.093,0,.173))],[.008,.003],trim,8)
+        return
+    # A machined base bedded into the crown, with the aerial sweeping
+    # back to a rounded tip. Paint on the sides, dark seal underneath.
+    colour=piano if c.name in ('Golf','Leaf','Soul') else c.paint
+    x=s.rear+.248
+    b=c.crown(x,0.)
+    m.ellipse(b,(.123,.049,.018),rubber,18,6)
+    profile=[(-.101,.016,.021),(-.083,.034,.048),(-.052,.04,.068),
+             (-.031,.041,.074),(-.016,.043,.069),(.012,.041,.046),(.067,.024,.026),(.101,.011,.016)]
+    rings=[]
+    for u,w,h in profile:
+        p=c.crown(x+u,0.)
+        rings.append([p+V((0,w*t,h*(1.-t*t)**.56)) for t in seq(10,-1.,1.)])
+    m.sheet(rings,colour,Z)
+    for end in (0,-1):
+        m.poly(rings[end],colour,X if end<0 else -X)
+
+
 def utility(c):
     # Hatchglass, short roof antenna, rear arm, lamps and the wagon's
     # two crossbars. All on the civil car's own roof and rear glass.
@@ -341,11 +366,15 @@ def utility(c):
             m.tube(path,.0181,steel,8)
             for q in (-.816,.816):
                 m.box(c.crown(x,q)+Z*.071,(.126,.093,.073),trim,.015)
+    if n in ('E450','Corolla'):
+        roof_aerial(c)
     if c.wagon:
-        x=s.rear+.266
-        b=c.crown(x,0)
-        m.ellipse(b,(.074,.036,.026),smoke,12,5)
-        m.tube([b,b+V((-.284,0,.18))],[.008,.003],trim,7)
+        if c.pressed:
+            roof_aerial(c)
+        else:
+            b=c.crown(s.rear+.266,0)
+            m.ellipse(b,(.074,.036,.026),smoke,12,5)
+            m.tube([b,b+V((-.284,0,.18))],[.008,.003],trim,7)
         p=c.screen_at(-.091,.103,False)
         m.cylinder(p-X*.016,.034,.047,trim,12,X)
         path=[c.screen_at(t,.17+.048*t,False)-X*.024 for t in seq(13,-.065,.816)]

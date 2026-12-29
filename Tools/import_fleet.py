@@ -60,6 +60,7 @@ def portraits():
 def audit():
     items=[source/'Vehicles'/('SM_'+name+'.json') for name in fleet]
     assert all(p.is_file() for p in items)
+    rendered=0
     bodies=[]
     wheels=[]
     for path in items:
@@ -75,10 +76,20 @@ def audit():
             assert mat and mat.get_name()==target,(key,i,name,mat)
         lods=[data]+[json.loads(p.read_text()) for p in sorted(path.parent.glob(key+'_LOD*.json'))]
         assert editor.get_lod_count(shape)==len(lods),key
-        previous=float('inf')
+        # Interchange warns about suffixed FBX names. Inspect the built
+        # render data in the saved mesh, not just the source sidecars.
+        sizes=list(editor.get_lod_screen_sizes(shape))
+        assert len(sizes)==len(lods) and abs(sizes[0]-1.)<.0001,(key,sizes)
+        assert all(a>b>0 for a,b in zip(sizes,sizes[1:])),(key,sizes)
+        triangles=[]
         for idx,row in enumerate(lods):
-            assert 0<row['tris']<previous,(key,idx,row['tris'],previous)
-            previous=row['tris']
+            count=shape.get_num_triangles(idx)
+            # FBX import can discard degenerate triangles along small bevels.
+            assert row['tris']*.98<=count<=row['tris'],(key,idx,count,row['tris'])
+            assert not triangles or count<triangles[-1],(key,idx,count,triangles)
+            assert shape.get_num_sections(idx)==len(row['slots']),(key,idx)
+            triangles.append(count)
+            rendered+=1
             assert editor.get_num_uv_channels(shape,idx)>=3,key
             for section,slot in enumerate(row['slots']):
                 actual=editor.get_lod_material_slot(shape,idx,section)
@@ -112,9 +123,10 @@ def audit():
                 for name in sockets:
                     assert shape.find_socket(name)
             assert len(lods)==2
-        u.log('RIV FLEET '+key+' '+str([row['tris'] for row in lods]))
+        u.log(f'RIV FLEET {key} render={triangles} screen={sizes}')
     assert set(bodies)=={'SM_'+model for model in roster}
     assert set(wheels)=={'SM_Wheel'+model for model in roster}
+    u.log(f'RIVWAY FLEET RENDER PASS {rendered} LODs')
     u.log(f'RIVWAY FLEET AUDIT PASS {len(bodies)} bodies, {len(wheels)} wheels, {len(components)} attachments')
 
 if not only_previews:

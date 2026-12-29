@@ -230,7 +230,20 @@ def headlights(c,side):
         else:
             shape=[(u,t-.015),(.92,t+dy),(.969,t+dy-.028),(.909,b+.022),
                    (.618,b), (u,h-.016)]
-            housing(p,shape,.106)
+            # Vary the inside corner and the shoulder break independently.
+            if n=='Corolla':
+                shape=[(.421,.646),(.733,.663),(.958,.713),(.94,.649),
+                       (.832,.59),(.598,.565),(.493,.593)]
+            elif n=='Golf':
+                shape=[(.492,.694),(.915,.733),(.963,.65),(.891,.571),
+                       (.592,.572),(.491,.596)]
+            elif n=='E450':
+                shape=[(.517,.668),(.653,.712),(.856,.725),(.948,.676),
+                       (.895,.589),(.735,.539),(.571,.56)]
+            elif n=='Octavia':
+                shape=[(.441,.713),(.736,.741),(.956,.764),(.898,.638),
+                       (.817,.6),(.582,.596),(.459,.627)]
+            housing(p,shape,.154 if n in ('Corolla','E450') else .106)
             projector(p,.787,h+.014,.073,.042,z=.023)
             if c.middle:
                 projector(p,.647,h+.005,.052,.031,fog=True,z=.021)
@@ -274,19 +287,38 @@ def headlights(c,side):
     c.m.socket('HeadR' if side>0 else 'HeadL',p.emitter)
 
 
-def pillar_tail(c):
-    # The upper branch stands on the rear glass and curves into the pillar.
-    def pt(t,d):
-        p=c.screen_at(.948-d*.12,t,False)
-        return p+V((-.031,.013,.003))
-    for k in range(2 if c.name=='CRV' else 1):
-        samples=seq(c.steps(22,13,6),.018,.93 if c.name=='Soul' else .811)
-        pts=[pt(t,k)+Y*(.012*sin(pi*t)) for t in samples]
-        c.m.tube(pts,.043 if c.name=='Soul' else .033,ruby,c.steps(9,6,5))
-        c.m.tube([p-X*.032 for p in pts],.014,lamp,c.steps(8,6,4))
-    if c.name=='Soul':
-        c.m.tube([c.screen_at(u,.952,False)-X*.021 for u in seq(c.steps(14,8,4),0.,.949)],
-                 .022,ruby,c.steps(8,6,4))
+def pillar_tail(c,p,h):
+    # Sweep a single light channel over the tailgate's top corner and
+    # up the rear glass. Keep the path attached across the shut line.
+    m=c.m
+    soul=c.name=='Soul'
+    samples=seq(c.steps(23,15,8),0.,.953 if soul else .832)
+    def blade(edge):
+        pts=[]
+        u=.944+edge*.051
+        for t in seq(c.steps(10,6,3),0.,1.)[:-1]:
+            ceiling=c.height(-c.L,u)
+            pts.append(c.face(-1,u*p.w,mix(h+.011,ceiling,t),.023))
+        for t in seq(c.steps(12,7,4),0.,1.)[:-1]:
+            x=mix(-c.L,c.style.tail,t)
+            lateral=mix(u,(.931+edge*.079)*c.belt,t)
+            pts.append(c.top(x,lateral)+V((-.021+.006*t,.009*t,.018*sin(pi*t))))
+        for t in samples:
+            q=c.screen_at(.931+edge*.079,t,False)
+            pts.append(q+V((-.018-.008*t,.009,.008*t)))
+        return pts
+    rows=[blade(edge) for edge in (-1.114,-.965,-.67,0.,.728,.966,1.1)]
+    m.sheet(rows,lambda i,j:piano if i in (0,5) else ruby,-X+Z*.72)
+    for index in ((2,4) if not soul else (3,)):
+        pts=[q+V((-.009,.004,.008)) for q in rows[index]]
+        m.tube(pts,.011 if not soul else .018,lamp,c.steps(9,6,4))
+    if c.middle:
+        for index in (0,6):
+            m.tube(rows[index],.009,rubber,6)
+    if soul:
+        cross=[c.screen_at(u,.953,False)+V((-.026,0,.012)) for u in seq(c.steps(17,9,4),0.,.937)]
+        m.tube(cross,.027,ruby,c.steps(9,6,4))
+        m.tube([q-X*.021 for q in cross],.009,lamp,c.steps(7,5,4))
 
 
 def taillights(c,side):
@@ -320,7 +352,7 @@ def taillights(c,side):
                    (.966,h-.028),(.787,h-.087),(.528,h-.047)]
         housing(p,shell,.109,True)
         if n in ('Soul','CRV'):
-            pillar_tail(c)
+            pillar_tail(c,p,h)
             # Keep a bevel at the two hard returns even when the distant
             # housing uses a three-sided tube. Otherwise the tangent flips.
             bends=[(.923,h+.048),(.911,h-.037)]

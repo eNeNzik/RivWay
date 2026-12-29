@@ -85,7 +85,8 @@ if __name__=='__main__':
         assert max(abs(a-b) for a,b in zip(check,wing))<=1
         clip=section(m,p)
         slices=[clip(lo*.001,hi*.001) for lo,hi in layers]
-        assert wing[4]>=max(s[4] for s in slices)+90
+        overhang=wing[4]-max(s[4] for s in slices)
+        assert overhang>=90,(name,'mirror extension in mm',overhang)
         data.append(f'    // {name}\n    {{{low},{high}, {row(wing)}, {{\n')
         data.append(',\n'.join('        '+row(s) for s in slices)+'}},\n')
         print(name,'layer',low,high,'outer edge',wing[4],flush=True)

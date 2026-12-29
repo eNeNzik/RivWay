@@ -121,16 +121,62 @@ def sill(c,k):
         p.y=k*(c.width(x)-.009)
         h=.061+.027*rear+.014*front
         flare=.021 if c.long else .037
+        if c.pressed:
+            h=.061+.058*rear+.023*front
+            flare=.009
         if c.sharp:
             h+=.077*rear
             flare+=.044*rear
         verts.append([p+V((0,k*dy,dz)) for dy,dz in
                       ((-.089,.072),(-.006,h),(.009,.024),(flare,.004),(flare,-.021),(-.131,-.014))])
     def coating(i,j):
+        if c.pressed:
+            if j==2 and c.name in ('Clio','Leaf','CRV','Octavia','E450'):
+                return metal
+            if c.name in ('Soul','CRV'):
+                return trim
+            if j==3 and c.name in ('Clio','Golf'): return piano
+            return c.paint if j<4 else trim
         return c.paint if j<2 and c.name not in ('ZR1','STO','M750','Senna','Revuelto') else carbon
     m.sheet(verts,coating,Y*k,smooth=False,cap=True)
     if c.name=='STO' and c.middle:
         m.tube([p[3]+Y*k*.004 for p in verts],.011,finish(0xf47817,.28,.18),6)
+
+def pull(c,x,k):
+    # Arch-height changes quickly beneath the rear grip. Seat both feet
+    # in the panel at the same absolute height, not at the same fraction
+    # of the distance from the wheel opening to the shoulder.
+    m=c.m
+    z=c.height(x,1)-.123
+    def skin(dx,dz=0.):
+        a=x+dx
+        floor=c.arcs(a)
+        u=clamp((z+dz-floor)/(c.height(a,1)-floor),.013,.985)
+        return c.side(a,u,k)
+    handle=metal if c.name in ('E450','Leaf','CRV','Octavia') else c.paint
+    if not c.middle:
+        m.ellipse(skin(0)+Y*(k*.007),(.075,.014,.015),handle,8,4)
+        return
+    if c.near:
+        # A shallow finger recess, shaped to follow the door stamping.
+        rows=[]
+        for u in seq(14,-1,1):
+            h=.024*max(.17,1-u*u)**.5
+            rows.append([skin(.071*u,h*t-.004)+Y*(k*.0021) for t in (-1,0,1)])
+        m.sheet(rows,cut,Y*k)
+    path=[(-.084,-.006,.006),(-.078,.007,.014),(-.063,.014,.016),
+          (-.049,.016,.014),(-.031,.018,.012),(.021,.018,.012),
+          (.057,.011,.014),(.073,.004,.012),(.078,-.006,.006)]
+    if not c.near:
+        path=path[::2]
+    rows=[]
+    for dx,gap,r in path:
+        centre=skin(dx)+Y*(gap*k)
+        rows.append([centre+Y*(.73*r*cos(a))+Z*(r*sin(a))
+                     for a in seq(10 if c.near else 6,0,TAU)[:-1]])
+    m.sheet(rows,handle,ring=True,cap=True)
+    if c.near:
+        m.box(skin(-.059)+Y*(.026*k),(.012,.002,.006),trim,.001)
 
 def doors(c,side):
     m,s=c.m,c.style
@@ -145,7 +191,7 @@ def doors(c,side):
     if c.four:
         rear=-c.a+c.arch+.021
     partition=s.rear+(s.brow-s.rear)*.537
-    if c.civil:
+    if c.fitted_side:
         partition=c.post
         rear=max(c.door_end,-c.a+c.arch+.063)
         if c.name=='ZAZ':
@@ -154,7 +200,7 @@ def doors(c,side):
         crease=[(front,1),(front-.036,.776),(front-.067,.372),(front-.082,.166),
                 (front-.123,.125),(front-.266,.109),(rear+.108,.118),(rear+.04,.171),
                 (rear-.021,.468),(rear,.836),(rear,1)]
-        if c.civil:
+        if c.fitted_side:
             # The cut walks up the wheel arch, then meets the quarter
             # window. Use positions outside the opening for every sample.
             crease[-3:]=[(rear,.309),(mix(rear,c.door_end,.12),.512),
@@ -163,13 +209,13 @@ def doors(c,side):
         for a,b in zip(crease,crease[1:]):
             for t in seq(6 if c.near else 3)[:-1]:
                 x,u=mix(a[0],b[0],t),mix(a[1],b[1],t)
-                if c.civil and c.arcs(x)>c.ground:
+                if c.fitted_side and c.arcs(x)>c.ground:
                     # Convert a continuous sill-based height into the
                     # arch's local parameter, even at its vertical return.
                     top,floor=c.height(x,1),c.arcs(x)
                     u=clamp((mix(c.ground,top,u)-floor)/(top-floor),.092,1.)
                 path.append(c.side(x,u,side,.0019))
-        end=c.door_end if c.civil else rear
+        end=c.door_end if c.fitted_side else rear
         path.append(c.side(end,1,side,.0019))
         m.tube(path,.0039,cut,5)
         for x in (front,end):
@@ -185,25 +231,29 @@ def doors(c,side):
             m.tube([c.side(partition-.044*(1.-t),t,side,.002) for t in seq(12,.128,1)],.004,cut,5)
             m.tube([c.top(partition,side*t,.0021) for t in seq(7,c.belt,1)],.0037,cut,5)
     handles=[rear+.167,partition+.13] if c.four else [rear+.15]
-    if c.civil:
+    if c.fitted_side:
         handles=[partition+.142]
         if c.four and c.name!='Clio':
             handles.append(c.door_end+(.163 if c.name=='Maverick' else .217))
     for x in handles:
+        if c.pressed:
+            pull(c,x,side)
+            continue
         if c.name=='ZAZ':
             p=c.side(x,.855,side,.008)
             m.box(p,(.181,.013,.047),trim,.006)
             m.box(p+Y*side*.009,(.167,.031,.031),chrome,.009)
             m.cylinder(p+V((-.061,side*.027,0)),.011,.012,piano,13,Y)
             continue
-        if c.civil:
+        if c.fitted_side:
             high=c.height(x,1)
             p=c.side(x,clamp(1.-.123/max(.129,high-c.arcs(x)),.15,.96),side,.008)
         else:
             p=c.side(x,.769,side,.007)
         n=.013 if c.sharp else .022
         m.ellipse(p,(.088,.011,n*1.054),cut,12,5)
-        m.ellipse(p+Y*side*.012,(.079,.018,n*.791),metal if c.civil else c.paint,12,6)
+        handle=metal if c.name=='Maverick' else c.paint
+        m.ellipse(p+Y*side*.012,(.079,.018,n*.791),handle,12,6)
         if c.near:
             m.box(p+V((-.05,.031*side,0)),(.012,.002,.009),chrome,.001)
 
@@ -246,6 +296,141 @@ def mirrors(c,k):
             m.tube([V(v)+X*.003 for v in line],.0029,pearl,6)
     if hasattr(m,'mirror_ranges'):
         m.mirror_ranges[k]=(first,housing,len(m.vertices))
+
+# Side-view measurements in metres, relative to the axle midpoint.
+# The glass opening ends separately from the roof and rear screen.
+# Last light, length of its curved corner, lower taper, upper taper,
+# depth of the waist sweep and height of the metal below the glass.
+QUARTERS={
+    'Challenger':(-1.144,.396,.053,.661,.051,.059),
+    'Charger': (-1.383,.421,.137,.511,.126,.059),
+    'M4':      (-1.216,.398,.083,.577,.107,.065),
+    'M5':      (-1.427,.381,.047,.615,.067,.071),
+    'GT3':     (-1.261,.439,.176,.517,.111,.062),
+    'Panamera':(-1.612,.597,.189,.484,.11,.064),
+    'RS5':     (-1.397,.433,.119,.537,.123,.063),
+    'RS6':     (-1.872,.387,.053,.718,.039,.062),
+    'Clio':    (-1.248,.317,.268,.425,.106,.069),
+    'Leaf':    (-1.217,.248,.175,.183,.089,.058),
+    'Golf':    (-1.361,.296,.016,.694,.018,.057),
+    'Soul':    (-1.735,.297,.324,.128,.151,.076),
+    'Corolla': (-1.391,.455,.194,.49,.114,.081),
+    'E450':    (-1.627,.573,.052,.696,.061,.074),
+    'CRV':     (-1.647,.329,.365,.389,.081,.063),
+    'Octavia': (-1.771,.437,.062,.733,.046,.063),
+}
+
+
+def quarter_glass(c,side,xs,window,upper,material):
+    """Meet the door pressing at the lower glass gasket. Build the painted
+    swage and roof strip on the same grid, including the fixed quarter-light.
+    The floating roof on Leaf and Soul has a black, angled return panel.
+    """
+    name=c.name
+    edge,depth,bottom,top,run,belt=QUARTERS[name]
+    m,s=c.m,c.style
+    mirror=side*Y
+    float_roof=name in ('Leaf','Soul')
+    def cutout(x):
+        q=clamp(1.-(x-edge)/depth)
+        fade=smooth((s.screen-x)/.47)
+        flank=smooth((c.post+.27-x)/(c.post+.27-edge))
+        # The lower cut on the Clio rises into an almost pointed tip.
+        # On the Golf the cut stays flat while the roof dives towards it.
+        qlow=q**(1.12 if name in ('Clio','Soul','GT3','Panamera') else 1.95)
+        qhigh=q**(1.15 if name in ('Golf','Octavia','RS6','Challenger','GT3') else 1.72)
+        low=belt+run*flank+bottom*qlow
+        if name in ('M4','M5'):
+            # Reverse the angle just above the waist where the glass
+            # turns back into the base of the rear pillar.
+            low+=(.066 if name=='M4' else .094)*smooth((q-.614)/.386)
+        upper_cut=.938-top*qhigh
+        if x<edge:
+            rear=clamp((edge-x)/(edge-s.tail))
+            low=mix(low,.087 if float_roof else .39,smooth(rear))
+            upper_cut=mix(upper_cut,.91,smooth(rear))
+        return clamp(low*fade,.028,.791),clamp(upper_cut,.15,.966)
+
+    def point(x,v,d=.0):
+        low,high=cutout(x)
+        return window(x,mix(low,high,v))+mirror*d
+
+    # Keep every primitive at the edge of the glass non-degenerate in all
+    # four LODs, even where two sampling grids nearly coincide.
+    xs=sorted(x for x in xs if abs(x-edge)>.015 and x<s.screen-.009 and x>s.tail+.009)
+    xs.extend((s.tail+.009,s.screen-.009,edge))
+    for x in seq(c.steps(12,8,5,3),edge,edge+depth):
+        if all(abs(x-u)>.012 for u in xs): xs.append(x)
+    xs=sorted(set(xs))
+    count=c.steps(8,5,3,2)
+    rows=[]
+    for x in xs:
+        low,high=cutout(x)
+        assert high>low+.012,(name,low,high)
+        vs=seq(count,low,high)
+        rows.append([window(x,0.),*(window(x,t) for t in vs),window(x,1.)])
+
+    def panel(i,j):
+        back=xs[i+1]<=edge
+        if j==0: return c.paint
+        if j==count+1: return piano if back and float_roof else c.paint
+        if back: return piano if float_roof else c.paint
+        return material
+
+    m.sheet(rows,panel,mirror)
+    lit=[x for x in xs if x>=edge]
+    lower=[point(x,0.,.004) for x in lit]
+    higher=[point(x,1.,.004) for x in lit]
+    # Do not bend a 20 mm tube through a narrower corner. The gasket
+    # narrows and runs through a single rounded join at a pointed tip.
+    thickness=(higher[0]-lower[0]).length
+    divisions=max(1,min(8,int(thickness/.019)))
+    gasket=lower[::-1]+[point(edge,u,.004) for u in seq(divisions)[1:-1]]+higher
+    r=.012 if float_roof else .0101
+    radii=[min(r,thickness*.36+.42*min((p-lower[0]).length,(p-higher[0]).length))
+           for p in gasket]
+    m.tube(gasket,radii,piano,c.steps(7,5,4,3))
+    surround=piano if name in ('M4','RS6','Challenger') else c.paint
+    m.tube([upper(x) for x in xs if x<=s.brow+.0001],.022,surround,c.steps(9,6,4))
+    if not c.middle: return
+    if name in ('E450','Clio','Octavia','CRV'):
+        m.tube([p+mirror*.0086 for p in gasket],[v*.64 for v in radii],chrome,6)
+    elif name in ('Corolla','M5','Panamera','Challenger'):
+        m.tube([p+mirror*.008 for p in lower],.0056,chrome,5)
+    # The pillar has an actual front and rear lip, and follows the window
+    # curve. The rear divider has its own rake for each model.
+    for pos,drift,width in ((c.post,.074,.047),(c.door_end,.079,.018)):
+        if width<.03 and (not c.four or name=='Clio' or pos<edge+.047):
+            continue
+        if name in ('Leaf','Charger','RS5') and pos==c.door_end:
+            continue
+        if pos==c.door_end and name in ('Golf','E450','M5','Panamera'): drift=.012
+        if not c.four:
+            width=.028
+            drift=.104 if name=='Challenger' else .051
+        band=[]
+        for t in seq(10):
+            x=pos+drift*t
+            band.append([point(x+d,t,.009+.005*(j==1)) for j,d in enumerate((-width,0.,width))])
+        m.sheet(band,piano,mirror)
+        for i in (0,2):
+            m.tube([r[i] for r in band],.0046,trim,5)
+    if name=='Clio':
+        # Hidden rear release in the dark fin at the aft tip.
+        x=edge+.216
+        outboard=[point(x+.0392*t,t,.007) for t in seq(10)]
+        m.sheet([[point(edge,t,.007),p] for p,t in zip(outboard,seq(10))],piano,mirror)
+        m.tube(outboard,.011,rubber,6)
+        pull=[point(x-.063+.034*t,t,.011+.024*sin(pi*(t-.23)/.59)) for t in seq(8,.23,.82)]
+        m.tube(pull,.017,trim,8)
+    if float_roof:
+        sweep=[point(x,.0,.017) for x in xs if x<=edge+.09]
+        m.tube(sweep,.012,trim,7)
+        if name=='Soul':
+            m.tube([point(x,.97,.021) for x in xs if x<=edge+.03],.018,trim,7)
+        else:
+            m.tube([p-Z*.012 for p in sweep[1:]],.005,chrome,5)
+
 
 def canopy(c):
     m,s=c.m,c.style
@@ -297,14 +482,14 @@ def canopy(c):
             if x>s.brow: return c.screen_at(side,(s.screen-x)/(s.screen-s.brow),True)
             return c.crown(x,side)
         def window(x,t):
-            if c.name in ('GT3','M4','F812','ZR1'):
+            if c.name in ('F812','ZR1'):
                 adjacent=min(s.rear-s.tail,s.brow-s.rear)*.38
                 x+=.122*(t**2-.276)*smooth(1.-abs(x-edge)/adjacent)
             a=c.glass_foot(x,side)
             p=a.lerp(upper(x),t)
             p.y+=side*sin(pi*t)*.019*clamp((upper(x).z-a.z)*3.1)
             return p
-        partition=c.post if c.civil else s.rear+(s.brow-s.rear)*(.537 if c.four else .193)
+        partition=c.post if c.fitted_side else s.rear+(s.brow-s.rear)*(.537 if c.four else .193)
         edge=s.rear-(s.rear-s.tail)*(.307 if c.name=='GT3' else .157)
         if c.name in MID_ENGINE:
             edge=s.rear+.017
@@ -318,6 +503,9 @@ def canopy(c):
                    if x in (edge,partition) or min(abs(x-edge),abs(x-partition))>.002})
         xs[0]+=.003
         xs[-1]-=.003
+        if c.name in QUARTERS:
+            quarter_glass(c,side,xs,window,upper,canopy_mat)
+            continue
         def panel(i,j):
             if (xs[i]+xs[i+1])*.5<edge:
                 return carbon if c.name in GLASS_ROOF or c.sharp else c.paint
@@ -332,15 +520,9 @@ def canopy(c):
             if c.name not in MID_ENGINE:
                 mid=[window(partition+.083*t,t)+Y*side*.006 for t in seq(8)]
                 m.tube(mid,.043 if c.civil else .036 if c.four else .018,piano,7)
-            if c.civil:
+            if c.name in ('ZAZ','Maverick'):
                 m.tube([p+Y*side*.009 for p in sill],.0073,chrome,5)
-                if c.four and c.door_end>edge+.086:
-                    divider=[window(c.door_end+.117*t,t)+Y*side*.007 for t in seq(9)]
-                    m.tube(divider,.021 if c.name!='Clio' else .046,piano,7)
-                    if c.name=='Clio':
-                        a,b=divider[4],divider[7]
-                        m.tube([a,a+side*Y*.04,b+side*Y*.04,b],.018,trim,8)
-                elif c.name=='ZAZ':
+                if c.name=='ZAZ':
                     m.tube(mid,.033,c.paint,8)
     if c.near:
         for k in (-1,1):

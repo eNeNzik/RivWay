@@ -1,5 +1,5 @@
 """Profiled tyres, wheel designs, brake packs and emergency fittings."""
-from coach import (CIVIL,X,Y,Z,V,TAU,pi,sin,cos,mix,unit,smooth,FRAMES,circle,loop,seq,clamp,
+from coach import (CIVIL,X,Y,Z,V,TAU,pi,sin,cos,mix,unit,smooth,FRAMES,circle,loop,seq,clamp,tyre_half,
                    coat,finish,shade,trim,cut,piano,metal,chrome,carbon,pearl,
                    steel,rubber,scarlet,indicator,glass,lens,ice,bronze,smoke)
 
@@ -27,7 +27,7 @@ WHEELS={
     'E450':(10,0.057,0.078,19,False),
     'CRV':(5,0.198,-0.095,19,False),
     'Leaf':(5,0.191,0.139,17,False),
-    'Golf':(5,0.082,-0.038,16,False),
+    'Golf':(10,0.,-.019,16,False),
     'Soul':(5,0.203,0.141,18,False),
     'ZAZ':(10,0,0,13,False),
 }
@@ -139,7 +139,85 @@ def disc(m,y,r,performance):
         m.lathe(p,Y,[(0,.0063),(.0024,.0063),(.0035,.0056),(.0035,.0035),(.001,.0035)],metal,12)
         m.cylinder(p+Y*.002,.0038,.002,cut,6,Y)
 
+# Centreline offset and half-width at four radii on the machined face.
+# The front halves of the castings are cut after the darker powder coat.
+# Each pair is expressed in radians so the spoke follows the rolling rim.
+CITY_CASTINGS={
+    'Clio':[
+        ((-.155,-.292,-.354,-.295),(.212,.122,.101,.158),'hook'),
+        ((.113,.087,.241,.192),(.153,.118,.092,.077),'silver')],
+    'Leaf':[
+        ((-.091,-.017,-.114,-.164),(.258,.208,.156,.108),'hook'),
+        ((.152,.264,.348,.396),(.172,.141,.093,.122),'inset')],
+    'Soul':[
+        ((-.15,-.184,-.193,-.363),(.222,.167,.098,.112),'silver'),
+        ((.127,.16,.191,.36),(.222,.167,.098,.112),'silver')],
+    'CRV':[
+        ((-.187,-.221,-.235,-.349),(.127,.101,.114,.158),'hook'),
+        ((.135,.196,.218,.192),(.201,.151,.089,.124),'inset')],
+    'Octavia':[
+        ((-.149,-.204,-.226,-.191),(.16,.133,.061,.059),'silver'),
+        ((.112,.239,.312,.358),(.191,.12,.169,.182),'inset')],
+    'E450':[
+        ((-.078,-.091,-.119,-.121),(.083,.061,.041,.049),'silver'),
+        ((.042,.071,.105,.134),(.078,.064,.042,.051),'silver')],
+    'Golf':[((0.,-.037,-.019,.0),(.141,.108,.063,.085),'silver')],
+    'Corolla':[((-.006,.037,.094,.12),(.229,.17,.139,.181),'groove')],
+}
+
+
+def city_casting(m,name,centre,h,r):
+    for angles,widths,pattern in CITY_CASTINGS[name]:
+        profile=[(-1.,-.032),(-1.,-.009),(-.85,-.004),(-.748,-.001),
+                 (-.139,.002),(.053,.002),(.68,.001),(.86,-.003),(1.,-.009),(1.,-.031)]
+        if pattern=='groove':
+            profile[4:6]=[(-.267,.001),(-.106,-.007),(.143,-.007),(.291,.001)]
+        if m.lod:
+            profile=[(-1.,-.027),(-1.,-.004),(-.511,.001),(.633,.001),(1.,-.004),(1.,-.027)]
+        rows=[]
+        for i,(ratio,depth) in enumerate(((.231,-.032),(.49,-.017),(.833,-.003),(.985,.0003))):
+            path=[]
+            a=centre+angles[i]
+            for u,d in profile:
+                radius=r*ratio
+                # Flat capped sections keep the milled lip and deep return
+                # on the same datum, while the webs diverge at the rim.
+                p=radial(a,radius,h+depth+d)+radial(a+pi*.5,u*widths[i]*radius)
+                path.append(p)
+            rows.append(path[::-1])
+
+        def material(i,j):
+            # Map the reversed section to its unreversed milled face.
+            band=len(profile)-2-j
+            if m.lod:
+                return rim if band==2 or (band in (1,3) and pattern=='silver') else piano
+            if pattern=='hook' and (band in (2,3) or band==4 and i==2): return rim
+            if pattern=='inset' and band in (4,5): return rim
+            if pattern=='groove':
+                if band in (2,3,7,8): return rim
+                if band in (4,5,6): return steel
+            if pattern=='silver':
+                if band in (2,3,4,5,6): return rim
+                if band in (1,7): return metal
+            return piano if band>0 else cast
+        m.sheet(rows,material,ring=True,cap=True,smooth=False)
+
+    # Narrow black vane behind the polished forks. The disc remains
+    # visible through the remaining openings and the wheel face stays proud.
+    if name in ('Soul','CRV','Octavia','Leaf','Clio') and m.lod<2:
+        section=[]
+        turn=-.055 if name=='Clio' else .091 if name in ('Leaf','Octavia') else 0.
+        for factor,arc in ((.31,.181),(.655,.071),(.816,.139),(.946,.261)):
+            if name=='Soul': arc*=1.39
+            section.append([radial(centre+turn+t*arc,r*factor,h-.037+factor*.017+d)
+                            for t,d in ((1,-.011),(1,0.),(-1,0.),(-1,-.011))])
+        m.sheet(section,piano,ring=True,cap=True,smooth=False)
+
+
 def spoke(m,name,centre,splay,slope,h,r,count):
+    if m.lod<2 and name in CITY_CASTINGS:
+        city_casting(m,name,centre,h,r)
+        return
     blade=name in ('Revuelto','STO','Divo','M750','Senna','Utopia','RS6')
     spoke_width=.027 if count<7 else .018
     if not splay:
@@ -179,9 +257,7 @@ def wheel(m,name):
     f=FRAMES[name]
     # Standard radius is 34 cm. In-game wheel hubs scale from the actual
     # model's tyre rolling radius. Keep the outer sidewall under the arch.
-    h=clamp((f.width-f.track-.008)*.34/f.tyre,.099,.153)
-    if name=='ZAZ':
-        h=.0825*.34/f.tyre
+    h=tyre_half(f)*.34/f.tyre
     r=inches*.0127*.34/f.tyre
     r=clamp(r,.194,.254)
     performance=name not in CIVIL

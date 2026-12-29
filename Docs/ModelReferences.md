@@ -11,7 +11,7 @@
 | Автомобіль | Візуальні джерела | IoU бокового силуету |
 |---|---|---:|
 | Dodge Challenger R/T Scat Pack | [Галерея](https://www.caranddriver.com/dodge/challenger/photos) | 0,780 |
-| BMW M4 Competition | [Галерея](https://www.caranddriver.com/photos/g35799640/2021-bmw-m4-competition-drive-gallery/) | 0,854 |
+| BMW M4 Competition | [Галерея](https://www.caranddriver.com/photos/g35799640/2021-bmw-m4-competition-drive-gallery/) | 0,853 |
 | Porsche 911 GT3 | [Галерея](https://www.caranddriver.com/photos/g36164993/2022-porsche-911-gt3-drive-gallery/) | 0,882 |
 | Audi RS 5 Sportback Competition | [Галерея](https://www.caranddriver.com/photos/g41462662/2023-audi-rs5-competition-drive-gallery/) | 0,896 |
 | Chevrolet Corvette Stingray Z51 | [Галерея](https://www.caranddriver.com/news/g28410220/2020-chevy-corvette-c8-photos-info-gallery/) | 0,884 |
@@ -35,23 +35,24 @@
 
 | Машина | Ракурси | IoU |
 |---|---|---:|
-| Ford Maverick XLT Hybrid | [Галерея](https://www.caranddriver.com/photos/g39529032/2022-ford-maverick-hybrid-by-the-numbers-gallery/) | 0,836 |
-| Renault Clio V | [Спереду](https://www.autotrack.nl/auto/renault/clio/review-bf-2019) · [Ззаду](https://www.largus.fr/geneve/nouvelle-renault-clio-5-2019-apres-linterieur-voici-lexterieur-9603390.html) · [Збоку](https://www.largus.fr/geneve/nouvelle-renault-clio-5-2019-apres-linterieur-voici-lexterieur-9603390-11585374-photos.html) | 0,895 |
-| Mercedes-Benz E 450 4MATIC | [Галерея](https://www.caranddriver.com/photos/g33585249/2021-mercedes-benz-e450-4matic-europe-drive-gallery/) | 0,870 |
-| Škoda Octavia Combi | [Спереду](https://autonotizen.de/fahrberichte/skoda-octavia-combi-tdi-first-edition-test-fahrt-2020) · [Ззаду](https://www.skoda-storyboard.com/en/octavia_combi_015/) · [Збоку](https://www.skoda-storyboard.com/en/125-let-skode/125-years-of-skoda-iconic-cars/) | 0,894 |
-| Toyota Corolla XLE | [Галерея](https://www.caranddriver.com/photos/g26521649/2020-toyota-corolla-sedan-drive-gallery/) | 0,932 |
-| Honda CR-V Hybrid | [Галерея](https://www.caranddriver.com/photos/g31679539/2020-honda-cr-v-hybrid-drive-gallery/) | 0,916 |
-| Nissan Leaf Plus | [Галерея](https://www.caranddriver.com/photos/g36888040/2021-nissan-leaf-plus-ev-of-the-year-contenders-gallery/) | 0,876 |
-| Volkswagen Golf 1.4 TSI | [Галерея](https://www.caranddriver.com/photos/g25137832/2019-volkswagen-golf-hatchback-details-gallery/) | 0,905 |
-| Kia Soul GT-Line | [Галерея](https://www.caranddriver.com/photos/g26470889/2020-kia-soul-first-drive-gallery/) | 0,868 |
-| ЗАЗ 968М | [Галерея](https://glavcom.ua/techno/auto/stariy-zaporozhec-prodayut-za-cinoyu-suchasnogo-pozashlyahovika-foto-773454.html) | 0,734 |
+| Ford Maverick XLT Hybrid | [Галерея](https://www.caranddriver.com/photos/g39529032/2022-ford-maverick-hybrid-by-the-numbers-gallery/) | 0,840 |
+| Renault Clio V | [Спереду](https://www.autotrack.nl/auto/renault/clio/review-bf-2019) · [Ззаду](https://www.largus.fr/geneve/nouvelle-renault-clio-5-2019-apres-linterieur-voici-lexterieur-9603390.html) · [Збоку](https://www.largus.fr/geneve/nouvelle-renault-clio-5-2019-apres-linterieur-voici-lexterieur-9603390-11585374-photos.html) | 0,903 |
+| Mercedes-Benz E 450 4MATIC | [Галерея](https://www.caranddriver.com/photos/g33585249/2021-mercedes-benz-e450-4matic-europe-drive-gallery/) | 0,868 |
+| Škoda Octavia Combi | [Спереду](https://autonotizen.de/fahrberichte/skoda-octavia-combi-tdi-first-edition-test-fahrt-2020) · [Ззаду](https://www.skoda-storyboard.com/en/octavia_combi_015/) · [Збоку](https://www.skoda-storyboard.com/en/125-let-skode/125-years-of-skoda-iconic-cars/) | 0,899 |
+| Toyota Corolla XLE | [Галерея](https://www.caranddriver.com/photos/g26521649/2020-toyota-corolla-sedan-drive-gallery/) | 0,926 |
+| Honda CR-V Hybrid | [Галерея](https://www.caranddriver.com/photos/g31679539/2020-honda-cr-v-hybrid-drive-gallery/) | 0,924 |
+| Nissan Leaf Plus | [Галерея](https://www.caranddriver.com/photos/g36888040/2021-nissan-leaf-plus-ev-of-the-year-contenders-gallery/) | 0,881 |
+| Volkswagen Golf 1.4 TSI | [Галерея](https://www.caranddriver.com/photos/g25137832/2019-volkswagen-golf-hatchback-details-gallery/) | 0,910 |
+| Kia Soul GT-Line | [Галерея](https://www.caranddriver.com/photos/g26470889/2020-kia-soul-first-drive-gallery/) | 0,875 |
+| ЗАЗ 968М | [Галерея](https://glavcom.ua/techno/auto/stariy-zaporozhec-prodayut-za-cinoyu-suchasnogo-pozashlyahovika-foto-773454.html) | 0,744 |
 
-Для десяти машин середній IoU бокових масок становить 0,873. Найбільша розбіжність у ЗАЗ. Після додаткового калібрування камери за площиною дороги з карти глибини та центрами коліс той самий ЗАЗ дає 0,852. Для зіставності в таблиці залишено початковий вимір за спільною методикою. Найбільше відрізняються звиси, просвіт під кузовом і форма задньої арки. Модель має коротшу базу, низький задній диван, ручний важіль передач, ребристе скло фар і жалюзі над двигуном. У Maverick борти з’єднано з підлогою відкритої платформи.
+Для десяти машин середній IoU бокових масок становить 0,877. Найбільша розбіжність у ЗАЗ. Після додаткового калібрування камери за площиною дороги з карти глибини та центрами коліс той самий ЗАЗ дає 0,859. Для зіставності в таблиці залишено початковий вимір за спільною методикою. Найбільше відрізняються звиси, просвіт під кузовом і форма задньої арки. Модель має коротшу базу, низький задній диван, ручний важіль передач, ребристе скло фар і жалюзі над двигуном. У Maverick борти з’єднано з підлогою відкритої платформи.
 
 ## Як улаштовані моделі
 
 - `Tools/autoshop/coach.py` читає довжину й ширину з `VehicleContact.h`, а колісну базу, колію, радіус шин, висоту й колір з `Garage.h` та `CivilFleet.h`. Координати в метрах, X уперед, Y праворуч, Z угору. Експорт переводить їх у сантиметри Unreal.
 - `shell.py`, `panels.py`, `fascia.py`, `lamps.py`, `vents.py` та `aero.py` задають зовнішні деталі. `cabin.py` створює салон, `rims.py` формує колеса, гальма й поліцейське оснащення. `commuter.py` відповідає за емблеми, оптику й кузовні деталі цивільних машин. Три моделі для стоянок збирає `Tools/scenery/boulevard.py` з тих самих кузовів Clio, Octavia та Corolla.
+- Задню чверть вікон, ширину стійок, стики крил із ліхтарями та радіуси заокруглення бамперів підігнано до різних кузовів. Для восьми цивільних авто профіль диска поєднує оброблену лицьову поверхню з темними кишенями між спицями.
 - `occupants.py` будує костюм, шолом, цивільний одяг і рухомі частини рук водія. У гаражі салон порожній. На дорозі положення плечей залежить від сидіння й даху, зап’ястя слідують за ободом, положення ліктів обчислюється між плечем і зап’ястям.
 - Кузови й колеса мають по чотири рівні деталізації. Колеса зберігають орієнтацію написів з обох боків. Керма, супорт, стрілка, світлова балка та захист бампера мають по два рівні.
 - `FleetView.cpp` зчитує радіус і зміщення гальмівного диска з точки `BrakeOuter` на колесі. Супорт повертається з керованою віссю. Під час гальмування змінюється яскравість задніх вогнів.
@@ -63,7 +64,7 @@
 1. Запусти Blender з `--background --factory-startup --python-exit-code 1 --python Tools/fleet.py`. З’являться FBX і JSON у `Saved/Scenery/Vehicles`. Для окремої пари додай `-- M4 WheelM4`. З `Tools/check_fleet.py` замість генератора Blender перевірить усі рівні геометрії, трикутники, UV, дотичні, симетрію та точки кріплення. `Tools/check_carriers.py` перевіряє зазори дисків і супортів в обох орієнтаціях на всіх LOD.
 2. Запусти з тими ж параметрами `Tools/fleet_preview.py`. Двадцять прозорих зображень 1440×688 потраплять у `Saved/Scenery/Portraits`. Для додаткових ракурсів використовуй `-- review F8` або `-- cabin M5`. `-- close Chiron` показує колесо, оптику й моторний відсік. Для перевірки цивільного авто передай його ідентифікатор, наприклад `-- review ZAZ`. Зображення цивільних машин у меню не завантажуються.
 3. Параметри UnrealEditor-Cmd наведено в [описі модулів](IslandKit.md). Для оновлення матеріалів запусти `Tools/scenery/surfaces.py` з `RIVWAY_TASK=Cars` та `Tools/finish_materials.py`. Далі запусти `Tools/import_fleet.py`. Для зміни однієї пари використай `Tools/scenery/import_world.py` із `RIVWAY_TASK=Vehicles M4 WheelM4`.
-4. Режим `RIVWAY_TASK=Verify` для `Tools/import_fleet.py` перевіряє збережені ресурси, LOD, секції матеріалів, UV та 19 точок кріплення кожного кузова. Режим `Portraits` оновлює тільки портрети.
+4. Режим `RIVWAY_TASK=Verify` для `Tools/import_fleet.py` перевіряє збережені ресурси, LOD, секції матеріалів, UV та 19 точок кріплення кожного кузова. Для всіх 266 рівнів перевіряються кількість трикутників у рушії, відповідність вихідній сітці та пороги перемикання за розміром на екрані. Режим `Portraits` оновлює тільки портрети.
 5. В Unreal використовуй `-RenderOffscreen -unattended` і один із наборів `-RivWayGallery=Cars`, `-RivWayGallery=Details` або `-RivWayGallery=MotorPool`. Вони знімають автомобілі в гаражі, деталі крупним планом та цивільні, службові й спортивні машини на дорогах. Набір `-RivWayGallery=Cabins` дає ракурси із місця водія при 115,2 км/год і 4 250 об/хв. Кадри в `Saved/Screenshots/Gallery` не входять до Git.
 
 6. Для автономної галереї підготуй усі портрети й запусти `python -I Tools/fleet_gallery.py`. Параметр `--views` приймає шлях до теки зі знімками `Cars` та `MotorPool`. Готовий файл лежить у `Saved/Tests/FleetGallery.html`.
@@ -75,6 +76,8 @@
 Дзеркала перевіряються окремо на кінцевій позиції. `Tools/measure_mirrors.py` вимірює корпус кожного дзеркала та перерізає трикутники всіх інших моделей на цій висоті. Дотик до дзеркала м’яко розводить машини вбік без шкоди та очок за таран. Якщо дзеркала проходять одне над одним, залишається вільний простір.
 
 Після зміни кузова запусти `Tools/measure_fleet.py` і `Tools/measure_mirrors.py` у Blender. Перенеси `BodyContour.inl` і `MirrorContour.inl` із `Saved/Scenery` до `Source/RivWay`, повтори обидва запуски з `-- verify` і запусти тести `ContactTests`, `BoundaryTests` та `ConvoyTests`.
+
+`Tools/check_fleet.py` на кожному рівні деталізації обертає навколо осі шини контрольний об’єм із запасом 4 мм по радіусу і 5 мм із кожного боку. Для 30 кузовів це 480 перевірок перетину з елементами салону. Додаткові промені ззаду виявляють краї обшивки багажника, що виступають крізь кузов. `Tools/measure_fleet.py` перед записом перевіряє довжину на трьох висотах із захисною дугою та без неї.
 
 ## Рослинність острова
 

@@ -56,7 +56,13 @@ def measure(name,spec,bar):
     # Compare sill and tyre envelope to each body, including the narrow
     # ZAZ. Localised fender lips can stand proud of the nominal width.
     assert abs(skirt[4]*.001-spec.width)<.082,(name,skirt[4],spec.width)
-    assert abs(doors[0]*.001-spec.half)<.126 and abs(doors[8]*.001-spec.half)<.126
+    # Mirror the clearance window used by BoundaryTests for the sill,
+    # doors and full car, including the police pushbar.
+    length=round(spec.half*1000)
+    for layer,outline in (('sill',skirt),('doors',doors),('full',shell)):
+        for end in (0,8):
+            for value in (outline[end],max(outline[end],push[end])):
+                assert -75<value-length<126,(name,layer,end,value-length)
     assert all(a<=b for a,b in zip(doors,shell))
     assert doors[0]<push[0]<=doors[0]+146
     print(name,'length',doors[0]+doors[-1],'width',2*doors[4],'incl. mirrors',2*shell[4],

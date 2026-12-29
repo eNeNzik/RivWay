@@ -81,6 +81,20 @@ def return_light(c,k,u,h,span,reach):
     # A common x/y/z section prevents isolated side pieces or open corners.
     m=c.m
     steps=c.steps(9,6,4)
+    if c.pressed:
+        # Length, upsweep, half-height and relative height of the light
+        # guide, separately for the head and tail ends.
+        reach,rise,span,guide={
+            'Clio':   ((.419,.142,.058,.35),(.346,.044,.059,.291)),
+            'Leaf':   ((.626,.173,.07,-.23),(.614,.157,.081,.19)),
+            'Golf':   ((.343,.08,.053,-.23),(.393,.052,.079,.37)),
+            'Soul':   ((.394,.081,.039,.44),(.363,.117,.049,-.14)),
+            'CRV':    ((.412,.098,.068,.11),(.373,.131,.068,.16)),
+            'Corolla':((.521,.117,.051,.38),(.57,.103,.056,.277)),
+            'Octavia':((.352,.07,.048,-.38),(.484,.088,.064,.019)),
+            'E450':   ((.486,.096,.07,.28),(.392,.091,.059,.317)),
+        }[c.name][k<0]
+        steps=c.steps(17,9,5)
     rows=[]
     bright=[]
     dark=[]
@@ -92,6 +106,15 @@ def return_light(c,k,u,h,span,reach):
         ceiling=c.height(x,v)
         y=mix(h,min(ceiling-.061,h+.023),inward)
         half=min(span,ceiling-y-.009)*(.986-.696*inward**3)
+        if c.pressed:
+            # Rails on the hatch and saloon are cut to different lengths
+            # on each wing. The final millimetres taper into the swage.
+            taper=smooth((inward-.38)/.62)
+            fall=.784 if c.name in ('Clio','Leaf','Corolla','E450') else .535
+            half=span*(1.-fall*taper)
+            low=c.arcs(x)
+            y=clamp(h+rise*inward**1.63,low+half+.009,ceiling-half-.008)
+            half=max(.008,min(half,y-low-.006,ceiling-y-.005))
         def pt(delta,out):
             z=y+delta*half
             if i<0:
@@ -102,11 +125,19 @@ def return_light(c,k,u,h,span,reach):
             return base+V((k*cos(a),sin(a),0.))*(out+(0,.003,.009,.017)[c.lod])
         rows.append([pt(q,d) for q,d in [(-1,.002),(-.87,.013),(-.439,.016),
                                          (.478,.018),(.897,.014),(1,.002)]])
-        bright.append(pt(.278,.023))
-        dark.append(pt(-.228,.021))
+        bright.append(pt(guide if c.pressed else .278,.023))
+        dark.append(pt((-.483 if guide>0 else .437) if c.pressed else -.228,.021))
     m.sheet(rows,lambda i,j: piano if j in (0,4) else ruby if k<0 else shroud,
             Y+X*k,smooth=True)
-    m.tube(bright,.0087,lamp if k<0 else ice,c.steps(7,5,4))
+    if c.pressed:
+        # The guide sits inside a slightly domed outer lens.
+        if c.near:
+            m.sheet([[a,bs+Y*.003,d+Y*.006,e+Y*.007,f+Y*.004,g]
+                     for a,bs,d,e,f,g in rows],lens,Y+X*k)
+        m.tube(bright,[mix(.012,.004,smooth((i/steps-1.436)/.564))
+                       for i in range(len(bright))],lamp if k<0 else ice,c.steps(8,6,4))
+    else:
+        m.tube(bright,.0087,lamp if k<0 else ice,c.steps(7,5,4))
     if c.near:
         m.tube(dark[1:-3],.0054,refl if k<0 else indicator,5)
 

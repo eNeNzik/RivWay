@@ -64,13 +64,13 @@ STYLES={
     'Divo':      (-1.846,-.672, .331,1.093,.641,.533, .876,.812,.678, .845, .827,.793,.213,.071),
     'STO':       (-1.796,-.526, .263,1.378,.599,.49,  .831,.796,.593, .814, .816,.758,.197,.05),
     'Corolla':   (-1.731,-0.958,0.203,1.224,0.715,0.741,0.961,0.895,0.808,0.933,0.841,0.893,0.202,0.017),
-    'Clio':      (-1.864,-1.431,0.234,1.18,0.754,0.747,0.984,0.895,0.811,0.969,0.854,0.933,0.191,0.021),
+    'Clio':      (-1.876,-1.392,0.324,1.174,0.713,0.733,0.946,0.894,0.792,0.95,0.854,0.916,0.224,0.031),
     'Octavia':   (-2.201,-1.77,0.257,1.19,0.761,0.82,1.006,0.922,0.874,0.967,0.913,0.962,0.136,0.012),
     'Maverick':  (-1.1,-0.942,0.438,1.255,0.801,1.022,1.16,1.136,1.071,1.137,1.104,1.12,0.096,0.005),
     'E450':      (-1.872,-1.072,0.278,1.091,0.721,0.783,0.961,0.923,0.871,0.941,0.911,0.927,0.179,0.014),
-    'CRV':       (-2.157,-1.787,0.296,1.307,0.768,0.893,1.052,1.061,0.964,1.136,1.045,1.083,0.186,0.021),
-    'Leaf':      (-2.127,-1.426,0.196,1.263,0.759,0.748,1.041,0.941,0.853,1.036,0.942,0.963,0.229,0.021),
-    'Golf':      (-2.016,-1.662,0.324,1.167,0.739,0.762,0.95,0.913,0.866,0.942,0.911,0.933,0.148,0.012),
+    'CRV':       (-2.103,-1.513,0.358,1.307,0.768,0.893,1.052,1.061,0.964,1.136,1.045,1.083,0.186,0.021),
+    'Leaf':      (-2.104,-1.478,0.345,1.327,0.736,0.714,1.034,0.898,0.806,1.012,0.916,0.94,0.259,0.021),
+    'Golf':      (-1.959,-1.526,0.307,1.167,0.739,0.762,0.95,0.913,0.866,0.942,0.911,0.933,0.148,0.012),
     'Soul':      (-1.982,-1.799,0.467,1.218,0.825,0.872,1.035,0.956,0.894,1.03,0.938,0.984,0.123,0.011),
     'ZAZ':       (-1.114,-0.879,0.414,0.877,0.826,0.768,0.862,0.864,0.835,0.869,0.815,0.847,0.121,0.01),
 }
@@ -124,6 +124,11 @@ def mix(x,y,t):
 
 def seq(n,a=0,b=1):
     return [mix(a,b,i/n) for i in range(n+1)]
+
+def tyre_half(f):
+    # Physical half-section at the bead, before normalising to 34 cm.
+    if f.name=='ZAZ': return .0825
+    return clamp(f.width-f.track-.008,.099*f.tyre/.34,.153*f.tyre/.34)
 
 def curve(x,knots):
     # Monotone cubic Hermite sampling. Flat extrema never grow extra lips.
@@ -182,6 +187,15 @@ def loop(m,pts,r,mat,n=6):
         rings.append([p+v*(r*cos(a))+u*(r*sin(a)) for a in circle(n)])
     m.sheet(rings,mat,ring=True,wrap=True)
 
+# B-pillar station, rear shut line and glass track on four-door
+# bodywork. On the coupes the door meets its only divider directly.
+SIDE_LIGHTS={
+    'Challenger':(-.533,-.533,.869), 'Charger':(-.274,-1.294,.865),
+    'M4':(-.597,-.597,.864), 'M5':(-.239,-1.266,.871),
+    'GT3':(-.658,-.658,.837), 'Panamera':(-.303,-1.314,.848),
+    'RS5':(-.246,-1.258,.861), 'RS6':(-.223,-1.332,.876),
+}
+
 class Coach:
     def __init__(self,m,name):
         self.m=m
@@ -193,6 +207,7 @@ class Coach:
         self.name=name
         self.L,self.W,self.a,self.r=f.half,f.width,f.axle,f.tyre
         self.civil=name in CIVIL
+        self.pressed=self.civil and name not in ('Maverick','ZAZ')
         self.four=name in SALOONS
         self.wagon=name in ESTATES
         self.long=name in FRONT_ENGINE or self.civil
@@ -202,8 +217,9 @@ class Coach:
         self.ground=.193 if self.civil else .112 if self.sharp else .142
         if self.civil:
             self.ground=.246 if name in ('Maverick','CRV') else .219 if name=='ZAZ' else .171 if name=='Clio' else .19
+        self.inboard=f.track-tyre_half(f)-.022
         self.arch=f.tyre+(.049 if self.civil else .036)
-        self.belt=.835 if self.civil else .806 if self.long else .773
+        self.belt=.893 if self.pressed else .835 if self.civil else .806 if self.long else .773
         self.shoulder=.852 if self.long else .811
         self.center=(s.rear+s.brow)*.5
         self.seat=clamp(self.center+.027,-.49,.029) if not self.wagon else -.043
@@ -221,6 +237,9 @@ class Coach:
                 'Leaf':(-.227,-1.203),'Golf':(-.228,-1.199),
                 'Soul':(-.193,-1.112),'ZAZ':(-.142,-.142)
             }[name]
+        self.fitted_side=self.civil or name in SIDE_LIGHTS
+        if name in SIDE_LIGHTS:
+            self.post,self.door_end,self.belt=SIDE_LIGHTS[name]
         self.paint=paint._replace(rgb=f.tint)
         self.chord=[(-self.L,s.deck),(-self.L*.86,s.deck+.044),(-self.a,s.hip+.043),
                     (-.53,s.hip+.021),(.15,s.cowl),(self.a*.692,mix(s.hood,s.cowl,.585)),
@@ -286,6 +305,12 @@ class Coach:
             return self.ground
         return self.r+sqrt(max(0.,self.arch**2-k*k))
 
+    def wrap(self,x):
+        # Use one projected coordinate on the hood and bumper. An eased
+        # cubic alone folds back on itself on short front overhangs.
+        k=clamp((abs(x)-self.a-self.arch)/(self.L-self.a-self.arch))
+        return .861*k+.139*smooth(k)
+
     def nose(self,x,t):
         # The bumper wraps around the ends of the car. Inner stations at
         # the wheel openings stay fixed in X as their half-width changes.
@@ -294,6 +319,10 @@ class Coach:
         a=smooth((abs(x)-entry)/(self.L-entry))
         shape=u**(3.25 if self.sharp else 3.7)+.271*u*u*(1.-u)
         reach=self.style.corner if x>0 else (.174 if self.name!='M750' else .238)
+        if self.pressed:
+            a=self.wrap(x)
+            reach=min(reach,.57*(self.L-self.a-self.arch))
+            shape=.697*u**4.17+.303*u*u
         # The crown rounds down over the return. An extra lip on the
         # bumper carries its highlight to the side instead of a sharp edge.
         return x-copysign(a*(shape*reach+self.roundover(x)),x)
@@ -306,6 +335,15 @@ class Coach:
         # A road car has a short vertical bumper return. The larger
         # undercut at the back leaves room for the sports diffuser.
         cutaway=(.082 if k>0 else .055 if self.civil else .157)*(1.-h)**2
+        if self.pressed:
+            # A soft radius under the chin, a crease at the rub strip
+            # and a small inset below the edge of the bonnet.
+            limit=.86*(self.L-self.a-self.arch)-min(
+                self.style.corner if k>0 else .174,.57*(self.L-self.a-self.arch))
+            # The raised bumper lip still needs to cover a low roadside
+            # kerb. Round the skid plate back under the car more gently.
+            cutaway=min(limit,.142 if k>0 else .126)*(1.-h)**3.06
+            return lip*max(0,1.-h**8)**.58-cutaway+.028*sin(pi*h)**2-.023*exp(-((h-.786)/.089)**2)
         if k>0 and self.sharp:
             cutaway-=.035*(1.-h)*sin(pi*h)
         if k<0 and self.wide:
@@ -313,6 +351,8 @@ class Coach:
         return lip*(1.-(1.-sqrt(max(.0,1-h*h)))**5)-cutaway+.011*sin(2*pi*(h-.461))*(1-h)
 
     def tuck(self,k,h):
+        if self.pressed:
+            return 1.-(.102 if k>0 else .121)*(1.-h)**3.35+.019*sin(pi*h)**2
         return 1.-(.046 if k>0 else .056)*(1-h)**3
 
     def height(self,x,t):
@@ -369,10 +409,22 @@ class Coach:
             shift=.7-t
             peak=-.589+.489*shift
             sculpt=reach*.063*exp(-((x-peak)/.361)**2-((t-.53)/.307)**2)
-        end=smooth((abs(x)-self.a-self.arch)/(self.L-self.a-self.arch))
+        end=self.wrap(x) if self.pressed else smooth((abs(x)-self.a-self.arch)/(self.L-self.a-self.arch))
         direction=1 if x>0 else -1
         hip=.019 if self.civil else .031
         delta=(.013*sin(t*pi)-hip*(1-t)**4-waist-sculpt+.007*exp(-((t-.762)/.066)**2))
+        if self.pressed:
+            # The stamped sweep below the beltline and a rounded rocker
+            # carry through the rear arch and into the bumper.
+            ratio=(mix(floor,top,t)-self.ground)/(top-self.ground)
+            waistline=.803-.119*clamp(x*.444+.5)
+            flare=self.name in ('Leaf','CRV','Clio','Soul')
+            delta+=.016*sin(pi*t)-.035*(1.-ratio)**5
+            delta-=.026*reach*exp(-((ratio-waistline+.213)/.169)**2)
+            delta+=.008*exp(-((ratio-waistline)/.044)**2)
+            if flare:
+                delta+=.014*exp(-((abs(x)-self.a)/.334)**2)*sin(pi*t)
+                delta-=.023*exp(-((ratio-.248-.191*smooth(-x))/.164)**2)*reach
         if self.name in MUSCLE:
             # Full-length shoulder crease and a small waist below it.
             delta+=reach*(.012*exp(-((t-.76)/.042)**2)-.018*exp(-((t-.554)/.137)**2))
@@ -400,6 +452,11 @@ class Coach:
         a=(x-s.rear)/(s.brow-s.rear)
         h=self.frame.roof-(.024+.018*(not self.sharp))*(2*a-1)**2
         w=self.W*(s.rail+.032*sin(pi*a)+.018*(1-a))
+        if self.name in ('Clio','Leaf','CRV','Golf','Corolla'):
+            # A descending roofline, most pronounced over the rear seat
+            # of the Clio. Keep the crown over the front seats.
+            fall={'Clio':.053,'Leaf':.047,'CRV':.039,'Corolla':.041,'Golf':.026}[self.name]
+            h-=fall*(1.-smooth(a/.74))
         if self.name=='ZAZ':
             h=self.frame.roof-.025*(2*a-1)**6-.014*u*u-.039*u**8
         else:

@@ -6,11 +6,11 @@ import bpy
 from mathutils import Matrix,Vector
 from math import isfinite,cos,sin,pi
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from fleet import Coach,models,FRAMES,wheel_id
+from fleet import Coach,models,FRAMES,wheel_id,hull,interior
 from kit import init,Kit
 from cabin import PANEL
 from aero import motor
-from coach import seq,glass,MID_ENGINE
+from coach import seq,glass,MID_ENGINE,tyre_half,rubber
 from mathutils.bvhtree import BVHTree
 
 init()
@@ -150,6 +150,52 @@ def lamp_aim(key):
                 for camera in ((5.82,4.77*side,1.77),(6.5,0,1.14)):
                     assert facing.dot((Vector(camera)-p).normalized())>.22,(key,camera,x,t,facing)
 
+def liner_fit(key,level):
+    """Check all four wheel envelopes and the tailgate return at each LOD."""
+    shell=Kit(level)
+    c=Coach(shell,key)
+    hull(c)
+    outside=BVHTree.FromPolygons(shell.vertices,shell.faces)
+    m=Kit(level)
+    interior(Coach(m,key))
+    trim=BVHTree.FromPolygons(m.vertices,m.faces)
+    # Spin a slightly enlarged tyre barrel around the exact hubs so
+    # intersections are detected between the vertices of long triangles.
+    for sign in (-1,1):
+        for side in (-1,1):
+            w=Kit(level)
+            w.lathe((c.a*sign,c.frame.track*side,c.r),Vector((0,1,0)),
+                    [(-tyre_half(c.frame)-.005,c.r+.004),
+                     (tyre_half(c.frame)+.005,c.r+.004)],rubber,32,True,radial=Vector((1,0,0)))
+            tube=BVHTree.FromPolygons(w.vertices,w.faces)
+            overlap=trim.overlap(tube)
+            if overlap:
+                bad=m.faces[overlap[0][0]]
+                coords=[tuple(round(d,4) for d in m.vertices[j]) for j in bad]
+                raise AssertionError((key,level,'wheel',sign,side,len(overlap),coords))
+    for p in m.vertices:
+        x,y,z=p
+        if x>-c.a-.1 or z>c.style.hip+.059: continue
+        hit=outside.ray_cast(Vector((-c.L-.5,y,z)),Vector((1,0,0)))[0]
+        if hit and hit.x<-c.a-.13:
+            assert hit.x<=x+.0004,(key,level,'tailgate',p,hit)
+
+
+def bumper_sections(key):
+    car=Coach(Kit(),key)
+    if not car.pressed: return
+    # Every contour must sweep away from the tyre to the face. The front
+    # corner of a short hatch can otherwise double back under a headlight.
+    for k in (-1,1):
+        start=car.a+car.arch+.0001
+        for t in seq(12):
+            xs=[k*car.side(x*k,t).x for x in seq(49,start,car.L)]
+            assert all(a<b for a,b in zip(xs,xs[1:])),(key,k,t,'folded bumper')
+            end=car.side(k*car.L,t)
+            contact=car.face(k,car.width(k*car.L),end.z)
+            assert (end-contact).length<.0001,(key,k,t,'open corner',end,contact)
+
+
 levels=0
 for key,(recipe,lods) in recipes.items():
     if targets and key not in targets:
@@ -166,6 +212,8 @@ for key,(recipe,lods) in recipes.items():
         if key.startswith('Wheel'):
             radius,offset,z=geometry.sockets['BrakeOuter']
             assert 13<radius<21 and offset>1 and not z,key
+        if key in FRAMES:
+            liner_fit(key,level)
         prev=count
         if not level:
             baseline=geometry.sockets
@@ -174,6 +222,7 @@ for key,(recipe,lods) in recipes.items():
                 sightlines(key,geometry)
                 lamp_aim(key)
                 glass_fit(key)
+                bumper_sections(key)
         else:
             assert geometry.sockets==baseline,(key,level)
         bpy.data.objects.remove(model,do_unlink=True)
