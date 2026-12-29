@@ -27,7 +27,11 @@ int flags=attr.z;
 float x=UV.x;
 float d=abs(x);
 float y=UV.y;
-float px=clamp(fwidth(x),.0022,2.5);
+// Use the footprint perpendicular to a stripe. An L1 width makes the
+// same line 41% softer at 45 degrees than on a straight. Keep a small
+// safety margin on diagonals for the one-sample tail of the footprint.
+float2 crossLane=float2(ddx(x),ddy(x));
+float px=clamp(max(length(crossLane),.78*dot(abs(crossLane),float2(1.,1.))),.0022,2.5);
 float py=clamp(fwidth(y),.0035,24.);
 float lx=Local.x,ly=Local.y;
 float sx=clamp(fwidth(lx),.0025,2.);
@@ -45,7 +49,10 @@ bool serviceSide=leftSide==((flags&32)!=0);
 float outer=(leftSide?Width.x:Width.y)-d;
 float white=0.,ochre=0.,aqua=0.;
 float age=Grit.b-.46;
-float erode=.035*age+.012*(Coarse.b-.46)+.043*(Chip.b-.5);
+// A worn edge should not crawl from one side of a subpixel stripe
+// to the other. Blend toward the nominal paint width at distance.
+float stable=smoothstep(.061,.245,px);
+float erode=(.035*age+.012*(Coarse.b-.46)+.043*(Chip.b-.5))*(1.-stable);
 float small=1.-smoothstep(.063,.341,px);
 float dash=F.ink(F.repeatAt(y-1.5,12.),1.96,py);
 dash=lerp(dash,.3267,smoothstep(5.,13.,py));
@@ -185,8 +192,8 @@ float hollows=saturate((.365-Grit.b)*5.016+(.751-Grit.r)*2.1);
 float wear=.914-.281*Polish-.631*hollows-.731*max(0.,.459-Chip.b)-.31*max(0.,Coarse.g-.69);
 float chip=saturate(.842-.877*Cuts.r-.481*Cuts.g+1.61*age+.991*(Coarse.b-.455));
 wear*=lerp(.927,.431+.569*chip,small);
-float farFade=1.-smoothstep(.61,1.76,px);
-float value=saturate(wear*farFade);
+float farFade=1.-smoothstep(.96,2.45,px);
+float value=saturate(lerp(wear,.88,stable*.84)*farFade);
 float3 paint=saturate(float3(white,ochre,aqua))*value;
 return float4(paint,saturate(max(paint.r,max(paint.g,paint.b))));
 """
