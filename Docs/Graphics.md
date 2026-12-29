@@ -63,8 +63,11 @@ python -I Tools/frame_report.py TestDrive
 
 ```powershell
 python -I Tools/graphics_report.py Before After --output Compare
+python -I Tools/graphics_report.py Before After --traffic --output CompareTraffic
 python -I Tests/CheckCrowns.py Saved/Tests/TreeRunViews 3 --hold 36 --detail
 ```
+
+Для `--traffic` обидва прогони мають охоплювати `RoadViews+Rolling+Traverse`. Звіт містить 64 пари кадрів і відкриває вкладку з 48 проїздами в трафіку. Перевіряються точка старту, напрямок, модель авто та тривалість кожного проїзду. Кнопка «Найбільше затримок» вибирає ділянку з найбільшою кількістю кадрів довших за 16,67 мс у новому записі. Якщо кількість однакова, перевагу має вищий P99.
 
 Для проходження з трафіком `--option RivWayTimings` записує тривалість кожного кадру в пам’ять, а в кінці вимірювання переносить відліки в журнал. `frame_report.py` зчитує ці відліки та перевіряє їхню цілісність за даними CSV. Відкрий `Saved/Tests/TestDrive-frames.html`, щоб переглянути графіки, знайти найтриваліші кадри й зіставити їх із завантаженням відеокарти. Загальні перцентилі розраховано за вибіркою всіх кадрів.
 
