@@ -113,6 +113,31 @@ static void SpansAndJunctions()
         checks,endpoints,maximum,Intersection::Layout().links.size());
 }
 
+static void CoastMerge()
+{
+    // The highway used to leave transverse guard rails on both sides of
+    // the coastal bend. Check the through path and the remaining barriers.
+    const auto hub=SouthCoastMerge;
+    const auto along=Nearest(hub,-1,true).dir;
+    for(const auto& joint:Intersection::Layout().links) assert((joint.hub-hub).length()>.01);
+    for(const auto& s:World().blocks)
+        if((s.middle-hub).length()<16.) assert(s.kind!=PartKind::End);
+    for(int side:{-1,1})
+    {
+        const auto out=along.normal()*side;
+        const auto track=hub+out*(HighwayHalf-2.3);
+        for(int direction:{-1,1})
+        {
+            const auto facing=along*direction;
+            for(int id=0;id<CarCount;++id)
+                assert(!Find(track-facing*12.,track+facing*12.,facing,{id},false));
+        }
+        const auto hit=Find(hub,hub+out*(HighwayHalf+1.),out,{0},false);
+        assert(hit && hit.surface->kind==(side<0 ? PartKind::Rail : PartKind::Wall));
+    }
+    std::puts("South coast merge PASS: both shoulders and both directions");
+}
+
 static void Stations()
 {
     int bays=0,aprons=0;
@@ -187,5 +212,6 @@ int main()
     std::setvbuf(stdout,nullptr,_IONBF,0);
     ShapesAndSweep();
     SpansAndJunctions();
+    CoastMerge();
     Stations();
 }

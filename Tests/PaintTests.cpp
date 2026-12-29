@@ -3,9 +3,43 @@
 #include <cstdio>
 using namespace RivWay;
 
+static void CoastMergePaint()
+{
+    // Offset in metres used by the road material in Tools/scenery/lanes.py.
+    auto stripe=[](const Segment& s,int side,bool end) {
+        return s.edge(side,end)-(end ? s.rightJoin : s.leftJoin)*(.711*side);
+    };
+    const Segment* outgoing=nullptr;
+    for(const auto& s:Roads()) if((s.a-SouthCoastMerge).length()<.001) outgoing=&s;
+    assert(outgoing);
+    int checked=0;
+    for(const auto& s:Roads()) if((s.b-SouthCoastMerge).length()<.001)
+    {
+        const int side=s.main() ? -1 : 1;
+        const auto corner=stripe(s,side,true);
+        assert((corner-stripe(*outgoing,side,false)).length()<.001);
+        const auto next=RoadPaint::Visible(*outgoing,side);
+        assert(RoadPaint::Visible(s,side).end==1. && next.start==0. && next.end>0.);
+        // A correct paint mask can still be buried beneath the other
+        // approach. Sample both sides of the seam on the actual deck.
+        for(const auto p:{stripe(s,side,false),stripe(*outgoing,side,true)})
+        for(double t:{.02,.06,.1,.2})
+        {
+            const auto q=corner+(p-corner)*t;
+            int decks=0;
+            for(const auto& face:Pavement::Mesh().faces)
+                if(face.kind==Pavement::Kind::Road && face.Contains(q-face.origin.p)) ++decks;
+            assert(decks==1);
+        }
+        ++checked;
+    }
+    assert(checked==2);
+}
+
 int main()
 {
     using namespace RoadPaint;
+    CoastMergePaint();
     const auto& roads=Roads();
     const auto& marks=Survey();
     assert(roads.size()==marks.size());

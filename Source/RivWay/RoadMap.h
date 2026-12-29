@@ -39,6 +39,7 @@ inline double Smooth(double x)
 constexpr Point Lake=MapPosition(421,151);
 constexpr Point PassSummit=MapPosition(340,334);
 constexpr Point CityHub=MapPosition(1088,196);
+constexpr Point SouthCoastMerge=MapPosition(311,847);
 constexpr double DeckOffset=CarriagewayOffset*Scale;
 constexpr double DeckHalf=8.75;
 constexpr double SharedDeckHalf=DeckOffset+DeckHalf;
@@ -155,6 +156,10 @@ struct Segment
     {
         const Point p=end?b:a;
         double width=end?endWidth:startWidth;
+        // Cut back only the buried half of each approach. Otherwise the
+        // unpainted pavement sits on top of the other arm's white line.
+        if(end && b.x==SouthCoastMerge.x && b.y==SouthCoastMerge.y && (side>0)==main())
+            width=RoadHalf;
         if(insideEdge(side))
         {
             const double x=std::abs(p.x-CityHub.x)/Scale;
@@ -243,7 +248,13 @@ inline const std::vector<Segment>& Roads()
                     if(y>465 && y<482)
                         base+=(HighwayHalf-RoadHalf)*Smooth((x-29)/3)*Smooth((78-x)/9);
                 }
-                return base+2.4*t*t*(3-2*t);
+                const double width=base+2.4*t*t*(3-2*t);
+                if(route!=0) return width;
+                // Carry the entire highway mouth inside the coastal strip.
+                // Otherwise its two exposed corners need short transverse
+                // rails, including one that cuts across the sea wall.
+                const double distance=(pts[i]-SouthCoastMerge).length();
+                return width+(HighwayHalf-width)*Smooth((80.-distance)/60.);
             };
             for(int i=0;i<(loop?size:size-1);i++)
             {
@@ -257,6 +268,20 @@ inline const std::vector<Segment>& Roads()
             ++route;
         };
         TraceIsland<Point>(path);
+        // Give the highway and coast a single miter across the junction.
+        // The asphalt and the inset fog lines now share the same vertices.
+        const auto coast=std::find_if(result.begin(),result.end(),[](const Segment& s) {
+            return s.route==0 && (s.a-SouthCoastMerge).length()<.001;
+        });
+        const auto highway=std::find_if(result.begin(),result.end(),[](const Segment& s) {
+            return s.main() && (s.b-SouthCoastMerge).length()<.001;
+        });
+        if(coast!=result.end() && coast!=result.begin() && highway!=result.end())
+        {
+            const Point p=highway->dir,q=coast->dir;
+            const auto miter=(p+q).normal()*(1./(1.+p.dot(q)));
+            highway->rightJoin=coast->leftJoin=(coast-1)->rightJoin=miter;
+        }
         return result;
     }();
     return roads;

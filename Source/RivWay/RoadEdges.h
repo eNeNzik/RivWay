@@ -152,7 +152,21 @@ void RailEnds(const Segment& s,int side,Point a,Point b,Emit emit)
     {
         const auto end=direction>0 ? b : a;
         const auto delta=end-MarginEdge(s,side,direction>0);
-        if(delta.dot(delta)<.0001 && BeamContinues(int(&s-Roads().data()),direction,side)) continue;
+        if(delta.dot(delta)<.0001)
+        {
+            if(BeamContinues(int(&s-Roads().data()),direction,side)) continue;
+            // A continuous rail can change route at a shared miter.
+            // Check the actual exposed span, including cuts at junctions.
+            const auto* next=Nearest(end,s.route,false,DeckRise(end)>4. ? int(s.main()) : -1).segment;
+            if(next && EdgeOf(*next,side).kind==Margin::Kind::Steel && s.dir.dot(next->dir)>.8)
+            {
+                bool joined=false;
+                RoadEdges(*next,side,[&](Point p,Point q) {
+                    if(((direction>0 ? p : q)-end).length()<.001) joined=true;
+                });
+                if(joined) continue;
+            }
+        }
         const auto away=(b-a)*(-direction/span);
         emit(end+away*.506,away);
     }

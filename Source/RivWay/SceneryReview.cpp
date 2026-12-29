@@ -1562,6 +1562,21 @@ void FRivGame::InspectScenery(APadCar& Car)
             if(Best>=1.e19) { UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | %s"),*Label); End(); return; }
         }
     }
+    else if(Reel==TEXT("CoastMerge"))
+    {
+        // Inspect the steel bend, the opposite sea wall and the full fork.
+        struct FMergeView { const TCHAR* Name; FVector Eye,Aim; double Fov; };
+        const FMergeView Views[]={
+            {TEXT("CoastMergeRail"),{-4,-17,2.1},{11.5,-3,.55},72.},
+            {TEXT("CoastMergeWall"),{3,15,2.1},{-12,2,.55},72.},
+            {TEXT("CoastMergeFork"),{0,12,59},{0,-13,0},76.}
+        };
+        if(Step>=int(std::size(Views))) { End(); return; }
+        const auto& Shot=Views[Step];
+        Label=Shot.Name;
+        if(!Frame) { Launch(Car,0); Run.bots={}; }
+        View(SouthCoastMerge,{1,0},false,Shot.Eye,Shot.Aim,Shot.Fov);
+    }
     else if(Reel==TEXT("Gaps"))
     {
         // Worst uncovered distances from DiversityTests. Include an
