@@ -23,6 +23,12 @@ public:
     UTexture2D* IslandAtlas() const { return TerrainMap.Get(); }
     bool Ready() const;
     bool Skidding() const;
+    void ResetTrails();
+    FString TrailSummary() const;
+    void Brakes(int Gas,double Pedal,bool Hand,double Speed)
+    {
+        BrakePressure=Hand ? 1. : Gas*Speed<0. ? Pedal : 0.;
+    }
 private:
     friend class FRivMesh;
     void Studio(APadCar& Player,const FRivGame& Game,double Dt);
@@ -54,6 +60,7 @@ private:
     TSharedPtr<class FTyreEffects> Tyres;
     TArray<class UStaticMeshComponent*> Debris;
     UMaterialInstanceDynamic* Walls=nullptr;
+    double BrakePressure=-1.;
     bool bStudio=false, bPolice=false;
     int Tint=60;
     double Angle=-.82, Radius=720, Elevation=147, Focus=67, Pan=54, Fov=44;

@@ -6,6 +6,7 @@
 #include "RivFrameMeter.h"
 #include "RivSurfaceTile.h"
 #include "CrownReview.h"
+#include "FleetView.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
@@ -50,6 +51,8 @@ void FRivGame::InspectScenery(APadCar& Car)
     const int ReviewOffset=FMath::Clamp(First,0,4095);
     const int Step=ReviewOffset+ReplayFrame/Hold,Frame=ReplayFrame%Hold;
     FString Label;
+    WindSample=false;
+    WindPlate=-1;
     auto End=[&] {
         UE_LOG(LogTemp,Display,TEXT("RivWay gallery %s PASS | views=%d"),*Reel,Step-ReviewOffset);
         if(Following.IsEmpty()) FPlatformMisc::RequestExit(false);
@@ -852,6 +855,139 @@ void FRivGame::InspectScenery(APadCar& Car)
         case 8: Label=TEXT("Grove"); View({0,0},{1,0},true,{28,2,2.1},{-50,6,4.53},68); break;
         default: End(); return;
         }
+    }
+    else if(Reel==TEXT("Wildlife"))
+    {
+        // At 192 frames the thermal and saltwort samples are centred
+        // near the lens. The foliage sites use the cooked island stands.
+        static constexpr const TCHAR* Samples[]={TEXT("OrchardFall"),TEXT("ConiferSeeds"),TEXT("WaysideSilk"),
+            TEXT("DryWind"),TEXT("Gulls"),TEXT("Rooks"),TEXT("Swifts"),TEXT("Hawk"),TEXT("Saltwort")};
+        if(Step>=int(std::size(Samples))) { End(); return; }
+        WindPlate=Step;
+        WindSample=Frame==Hold-6;
+        Label=Samples[Step];
+        if(!Frame) { Launch(Car,0); Run.bots={}; }
+        if(Step<3)
+        {
+            constexpr Point Bank[]={{-482.53338,-2943.58469},{-2616.66192,-710.66131},{475.86693,-3223.63408}};
+            constexpr Point Axis[]={{.999677,.0254133},{.7179565,-.6960879},{.9974366,-.0715554}};
+            const auto Focus=Bank[Step],D=Axis[Step],Away=Focus-D*52.;
+            Car.State={Away.x,Away.y,D.heading()};
+            Car.State.mainRoad=false;
+            if(Step==2) View(Focus,D,false,{-1.,.81,.69},{4.,5.7,1.01},45.);
+            else View(Focus,D,false,{-3.7,-.34,1.45},{4.38,9.65,5.45},48.);
+        }
+        else if(Step==3 || Step==8)
+        {
+            const auto Road=Nearest({2398.1933,-4220.0139});
+            const auto Middle=Road.centre,D=Road.dir;
+            const Point Away=Middle-D.normal()*25.;
+            Car.State={Away.x,Away.y,D.heading()};
+            Car.State.mainRoad=Road.main();
+            if(Step==3) View(Middle,D,Road.main(),{-7.91,-.36,1.16},{.51,.04,.81},54.);
+            else View(Middle,D,Road.main(),{3.84,.73,.71},{0,.11,.56},43.);
+        }
+        else
+        {
+            const auto At=Step==4 ? Lake : Step==7 ? MapPosition(1081,282) : MapPosition(1091,565);
+            const auto Level=Step==4 ? LakeLevel+61. : Ground(At)+94.;
+            ShotEye=FVector(At.x,At.y,Level)*100.;
+            ShotTarget=ShotEye+FVector(1800.,-926.,567.);
+            ShotFov=Step==6 ? 13. : 19.;
+        }
+    }
+    else if(Reel==TEXT("Tracks"))
+    {
+        // Real collision triangles. The two straight run-outs can take
+        // over 400 m of continuous travel without a lane change. Record
+        // 240 frames per shot to compare a dirty vehicle to its wash pass.
+        static constexpr const TCHAR* Shots[]={TEXT("CleanRun"),TEXT("Lockup"),TEXT("Rotation"),
+            TEXT("FarmlandDust"),TEXT("DuneDust"),TEXT("ConvoyDust"),TEXT("PatrolSlide"),
+            TEXT("PassingWake"),TEXT("MudClose"),TEXT("Washed"),TEXT("SandClose"),TEXT("SplitTyres")};
+        if(Step>=int(std::size(Shots))) { End(); return; }
+        Label=Shots[Step];
+        const bool Wash=Step==9;
+        const bool Side=Step>=8 && Step<=10;
+        const bool Bot=Step==5 || Step==6;
+        const bool Sliding=Step==2 || Step==6;
+        const bool Sand=Step==4 || Step==10;
+        const bool Soft=Sand || Step==3 || Step==5 || Step==8 || Wash || Step==11;
+        const int Id=Step==2 ? 2 : Step==4 || Step==10 ? 1 : 0;
+        if(!Frame)
+        {
+            auto& P=Run.profile;
+            P.ChangeCareer(false);
+            P.selected=Id;
+            P.Current().owned=true;
+            P.Current().paint=Step==10 || Step==4 ? 6 : Step>=8 ? 5 : 0;
+            Launch(Car,0);
+            Run.bots={};
+            Visuals->ResetTrails();
+        }
+        const Point Station=Sand ? Point{2397.738815,-4447.177403} :
+                            Soft ? Point{4950.883794,-1107.746795} : Point{-3998.250261,1359.696387};
+        Point D=Sand ? Point{.06777573,-.99770058} :
+                Soft ? Point{-.99968433,-.02512466} : Point{.87242178,-.48875376};
+        // Put both close-ups at exactly the same inspection point. Only
+        // the second replay traverses the actual repair trigger.
+        const double V=Side ? 52. : Step==7 ? 68. : Step==5 ? 21. : 33.;
+        const double T=(Frame-Hold+6)/60.;
+        const double Span=Soft ? 194. : 228.;
+        double Speed=V;
+        double Advance=FMath::Fmod(T*V,Span);
+        if(Step==1 && T>-.85)
+        {
+            const double Seconds=T+.85;
+            Advance-=5.7*Seconds*Seconds;
+            Speed-=11.4*Seconds;
+        }
+        bool Main=Sand;
+        auto At=Station+D*Advance;
+        if(Step==11)
+        {
+            const auto Lane=DrivingRoad(At,Main);
+            At=Lane.centre-D.normal()*Lane.halfWidth;
+        }
+        if(Side && T>-.91)
+        {
+            const auto& Pump=Roadside()[GarageCount+3];
+            D=Pump.bay->forward;
+            Main=Pump.lane.Road().main();
+            const double Approach=Wash ? FMath::Min(11.,-10.+40.*(T+.91)) : -10.;
+            At=Pump.Centre()+D*Approach;
+            Speed=Wash && Approach<11. ? 40. : 0.;
+            if(T>-.37)
+            {
+                D={.87242178,-.48875376};
+                At={-3998.250261,1359.696387};
+                Speed=0.;
+                Main=false;
+            }
+        }
+        const double Slip=Sliding ? .29*Smooth((T+1.)/.51) : 0.;
+        auto& TestCar=Bot ? Run.bots[0].body : Car.State;
+        TestCar={At.x,At.y,D.heading()-Slip};
+        TestCar.mainRoad=Main;
+        TestCar.speed=Speed;
+        TestCar.slip=Slip;
+        TestCar.steer=Slip*.69;
+        if(Step==1 && T>-.85) TestCar.longitudinalG=-1.16;
+        if(Bot)
+        {
+            auto& Vehicle=Run.bots[0];
+            Vehicle.model=Step==5 ? CarCount : FirstCar(true)+1;
+            Vehicle.paint=Step==5 ? 3 : 5;
+            Vehicle.role=Step==5 ? Role::Civilian : Role::Patrol;
+            Vehicle.active=true;
+            const Point Local=At-D*35.+D.normal()*3.3;
+            Car.State={Local.x,Local.y,D.heading()};
+            Car.State.mainRoad=Main;
+        }
+        if(Side) View(At,D,Main,{-3.8,-4.94,1.16},{-.38,0,.58},47.);
+        else if(Step==7 || Step==0) View(At,D,Main,{-6.2,0,2.1},{1.5,0,.91},70.);
+        else View(At,D,Main,{-9.34,Soft ? 4.1 : -3.21,2.37},{-1.51,0,.46},56.);
+        if(Frame==Hold-6)
+            UE_LOG(LogTemp,Display,TEXT("RivWay tracks %s %s"),*Label,*Visuals->TrailSummary());
     }
     else if(Reel==TEXT("MotorPool"))
     {

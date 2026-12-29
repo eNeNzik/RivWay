@@ -246,6 +246,7 @@ void ARivPad::Tick(float DeltaSeconds)
         const auto Picture=Driver->Game->Picture();
         ReflectionQuality=Picture.water;
         SetGraphics(Picture.distance,Driver->Game->bOptimizeRendering);
+        AnimateAir(*Driver,*Controller,DeltaSeconds,Picture.distance);
         auto Sample=Driver->State;
         const RivWay::Point Here{Sample.x,Sample.y};
         const bool Driving=Driver->Game->Page==ERivPage::Road;

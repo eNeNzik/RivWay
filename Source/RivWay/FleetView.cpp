@@ -116,6 +116,8 @@ class FRivMesh
     double BrakeOffset=0.;
     UStaticMeshComponent* Exhaust[4]{};
     FVector Ports[2]{};
+    UMaterialInstanceDynamic *Enamel=nullptr,*Spokes=nullptr;
+    int DirtLevel=0,SandLevel=0;
     UMaterialInstanceDynamic* Rear=nullptr;
     UMaterialInstanceDynamic* Glass=nullptr;
     UMaterialInstanceDynamic* Flashes[2]{};
@@ -250,10 +252,27 @@ public:
     {
         if(IsValid(Actor)) Actor->Destroy();
         Actor=nullptr;
+        Enamel=Spokes=Glass=Rear=nullptr;
+        DirtLevel=SandLevel=0;
         Driver=Rider{};
         for(auto& Needle:Needles) Needle=nullptr;
         for(auto& Flame:Exhaust) Flame=nullptr;
         Last=-1;
+    }
+    void Grime(const RivWay::WheelFX::Film& Coating)
+    {
+        if(!Enamel || !Actor || Actor->IsHidden() || Studio) return;
+        // Avoid unnecessary render commands for 27 instances on every frame.
+        const int Deposit=FMath::RoundToInt(Coating.amount*128.);
+        const int Mineral=Deposit ? FMath::RoundToInt(Coating.sand*32.) : 0;
+        if(Deposit==DirtLevel && Mineral==SandLevel) return;
+        DirtLevel=Deposit;
+        SandLevel=Mineral;
+        static const FName Param(TEXT("RoadFilm"));
+        FLinearColor Coat(DirtLevel/128.f,SandLevel/32.f,float(FMath::Abs(Hubs[0].X)));
+        Enamel->SetVectorParameterValue(Param,Coat);
+        Coat.B=-1.f; // rotating rim, in wheel space
+        if(Spokes) Spokes->SetVectorParameterValue(Param,Coat);
     }
     void Hide()
     {
@@ -295,13 +314,15 @@ public:
         const bool Civil=Id>=RivWay::CarCount;
         Rear=Material(0xf20b16,.59f,.73f);
         const bool HighMark=Id==15 || Id==17 || Id==18 || Id==19;
-        Shell->SetMaterialByName(TEXT("Paint"),Material(RivWay::Paints[Paint],.932f,0,.49f,
-            Police ? (HighMark ? 5 : 4) : Stripe));
-        Shell->SetMaterialByName(TEXT("Ice"),Material(0xbde7ff,.86f,Room ? (Id==9 ? 68.f : 22.f) : 3.11f));
+        Enamel=Material(RivWay::Paints[Paint],.932f,0,.49f,Police ? (HighMark ? 5 : 4) : Stripe);
+        Shell->SetMaterialByName(TEXT("Paint"),Enamel);
+        const bool SealedBeam=Id==RivWay::CarCount+9;
+        Shell->SetMaterialByName(TEXT("Ice"),Material(SealedBeam ? 0xffeab9 : 0xbde7ff,.86f,
+            Room ? (Id==9 ? 68.f : 22.f) : 3.11f));
         Shell->SetMaterialByName(TEXT("Lamp"),Rear);
         constexpr uint32 RimPaint[]={0x8994a1,0x242932,0xb7bec9,0xb98446,0xe7ebed,0xba2421};
         const bool Black=Id==1 || Id==7 || Id==9 || Id==13 || Id==16 || Id==17 || Id==19;
-        Mat* Alloy=Material(!Rims && Black ? 0x333840 : RimPaint[Rims%6],.81f,0,.79f);
+        Spokes=Material(!Rims && Black ? 0x333840 : RimPaint[Rims%6],.81f,0,.79f);
         Mat* Brake=Material(Civil ? 0x58585d : Id==7 ? 0xb4e936 : Id==5 ? 0xf4cf33 : 0xe72a16,.63f,0,.38f);
         // The four centres, track, rolling radius and column all come from
         // sockets on the specific body, also used for the menu portraits.
@@ -321,7 +342,7 @@ public:
             Hubs[I]=Socket(Axle);
             // Turn the left wheel 180 degrees instead of mirroring the lettering.
             Wheels[I]=Part(Actor,WheelModel,nullptr,Hubs[I],FVector(Outside,Outside,Scale));
-            Wheels[I]->SetMaterialByName(TEXT("Rim"),Alloy);
+            Wheels[I]->SetMaterialByName(TEXT("Rim"),Spokes);
             Calipers[I]=Part(Actor,Library.Cars[CaliperKit].Get(),nullptr,Hubs[I],
                              FVector(CarrierScale,Outside,CarrierScale));
             Calipers[I]->SetMaterialByName(TEXT("Caliper"),Brake);
@@ -561,6 +582,8 @@ void FFleetView::Create(APadCar& Player)
     Post.SceneFringeIntensity=.42f;
     for(int I=0;I<RivWay::BotCount+2;++I) Models.Add(MakeShared<FRivMesh>(*this));
 }
+void FFleetView::ResetTrails() { if(Tyres) Tyres->Clear(true); }
+FString FFleetView::TrailSummary() const { return Tyres ? Tyres->Summary() : TEXT("missing"); }
 bool FFleetView::Skidding() const { return Tyres && Tyres->HasTracks(); }
 bool FFleetView::Ready() const
 {
@@ -945,5 +968,13 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     }
     else Peer.Hide();
     Checkpoint(Player,Game);
-    Tyres->Update(S,Player.State,Other,Other ? Player.Lobby->Style().model : 0,Game.bWorldPaused ? 0 : Dt,!Room);
+    if(Tyres)
+    {
+        Tyres->Update(S,Player.State,Other,Other ? Player.Lobby->Style().model : 0,
+                      Game.bWorldPaused ? 0 : Dt,!Room,BrakePressure);
+        Models[0]->Grime(Tyres->BodyFilm(0));
+        Peer.Grime(Tyres->BodyFilm(1));
+        for(int I=0;I<RivWay::BotCount;++I) Models[I+1]->Grime(Tyres->BodyFilm(I+2));
+    }
+    BrakePressure=-1.;
 }

@@ -51,6 +51,8 @@ private:
     float WindScale=1;
     void BindWind();
     void UpdateWind(float DeltaSeconds);
+    TSharedPtr<struct FRivWindScene> Air;
+    void AnimateAir(const class APadCar& Car,const class APlayerController& Controller,double Dt,int Quality);
 public:
 
     UPROPERTY(EditAnywhere,Category="Island|Layout")

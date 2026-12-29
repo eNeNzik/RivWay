@@ -267,13 +267,38 @@ float close=1.-smoothstep(.078,.315,p);
 return float4(lerp(1.,shade,close),vis*depth,metal*close,radial*close);
 """
 
+# A utility cut through the base course, resurfaced in a newer grade.
+# The 96 m chain coordinate wraps at a multiple of the segment repeat.
+# The chip map roughens the saw-cut edge without moving paint or lane UVs.
+INLAY=r"""
+int3 flag=(int3)round(Tag.rgb*255.);
+float2 foot=max(fwidth(UV),.001);
+float along=frac((UV.y+7.)/24.)-.5;
+float side=sign(frac((UV.y+7.)/48.)-.5);
+float across=UV.x*side;
+float x=across-2.97-.071*(along*24.);
+float w=1.35+.52*(Coarse.b-.5)+.126*(Fracture.b-.5);
+float len=2.083+.133*x+.41*(Coarse.b-.5);
+float2 edge=abs(float2(x,along*24.))-float2(w,len);
+edge+=(Fracture.b-.5)*.217+(Grain.b-.5)*.09;
+float2 aa=max(.011,.512*foot);
+float2 inside=1.-smoothstep(-aa,aa,edge);
+float2 strip=1.-smoothstep(.016,.046+aa,abs(edge));
+float g=inside.x*inside.y;
+float border=max(strip.y*inside.x,strip.x*inside.y)*(1.-smoothstep(.043,.36,max(foot.x,foot.y)));
+float mask=flag.x!=0 && (flag.z&4)==0 ? smoothstep(.482,.586,Region.b) : 0.;
+return float2(g,border)*mask;
+"""
+
 WEAR=r"""
 int3 attr=(int3)round(255.*Tag.rgb);
 float width=attr.x==2?5.35:attr.x==4?8.6666667:attr.x==3?4.16667:6.27;
 float lateral=abs(RoadUV.x);
 float wheelAxis=abs(frac(lateral/width)-.5)*width;
 if(attr.y==1 && attr.x==0) wheelAxis=abs(RoadUV.x);
-float r=abs(wheelAxis-.813);
+// Small changes of line within each lane break up the two wear bands.
+float drift=.137*sin(RoadUV.y*.19634954)+.197*(Mask.b-.482);
+float r=abs(wheelAxis-.813+drift);
 float wheel=1.-smoothstep(.087,.407,r);
 float track=1.-smoothstep(.184,1.36,r);
 float tone=saturate(.57+2.9*(Field.b-.475)+2.3*(Mask.b-.45));
@@ -315,12 +340,12 @@ BUMPS=r"""
 // Convert the height of the rebates to a tangent-space slope via the
 // inverse local Jacobian, preserving the gradient through every bend.
 float2 da=ddx(RoadUV),db=ddy(RoadUV);
-float h=Hardware.y+.0011*Ink.a-.0047*Dress.w;
+float h=Hardware.y+.0011*Ink.a-.0047*Dress.w+.0029*Repair.x-.0021*Repair.y;
 float dx=ddx(h),dy=ddy(h);
 float area=da.x*db.y-db.x*da.y;
 float2 slope=float2(db.y*dx-da.y*dy,da.x*dy-db.x*dx);
 slope=clamp(slope*sign(area)/max(.000000001,abs(area)),-.603,.603);
-float gloss=saturate(.543*Track+.812*Wet);
+float gloss=saturate(.543*Track+.812*Wet+.21*Repair.x);
 float2 fine=Micro.xy*(.932-.347*gloss-.278*Ink.a);
 float pour=1.-smoothstep(.152,.481,Cuts.g);
 fine+=Gravel.xy*(.934-.532*gloss-.397*Ink.a)*lerp(.54,1.,pour);
@@ -355,6 +380,12 @@ float fleck=lerp(grade,fineCut,Dress.x);
 float3 stone=C*val*film*clamp(.329+.721*fleck,.389,2.971);
 float3 aggregateTone=lerp(Asphalt/.227,Race/.0117,Dress.x);
 stone=lerp(stone,stone*aggregateTone,.163);
+// Fresh binder, rough cut perimeter and pale, trafficked aggregate.
+float fresh=clamp(.668+1.37*fine+1.74*broken,.381,1.18);
+stone=lerp(stone,stone*fresh*float3(.943,.987,1.04),Repair.x*.78);
+stone*=1.-.53*Repair.y;
+float dry=saturate(.69-Wet-.28*Track);
+stone+=dry*smoothstep(.043,.191,broken+fine*.35)*float3(.031,.026,.018);
 float3 full=Pad*float3(1.104,1.163,1.239)*film;
 full*=clamp(.968+fine*.88-.081*Track-.316*Cuts.r-.321*Cuts.g,.283,1.616);
 full*=1.-.31*Dress.z-.618*Dress.w;

@@ -171,8 +171,9 @@ def output(prop,source,pin=''):
         assert not pin
         source=custom('Bare metal or metallic paint',
             'return Value*smoothstep(.29,.35,Value);',-510,1,x=-205,Value=source)
-        output('SPECULAR',custom('Metal edge light',
-            'return .5*step(.01,Metal);',-319,1,x=-47,Metal=source))
+        if 'SPECULAR' not in connections:
+            output('SPECULAR',custom('Metal edge light',
+                'return .5*step(.01,Metal);',-319,1,x=-47,Metal=source))
     assert lib.connect_material_property(source,pin,getattr(mp,'MP_'+prop)),prop
     connections.add(prop)
 
@@ -469,6 +470,8 @@ def pavement(name,map_name,tile):
         """,1979,2,x=-1607,World=world)
         chip=sample('Cinder_ORM',chip_uv,1970)
         chips=sample('Cinder_N',chip_uv,2276)
+        repair=custom('Reinstated utility trench',lanes.INLAY,2463,2,x=-815,
+                      UV=channels,Tag=meta,Coarse=detail,Grain=orm,Fracture=chip,Region=rain)
         stripe=custom('Rubber polish in paired wheel paths',lanes.WEAR,-1441,1,x=-805,
                       RoadUV=channels,Field=rain,Mask=detail,Cuts=cuts,Tag=meta)
         water=custom('Surface moisture',"""
@@ -478,7 +481,10 @@ def pavement(name,map_name,tile):
             float low=(Soil.b-.499)*.574+(Tar.b-.459)*.418;
             float amount=shower+low+.097*Track;
             float cap=((int)round(Tag.b*255.)&2)!=0?.18:1.;
-            return smoothstep(.232,.799,amount)*cap;
+            // The open sandy basin dries out sooner than the uplands.
+            float2 plan=p/11.5+float2(770.,725.);
+            float dry=smoothstep(461.,527.,plan.x)*(1.-smoothstep(369.,451.,plan.y));
+            return smoothstep(.232,.799,amount)*cap*(1.-.89*dry);
         """,79,1,x=-509,World=world,Soil=rain,Tar=detail,Track=stripe,Tag=meta)
         props=dict(UV=channels,Width=widths,Clip=clip,Local=local,Tag=meta)
         marks=custom('Thermoplastic markings',lanes.MARKS,-1128,4,x=-659,
@@ -501,18 +507,28 @@ def pavement(name,map_name,tile):
         """,-2115,2,x=-825,Dress=coats,**maps['ORM'])
         output('BASE_COLOR',custom('Dry chips and worn tracks',lanes.STONE,-667,x=-187,C=tint,Grit=orm,
                Tar=detail,Track=stripe,Wet=water,Ink=marks,Cuts=cuts,Hardware=fittings,Wash=rain,Chip=chip,
-               Local=local,RoadUV=channels,Tag=meta,Dress=coats,**maps['Base']))
+               Local=local,RoadUV=channels,Tag=meta,Dress=coats,Repair=repair,**maps['Base']))
         output('NORMAL',custom('Joint creases, rubber and aggregate',lanes.BUMPS,521,x=-172,
                RoadUV=channels,Micro=normal,Bond=bond,Gravel=chips,Cuts=cuts,Hardware=fittings,
-               Wet=water,Ink=marks,Track=stripe,Dress=coats,**maps['N']))
+               Wet=water,Ink=marks,Track=stripe,Dress=coats,Repair=repair,**maps['N']))
         output('ROUGHNESS',custom('Asphalt, tar and crushed glass',"""
             float pore=.193*(Grit.b-.466)+.099*(Tar.b-.466);
             float wet=Wet*(1.-smoothstep(.019,.148,pore));
             float rough=.51+.317*Grit.g+.161*Chip.g+pore-.127*wet-Track*.042-Cuts.g*.067+Ink.a*.046;
             rough+=.229*(Pores.g-.75)+.044*Dress.y-.169*Dress.z+.077*Dress.w;
-            return clamp(lerp(max(rough,.711),.431-.081*wet,Hardware.b),.32,.958);
+            float seal=saturate(.38*Track+.54*Repair.x+.55*Cuts.g+.221*Ink.a);
+            float level=lerp(.728,.479,saturate(wet+.28*seal));
+            rough=lerp(max(rough,.711),level+.071*pore,saturate(.97*wet+.41*seal));
+            return clamp(lerp(rough,.431-.081*wet,Hardware.b),.32,.958);
         """,-412,1,Grit=orm,Tar=detail,Track=stripe,Wet=water,Cuts=cuts,Hardware=fittings,Ink=marks,
-            Chip=chip,Pores=pores,Dress=coats))
+            Chip=chip,Pores=pores,Dress=coats,Repair=repair))
+        output('SPECULAR',custom('Thin moisture film and embedded glass',"""
+            float binder=saturate(Track*.43+Repair.x*.57+Cuts.g*.72);
+            float film=smoothstep(.21,.912,Wet+.45*(.71-Pores.g));
+            float reflection=.018+binder*.042+.143*film+.033*Ink.a;
+            return lerp(reflection*(1.-.68*Dress.y),.5,smoothstep(.12,.37,Hardware.b));
+        """,1822,1,Track=stripe,Wet=water,Repair=repair,Cuts=cuts,Ink=marks,
+            Hardware=fittings,Dress=coats,Pores=pores))
         output('METALLIC',custom('Cast iron','return Hardware.b*.571;',1276,1,Hardware=fittings))
         output('AMBIENT_OCCLUSION',custom('Open fissures and drain slots',"""
             return saturate(Grit.r*Pores.r*(1.-.643*Cuts.r)*(1.-.483*Dress.w)*min(1.,.293+Hardware.r));
@@ -656,6 +672,72 @@ def breeze(vertex):
                    LocalPoint=node('PreSkinnedPosition',-1530,663),Flex=(vertex,'A'),
                    TimeSec=node('Time',-1530,810),Camera=node('CameraPositionWS',-1530,948),
                    WindStrength=scalar('WindStrength',1.,1157)))
+
+def wind_litter():
+    """Windborne silk, seeds, leaves and distant birds in a single pass.
+    Only the larger wings use a polygon outline. An individual 3-D frame
+    carries the lobes and venation as the leaf tumbles in world space.
+    """
+    material('WindLife',instanced=False,two_sided=True)
+    configure(mat,shading_model=u.MaterialShadingModel.MSM_UNLIT,
+              blend_mode=u.BlendMode.BLEND_TRANSLUCENT)
+    vertex=node('VertexColor',-1560,-311)
+    coords=uv(0,103)
+    result=custom('Petiole, veins, bracts and samara',"""
+        if(UV.x<1.5) return float4(pow(max(Tint,0.),2.1),Fade);
+        float2 p=float2(frac(UV.x),UV.y)*2.-1.;
+        float2 a=abs(p);
+        float w=clamp(length(fwidth(p))*.483,.018,.49);
+        float r=length(p);
+        float phi=atan2(p.x,p.y+.000001);
+        float stem=max(a.x-.039,abs(p.y+.612)-.34);
+        float midrib=a.x+.014*r;
+        float noise=.031*sin(16.*p.y+3.*sin(12.*p.x));
+        float silhouette=r-.92;
+        float grain=1.;
+        float detail=1.-smoothstep(.17,.48,w);
+        if(UV.x<3.5) {
+            float taper=.855-.36*p.y+.037*sin(p.y*33.)*detail;
+            silhouette=min(stem,length(float2(p.x/taper,(p.y-.156)*1.21))-.938);
+        }
+        else if(UV.x<5.5) {
+            float lobe=.71+.135*cos(5.*phi)+.086*cos(10.*phi);
+            silhouette=min(stem,r-lobe+.28*smoothstep(1.96,2.85,abs(phi))+noise*detail);
+            midrib=min(midrib,r*abs(sin(2.5*phi)));
+        }
+        else if(UV.x<7.5) {
+            silhouette=length(float2(p.x+.16*p.y*p.y,p.y)*float2(1.71,1.))-.95;
+            grain=.79+.21*p.x;
+        }
+        else if(UV.x<9.5) {
+            float kernel=length(float2(p.x*.41,p.y+.66))-.235;
+            float rotor=length(float2((p.x+.32*p.y)*.97,(p.y-.18)*1.2))-.82;
+            silhouette=min(kernel,rotor);
+            grain=kernel<=0 ? .47 : .82+.08*cos(17.*p.x+sin(p.y*4.));
+        }
+        else if(UV.x<11.5) {
+            silhouette=r-.85+.12*smoothstep(.32,.87,p.y)*cos(4.*phi)-p.y*.077;
+            grain=lerp(.61,1.23,smoothstep(-1.,.52,p.y));
+        }
+        else if(UV.x<13.5) {
+            silhouette=r-.85+.091*cos(phi*9.);
+        }
+        else {
+            float silk=pow(.5+.5*cos(15.*phi+r*4.),3.);
+            float opacity=(1.-smoothstep(.14,1.,r))*(.28+.68*silk*detail+.46*(1.-detail));
+            return float4(pow(max(Tint,0.),2.1)*1.24,Fade*opacity);
+        }
+        float rib=1.-smoothstep(.029,.099,midrib);
+        float vein=smoothstep(.82,.99,cos(26.*p.y-11.*a.x-3.*p.x*p.x));
+        grain*=.853+.147*(1.-r)+detail*(.217*rib+.097*vein+noise);
+        float opacity=1.-smoothstep(-w,w,silhouette);
+        return float4(pow(max(Tint,0.),2.1)*grain,Fade*opacity);
+    """,3,4,x=-861,Tint=vertex,UV=coords,Fade=(vertex,'A'))
+    for target,rgb in [('EMISSIVE_COLOR',True),('OPACITY',False)]:
+        mask=node('ComponentMask',-351,-82 if rgb else 147,r=rgb,g=rgb,b=rgb,a=not rgb)
+        input_pin(result,mask,'')
+        output(target,mask)
+    finish()
 
 def wind_cloth():
     material('WindCloth',two_sided=True)
@@ -1189,6 +1271,17 @@ def cloudscape():
         return float2(1.38*UV.x+.67*UV.y,-.41*UV.x+1.46*UV.y+.028*sin(UV.x*18.))
               +float2(.00021,-.00054)*Seconds;
     """,-98,2,x=-1470,UV=layer,Seconds=clock)
+    # A lower, broken layer moves faster in parallax than the high deck.
+    # Re-use the packed optical thickness and light field, no extra atlas.
+    lower=custom('Scattered cumulus at 1720 metres',"""
+        float3 ray=-V;
+        float above=max(0.,1720.-Origin.z*.01);
+        float path=above*rsqrt(.0064+pow(max(0.,ray.z),2.));
+        float2 p=(Origin.xy*.01+ray.xy*path+Seconds*float2(5.47,1.78))*.000102;
+        p+=.013*sin(p.yx*13.+Seconds*.009);
+        return p+float2(.38,.754);
+    """,340,2,x=-1828,V=view,Origin=eye,Seconds=clock)
+    cloud=sample('Sky_ORM',lower,580)
     deck=sample('Sky_ORM',layer,-565)
     wisps=sample('Sky_ORM',fine,-265)
     output('EMISSIVE_COLOR',custom('Slant light and optical thickness',"""
@@ -1196,22 +1289,33 @@ def cloudscape():
         float height=saturate(ray.z);
         float facing=saturate(dot(ray,Sun));
         float horizon=pow(1.-height,4.1);
-        float3 zenith=float3(.065,.248,.55);
-        float3 sea=float3(.736,.843,.921);
-        float3 dome=lerp(zenith,sea,horizon)+min(.79,SkyTint)*float3(.21,.385,.57);
+        float3 zenith=float3(.046,.191,.472);
+        float3 sea=float3(.624,.739,.864);
+        float3 dome=lerp(zenith,sea,horizon)+min(.79,SkyTint)*float3(.161,.297,.472);
         float dazzle=pow(facing,41.);
-        dome+=float3(1.,.733,.437)*(.219*pow(facing,4.)+.71*dazzle);
-        float veil=Thin.b*(.05+.252*Thin.g)*smoothstep(.056,.34,height);
-        dome=lerp(dome,float3(1.32,1.42,1.53),veil);
-        float mask=saturate(Bank.r*.962+.124*Thin.r-.028)*smoothstep(.007,.162,height);
-        float3 shade=lerp(float3(.355,.466,.617),float3(2.32,2.26,2.11),pow(Bank.g,1.54));
+        dome+=float3(1.,.733,.437)*(.193*pow(facing,4.)+.63*dazzle);
+        float veil=Thin.b*(.066+.321*Thin.g)*smoothstep(.035,.31,height);
+        dome=lerp(dome,float3(1.155,1.274,1.39),veil);
+        float mask=saturate(Bank.r*.964+.092*Thin.r-.036)*smoothstep(.006,.166,height);
+        float3 shade=lerp(float3(.33,.409,.531),float3(2.12,2.09,2.03),pow(Bank.g,1.59));
         float edge=1.-smoothstep(.12,.81,Bank.r);
         shade+=float3(1.,.791,.642)*dazzle*(.62+1.64*edge);
         float3 sky=lerp(dome,shade,mask);
+        // Broken shoulders and a cool, self-shadowing core. The edge
+        // catches warm light when driving into the sun.
+        float mass=saturate(Low.r+.164*Thin.r-.059*Thin.b);
+        float heap=smoothstep(.281,.788,mass)*smoothstep(.013,.139,height);
+        float through=smoothstep(.17,.91,Low.g-.179*mass+.108*Thin.g);
+        float3 base=lerp(float3(.244,.297,.378),float3(1.79,1.781,1.75),through);
+        float mild=saturate(1.4-.96*mass);
+        float rim=smoothstep(.327,.462,mass)*(1.-smoothstep(.441,.725,mass));
+        base+=float3(1.,.859,.727)*(rim*(.244+.26*Low.g)+mild*dazzle*1.4);
+        sky=lerp(sky,base,heap*.893);
+        mask=1.-(1.-mask)*(1.-heap);
         float disk=1.-smoothstep(.0038,.0079,length(ray-Sun));
         sky+=float3(1.,.84,.63)*(1.-.943*mask)*(disk*31.+pow(facing,521.)*2.65);
         return sky;
-    """,-182,V=view,Sun=light,SkyTint=sky,Bank=deck,Thin=wisps))
+    """,-182,V=view,Sun=light,SkyTint=sky,Bank=deck,Thin=wisps,Low=cloud))
     finish()
 
 def waterways():
@@ -1305,9 +1409,11 @@ def waterways():
     bed=custom('Shallows, scattered light and foam',"""
         float h=max(0.,Below.x);
         float inland=max(Kind,Stream);
-        float3 deep=lerp(float3(.008,.064,.125),float3(.011,.111,.141),inland);
-        float3 bank=lerp(float3(.073,.359,.334),float3(.095,.33,.251),Stream);
-        float shoal=exp(-h*.173);
+        // Cool silt at the edge gives way to much darker water at depth.
+        // Sky and shore are reflected separately, never baked into the bed.
+        float3 deep=lerp(float3(.004,.014,.032),float3(.006,.022,.037),inland);
+        float3 bank=lerp(float3(.032,.071,.102),float3(.047,.076,.072),Stream);
+        float shoal=exp(-h*.332);
         float3 water=lerp(deep,bank,shoal);
         float narrow=1.-smoothstep(.13,1.54,h+.29*Wave.y);
         float phase=h*3.168+.851*sin(dot(P.xy,float2(.0017,-.0041)))+TimeSec*1.491;
@@ -1323,26 +1429,30 @@ def waterways():
         float surf=saturate(narrow*(.28+.72*B.b+.87*A.b)+
                          Stream*smoothstep(.183,.314,abs(Wave.y))+wash+caps);
         water*=.936+.112*swell;
-        float3 still=lerp(water,float3(.74,.86,.83),surf);
-        return lerp(still,float3(.767,.918,.879),Around);
+        float3 still=lerp(water,float3(.59,.675,.709),surf);
+        return lerp(still,float3(.65,.731,.791),Around);
     """,-941,Below=depth,A=c1,B=c2,Wave=slope,Kind=mode,TimeSec=clock,P=world,Spray=spray,Around=contact,Stream=fresh)
     output('BASE_COLOR',bed)
     distort=custom('Displace the reflected ray',"""
-        return float2(Wave.x*.032,Wave.y*.081)*(1.-.716*saturate(V.z));
+        return float2(Wave.x*.026,Wave.y*.066)*(1.-.716*saturate(V.z));
     """,658,2,x=-1760,Wave=slope,V=eye)
     reflection=mirror.projected(mat,world,distort,-880,759)
     output('EMISSIVE_COLOR',custom('Fresnel reflection and moving caustics',"""
         float3 normalWS=normalize(N+float3(Wave,0.));
         float3 drift=P-O;
         float fit=1.-smoothstep(71.,423.,abs(dot(drift,N)));
-        float grazing=pow(1.-saturate(dot(normalWS,V)),4.);
-        float reflectance=.074+.687*grazing;
-        float3 offView=lerp(float3(.061,.157,.19),float3(.291,.435,.516),grazing);
-        float3 sheen=lerp(offView,min(3.,ViewMap.rgb),ViewMap.a*fit);
+        float grazing=pow(1.-saturate(dot(normalWS,V)),4.33);
+        float reflectance=.067+.603*grazing;
+        float3 offView=lerp(float3(.039,.061,.105),float3(.138,.198,.264),grazing);
+        // Compress the bright sky in the planar capture. Keep the dark
+        // contours of trees, hulls and bridge piers in the same exposure.
+        float3 brought=max(ViewMap.rgb,0.);
+        float3 returned=brought*float3(.686,.714,.776)/(1.+.79*dot(brought,float3(.24,.62,.14)));
+        float3 sheen=lerp(offView,returned,ViewMap.a*fit);
         float focus=max(A.b*B.b*3.96,(A.b+B.b)*.41);
-        float amount=exp(-.25*max(0.,FloorDepth.x))*(1.-grazing);
-        return sheen*reflectance*(1.-.586*Around)+float3(.236,.521,.363)*(focus*amount)
-              +float3(.113,.147,.139)*Around;
+        float amount=exp(-.44*max(0.,FloorDepth.x))*(1.-grazing);
+        return sheen*reflectance*(1.-.586*Around)+float3(.126,.176,.189)*(focus*amount)
+              +float3(.079,.098,.116)*Around;
     """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection,P=world,O=point,N=plane,Around=contact))
     finish()
 
@@ -1398,6 +1508,8 @@ if 'Erosion' in TASK:
     import_textures([SOURCE/'T_Erosion_N.png',SOURCE/'T_Erosion_ORM.png'])
 if 'Clouds' in TASK:
     import_textures([SOURCE/'T_Sky_ORM.png'])
+if 'WindLife' in TASK:
+    wind_litter()
 if 'Sky' in TASK:
     cloudscape()
 if 'Wash' in TASK:

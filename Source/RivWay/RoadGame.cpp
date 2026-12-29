@@ -343,6 +343,7 @@ void FRivGame::CoDrive(APadCar& Car,APlayerController* PC,float Dt)
         ReadCamera(Car,PC);
         Keys=Controls(PC,*this);
     }
+    if(Solo) Visuals->Brakes(Keys.gas,Keys.pedal,Keys.brake,Car.State.speed);
     Car.Lobby->Play(Run,Car.State,Keys,Dt,InGarage());
     if(Solo && !Car.Lobby->Visiting()) Restore(Car);
     else if(Solo && !Car.Lobby->Waiting() && Run.health<=0 && !Run.crash.Active())
@@ -1139,6 +1140,7 @@ void FRivGame::Drive(APadCar& Car,APlayerController* PC,float Dt,bool InputEnabl
     }
     const auto Tune=Run.profile.Specs().tune;
     const auto Keys=InputEnabled ? Controls(PC,*this) : RivWay::Input{};
+    Visuals->Brakes(Keys.gas,Keys.pedal,Keys.brake,State.speed);
     bSharedStep=Car.Lobby && Car.Lobby->Hosting() && Car.Lobby->Other();
     const int Steps=bSharedStep ? FMath::Max(1,FMath::CeilToInt(Dt*60.)) : 1;
     for(int I=0;I<Steps;++I)
