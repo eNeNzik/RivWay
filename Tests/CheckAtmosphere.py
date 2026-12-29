@@ -65,6 +65,31 @@ def wildlife(log):
     print('Wildlife PASS | 9 shots | quality %d, trees, meadow, dry brush and four bird species' % detail)
 
 
+def tread_image(folder):
+    """Measure actual road contrast where the front and rear tracks overlap.
+    Use Traverse@33x2, Ultra, 244 frames at 60 simulation ticks/s, 1080p.
+    """
+    import numpy as np
+    from PIL import Image
+
+    with Image.open(folder / 'Route3_26.png') as image:
+        assert image.size == (1920, 1080), image.size
+        light = np.asarray(image.convert('L'), dtype=np.float32)
+    # Projected centre of the passing car's left tread on the straight.
+    # Pair each row with bare aggregate to its right, away from the stripe,
+    # bumper, shadow and smoke. Ignore the two edges of the skid ribbon.
+    y = np.arange(713, 884)
+    centre = np.rint(598 - 1.181 * (y - 722)).astype(int)
+    mark = light[y[:, None], centre[:, None] + np.arange(-10, 11)]
+    road = light[y[:, None], centre[:, None] + np.arange(39, 57)]
+    assert np.median(road) > 45, ('dark control or wrong camera', np.median(road))
+    relative = mark / road.mean(axis=1, keepdims=True).clip(min=1)
+    median = float(np.median(relative))
+    dark = float((relative < .25).mean())
+    assert .30 < median < .78 and dark < .12, ('solid or missing skid', median, dark)
+    print(f'Tread PASS | median {median:.1%} of road luminance | dark area {dark:.1%}')
+
+
 def smoke_images(folder):
     """Side-on WheelPass captures at 1080p. Simulation counts alone cannot
     catch plumes hidden below the road or holes between billboards."""
@@ -194,6 +219,7 @@ def weather_images(folder):
 def main():
     args = ArgumentParser(description=__doc__)
     args.add_argument('logs', nargs='+', type=Path)
+    args.add_argument('--tread-views', type=Path, help='Traverse@33x2 at 1080p Ultra, 244 frames at 60 Hz')
     args.add_argument('--wheel-views', type=Path, help='WheelPass folder with native 1080p images')
     args.add_argument('--wildlife-views', type=Path, help='Wildlife folder with bird close-ups')
     args.add_argument('--weather-views', type=Path, help='Combined Climate+Strikes at 1080p')
@@ -215,6 +241,8 @@ def main():
             wildlife(log)
     if selected.weather_views:
         weather_images(selected.weather_views)
+    if selected.tread_views:
+        tread_image(selected.tread_views)
     if selected.wheel_views:
         smoke_images(selected.wheel_views)
     if selected.wildlife_views:

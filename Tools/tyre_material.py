@@ -45,6 +45,7 @@ contact.set_editor_property("opacity_default", 1.)
 alpha = custom("Rubber, displaced soil, dust and debris", """
 float u=frac(UV.x);
 float2 q=float2(u,UV.y)*2.-1.;
+float2 foot=fwidth(UV);
 float2 width=fwidth(q);
 if (UV.x>19.5 && UV.x<29.5) {
     float a=fwidth(q.x)+fwidth(q.y);
@@ -73,19 +74,28 @@ if (UV.x>29.5) {
     return OpacityIn*SurfaceFade*saturate(mist)*saturate(mist)*curl;
 }
 if (UV.x < 1.5 || UV.x > 17.5) {
-    // Four raised bands of tread, sipes at the edge, and breaks where
-    // coarse asphalt shows through. All high frequencies have a fade.
+    // UV.y is in metres. The four patterns have different periods. Filter
+    // each by its own cycles/pixel and keep the average amount of rubber
+    // when the ribs and sipes become smaller than a pixel.
     float w=abs(q.x);
-    float closeUp=1.-smoothstep(.21,.53,width.x+width.y);
-    float wear=sin(UV.y*23.1+3.*u)+.47*sin(UV.y*63.3-u);
-    float edge=1.-smoothstep(.71,1.,w+.036*wear*closeUp);
-    float grooves=1.-.43*smoothstep(.65,.97,cos(25.13274*(u-.5)))*closeUp;
-    float tread=sin(33.9292*UV.y+5.2*w);
-    float cuts=smoothstep(.72,.99,tread)*closeUp;
-    float print=grooves*(.93+.046*wear*closeUp)*(1.-.27*cuts*smoothstep(.23,.68,w));
+    float4 cycles=float4(4.*foot.x,5.4*foot.y+1.6552*foot.x,
+                         3.68*foot.y+.4775*foot.x,10.07*foot.y+.1592*foot.x);
+    float4 keep=1.-smoothstep(.19,.535,cycles);
+    // All longitudinal patterns fit the 100 m wrap in FTyreEffects::Trail.
+    float wear=keep.z*sin(23.122122*UV.y+3.*u)+.47*keep.w*sin(63.271676*UV.y-u);
+    float groove=smoothstep(.65,.97,cos(25.132741*(u-.5)));
+    float grooves=1.-.43*lerp(.19577,groove,keep.x);
+    float tread=sin(33.929201*UV.y+5.2*w);
+    float cuts=lerp(.16939,smoothstep(.72,.99,tread),keep.y);
+    float print=grooves*(.93+.046*wear)*(1.-.27*cuts*smoothstep(.23,.68,w));
+    float edge=1.-smoothstep(.71,1.,w+.036*wear);
     if (UV.x > 17.5) {
         print*=.73-.31*cuts+.21*smoothstep(.59,.84,w);
-        edge=1.-smoothstep(.66,.99,w+.068*wear*closeUp);
+        edge=1.-smoothstep(.66,.99,w+.068*wear);
+    } else {
+        // Front and rear wheel ribbons overlap during a lockup. Leave
+        // aggregate and the underlying painted lines visible through both.
+        print*=.60;
     }
     return OpacityIn*saturate(print*edge);
 }
