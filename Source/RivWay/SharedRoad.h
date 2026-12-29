@@ -70,7 +70,7 @@ struct TrafficPose
             model>=CarCount+(role==0 ? CivilModels : 0)) return false;
         if((flags&1) && ((slot<CivilCount)!=(role==0) || (slot>=CivilCount+RivalCount)!=(role>=2))) return false;
         return std::abs(x)<25000 && std::abs(y)<25000 && std::abs(heading)<6.4 && speed>=-TrafficReverse-.001 &&
-            speed<=145 && progress>=0 && progress<50000*Destination::DistanceFactor && std::abs(hp)<1500;
+            speed<=145 && progress>=((flags&2) ? -300. : 0.) && progress<50000*Destination::DistanceFactor && std::abs(hp)<1500;
     }
     void Apply(Motorist& b,double dt,bool snap) const
     {

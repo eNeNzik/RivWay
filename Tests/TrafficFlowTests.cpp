@@ -408,13 +408,15 @@ void RollingPack()
             sim.Tick(1./60,player);
             Check(lead.body.speed>=speed,"lead racer accelerates through the roll-in");
             speed=lead.body.speed;
-            if(t==179)
+            if(t==269)
             {
                 const double gap=(line.Centre()-lead.Pos()).length();
                 Check(gap>40. && gap<120.,"rear pan catches a moving pack");
             }
         }
         Check(sim.phase==Phase::Running && speed>=36.,"leader crosses the line at speed");
+        Check(std::abs((lead.Pos()-Point{player.x,player.y}).dot(line.Dir()))<3.,
+              "control resumes alongside the lead car without an extra countdown");
         const auto before=sim.bots;
         for(int n=0;n<7;++n) sim.Tick(1./60,player);
         for(int k=CivilCount;k<BotCount;++k)
@@ -498,7 +500,56 @@ void FastPack()
     }
 }
 
-// Run both difficulty settings on the same winding duel. Keep the model,
+// Test the bends where a late pass used to switch sides, clip the wreck
+// and launch the driver into a guardrail. Wrecks are fixed bodies, not
+// navigation hints, and the racer still has to reach the far end.
+void WindingOvertakes()
+{
+    for(int id:{8,31,93})
+    {
+        RoadSession s;
+        Car player;
+        s.profile.selected=6;
+        s.profile.Current().levels.fill(3);
+        s.SetSeed(12391);
+        s.Begin(6,player);
+        const auto start=StartLine(id);
+        s.route.Build(start,5700.,1);
+        s.phase=Phase::Running;
+        s.countdown=0;
+        s.pursuit=false;
+        s.grace=400.;
+        start.Ahead(-300.).Place(player,3.);
+        auto& b=s.bots[CivilCount];
+        for(auto& other:s.bots)
+            if(&other!=&b) { other={}; other.retired=500.; }
+        b.body={}; b.progress=0; b.lane=start; b.lateral=b.goal=b.preferred=-2.4;
+        b.lane.Place(b.body,b.lateral); b.body.speed=20.;
+        const double hp=b.health;
+        for(int j=0;j<16;++j)
+        {
+            auto& wreck=s.bots[j];
+            wreck.model=CarCount+j%3;
+            wreck.health=0;
+            wreck.lane=s.route.At(290.+330.*j+(j%2 ? -80. : 70.));
+            constexpr double offset[]={.1,-2.15,2.2,-.5};
+            wreck.lateral=offset[j%4];
+            wreck.lane.Place(wreck.body,wreck.lateral);
+        }
+        double path=0;
+        for(int n=0;n<120*30 && !b.finished && b.active;++n)
+        {
+            const auto before=b.Pos();
+            s.Tick(1./30,player);
+            path+=(b.Pos()-before).length();
+            Check(!b.body.contact,"clean path beside wrecks on a bend");
+        }
+        Check(b.finished && b.health==hp && path>5500.,"overtake alternating obstacles without damage");
+        std::printf("Bends %d: %.1f m driven on 5700 m course, %.1f s\n",id,path,s.elapsed);
+    }
+}
+
+// Run both difficulty settings on the same winding sector. Keep the model,
 // upgrades, initial pose and traffic identical so the driver decides the time.
 double TimedDuel(int event,int hz)
 {
@@ -518,6 +569,7 @@ double TimedDuel(int event,int hz)
     for(auto& other:sim.bots) if(&other!=&b) { other={}; other.retired=300.; }
     Check(b.model==7,"same duel car at both difficulties");
     b.body={};
+    b.progress=0.;
     b.lane=sim.route.At(b.progress);
     b.lateral=b.goal=b.preferred=-2.4;
     b.lane.Place(b.body,b.lateral);
@@ -671,6 +723,7 @@ int main()
     HardGrid();
     RollingPack();
     FastPack();
+    WindingOvertakes();
     for(int hz:{30,60,120})
     {
         const double easy=TimedDuel(79,hz),hard=TimedDuel(83,hz);

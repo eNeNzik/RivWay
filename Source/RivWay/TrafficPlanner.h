@@ -73,7 +73,7 @@ struct Preview
     Sample track[Count];
     int count=1;
     double pace,margin;
-    double leftLimit=-10.,apex=0.,entry=0.;
+    double leftLimit=-10.,apex=0.,entry=0.,cut=0.;
     int tier;
     Preview(const Motorist& b,const Performance& spec,double requested,const Point* target,int variant,int difficulty=0)
         :pace(requested),margin(8.6),tier(difficulty)
@@ -144,6 +144,28 @@ struct Preview
             }
             if(j*Step>=range) break;
         }
+        // Shorten a strip of the course between entry and exit. Each
+        // control point can slide across the usable width of its own
+        // section. A sequence of opposing bends is solved together, so the
+        // driver can straighten an S instead of aiming at each apex in turn.
+        if(tier>=2 && b.competitor && v>10. && std::abs(b.lateral)<margin+.25)
+        {
+            const int last=std::min(count-1,int(Limit(4.+v/13.,5.,11.)));
+            Point line[12];
+            for(int k=0;k<=last;++k) line[k]=track[k].pos;
+            line[0]=b.Pos();
+            const double room=margin*(tier==3 ? .77 : .62);
+            for(int pass=0;pass<7;++pass)
+                for(int k=last-1;k>0;--k)
+                {
+                    const Point right=track[k].axis.normal();
+                    const Point middle=(line[k-1]+line[k+1])*.5;
+                    const double slide=(middle-track[k].pos).dot(right);
+                    line[k]=track[k].pos+right*Limit(slide,-room,room);
+                }
+            const int pick=std::min(last-1,int(1.5+v*.038));
+            cut=(line[pick]-track[pick].pos).dot(track[pick].axis.normal());
+        }
     }
 
     double RacingLine(double home) const
@@ -154,7 +176,8 @@ struct Preview
         const double outside=Limit(entry/.24,-1.,1.)*(1.-std::abs(inside));
         const double strength=tier==3 ? 1. : .55;
         const double bias=strength*(inside-.60*outside);
-        return home*(1.-std::abs(bias))+bias*std::min(3.1,margin*.52);
+        const double base=home*(1.-std::abs(bias))+bias*std::min(3.1,margin*.52);
+        return base+(cut-base)*Smooth(std::abs(cut)/2.7)*(tier==3 ? .78 : .52);
     }
 
     struct Relative { double along,across; Point axis; bool deck; };
@@ -207,10 +230,15 @@ struct Survey
 
     void Observe(const Car& body,int model,const Motorist* other=nullptr)
     {
-        if(!civil && !Visible(self.body,body,self.Cop())) return;
         const Point pos{body.x,body.y},delta=pos-self.Pos();
         const double horizon=civil ? 315. : Limit(155+v*3.1,215.,415.);
         if(delta.dot(delta)>horizon*horizon) return;
+        if(!civil && !Visible(self.body,body,self.Cop()))
+        {
+            // A stationary obstruction on the same open straight is
+            // visible beyond the range used to recognise another driver.
+            if(std::abs(body.speed)>2. || delta.dot(self.body.Direction())<.96*delta.length()) return;
+        }
         const auto [x,y,axis,deck]=road.Project(pos);
         if((deck!=body.mainRoad && DeckRise(pos)>3.1) || x< -170 || x>horizon) return;
         const Point right=axis.normal();
@@ -285,6 +313,18 @@ struct Survey
             }
         }
         if(std::abs(y)>road.margin+width+3.5) return;
+        if(!civil && v>25. && x>0. && x<v*4. && !crossing && vx>=-1. && vx<v*.6 &&
+           std::abs(y)<road.margin+width)
+        {
+            // At the grip limit there is no capacity to change lanes.
+            // Leave a reserve *before* entering a bend with slower traffic,
+            // even if the chosen side currently looks clear.
+            const double curvature=std::abs(axis.normal().dot(road.track[0].axis))/std::max(16.,x);
+            const double load=Smooth((curvature*v*v-2.)/14.);
+            const double required=Smooth((width+2.6-std::abs(side))/3.5);
+            const double demand=load*(.16+.84*required)*Smooth((v*3.1-x)/(v*1.3));
+            pace=std::min(pace,road.pace*(1.-.19*demand));
+        }
         if(civil && !crossing)
         {
             const bool behind=x< -length && vx>v+4 && -x<std::max(24.,(vx-v)*3.6);
@@ -304,6 +344,40 @@ struct Survey
     }
 
     struct Choice { double offset,speed,score; };
+    // Estimate the position of our body, not just the selected lane,
+    // from bumper entry until the tail has cleared. The closed-form
+    // critically damped response includes the current lateral momentum.
+    double PassRisk(const Obstacle& car,double offset,double closure) const
+    {
+        // Civilian queues have a separate stop, yield and return strategy.
+        if((civil && car.forward<1.75) || v<9. || closure<2. || car.cross ||
+           car.forward< -1. || car.ahead<0.) return 0.;
+        const double enter=std::max(0.,(car.ahead-car.halfLength)/closure);
+        if(enter>3.6) return 0.;
+        const auto& sample=road.track[0];
+        const double across=Limit(v*self.body.Direction().dot(sample.axis.normal()),-9.,9.);
+        const double response=civil ? 2.05 : 3.55-.85*Smooth((v-30.)/55.);
+        const double shift=offset-self.lateral;
+        const double reserve=car.halfWidth+.82+.34*Smooth(v/55.);
+        const double span=std::min(.84,2.*car.halfLength/closure);
+        double clearance=1.e6;
+        for(double t:{enter,enter+.5*span,enter+span})
+        {
+            const double lag=std::min(.125,t);
+            const double h=t-lag;
+            const double initial=across*lag-shift;
+            const double lateral=offset+(initial+(across+response*initial)*h)*std::exp(-response*h);
+            const double other=car.Lateral(t);
+            clearance=std::min(clearance,std::abs(lateral-other));
+        }
+        const double cost=Smooth((reserve-clearance)/1.25);
+        // Deciding to pass on the other side while close is a second lane
+        // change. Don't abandon an open escape for a shorter racing line.
+        const bool switchSide=(self.goal-car.side)*(offset-car.side)<0. &&
+            std::abs(self.goal-car.side)>car.halfWidth;
+        return (cost*(civil ? 9. : 32.)+(switchSide ? 14.*Smooth((2.3-enter)/1.35) : 0.))*
+            Smooth((3.6-enter)/1.45);
+    }
     Choice Choose() const
     {
         // A wrong-way driver may be boxed in by a third car. Give them
@@ -312,7 +386,7 @@ struct Survey
         const bool retreat=self.held<0;
         const double stopDistance=std::max(0.,-v)*.18+v*v/(2*brake);
         if((retreat || (self.waiting>(civil ? 1.65 : .8) && v>=0 && v<.25)) &&
-           frontRoom<(retreat ? 7.4 : makeRoom ? 6.9 : 4.65) && backRoom>stopDistance+1.25 &&
+           frontRoom<(retreat ? (civil ? 7.4 : 11.8) : makeRoom ? 6.9 : 4.65) && backRoom>stopDistance+1.25 &&
            self.body.Direction().dot(self.lane.Dir())>.77)
             return {self.lateral,-TrafficReverse,0};
         if((frontRoom<4.65 || holdRight) && v<.55) return {self.lateral,0,0};
@@ -367,6 +441,7 @@ struct Survey
                 const double closure=v-car.forward;
                 const double until=closure>.1 ? Limit(gap/closure,0.,5.) : 2.5;
                 const double predicted=car.Lateral(until);
+                risk+=PassRisk(car,offset,closure);
                 const bool line=std::abs(offset-car.side)<clearance || std::abs(offset-predicted)<clearance;
                 const bool here=std::abs(self.lateral-car.side)<clearance;
                 const bool sweeps=(car.side-offset)*(car.side-self.lateral)<0;
@@ -464,7 +539,11 @@ struct Survey
                     side=car.side;
                 }
             }
-            if(near<1e5) { tryLine(side+3.2); tryLine(side-3.2); }
+            if(near<1e5)
+            {
+                tryLine(side+3.2); tryLine(side-3.2);
+                if(!civil && v>20.) { tryLine(side+4.3); tryLine(side-4.3); }
+            }
         }
         if(passing && std::abs(best.offset-self.lateral)>1.4) best.speed=std::min(8.5,best.speed);
         return best;

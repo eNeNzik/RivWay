@@ -156,6 +156,10 @@ int main()
     auto& assisting=patrol.bots[CivilCount+RivalCount];
     auto& target=patrol.bots[CivilCount];
     assert(assisting.active && assisting.quarry==CivilCount);
+    // The rolling start now puts the player's cruiser beside the target.
+    // Back out of the arrest radius to exercise only the assisting unit.
+    assert((target.Pos()-Point{player.x,player.y}).length()<9.);
+    target.lane.Ahead(-48.).Place(player,2.);
     for(auto& b:patrol.bots) if(&b!=&assisting && &b!=&target) { b.active=false; b.retired=60; }
     assisting.lane=target.lane.Ahead(-7.);
     assisting.lane.Place(assisting.body,target.lateral);

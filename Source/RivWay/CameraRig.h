@@ -91,7 +91,7 @@ inline IntroPose Introduction(double countdown,bool arriving,Point target={},dou
 {
     const double t=(RoadSession::IntroDuration-countdown)*.5;
     const double close=Smooth(t/(arriving ? .59 : .89));
-    const double back=arriving ? Smooth((t-.63)/.54)*(1.-Smooth((t-1.87)/.86)) : 0.;
+    const double back=arriving ? Smooth((t-.63)/.54)*(1.-Smooth((t-2.62)/.94)) : 0.;
     const double pull=Smooth((t-(arriving ? .94 : 1.55))/(arriving ? .6 : 2.25));
     const double rise=Smooth((t-.95)/.57);
     const double settle=Smooth((t-2.62)/(RoadSession::IntroDuration*.5-2.62));

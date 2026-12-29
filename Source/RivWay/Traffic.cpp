@@ -128,18 +128,30 @@ void RoadSession::Arrival(Car& player,double dt)
         if(!Arriving(b)) continue;
         const bool cop=b.Cop();
         const int slot=i-CivilCount-(cop ? RivalCount : 0);
-        // Leave a full stopping distance behind a parked suspect. At the
-        // hand-off the first patrol is already doing almost 130 km/h.
-        const double end=cop ? initial-(RacePolice() ? 26. : 67.)-17.*slot :
-            b.progress+35.-5.*(slot/2);
-        // Integrate backwards from the hand-off. The lead car is about
-        // 100 m behind at the rear-facing shot, already travelling at speed.
+        // Release the controls when the lead nose reaches the driver.
+        // Blend in any rolling displacement over the shot, so a moving
+        // player is never teleported to the surveyed starting line.
+        const double roll=Limit(along-initial,-6.,36.)*Smooth(1.-countdown/IntroDuration);
+        const double end=initial+roll+(cop ?
+            (grid>0 ? -44. : -11.)-16.*slot : -.5-1.6*(slot%2)-11.5*(slot/2));
+        // Integrate backwards from the hand-off. Every row is already
+        // moving at road speed, even when still behind the starting line.
         const double exit=cop ? 36. : 37.;
         const double acceleration=(exit-(cop ? 15. : 18.))/IntroDuration;
-        const double speed=exit-acceleration*countdown;
-        const double s=end-.5*(speed+exit)*countdown;
+        double speed=exit-acceleration*countdown;
+        double s=end-.5*(speed+exit)*countdown;
+        if(cop && !grid)
+        {
+            // A patrol arriving directly behind a suspect needs stopping
+            // room. Accelerate into frame and brake over the final 42 m
+            // rather than rear-ending a stationary player at 130 km/h.
+            const double braking=std::min(2.,countdown);
+            const double approach=countdown-braking;
+            speed=10.+11.*braking-approach*14./(IntroDuration-2.);
+            s=end-(10.+5.5*braking)*braking-.5*(speed+32.)*approach;
+        }
         const auto lane=line(s);
-        if(!cop && countdown<=0.) b.progress=s;
+        if(!cop) b.progress=s;
         const Point before=b.Pos();
         const double angle=b.body.heading;
         b.lane=lane;
@@ -524,7 +536,7 @@ void Project(Motorist& b,const RaceRoute& route,Point p,const Point* target,int 
     }
     if(b.competitor && !b.finished)
     {
-        b.progress=Limit(b.progress+advance,0.,route.length+200);
+        b.progress=Limit(b.progress+advance,std::min(0.,b.progress),route.length+200);
         b.lane=route.At(b.progress);
     }
     else b.lane.Advance(advance,target,variant);
@@ -670,10 +682,21 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const int variant=civil ? i+1 : 0;
         // A short steering target saturates the rack during fast passes.
         // Look through the bend so an expert can unwind before the far rail.
+        const double evasive=!civil && b.queued ? Smooth((std::abs(b.lateral-b.goal)-.6)/2.8) : 0.;
         const double look=civil && b.queued && b.goal<1.4 ? 3.7+.43*car.speed :
-            Limit(4.8+car.speed*(civil ? .63 : expert ? .59 : .48),5.,expert ? 60. : 40.);
+            Limit(4.8+car.speed*((civil ? .63 : expert ? .59 : .48)-.135*evasive),5.,expert ? 60. : 40.);
         Lane aim=b.lane;
-        aim.Advance(look,follow,variant);
+        if(b.competitor && !b.finished && !rejoining && b.progress<0.)
+            aim=route.At(b.progress+look);
+        else aim.Advance(look,follow,variant);
+        if(!civil && car.speed>8. && !rejoining && b.progress>=0. &&
+            aim.Dir().dot(b.lane.Dir())<.87)
+        {
+            // A target beyond a sharp junction can point at the inside
+            // wall. Keep the front axle on the entry until we can turn.
+            aim=b.lane;
+            aim.Advance(look*.69,follow,variant);
+        }
         const double margin=std::min(aim.Road().startWidth,aim.Road().endWidth)-
             (civil ? .01*HalfWidthCm[b.model]+.48 : 2.1);
         // Leave room for the tail while steering out of a scrape, including
@@ -800,7 +823,7 @@ void RoadSession::Shift(Motorist& b,Point separation,Point impulse,double rotati
     // Replaying the scripted pose next frame would push through the blocker.
     if(Arriving(b))
     {
-        if(b.competitor) b.progress=route.Progress(b.body,0);
+        if(b.competitor && b.progress>=0.) b.progress=route.Progress(b.body,0);
         b.intervening=true;
         b.decision=0;
     }

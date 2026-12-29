@@ -124,14 +124,11 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
     chaseBanner=(pursuit || RacePolice()) && countdown==0 ? 1. : 0.;
     reacquired=false;
     // Build the course from the surveyed line. Move the grid, never the driver.
-    const double lead=inPlace ? std::max(0.,(previous-start.Centre()).dot(start.Dir())) : 0.;
     if(Racing()) grid=Kind()==Event::Duel ? 1 : 5;
     if(RacePolice()) grid=Kind()==Event::Intercept ? 1 : 4;
     for(int n=0;n<grid;++n)
     {
-        // Keep intended start positions in progress while approaching from
-        // behind. The actual lane and pose are advanced by Arrival.
-        double s=rolling ? 6 : lead+(RacePolice() ? 54. : 29.)-9.*(n/2)-1.5*(n%2);
+        double s=rolling ? 6 : 0;
         double side=(n%2 ? 1 : -1)*2.4;
         if(rolling && other.active)
         {

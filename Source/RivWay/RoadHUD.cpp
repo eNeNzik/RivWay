@@ -721,15 +721,6 @@ void Dash::EventBriefing()
         Text(Money(Event.reward*Percentage/100),X,V+10,16,Hue,1);
         Badge(AwardMedal,X+25,V,19,Hue);
     }
-    const int Digit=FMath::CeilToInt(S.countdown);
-    const double Fraction=Digit-S.countdown;
-    if(Digit<=3)
-    {
-        Glow(640,578,84,77,Fade(Color::Black,.53f*A));
-        Arc(640,578,34,-90,270,Fade(White,.21f*A),1.5);
-        Arc(640,578,34,-90,-90+360*Fraction,Tone,2.);
-        Text(FString::FromInt(Digit),640,578,46+8*RivWay::Smooth(1-Fraction),Tone,.5,88);
-    }
     if(S.Mission().gates) Text(Distance(S.route.length),640,643,18,Tone,.5);
     const double Crop=30*Entry*End;
     Rect(-L/K,-T/K,C.SizeX/K,T/K+Crop,Color::Black);

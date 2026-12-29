@@ -407,7 +407,7 @@ private:
             if(!ValidLane(b.lane) || !ValidCar(b.body) || int(b.role)<0 || b.role>Role::Enforcer ||
                 b.paint<0 || b.paint>=PaintCount || b.model<0 ||
                 b.model>=CarCount+(b.role==Role::Civilian ? CivilModels : 0) || std::abs(b.lateral)>24 ||
-                b.progress<0 || b.progress>s.Mission().metres+300 ||
+                b.progress<(b.competitor ? -300. : 0.) || b.progress>s.Mission().metres+300 ||
                 (b.quarry!=-1 && (!b.Cop() || b.quarry<CivilCount || b.quarry>=CivilCount+RivalCount))) return false;
             if(b.active && ((i<CivilCount)!=(b.role==Role::Civilian) ||
                 (i>=CivilCount+RivalCount)!=b.Cop() || b.body.speed< -TrafficReverse-.001 ||
