@@ -575,7 +575,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     // Bake signed depth at each corner of the same triangles used for
     // the bed. No camera-space depth estimate, including at steep shores.
     auto* SurfaceMat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Water.M_Water"));
-    UMaterialInstanceDynamic* WaterMaterials[3]{};
+    UMaterialInstanceDynamic* WaterMaterials[2]{};
     constexpr int N=Horizon::Cells;
     FIslandSection Water[3];
     // Project each LOD 0 waterline through its own socket frame. Most
@@ -650,12 +650,16 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             Tile->ComponentTags.Add(Body==0 ? FName(TEXT("Ocean")) : Body==1 ? FName(TEXT("Lake")) : FName(TEXT("River")));
             Tile->CreateMeshSection(0,Mesh.Positions,Mesh.Indices,Mesh.Normals,Mesh.Coordinates,
                 Mesh.Widths,Mesh.Shoulders,{},{},{},false);
-            if(!WaterMaterials[Body])
+            // One capture projects through both halves of the tidal
+            // channel. The lake remains independent at its own elevation.
+            const int Basin=Body==1 ? 1 : 0;
+            if(!WaterMaterials[Basin])
             {
-                WaterMaterials[Body]=UMaterialInstanceDynamic::Create(SurfaceMat ? SurfaceMat : Base,this);
-                WaterMaterials[Body]->SetScalarParameterValue(TEXT("Body"),float(Body));
+                WaterMaterials[Basin]=UMaterialInstanceDynamic::Create(SurfaceMat ? SurfaceMat : Base,this);
+                WaterMaterials[Basin]->SetScalarParameterValue(TEXT("Body"),float(Basin));
+                WaterMaterials[Basin]->SetScalarParameterValue(TEXT("TideHeight"),float(SeaLevel*100.));
             }
-            Tile->SetMaterial(0,WaterMaterials[Body]);
+            Tile->SetMaterial(0,WaterMaterials[Basin]);
             Tile->RegisterComponent();
             Mesh=FIslandSection{};
         }
@@ -767,13 +771,11 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 const int B=Vertex(I,J,Cell,Face.b);
                 const int C=Vertex(I,J,Cell,Face.c);
                 const FVector P=Soil.Positions[A]*.01,Q=Soil.Positions[B]*.01,R=Soil.Positions[C]*.01;
-                Wet(0,P,Q,R,SeaLevel,SeaLevel,SeaLevel,A,B,C);
                 if(FMath::Min3(P.Z,Q.Z,R.Z)<SeaLevel+1.2) Span.keep=true;
                 const bool Seabed=FMath::Max3(P.Z,Q.Z,R.Z)<SeaLevel;
                 if(!Seabed) Soil.Indices.Append({A,B,C});
-                else if(!Stream) return;
                 const Point Mid{(P.X+Q.X+R.X)/3.,(P.Y+Q.Y+R.Y)/3.};
-                if(LakeBed && LakeDistance(Mid)<LakeRadius+120.)
+                if(!Seabed && LakeBed && LakeDistance(Mid)<LakeRadius+120.)
                     Wet(1,P,Q,R,LakeLevel,LakeLevel,LakeLevel,A,B,C);
                 if(Stream && RiverDistance(Mid)<162.)
                 {
@@ -783,8 +785,14 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                     // it meets the sea, even when all three corners are wet.
                     const double FA=Flow(P),FB=Flow(Q),FC=Flow(R);
                     if(FMath::Max3(FA,FB,FC)>SeaLevel)
+                    {
                         Wet(2,P,Q,R,FA,FB,FC);
+                        return;
+                    }
                 }
+                // The final river triangles already reach mean tide.
+                // A second plane below them would fight at shared edges.
+                Wet(0,P,Q,R,SeaLevel,SeaLevel,SeaLevel,A,B,C);
             });
             Span.end=Soil.Indices.Num();
         }

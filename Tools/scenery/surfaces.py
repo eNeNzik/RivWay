@@ -1226,17 +1226,27 @@ def waterways():
     clock=node('Time',-2610,-465)
     point=colour('PlaneOrigin',(0,0,0,1),-1545)
     plane=colour('PlaneNormal',(0,0,1,1),-1734)
-    # 0 = ocean, 1 = alpine lake, 2 = river, following the local grade.
+    # The sea and stream share a reflection and a shader. The inclined
+    # reach blends into the marine wave field over its final 12 m fall.
     mode=scalar('Body',0,-1284)
+    sea=scalar('TideHeight',-4100,-1405)
+    fresh=custom('Estuary current',"""
+        return (1.-Lake)*smoothstep(18.,1200.,P.z-Tide);
+    """,-865,1,x=-1730,P=world,Tide=sea,Lake=mode)
     uv0=custom('Long wind waves',"""
-        float2 d=Kind>1.5 ? float2(.022,.070) : float2(.021,-.011);
-        return P.xy*(Kind<.5 ? .000377 : .000627)+d*Seconds;
+        return P.xy*(Kind<.5 ? .000377 : .000627)+float2(.021,-.011)*Seconds;
     """,-473,2,x=-2010,P=world,Kind=mode,Seconds=clock)
+    # Mix normals after sampling. Blending UVs instead stretches the
+    # ripples into lines at the mouth as the animation clock grows.
+    channel=custom('Downstream current',"""
+        return P.xy*.000627+float2(.022,.070)*Seconds;
+    """,-618,2,x=-2010,P=world,Seconds=clock)
     uv1=custom('Ruffled crosswind',"""
         float2 q=World.xy*.001117;
         return float2(.79*q.x-.613*q.y,.613*q.x+.79*q.y)+Seconds*float2(-.022,.035);
     """,-215,2,x=-2010,World=world,Seconds=clock)
     long=sample('Swell_N',uv0,-449,x=-1570)
+    flow=sample('Swell_N',channel,-640,x=-1250)
     short=sample('Swell_N',uv1,-180,x=-1570)
     orm=sample('Swell_ORM',uv0,-730,x=-1570)
     breakers=custom('Seaward wave trains',"""
@@ -1247,11 +1257,11 @@ def waterways():
     deep=sample('Swell_N',breakers,-1310,x=-1452)
     spray=sample('Swell_ORM',breakers,-1189,x=-1250)
     slope=custom('Directional wave slopes',"""
-        float2 n=A.xy+.625*float2(.79*B.x+.613*B.y,-.613*B.x+.79*B.y);
+        float2 n=lerp(A.xy,Flow.xy,Stream)+.625*float2(.79*B.x+.613*B.y,-.613*B.x+.79*B.y);
         float2 swell=float2(.838*D.x-.545*D.y,.545*D.x+.837*D.y);
-        return n*(Kind<.5 ? 1.089 : Kind<1.5 ? .51 : .83)
-              +swell*(Kind<.5 ? 1.18 : Kind<1.5 ? .411 : .17);
-    """,-276,2,x=-1030,A=long,B=short,Kind=mode,D=deep)
+        return n*(Kind>.5 ? .51 : lerp(1.089,.83,Stream))
+              +swell*(Kind>.5 ? .411 : lerp(1.18,.17,Stream));
+    """,-276,2,x=-1030,A=long,B=short,Kind=mode,D=deep,Flow=flow,Stream=fresh)
     output('NORMAL',custom('Water surface','return normalize(float3(Wave,1.));',-467,Wave=slope))
     output('SPECULAR',custom('Index of refraction','return .261;',-778,1,Kind=mode))
     uv2=custom('Sunlight refracted onto the bed',"""
@@ -1294,24 +1304,28 @@ def waterways():
         'return lerp(clamp(MapIn.g*1.28,.123,.29),.527,saturate(Amount));',-632,1,MapIn=orm,Amount=contact))
     bed=custom('Shallows, scattered light and foam',"""
         float h=max(0.,Below.x);
-        float lake=smoothstep(.1,.95,Kind);
-        float river=smoothstep(1.05,1.93,Kind);
-        float3 deep=lerp(float3(.008,.064,.125),float3(.011,.111,.141),lake);
-        float3 bank=lerp(float3(.073,.359,.334),float3(.095,.33,.251),river);
+        float inland=max(Kind,Stream);
+        float3 deep=lerp(float3(.008,.064,.125),float3(.011,.111,.141),inland);
+        float3 bank=lerp(float3(.073,.359,.334),float3(.095,.33,.251),Stream);
         float shoal=exp(-h*.173);
         float3 water=lerp(deep,bank,shoal);
         float narrow=1.-smoothstep(.13,1.54,h+.29*Wave.y);
         float phase=h*3.168+.851*sin(dot(P.xy,float2(.0017,-.0041)))+TimeSec*1.491;
-        float crest=smoothstep(.411,.974,sin(phase-.326*Wave.x+Spray.b*1.8));
+        // Green carries the wind waves. The blue caustic lattice is
+        // projected onto the bottom, never magnified onto open water.
+        float swell=saturate(.46+18.*(Spray.g-.16));
+        float crest=smoothstep(.411,.974,sin(phase-.326*Wave.x+swell*1.8));
         float wavefront=(1.-smoothstep(1.17,5.41,h))*crest;
-        float wash=(1.-lake)*wavefront*(.096+1.291*Spray.b+.537*A.b);
-        float caps=smoothstep(.352,.712,Spray.b)*smoothstep(.084,.249,length(Wave))*.371;
+        float broken=smoothstep(.14,.194,A.g*.57+B.g*.43+Wave.x*.029);
+        float wash=(1.-inland)*wavefront*(.11+.62*broken+.265*swell);
+        float windward=smoothstep(.104,.314,dot(Wave,float2(-.545,.838)));
+        float caps=smoothstep(.62,.95,swell)*windward*broken*.291;
         float surf=saturate(narrow*(.28+.72*B.b+.87*A.b)+
-                         river*smoothstep(.183,.314,abs(Wave.y))+wash+caps);
-        water*=.942+.214*Spray.b;
+                         Stream*smoothstep(.183,.314,abs(Wave.y))+wash+caps);
+        water*=.936+.112*swell;
         float3 still=lerp(water,float3(.74,.86,.83),surf);
         return lerp(still,float3(.767,.918,.879),Around);
-    """,-941,Below=depth,A=c1,B=c2,Wave=slope,Kind=mode,TimeSec=clock,P=world,Spray=spray,Around=contact)
+    """,-941,Below=depth,A=c1,B=c2,Wave=slope,Kind=mode,TimeSec=clock,P=world,Spray=spray,Around=contact,Stream=fresh)
     output('BASE_COLOR',bed)
     distort=custom('Displace the reflected ray',"""
         return float2(Wave.x*.032,Wave.y*.081)*(1.-.716*saturate(V.z));
