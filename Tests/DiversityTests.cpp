@@ -77,7 +77,8 @@ int main()
     auto record=[&](const Placement& v) {
         using enum Prefab;
         if((v.model>=Fir && v.model<=Palm) || (v.model>=Boxwood && v.model<=Yucca) ||
-           (v.model>=Granite && v.model<=BasaltCut) || v.model==Snag || v.model==Log)
+           (v.model>=Granite && v.model<=BasaltCut) || (v.model>=Schist && v.model<=LavaRock) ||
+           v.model==Snag || v.model==Log)
             field.Put(v.position);
         if(v.model>=JoshuaTree && v.model<=SilverSnag) field.Put(v.position);
     };

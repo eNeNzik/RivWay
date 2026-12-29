@@ -26,6 +26,12 @@ inline constexpr PrefabModel Prefabs[]={
 #undef RIV_PREFAB
 };
 static_assert(std::size(Prefabs)==int(Prefab::Count));
+// Distance between the lateral mating faces, before overlapping
+// weathered edges. Keep in step with FORMATIONS in scenery/quarry.py.
+inline constexpr double RockSpan(Prefab rock)
+{
+    return rock>=Prefab::Schist && rock<=Prefab::LavaRock ? 16.19 : 13.2;
+}
 struct Placement
 {
     Prefab model;

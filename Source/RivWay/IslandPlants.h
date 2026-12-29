@@ -24,6 +24,13 @@ inline double GroveCover(Point p)
 }
 
 
+// Wide rock modules also used on road cuts have a longer strike. Fit
+// both kits to the same measured footprint before sampling their bases.
+inline double ShelfWidth(Prefab rock)
+{
+    return RockSpan(rock)/RockSpan(Prefab::SlateCut);
+}
+
 // Long shelves straddle several triangles. A high anchor alone is not
 // enough: near a ridge the opposite end might stick out into empty space.
 // Check across the entire buried base, including the uphill return. Try
@@ -36,7 +43,7 @@ inline bool SeatShelf(Placement& rock)
     for(double span:{1.,.777,.57,.413})
     {
         double z=rock.height;
-        const double w=rock.sx*span;
+        const double w=rock.sx*span*ShelfWidth(rock.model);
         const double d=rock.sy*span;
         for(int i=-7;i<=7;++i)
         {
@@ -52,7 +59,7 @@ inline bool SeatShelf(Placement& rock)
         if(crest-Ground(base+normal*(2.5*d))<2.32) continue;
         rock.height=z;
         rock.base=z;
-        rock.sx=w;
+        rock.sx*=span;
         rock.sy=d;
         return true;
     }
@@ -94,6 +101,8 @@ template<class Emit> void Outcrops(unsigned seed,Emit& emit)
         const double broken=.48+.52*alpine;
         const double dip=broken*(.29*fold+(fold<0 ? -.22 : .22));
         const auto strike=normal.normal()+normal*dip;
+        Scatter faults(seed+1701u,(y+250)*601+x+293);
+        Prefab previous=Prefab::Count;
         for(int i=-count;i<=count;++i)
         {
             const auto step=strike*(reach*10.63*i);
@@ -110,11 +119,23 @@ template<class Emit> void Outcrops(unsigned seed,Emit& emit)
             const double cover=2.61*gradient*depth;
             const double face=lift*(5.247*taper)*r.between(.747,1.409)*(1.+broken*rock.between(-.28,.54));
             const double h=Limit((cover+face)/6.314,1.216,4.83);
-            const auto type=!warm && alpine>.5 && rock.noise()<.32 ?
+            auto type=!warm && alpine>.5 && rock.noise()<.32 ?
                 (ledge==Prefab::SlateCut ? Prefab::PaleCut : Prefab::SlateCut) : ledge;
-            const double width=reach*(1.+broken*rock.between(-.38,.235));
-            Placement shelf{type,q,sub.height-h*1.749,angle,{},width,depth,h};
+            // Keep a related mineral palette across each run but avoid
+            // stamping the same skyline twice in succession.
+            if(type==previous || faults.noise()<.36)
+            {
+                using enum Prefab;
+                type=warm ? faults.choose({Mesa,Banded,DuneRock}) :
+                     ledge==BasaltCut ? faults.choose({LavaRock,Fold,Gneiss}) :
+                     fold<.12 ? faults.choose({Gneiss,Schist,Fold}) :
+                                faults.choose({Chalk,Gneiss,Fold});
+            }
+            const double width=reach*(1.+broken*rock.between(-.22,.268));
+            const double liftZ=h*(1.-.18*alpine*faults.noise());
+            Placement shelf{type,q,sub.height-liftZ*1.749,angle,{},width/ShelfWidth(type),depth,liftZ};
             if(!SeatShelf(shelf)) continue;
+            previous=type;
             emit(shelf);
             if(alpine>.05)
             {
@@ -437,6 +458,7 @@ template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& output)
         if(Civic::District().Occupied(p.position,p.model<=Prefab::Palm ? 2. : .89)) return;
         PlantScale(p);
         const double room=p.model<=Prefab::Palm ? Radius(p.model).leaves*p.sx :
+            p.model>=Prefab::Schist && p.model<=Prefab::LavaRock ? p.sx*10.5 :
             p.model>=Prefab::Granite && p.model<=Prefab::BasaltCut ? p.sx*2.6 :
             p.model>=Prefab::BentGrass && p.model<=Prefab::Fireweed ? CrownSpread(p.model)*p.sx : .23*p.sx;
         if((p.model<=Prefab::Palm || room>2.4) && Wayside::Layout().high.Blocked(p.position,room)) return;

@@ -175,11 +175,12 @@ int main()
                 ++fragments;
                 return;
             }
-            assert(p.model>=Prefab::SlateCut && p.model<=Prefab::BasaltCut);
+            assert((p.model>=Prefab::SlateCut && p.model<=Prefab::BasaltCut) ||
+                   (p.model>=Prefab::Schist && p.model<=Prefab::LavaRock));
             const Point tangent{std::cos(p.heading),std::sin(p.heading)};
             for(int x=-7;x<=7;++x)
             {
-                const auto front=p.position+tangent*(x*p.sx);
+                const auto front=p.position+tangent*(x*p.sx*Botany::ShelfWidth(p.model));
                 const auto back=front+tangent.normal()*(10.67*p.sy);
                 assert(p.height-1.15*p.sz<=std::min(Ground(front),Ground(back)));
                 assert(p.height<Ground((front+back)*.5)+.65*p.sz);
@@ -187,7 +188,8 @@ int main()
             const double height=p.height+8.2*p.sz-Ground(p.position+tangent.normal()*(p.sy*2.5));
             assert(height>2.319);
             if(height>8.) ++exposed;
-            if(p.model==Prefab::SandCut && height>12.) ++canyon;
+            if((p.model==Prefab::SandCut || (p.model>=Prefab::Mesa && p.model<=Prefab::Banded)) &&
+               height>12.) ++canyon;
             ++ledges;
         };
         Botany::Outcrops(seed,check);
@@ -196,6 +198,39 @@ int main()
     assert(exposed>ledges/3 && canyon>1024);
     std::printf("Cliff bands PASS: %d faces above 8 m, %d tall sandstone outcrops\n",exposed,canyon);
     std::printf("Outcrop support PASS: %d shelves, %d fragments across three seeds\n",ledges,fragments);
+    // Probe the emergency shoulder and any roads crossing the back of
+    // the high riverbank. These rocks are grounded in the outer fill,
+    // which can be well above the underlying riverbed.
+    int courses=0,clearanceChecks=0;
+    for(const auto& road:Roads())
+    {
+        const auto mid=(road.a+road.b)*.5;
+        if(!OuterSlope::Drawn(road) || !NearChannel(mid) || RiverDistance(mid)>=177.) continue;
+        for(int side:{-1,1})
+        {
+            const OuterSlope fill(road,side);
+            auto inspect=[&](const Placement& p) {
+                const Point axis{std::cos(p.heading),std::sin(p.heading)};
+                const Point n=axis.normal();
+                const auto anchor=p.position+n*(5.5*p.sy);
+                assert(Botany::FillBed(fill,anchor)>=p.height+1.59*p.sz);
+                const double top=p.height+12.15*p.sz;
+                const double span=p.sx*(p.model>=Prefab::Schist ? 10.42 : 8.26);
+                for(int u=-5;u<=5;++u) for(int v=0;v<=7;++v)
+                {
+                    const Point sample=p.position+axis*(span*u/5.)+n*(12.4*p.sy*v/7.);
+                    const auto lane=Nearest(sample);
+                    if(lane.distance>lane.halfWidth+.8) continue;
+                    assert(top<Surface(sample,lane.segment->main())-.52);
+                    ++clearanceChecks;
+                }
+                ++courses;
+            };
+            for(unsigned seed:{392u,36720u,15112u}) Shore::RiverCut(road,side,seed+927u,inspect);
+        }
+    }
+    assert(courses>700 && clearanceChecks>1500);
+    std::printf("River cut PASS: %d grounded ledges, %d road clearances\n",courses,clearanceChecks);
     int shore=0;
     for(int i=0;i<360;++i)
     {
