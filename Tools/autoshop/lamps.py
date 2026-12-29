@@ -76,6 +76,56 @@ def bulbs(p,a,b,n,r=.006,z=.022,mat=ice):
         p.m.cylinder(pos,r,.007,mat,8,p.axis)
         p.m.cylinder(pos-p.axis*.003,r*1.39,.0045,steel,8,p.axis)
 
+def swept_headlamp(p,inner,h):
+    """Carry the projector bowl, seal and cover around the front corner together."""
+    c=p.c
+    # Wing length, fall at the shoulder, tip height, tip thickness (mm).
+    reach,drop,rise,tip=[v*.001 for v in {
+        'RS5':(173,53,43,21),'RS6':(213,49,58,29),
+        'M4':(155,74,36,17),'M5':(184,67,39,22),
+        'Charger':(115,63,29,33)}[c.name]]
+    rows,cover,guide=[],[],[]
+    steps=14 if c.near else 7
+    def station(u,d,top,bottom,angle,skew=0.):
+        # Project horizontal sections. Following the hood seam vertically
+        # here would transfer the sharp change in height at u=1 to the DRL.
+        x=c.L-d
+        normal=X*cos(angle)+Y*sin(angle)
+        def point(q,lift):
+            z=h+mix(bottom,top,q)
+            if d:
+                base=c.side(x,(z-c.ground)/(c.height(x,1.)-c.ground))
+            else:
+                base=c.face(1,p.w*(u+skew*(1.-q)),z)
+            return base+normal*(lift+p.lift)
+        heights=(0.,.09,.32,.64,.91,1.)
+        # Ease the lens crown down to the gasket on both short edges.
+        dome=smooth((u-inner)/.063)*(1.-smooth(d/reach))
+        rows.append([point(q,.004+.009*dome*sin(pi*q)**.4) for q in heights])
+        if c.near:
+            cover.append([point(q,.009+.035*dome*sin(pi*q)**.6) for q in heights])
+        if u>=.94:
+            guide.append(point(.37,.012+.01*dome))
+    for t in seq(steps)[:-1]:
+        u=mix(inner,.903,t)
+        trim=.009*(1.-smooth(t*steps))
+        station(u,0.,.04+.053*(1.-(1.-t)**1.7)-trim,
+                -.064+.025*t**3+trim,0.,.053*(1.-t)**3)
+    for t in seq(steps)[:-1]:
+        station(.903+.097*t,0.,.093-drop*smooth(t),mix(-.039,-.044,smooth(t)),
+                .83*smooth(t))
+    for t in seq(steps):
+        station(1.,reach*t,mix(.093-drop,rise,smooth(t)),
+                mix(-.044,rise-tip,smooth(t)),.83+(.5*pi-.83)*smooth(t))
+    c.m.sheet(rows,shroud,X+Y)
+    if c.near:
+        c.m.sheet(cover,lens,X+Y)
+    rim=[r[-1] for r in rows]+list(reversed([r[0] for r in rows]))
+    loop(c.m,rim,.0068,rubber,8 if c.near else 5)
+    if c.near:
+        c.m.tube([row[-1] for row in cover],.0032,steel,7)
+    c.m.tube(guide[1:-2],.0055,indicator,8 if c.near else 5)
+
 def return_light(c,k,u,h,span,reach):
     # Continue one lens across the seam between the end and the wing.
     # A common x/y/z section prevents isolated side pieces or open corners.
@@ -165,8 +215,11 @@ def headlamp(c,side):
         # Twin laser notches, segmented Audi blades or a wrapped DRL.
         inner={'M4':.391,'M5':.452,'RS5':.54,'RS6':.553,'Charger':.457}[n]
         skew=.047 if n in ('M4','RS6') else .033
-        housing(p,[(inner,h+.04),(.702,h+.078),(.95,h+.094),(.937,h-.031),
-                   (.829,h-.059),(inner+.053,h-.064)],.14 if n=='M5' and c.lod==1 else .109)
+        if c.middle:
+            swept_headlamp(p,inner,h)
+        else:
+            housing(p,[(inner,h+.04),(.702,h+.078),(.95,h+.094),(.937,h-.031),
+                       (.829,h-.059),(inner+.053,h-.064)])
         if n in ('M4','M5'):
             for u in (inner+.103,.772):
                 v=h+.015+(u-.68)*.091
@@ -184,10 +237,12 @@ def headlamp(c,side):
         else:
             projector(p,.792,h-.002,.063,.038,z=.014)
             projector(p,.663,h-.007,.052,.035,z=.015)
-            strip(p,[(inner+.023,h+.018),(.689,h+.02),(.738,h+.052),(.933,h+.082)],.0092,.039)
-            for j in range(7):
-                u=.714+.031*j
-                strip(p,[(u,h+.064+skew*(u-.72)),(u+.011,h+.051+skew*(u-.72))],.0046,.041)
+            elbow,level,count=(.703,.039,6) if n=='RS6' else (.728,.044,7)
+            strip(p,[(inner+.023,h+.018),(elbow-.046,h+.022),(elbow,h+level),(.919,h+level+.012)],.008,.039)
+            for j in range(count):
+                u=elbow+j*.173/(count-1)
+                z=h+level+skew*(u-elbow)
+                strip(p,[(u,z+.03),(u+.012,z+.01)],.0047,.041)
             strip(p,[(.628,h-.047),(.829,h-.037),(.876,h-.019)],.005,.032,indicator)
     elif n=='Chiron':
         # Four independent square projectors across each recessed fascia.
@@ -310,9 +365,6 @@ def headlamp(c,side):
         start=c.L-min(c.L-c.a-c.arch-.037,.291 if p==hood else .343)
         sidepanel=Panel(c,'side')
         t=.776 if p==hood else .514
-        if p==face:
-            if n not in ('Challenger','Chiron'):
-                return_light(c,1,.868,h,.071,.291 if c.civil else .234)
         sidepanel.patch(oval(start+.086,t-.031,.072,.035,16,-.017),rubber,.003,bands=1,cuts=1)
         sidepanel.patch(oval(start+.086,t-.031,.063,.025,16,-.014),orange,.005,
                         dome=.0027,bands=2,cuts=1)
