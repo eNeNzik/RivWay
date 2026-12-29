@@ -782,6 +782,10 @@ def foliage(name,sprays=False):
                 float needle=(1.-step(.25,UV.y))*saturate((r-span)*4.4+.48);
                 float support=needle*smoothstep(.022,.16,p.y)*(1.-smoothstep(.87,1.,p.y));
                 float footprint=max(length(ddx(UV)),length(ddy(UV)))*4.;
+                // Keep individual gaps on a near spray. Only the cells in
+                // the conifer row need the transition. Below 43 pixels
+                // per spray the original coverage is fully restored.
+                support*=.30+.70*smoothstep(.006,.023,footprint);
                 float fade=smoothstep(.052,.32,footprint);
                 float2 q=(p-float2(.5,.509))*float2(2.68,2.24);
                 float blade=step(.25,UV.y)*fade*saturate(1.36-dot(q,q));
