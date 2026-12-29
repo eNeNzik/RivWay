@@ -444,7 +444,8 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel,
     // Actual wheel torque and top speed still come from the fuelled car.
     if(tier==3 && racing && b.nitro>0)
         pace=(spec.top+4*Nitrous::Power())/3.6;
-    const Traffic::Preview road(b,spec,pace,rejoining ? &merge : tracking ? &quarry : nullptr,civil ? i+1 : 0,tier);
+    const Traffic::Preview road(b,spec,pace,rejoining ? &merge : tracking ? &quarry : nullptr,civil ? i+1 : 0,tier,
+                                racing && duel.survey ? &route : nullptr);
     if(racing && tier>=2 && desired==b.preferred) desired=road.RacingLine(desired);
     Traffic::Survey scan(b,road,spec,desired);
     // Only a pursuing unit can close on its intended target. The visitor
@@ -532,7 +533,8 @@ void Project(Motorist& b,const RaceRoute& route,Point p,const Point* target,int 
     if(remaining<12 && advance<remaining && advance>=0)
     {
         Lane next=b.lane;
-        next.Advance(remaining+.00001,target,variant);
+        if(b.competitor && !b.finished) next=route.At(b.progress+remaining+.00001);
+        else next.Advance(remaining+.00001,target,variant);
         const double beyond=(p-next.Centre()).dot(next.Dir());
         if(beyond>remaining-advance && dir.dot(next.Dir())>-.45)
             advance=remaining+.00001+beyond;
@@ -608,7 +610,12 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const double turnSpeed=civil ? 4.5 : 5.6;
         const bool rejoining=b.competitor && !b.finished && route.At(b.progress).edge!=b.lane.edge;
         const bool tightTurn=(b.Responding() || rejoining) && std::abs(car.steer)>.50 && alignment<.90;
-        const double desired=b.stun>0 ? 0 : (alignment<.48 || tightTurn) ? turnSpeed : b.held;
+        // The moment the centre passes the intersection the preview sees
+        // a straight exit. Wait for the tyres to point down it before
+        // rolling back on the throttle.
+        const double corner=b.competitor && !b.finished && alignment<.95 && !rejoining ?
+            std::min(b.held,7.+10.*Smooth((alignment-.67)/.28)) : b.held;
+        const double desired=b.stun>0 ? 0 : (alignment<.48 || tightTurn) ? turnSpeed : corner;
         const bool reverse=desired<0 || car.speed<0;
         const auto spec=b.Specs(profile);
         Tuning tune=spec.tune;
@@ -621,14 +628,17 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const Point* follow=(tracking || rejoining) ? &target : nullptr;
         // Measure the turn over two chords, independent of the steering
         // correction used for passing or a single survey segment.
+        const bool shortcut=duel.survey>0. && b.competitor && !b.finished && !rejoining;
         double bend=0.,load=0.;
         if(sprinting && velocity>12.)
         {
             const double span=Limit(velocity*.43,13.,38.);
             auto path=b.lane;
-            path.Advance(span,follow);
+            if(shortcut) path=route.At(b.progress+span);
+            else path.Advance(span,follow);
             const auto mid=path.Centre();
-            path.Advance(span,follow);
+            if(shortcut) path=route.At(b.progress+span*2.);
+            else path.Advance(span,follow);
             bend=(mid-b.lane.Centre()).normal().dot(path.Centre()-mid)/(span*span);
             load=bend*velocity*velocity/(span*std::max(.1,tune.CornerGrip(velocity)));
         }
@@ -689,7 +699,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const double look=civil && b.queued && b.goal<1.4 ? 3.7+.43*car.speed :
             Limit(4.8+car.speed*((civil ? .63 : expert ? .59 : .48)-.135*evasive),5.,expert ? 60. : 40.);
         Lane aim=b.lane;
-        if(b.competitor && !b.finished && !rejoining && b.progress<0.)
+        if(shortcut || (b.competitor && !b.finished && !rejoining && b.progress<0.))
             aim=route.At(b.progress+look);
         else aim.Advance(look,follow,variant);
         if(!civil && car.speed>8. && !rejoining && b.progress>=0. &&
@@ -698,7 +708,8 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
             // A target beyond a sharp junction can point at the inside
             // wall. Keep the front axle on the entry until we can turn.
             aim=b.lane;
-            aim.Advance(look*.69,follow,variant);
+            if(shortcut) aim=route.At(b.progress+look*.69);
+            else aim.Advance(look*.69,follow,variant);
         }
         const double margin=std::min(aim.Road().startWidth,aim.Road().endWidth)-
             (civil ? .01*HalfWidthCm[b.model]+.48 : 2.1);
@@ -809,9 +820,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         {
             // Keep the order of earlier finishers even once they have
             // driven away from the finish and left the streaming radius.
-            int ahead=int(partner.finished);
-            for(const auto& other:bots) if(other.competitor && other.finished) ++ahead;
-            b.progress=route.length+RivalCount+2-ahead;
+            b.progress=FinishProgress();
             b.finished=true;
             b.preferred=3.1;
         }

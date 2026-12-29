@@ -358,6 +358,19 @@ int main()
     assert(!Read(recovered,bad.Encode()));
     bad=saved; bad.run.bots[0].lane.edge=999999;
     assert(!Read(recovered,bad.Encode()));
+    // A sideways impact can strand a unit on the wide gravel beside
+    // the highway. The compact and full formats use the driving limit.
+    auto verge=saved;
+    auto& patrol=verge.run.bots.back();
+    patrol.lane=Lane::From(Nearest({4683.,-6170.}),2.65);
+    patrol.role=Role::Enforcer; patrol.active=true; patrol.model=FirstCar(true);
+    patrol.lateral=-24.949;
+    patrol.lane.Place(patrol.body,patrol.lateral);
+    assert(Read(recovered,verge.Encode()) && Read(recovered,verge.ForCloud()));
+    assert(recovered.Encode()==verge.Encode());
+    patrol.lateral=RecoveryDistance+.02;
+    patrol.lane.Place(patrol.body,patrol.lateral);
+    assert(!Read(recovered,verge.Encode()) && !Read(recovered,verge.ForCloud()));
     bad=saved; bad.run.profile.Current().plate[7]='D';
     assert(!Read(recovered,bad.Encode()));
     bad=saved; bad.run.bots[0].quarry=42;

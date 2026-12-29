@@ -1,6 +1,5 @@
 #pragma once
 #include "RoadSession.h"
-#include <queue>
 
 namespace RivWay
 {
@@ -239,73 +238,41 @@ private:
         goal=-1;
         refresh=direct ? .72 : 1.4;
         const auto finish=end.Centre();
-        const int count=int(Roads().size())*2;
-        std::vector<int> parent(count,-1);
-        std::vector<double> cost(count,1.e12);
-        using Node=std::pair<double,int>;
-        std::priority_queue<Node,std::vector<Node>,std::greater<Node>> open;
+        RoadPath itinerary;
+        if(!itinerary.Find(origin,end)) return false;
+        goal=destination;
+        length=itinerary.metres;
+        for(const auto& lane:itinerary.chain) path.push_back(lane.Centre());
+        path.push_back(finish);
         const auto begin=origin.Centre();
-        for(int i=0;i<2;++i)
+        if(destination>=EventCount)
         {
-            cost[origin.edge]=-origin.offset;
-            open.emplace(-origin.offset,origin.edge);
-            origin.Reverse();
-        }
-        while(!open.empty())
-        {
-            auto [key,edge]=open.top(); open.pop();
-            const Lane l{edge};
-            if(key>cost[edge]+(l.Centre()-finish).length()+.0001) continue;
-            if(edge/2==end.edge/2)
+            // Start turning at the mouth, not across the divider.
+            const auto& bay=ServiceBays()[destination-EventCount];
+            const Point shift=bay.Pump()-finish;
+            if(length<70)
             {
-                const double offset=edge==end.edge ? end.offset : l.Road().length-end.offset;
-                if(cost[edge]+offset<-.0001) continue;
-                goal=destination;
-                length=std::max(0.,cost[edge]+offset);
-                path.push_back(finish);
-                for(int here=edge;parent[here]>=0;here=parent[here])
-                    path.push_back(Lane{here}.Centre());
-                path.push_back(begin);
-                std::reverse(path.begin(),path.end());
-                if(destination>=EventCount)
-                {
-                    // Start turning at the mouth, not across the divider.
-                    const auto& bay=ServiceBays()[destination-EventCount];
-                    const Point shift=bay.Pump()-finish;
-                    if(length<70)
-                    {
-                        // Coming from beside the splitter, follow the road to
-                        // the near end of the fence before returning via the bay.
-                        const auto lane=IslandGuide::At(destination,patrol);
-                        const double sign=bay.Along(begin)>0 ? 1. : -1.;
-                        path={begin,lane.Ahead(sign*52).Centre(),lane.Ahead(sign*71).At(bay.edge+1),
-                              lane.Ahead(sign*48).At(bay.edge+6),bay.Pump()};
-                    }
-                    else
-                    {
-                        double remaining=0;
-                        for(size_t i=path.size()-1;i>0 && remaining<110;--i)
-                        {
-                            const double span=(path[i]-path[i-1]).length();
-                            path[i]=path[i]+shift*Smooth((100-remaining)/68);
-                            remaining+=span;
-                        }
-                    }
-                    length=0;
-                    for(size_t i=1;i<path.size();++i) length+=(path[i]-path[i-1]).length();
-                }
-                return true;
+                // Coming from beside the splitter, follow the road to
+                // the near end of the fence before returning via the bay.
+                const auto lane=IslandGuide::At(destination,patrol);
+                const double sign=bay.Along(begin)>0 ? 1. : -1.;
+                path={begin,lane.Ahead(sign*52).Centre(),lane.Ahead(sign*71).At(bay.edge+1),
+                      lane.Ahead(sign*48).At(bay.edge+6),bay.Pump()};
             }
-            const double distance=cost[edge]+l.Road().length;
-            for(const int next:l.Options())
-                if(distance+.0001<cost[next])
+            else
+            {
+                double remaining=0;
+                for(size_t i=path.size()-1;i>0 && remaining<110;--i)
                 {
-                    parent[next]=edge;
-                    cost[next]=distance;
-                    open.emplace(distance+(Lane{next}.Centre()-finish).length(),next);
+                    const double span=(path[i]-path[i-1]).length();
+                    path[i]=path[i]+shift*Smooth((100-remaining)/68);
+                    remaining+=span;
                 }
+            }
+            length=0;
+            for(size_t i=1;i<path.size();++i) length+=(path[i]-path[i-1]).length();
         }
-        return false;
+        return true;
     }
 public:
     bool Active() const { return (direct || goal>=0) && path.size()>1; }

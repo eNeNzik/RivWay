@@ -89,6 +89,54 @@ void Routes()
     }
     assert(lengths.size()>EventCount/2);
 }
+void Junctions()
+{
+    int shortcuts=0;
+    for(int sample=0;sample<2;++sample)
+    for(int id=0;id<EventCount;++id)
+    {
+        Scene scene(id,991+id*13+sample*777);
+        auto start=scene.origin;
+        if(sample) start.Reverse();
+        auto& s=scene.s;
+        auto& car=scene.driver;
+        start.Place(car,-1.7);
+        auto& bot=s.bots[scene.slot];
+        bot.lane=start.Ahead(13.);
+        bot.lane.Place(bot.body,2.);
+        assert(s.DuelOpponent(car)==scene.slot && s.StartDuel(car,scene.slot));
+        const auto finish=s.route.At(s.route.length);
+        const auto first=Lane::Aligned(car);
+        Guidance gps;
+        assert(gps.ToFinish(first,finish) && gps.Active());
+        const auto origin=s.route.At(0.);
+        // At the mouth of a junction the shared start can be on the
+        // exit arm just ahead of the player's own GPS projection.
+        const double gap=(first.Centre()-origin.Centre()).length();
+        assert(std::abs(gps.length-s.route.length)<gap+1.01);
+        assert((gps.Ahead(22.)-first.Centre()).dot(first.Dir())>0.);
+        assert(gps.ToFinish(origin,finish) && std::abs(gps.length-s.route.length)<1.01);
+        if(!s.duel.survey) continue;
+        ++shortcuts;
+        assert(s.duel.survey>s.route.length);
+        // The shortcut is reconstructed from its two stations, never
+        // from a client-provided list of roads or positions.
+        SaveBlob saved,copy;
+        saved.car=car; saved.run=s;
+        saved.account=321; saved.token=456; saved.number=11; saved.driving=true;
+        const auto bytes=shortcuts%2 ? saved.ForCloud() : saved.Encode();
+        assert(copy.Decode(bytes.data(),bytes.size(),321));
+        const auto& restored=copy.run.route;
+        assert(restored.length==s.route.length && restored.spans.size()==s.route.spans.size());
+        for(size_t i=0;i<restored.spans.size();++i)
+            assert(restored.spans[i].lane.edge==s.route.spans[i].lane.edge);
+        saved.run.duel.survey=-1.;
+        const auto invalid=saved.Encode();
+        assert(!copy.Decode(invalid.data(),invalid.size(),321));
+    }
+    assert(shortcuts>0);
+    std::printf("Forward duels: %d origins, %d shared GPS shortcuts\n",EventCount*2,shortcuts);
+}
 void Invites()
 {
     Scene world;
@@ -167,6 +215,7 @@ int main()
 {
     Radius();
     Routes();
+    Junctions();
     Invites();
     ResultAndSave();
     std::puts("Duel PASS: field sizes, 28 m gates, invitations, forward routes, finish GPS, results and migration");

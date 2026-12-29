@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=17;
+    static constexpr uint32_t Version=18;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -397,7 +397,7 @@ private:
            match.rival< -1) return false;
         if(match.Active() && (s.event!=0 || !racer(match.rival) || s.grid!=1 || !driving ||
            s.profile.police || (s.phase!=Phase::Running && s.phase!=Phase::Results) ||
-           !s.bots[match.rival].competitor || match.course.metres<250. || match.course.metres>16000. ||
+           !s.bots[match.rival].competitor || match.course.metres<DuelState::MinLength || match.course.metres>16000. ||
            s.partner.previous.length()>35000.)) return false;
         if(garage<0 || garage>=EventCount || Events[garage].kind!=Event::Cruise ||
            s.event<0 || s.event>=EventCount || !s.Mission().Available(s.profile.police)) return false;
@@ -422,7 +422,7 @@ private:
             if(b.memory>60 || b.caution>60 || b.seen.length()>35000 || b.seenVelocity.length()>155) return false;
             if(!ValidLane(b.lane) || !ValidCar(b.body) || int(b.role)<0 || b.role>Role::Enforcer ||
                 b.paint<0 || b.paint>=PaintCount || b.model<0 ||
-                b.model>=CarCount+(b.role==Role::Civilian ? CivilModels : 0) || std::abs(b.lateral)>24 ||
+                b.model>=CarCount+(b.role==Role::Civilian ? CivilModels : 0) || std::abs(b.lateral)>RecoveryDistance ||
                 b.progress<(b.competitor ? -300. : 0.) || b.progress>s.Mission().metres+300 ||
                 (b.quarry!=-1 && (!b.Cop() || b.quarry<CivilCount || b.quarry>=CivilCount+RivalCount))) return false;
             if(b.active && ((i<CivilCount)!=(b.role==Role::Civilian) ||
@@ -462,6 +462,7 @@ private:
             for(auto& word:career.shortCourse) f(word);
         if(version>=16) ImpactData(f);
         if(version>=17) DuelData(f);
+        if(version>=18 && run.duel.Active()) f(run.duel.survey);
         if(masks)
         {
             f(masks->vehicles,masks->completed[0],masks->completed[1]);
@@ -577,6 +578,7 @@ public:
         if(version>=17)
         {
             temp.DuelData(f);
+            if(version>=18 && temp.run.duel.Active()) f(temp.run.duel.survey);
             if(!f.good || !ValidLane(start)) return false;
             if(temp.run.duel.Active())
             {
@@ -612,7 +614,7 @@ public:
             {
                 if(!(vehicles&(1u<<i))) continue;
                 auto& b=temp.run.bots[i];
-                if(!b.active || !ValidLane(b.lane) || std::abs(b.lateral)>24) return false;
+                if(!b.active || !ValidLane(b.lane) || std::abs(b.lateral)>RecoveryDistance) return false;
                 const auto pos=b.lane.At(b.lateral);
                 b.body.x=pos.x; b.body.y=pos.y;
             }
@@ -653,7 +655,11 @@ public:
             }
         }
         const auto& e=temp.run.Mission();
-        if(e.gates) temp.run.route.Build(start,e.metres,e.gates);
+        if(temp.run.duel.Active())
+        {
+            if(!temp.run.duel.RestorePath(temp.run.route,start)) return false;
+        }
+        else if(e.gates) temp.run.route.Build(start,e.metres,e.gates);
         temp.run.dirty=false;
         *this=std::move(temp);
         return true;

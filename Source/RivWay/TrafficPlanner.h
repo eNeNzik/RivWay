@@ -75,7 +75,8 @@ struct Preview
     double pace,margin;
     double leftLimit=-10.,apex=0.,entry=0.,cut=0.;
     int tier;
-    Preview(const Motorist& b,const Performance& spec,double requested,const Point* target,int variant,int difficulty=0)
+    Preview(const Motorist& b,const Performance& spec,double requested,const Point* target,int variant,int difficulty=0,
+            const RaceRoute* shortcut=nullptr)
         :pace(requested),margin(8.6),tier(difficulty)
     {
         Lane l=b.lane;
@@ -110,7 +111,8 @@ struct Preview
             if(d<40+v*.92)
                 margin=std::min(margin,std::min(segment.startWidth,segment.endWidth)-
                     (civil && leftLimit>0 ? .01*HalfWidthCm[b.model]+.43 : 1.96));
-            l.Advance(Step,target,variant);
+            if(shortcut) l=shortcut->At(b.progress+Step*j);
+            else l.Advance(Step,target,variant);
             track[j]={l.Centre(),l.Dir(),l.Road().main()};
             ++count;
             double bend=(track[j].axis-track[j-1].axis).length()/Step;
@@ -122,6 +124,16 @@ struct Preview
                 const Point chord=delta*(1./std::max(.001,delta.length()));
                 const double turn=previous.normal().dot(chord);
                 if(bend<.012) bend=(chord-previous).length()/Step;
+                if(bend>.038)
+                {
+                    // At an abrupt junction the heading changes at one
+                    // point, not over the full 16 m. Fit a tangent arc in
+                    // the space available between the two kerbs.
+                    const double cosine=track[j].axis.dot(track[j-1].axis);
+                    const double tangent=std::sqrt((1.-cosine)/std::max(.01,1.+cosine));
+                    const double width=std::min(segment.endWidth,l.Road().startWidth);
+                    bend=std::max(bend,std::min(.26,tangent/std::max(4.6,width-1.7)));
+                }
                 previous=chord;
                 const double lead=std::max(28.,v*.85);
                 if(d<=lead) apex+=turn;

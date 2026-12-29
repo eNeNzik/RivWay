@@ -212,6 +212,70 @@ void Garage()
     scene.Send();
     assert(!host.parked && !scene.client.parked && NearbyGarage(scene.b)==10);
 }
+void GuestChallenge()
+{
+    Session scene;
+    auto& s=scene.s;
+    auto& c=scene.server;
+    Lane start=StartLine(82);
+    start.Reverse();
+    start.Ahead(-370.).Place(scene.a,2.);
+    auto& visitor=c.pair.other;
+    start.Place(visitor,-1.7);
+    visitor.speed=20.;
+    auto& rival=s.bots[CivilCount];
+    rival.role=Role::Racer; rival.active=true; rival.model=2;
+    rival.lane=start.Ahead(13.);
+    rival.lateral=rival.preferred=rival.goal=2.;
+    rival.lane.Place(rival.body,2.);
+    rival.health=118.; rival.body.speed=22.;
+    scene.Send();
+    assert(scene.client.Challenge(scene.t,scene.b));
+    assert(scene.client.key.target==CivilCount);
+    scene.Keys();
+    c.HostStep(s,scene.a,.01,false);
+    scene.Send();
+    assert(s.duel.guestDriver && scene.t.duel.guestDriver && s.duel.rival==CivilCount);
+    assert(s.duel.Spectating(false) && !scene.t.duel.Spectating(true));
+    const auto finish=s.route.At(s.route.length);
+    assert((scene.t.route.At(scene.t.route.length).Centre()-finish.Centre()).length()<.001);
+    Guidance guide;
+    assert(guide.ToFinish(Lane::Aligned(scene.b),finish));
+    assert(std::abs(guide.length-s.route.length)<1.1);
+    const int points=s.unbanked;
+    finish.Ahead(-.15).Place(visitor,2.);
+    c.HostStep(s,scene.a,0.,false);
+    c.HostStep(s,scene.a,.02,false);
+    scene.Send();
+    Reward result;
+    assert(scene.client.TakeResult(result) && result.place==1 && result.medal==3 && s.unbanked==points);
+}
+void SharedShortcut()
+{
+    Session scene;
+    auto& s=scene.s;
+    auto& c=scene.server;
+    Lane start=StartLine(82);
+    start.Reverse();
+    start.Place(scene.a,-1.7);
+    start.Ahead(13.).Place(c.pair.other,2.);
+    for(unsigned seed=1;seed<=160 && !s.duel.survey;++seed)
+    {
+        if(s.duel.Active()) s.Cruise(scene.a);
+        s.SetSeed(seed);
+        assert(s.StartDuel(scene.a,DuelState::Peer,&c.pair.other));
+    }
+    assert(s.duel.survey>s.route.length);
+    auto bad=c.SendWorld(s,scene.a,false);
+    bad.match.survey+=30.;
+    assert(!scene.client.ReadWorld(bad));
+    scene.Send();
+    const auto& mirror=scene.t.route;
+    assert(mirror.length==s.route.length && mirror.spans.size()==s.route.spans.size());
+    for(size_t j=0;j<mirror.spans.size();++j) assert(mirror.spans[j].lane.edge==s.route.spans[j].lane.edge);
+    scene.Send();
+    assert(mirror.length==s.route.length);
+}
 void GuestRacer()
 {
     Session scene;
@@ -237,6 +301,12 @@ void GuestRacer()
     assert(s.partner.finished && scene.t.cleared==s.route.gates && s.phase==Phase::Running);
     Reward r;
     assert(scene.client.TakeResult(r) && r.place==1 && r.medal==3);
+    auto& later=s.bots[CivilCount];
+    later.progress=s.FinishProgress();
+    later.finished=true;
+    scene.Send();
+    assert(s.Position(RoadSession::Friend)==1 && s.Position(CivilCount)==2);
+    assert(scene.t.Position()==1 && scene.t.Position(CivilCount)==2);
 }
 }
 int main()
@@ -245,6 +315,8 @@ int main()
     Isolation();
     Objects();
     Garage();
+    GuestChallenge();
+    SharedShortcut();
     GuestRacer();
     std::printf("Shared races PASS: two-way invites, same-tick finishes, GPS, dropped packets, repairs, traps and garage (%zu + %zu bytes)\n",
         sizeof(SharedFrame),sizeof(RoadObjects));

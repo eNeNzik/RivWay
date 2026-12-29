@@ -112,7 +112,8 @@ struct SharedFrame
     // Separate bytes avoid padding each pose. Guests see the same armour and body damage.
     std::array<uint8_t,BotCount> upgrades{};
     int32_t edge=0,event=0,phase=0,cleared=0,grid=0,busts=0,heat=0,score=0,multiplier=1;
-    float origin=0,elapsed=0,countdown=0,progress=0,penalty=0,escape=0,arrest=0;
+    double origin=0.;
+    float elapsed=0,countdown=0,progress=0,penalty=0,escape=0,arrest=0;
     float nitro=0,health=0,cooldown[2]{},pulse=0,turbo=0,shield=0,jammer=0;
     uint8_t ammo[2]{},flags=0,message=0,suspects=0;
     float noticeTime=0,chaseBanner=0;
@@ -233,6 +234,7 @@ struct Convoy
     DriverStyle friendStyle;
     RoadSession support;
     SharedFrame frame;
+    RaceRoute alternate;
     MotionBuffer motion;
     double time=0;
     bool waiting=true,peerBoost=false,first=true,awaitingCareer=false;
@@ -451,7 +453,8 @@ struct Convoy
         if(s.duel.Active())
         {
             m.rival=int8_t(s.duel.rival);
-            m.distance=float(s.route.length);
+            m.distance=s.route.length;
+            m.survey=s.duel.survey;
             m.visiting=uint8_t(s.duel.guestDriver);
         }
         else if(!paused && s.FreeToDuel())
@@ -484,7 +487,7 @@ struct Convoy
         if(!s.route.spans.empty())
         {
             const auto start=s.route.spans.front().lane;
-            out.edge=start.edge; out.origin=float(start.offset);
+            out.edge=start.edge; out.origin=start.offset;
         }
         out.event=s.event; out.phase=int(s.phase); out.cleared=s.cleared; out.grid=s.grid; out.busts=s.busts;
         out.suspects=uint8_t(s.suspects);
@@ -504,7 +507,19 @@ struct Convoy
     }
     bool ReadWorld(const SharedFrame& in)
     {
-        if(pair.host || !in.Valid() || !pair.Read(in.driver.link)) return false;
+        if(pair.host || !in.Valid()) return false;
+        const bool reroute=in.match.survey && (in.match.survey!=frame.match.survey ||
+            in.edge!=frame.edge || in.origin!=frame.origin || in.match.distance!=frame.match.distance);
+        RaceRoute next;
+        if(reroute)
+        {
+            DuelState duel;
+            duel.survey=in.match.survey;
+            duel.course.metres=in.match.distance;
+            if(!duel.RestorePath(next,Lane{in.edge,in.origin})) return false;
+        }
+        if(!pair.Read(in.driver.link)) return false;
+        if(reroute) alternate=std::move(next);
         if(parked!=bool(in.match.parked)) motion.size=0;
         parked=in.match.parked!=0;
         frame=in;
@@ -668,7 +683,7 @@ struct Convoy
             return;
         }
         const bool change=first || local.event!=frame.event || local.duel.rival!=m.rival ||
-            (m.rival>=0 && local.route.length!=m.distance);
+            (m.rival>=0 && (local.duel.survey!=m.survey || std::abs(local.route.length-m.distance)>.02));
         first=false;
         local.event=frame.event; local.phase=Phase(frame.phase); local.profile.ChangeCareer((frame.flags&1)!=0);
         local.pursuit=(frame.flags&2)!=0; local.boosting=(frame.flags&8)!=0;
@@ -677,6 +692,7 @@ struct Convoy
         {
             local.duel.Set(m.rival,Lane{frame.edge,frame.origin},m.distance);
             local.duel.guestDriver=m.visiting!=0;
+            local.duel.survey=m.survey;
         }
         else if(!inviting)
         {
@@ -690,7 +706,8 @@ struct Convoy
         {
             Lane start{frame.edge,frame.origin};
             start.offset=std::min(start.offset,start.Road().length);
-            local.route.Build(start,e.metres,e.gates);
+            if(m.survey) local.route=alternate;
+            else local.route.Build(start,e.metres,e.gates);
         }
         local.cleared=frame.cleared; local.grid=frame.grid; local.busts=frame.busts;
         local.suspects=frame.suspects;

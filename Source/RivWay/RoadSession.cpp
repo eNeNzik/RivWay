@@ -39,7 +39,14 @@ bool SharedApproach(const Car& driver,const Motorist& bot,Lane& start,double& of
     start=Lane::Aligned(driver);
     const auto fits=[&] {
         offset=(bot.Pos()-start.Centre()).dot(start.Dir());
-        const auto match=start.Ahead(offset);
+        auto match=start.Ahead(offset);
+        for(int n=0;n<2;++n)
+        {
+            const double along=(bot.Pos()-match.Centre()).dot(match.Dir());
+            if(std::abs(along)<.01 || std::abs(along)>25.) break;
+            offset+=along;
+            match=start.Ahead(offset);
+        }
         return (bot.Pos()-match.Centre()).length()<=match.Road().startWidth+2.;
     };
     if(fits()) return true;
@@ -64,7 +71,17 @@ bool RoadSession::Alongside(const Car& driver,const Car& rival,double limit)
     if(!Traffic::WithinReach(driver,rival,limit) || driver.speed< -1. || rival.speed< -1.) return false;
     const Point delta{rival.x-driver.x,rival.y-driver.y};
     const auto f=driver.Direction(),other=rival.Direction();
-    return f.dot(other)>.45 && std::abs(delta.dot((f+other).normal()))<34.;
+    if(f.dot(other)>.45 && std::abs(delta.dot((f+other).normal()))<34.) return true;
+    // On a tight bend the second car can already be on the exit arm.
+    if(f.dot(other)<-.05 || delta.length()>35.) return false;
+    const auto follows=[](const Car& a,const Car& b,Point gap)
+    {
+        if(a.Direction().dot(gap)<.06*gap.length()) return false;
+        const auto exit=Lane::Aligned(a).Ahead(gap.length());
+        return exit.Dir().dot(b.Direction())>.87 &&
+               (exit.Centre()-Point{b.x,b.y}).length()<exit.Road().startWidth+.8;
+    };
+    return follows(driver,rival,delta) || follows(rival,driver,delta*(-1.));
 }
 
 int RoadSession::DuelOpponent(const Car& player) const
@@ -129,19 +146,48 @@ bool RoadSession::StartDuel(Car& player,int rival,const Car* guest,bool visitor)
     if(!human && !SharedApproach(driver,bots[rival],start,offset)) return false;
     // Select a real point on the outgoing road. Reject loops back to
     // the start, then shorten the search if the road doubles back.
-    double length=1650.+double(Random()%2601);
-    for(int k=0;k<28;++k)
+    double length=0.;
+    RoadPath path;
+    bool found=false;
+    for(int k=0;k<41;++k)
     {
-        const Point ray=start.Ahead(length).Centre()-start.Centre();
-        if(ray.dot(forward)>std::max(90.,.18*ray.length()) && ray.length()>std::min(620.,length*.60)) break;
-        length=k<15 ? 1350.+double(Random()%2901) : 1320.-100.*(k-15);
+        // A hairpin can put the entire long route behind the start.
+        // Keep moving forward on this road and try a closer bend.
+        const bool hairpin=k>=27;
+        if(!k) length=1650.+double(Random()%2601);
+        else if(k<16) length=1350.+double(Random()%2901);
+        else if(!hairpin) length=1320.-100.*(k-16);
+        else if(k<35) length=340.+double(Random()%1521);
+        else if(k<39) length=251.+(38-k)*17.;
+        else length=DuelState::MinLength+1.+(40-k)*40.;
+        const auto goal=start.Ahead(length);
+        const Point ray=goal.Centre()-start.Centre();
+        const double lead=hairpin ? 5. : std::max(90.,.18*ray.length());
+        if(ray.dot(forward)>lead && ray.length()>std::min(620.,length*(hairpin ? .45 : .60)) &&
+           path.Find(start,goal) && path.chain.front().edge==start.edge &&
+           path.metres>=std::max(DuelState::MinLength,std::min(920.,length*.68)))
+        {
+            // Do not put a turn before a rival who is already ahead.
+            if(path.metres>=length-1.) { found=true; break; }
+            RaceRoute line;
+            line.BuildDirect(path);
+            const auto near=line.At(offset);
+            if((Point{other.x,other.y}-near.Centre()).length()<near.Road().startWidth+2.)
+            {
+                found=true;
+                break;
+            }
+        }
     }
-    if(length<250.) return false;
+    if(!found) return false;
     event=0;
     phase=Phase::Running;
-    duel.Set(rival,start,length);
+    const bool shortcut=path.metres<length-1.;
+    if(shortcut) route.BuildDirect(path);
+    else route.Build(start,length,1);
+    duel.Set(rival,start,route.length);
+    duel.survey=shortcut ? length : 0.;
     duel.guestDriver=visitor;
-    route.Build(start,length,1);
     grid=human ? 0 : 1;
     result={};
     cleared=busts=0;
@@ -1242,11 +1288,12 @@ void RoadSession::Tick(double dt,Car& player,const Car* guest,int guestModel)
         if(gate<Mission().gates && route.Crossed(partner.previous,*guest,gate)) ++partner.cleared;
         else if(gate==Mission().gates && route.FinishFraction(partner.previous,*guest)<=1.)
         {
+            partner.progress=FinishProgress();
             partner.finished=true;
             ++partner.cleared;
         }
         partner.previous={guest->x,guest->y};
-        partner.progress=partner.finished ? route.length : route.Progress(*guest,partner.cleared);
+        if(!partner.finished) partner.progress=route.Progress(*guest,partner.cleared);
     }
     if(phase==Phase::Running && Mission().gates)
     {

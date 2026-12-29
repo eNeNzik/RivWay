@@ -20,17 +20,19 @@ struct ChallengeKey
 };
 struct MatchState
 {
-    float distance=0,offerTime=0,guestProgress=0,finishTime=0;
+    double survey=0.,distance=0.;
+    float offerTime=0,guestProgress=0,finishTime=0;
     int8_t rival=-1,offer=-1,initiator=0;
     uint8_t visiting=0,entered=0,finished=0,resultPlace=0,resultMedal=0,parked=0;
     uint16_t gates=0,serial=0;
     bool Valid(int id,int phase,int grid,bool police) const
     {
         const bool duel=rival>=0;
+        if(survey!=0. && (!duel || !(survey>distance && survey<=4250.))) return false;
         if(duel)
         {
             if(id || police || (phase!=int(Phase::Running) && phase!=int(Phase::Results)) ||
-               !(distance>=250. && distance<=16000.)) return false;
+               !(distance>=DuelState::MinLength && distance<=16000.)) return false;
             if(rival==DuelState::Peer)
             {
                 if(grid || visiting || !entered) return false;
@@ -39,7 +41,8 @@ struct MatchState
         }
         else if(rival!=-1 || distance || visiting) return false;
         if(parked>1 || entered>1 || visiting>1 || finished>entered || gates>(duel ? 1 : Events[id].gates) ||
-           !(guestProgress>=0 && guestProgress<=(duel ? distance : Events[id].metres)+.01) ||
+           !(guestProgress>=0 && guestProgress<=(duel ? distance : Events[id].metres)+
+               (finished && !duel ? RivalCount+2 : 0)+.01) ||
            resultPlace>RivalCount+2 || resultMedal>3 || !(finishTime>=0 && finishTime<1e8)) return false;
         if(initiator<0 || initiator>2 || !(offerTime>=0 && offerTime<=DuelState::Window)) return false;
         if(initiator || offer!=-1)

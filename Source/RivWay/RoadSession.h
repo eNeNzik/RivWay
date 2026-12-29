@@ -377,11 +377,23 @@ struct CrashShot
 struct DuelState
 {
     static constexpr int Peer=BotCount;
-    static constexpr double Range=95.,Window=8.;
+    static constexpr double Range=95.,Window=8.,MinLength=170.;
     Destination course{Event::Duel,{},0.,0.,1,2,0,4500};
     int rival=-1,offer=-1;
     double seconds=0.,cooldown=85.;
     bool lost=false,guestDriver=false;
+    // Preserve the surveyed station only for an alternate route. Saves
+    // and late joiners rebuild its directed path from the same two points.
+    double survey=0.;
+    bool RestorePath(RaceRoute& route,Lane start) const
+    {
+        if(!survey) { route.Build(start,course.metres,1); return true; }
+        if(!(survey>=MinLength && survey<=4250. && survey>course.metres)) return false;
+        RoadPath path;
+        if(!path.Find(start,start.Ahead(survey),false) || std::abs(path.metres-course.metres)>.02) return false;
+        route.BuildDirect(path);
+        return true;
+    }
     bool Active() const { return rival>=0; }
     bool Human() const { return rival==Peer; }
     bool Spectating(bool visitor) const { return Active() && !Human() && visitor!=guestDriver; }
@@ -505,6 +517,14 @@ public:
     bool Concealed(const Motorist& b) const { return Arriving(b) && countdown>IntroDuration-.3; }
     static constexpr int Driver=-1,Friend=-2;
     int Position(int entrant=Driver) const;
+    // Reserve a fixed place for every finisher as soon as the front
+    // axle crosses. A later finisher cannot overtake a parked friend.
+    double FinishProgress() const
+    {
+        int ahead=int(partner.finished);
+        for(const auto& other:bots) if(other.competitor && other.finished) ++ahead;
+        return route.length+RivalCount+2-ahead;
+    }
     int Entrants() const { return duel.Active() ? 2 : grid+1+int(partner.active); }
     bool FreeToDuel() const { return phase==Phase::Drive && !profile.police && !crash.Active() && health>0; }
     static bool Alongside(const Car& player,const Car& rival,double limit=DuelState::Range);
