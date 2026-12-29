@@ -57,6 +57,29 @@ python -I Tests/CheckMarkers.py Saved/Tests/MotionTSR.log --compare Saved/Tests/
 Для вимірювань FPS запускай окрему серію без `benchmark`, `fps=60`, `RivWayBurst` і журналювання маркерів. Серійний запис PNG змінює час кадру.
 
 
+### Порівняння чіткості
+
+Для перевірки чіткості сцени потрібні однакові розмір вікна, положення камери й крок симуляції. Для оцінки темпоральних артефактів спочатку зніми короткі серії в лісі та на магістралі. Усі приклади використовують `$game` із попереднього розділу.
+
+```powershell
+$still = @('--size', '1920x1080', '--reel', 'RoadViews@2x1+Rolling@2x1+Rolling@6x1', '--frames', '240', '--option', 'benchmark', '--option', 'fps=60', '--option', 'RivWayBurst=12')
+python -I Tools/bench_graphics.py Spatial @game @still --set 'r.AntiAliasingMethod 0' --set 'r.ScreenPercentage 175' --option RivWaySharpness=0
+python -I Tools/bench_graphics.py Control @game @still --set 'r.AntiAliasingMethod 2' --option RivWaySharpness=0
+python -I Tools/bench_graphics.py Candidate @game @still
+python -I Tools/measure_clarity.py Saved/Tests/ControlViews Saved/Tests/CandidateViews --reference Saved/Tests/SpatialViews --motion --csv Saved/Tests/Compare.csv
+```
+
+`Spatial` рендерить 3D у 3360 × 1890 без накопичення історії та зменшує результат до 1920 × 1080. Такий орієнтир теж може містити шум і нерівності. Переконайся в журналі, що сцена справді малюється в більшому розмірі. Інструмент порівнює деталі та контури в ділянках кадру без приладів. Більша кількість дрібних деталей може означати як вищу чіткість, так і посилення шуму. Для послідовностей він також вимірює коливання яскравості там, де опорні пікселі майже не змінюються, і залишковий контраст за рухомим краєм. Зміни краще оцінювати разом із самими кадрами.
+
+Для локального звіту в браузері зроби ще один проїзд за методикою вимірювання FPS нижче. Збережи результати попередньої та поточної версій у різних теках `Saved/Tests/<назва>Views` разом із сусідніми файлами `.log` і `.csv`. Для опції `--pair` потрібні Ultra, оптимізація, масштаб 100% та `--option RivWayTimings` в обох запусках. Кількість точок попереднього проїзду може бути більшою. Додаткові пари порівнюються окремо за розміром вікна.
+
+```powershell
+python -I Tools/bench_graphics.py InkOld @game @signs @single --option RivWayLegacyMarkers --set 'r.AntiAliasingMethod 2' --option RivWaySharpness=0
+python -I Tools/clarity_report.py --signs InkOld NativeSigns --small NativeHalfSigns --motion MotionTAA MotionTSR --pair LegacyHD FocusHD --pair LegacyQHD FocusQHD --desktop LegacyPanel DesktopFocus
+```
+
+Без попередніх вимірювань можна опустити `--pair` і `--desktop`. У `Saved/Tests/Clarity.html` повзунок розділяє оригінальні PNG. Режим **1:1** враховує коефіцієнт масштабу екрана. Для перегляду з іншого місця скопіюй поруч із HTML усі потрібні теки `*Views`.
+
 ### NVIDIA
 
 На Win64 проєкт вмикає вбудований модуль Reflex і перевіряє доступність через драйвер. Під час запуску шукай у журналі рядки `RivWay GPU` та `RivWay picture`. Перший показує доступні функції, другий показує застосовані режими. При недоступності окремого модуля працюють штатні TAA та TSR. Для вимірювання справжніх кадрів режим `-RivWayMeter` завжди вимикає генерацію кадрів.
