@@ -1,5 +1,6 @@
 #pragma once
 #include "Harbour.h"
+#include "PlantBed.h"
 
 namespace RivWay::Shore
 {
@@ -51,18 +52,9 @@ template<class Emit> void GravelBar(Point strand,Point inland,Point along,
         const auto type=rise<.41 ? Reed : rise<1.71 ? (i%2 ? Sedge : Shingle) :
             (i%3 ? DitchGrass : (wet>.16 ? Fern : Bramble));
         const double scale=r.between(.74,1.23);
-        // Only use a clump if its entire root footprint follows the
-        // measured ground plane, including the far side of a tile edge.
-        const double extent=(type==Shingle ? .89 : type==Bramble || type==Fern ? .38 : .94)*scale;
-        bool supported=true;
-        for(double sign:{-1.,1.}) for(Point axis:{along,inland})
-        {
-            const Point rim=axis*(extent*sign);
-            if(std::abs(Ground(p+rim)-patch.height-patch.grade.dot(rim))>.052) supported=false;
-        }
-        if(supported)
-            emit(Placement{type,p,patch.height-.021,r.noise()*2.*Pi,patch.grade,
-                scale,scale,scale*(type==Reed ? 1.18 : 1.)});
+        Placement tuft{type,p,patch.height,r.noise()*2.*Pi,patch.grade,
+            scale,scale,scale*(type==Reed ? 1.18 : 1.)};
+        if(Botany::Fit(tuft,Ground)) emit(tuft);
     }
 }
 
@@ -113,7 +105,8 @@ template<class Emit> void Beach(Water body,Point water,Point land,unsigned id,
         const double t=r.between(.81,1.63);
         const auto type=j<0 ? (r.noise()>.82 ? Driftwood : Shingle) :
             coast ? SeaGrass : rise<.49 ? Reed : (j%3 ? Sedge : DitchGrass);
-        emit(Placement{type,p,patch.height-.016,r.noise()*2*Pi,patch.grade,t,t,t});
+        Placement tuft{type,p,patch.height,r.noise()*2*Pi,patch.grade,t,t,t};
+        if(Botany::Fit(tuft,Ground)) emit(tuft);
     }
 }
 

@@ -274,7 +274,8 @@ int main()
         assert(std::abs(lateral-(off-touch).length())<1.e-6);
         assert(RiverDistance(touch)<.00001);
     }
-    int plants=0,coast=0,river=0,lake=0;
+    int plants=0,coast=0,river=0,lake=0,shoreFeet=0;
+    double exposedRoot=-1.,buriedRoot=0.;
     auto record=[&](const Placement& p)
     {
         const auto hit=Nearest(p.position);
@@ -284,10 +285,25 @@ int main()
             13.93*p.sx : p.model>=Prefab::Granite && p.model<=Prefab::MossStone ? 2.6*p.sy : 2.3;
         assert(port.ClearOfPiers(p.position,r));
         assert(p.sx>0 && p.sy>0 && p.sz>0);
-        if(p.model>=Prefab::Fir && p.model<=Prefab::Fireweed)
+        const bool shrub=p.model>=Prefab::BentGrass && p.model<=Prefab::Fireweed;
+        if(shrub || p.model==Prefab::Shingle || p.model==Prefab::Driftwood)
         {
-            assert(std::abs(p.height-Ground(p.position))<.03);
-            ++plants;
+            // Probe between the fitting samples, including the interior
+            // of the disc. The centre can be below a sloping triangle
+            // even when its opposite rim is floating above the next one.
+            const double z=Ground(p.position);
+            assert(p.height<z && p.height>z-.11);
+            const double radius=Botany::RootSpread(p.model)*std::max(p.sx,p.sy);
+            for(double reach:{.55,1.}) for(int k=0;k<16;++k)
+            {
+                const double angle=(k+.5)*Pi/8.;
+                const Point offset=Point{std::cos(angle),std::sin(angle)}*(reach*radius);
+                const double clearance=p.height+p.grade.dot(offset)-Ground(p.position+offset);
+                exposedRoot=std::max(exposedRoot,clearance);
+                buriedRoot=std::max(buriedRoot,-clearance);
+                ++shoreFeet;
+            }
+            if(shrub) ++plants;
         }
         if(std::abs(Shore::Level(Shore::Water::Reservoir,p.position)-p.height)<21 &&
              LakeDistance(p.position)<LakeRadius+177) ++lake;
@@ -295,6 +311,8 @@ int main()
         else ++coast;
     };
     Shore::ScatterBanks({},record);
+    std::printf("Shore support %d samples, highest %.4fm, deepest %.4fm\n",shoreFeet,exposedRoot,buriedRoot);
+    assert(shoreFeet>1100000 && exposedRoot<=0. && buriedRoot<.12);
     assert(plants>200 && lake>450 && river>450 && coast>450);
     std::printf("Terrain PASS: %d triangles sampled, %d lake rays, banks %d + %d + %d, %d plants\n",
                 samples,shore,lake,river,coast,plants);
