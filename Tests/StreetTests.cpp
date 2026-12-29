@@ -26,7 +26,7 @@ int main()
         const bool raised=p.model==HighLamp || p.model==GantryEast || p.model==GantryWest;
         Point n;
         const auto gap=Clearance(lane,point,n);
-        const bool mounted=p.model>=BoardFuel && p.model<=BoardPolice && lane.segment->bridge();
+        const bool mounted=p.model>=BoardFuel && p.model<=BoardPolice && HasBridgeDeck(*lane.segment);
         const bool clear=p.model==CrashDrum ? std::abs(gap+.24)<.04 && ServiceAt(*lane.segment) :
             mounted ? std::abs(gap)<.4 && std::abs(p.height-Surface(point,lane.main())-.43)<.1 :
             raised ? std::abs(gap)<.4 && std::abs(p.height-Surface(point,lane.main()))<.1 :

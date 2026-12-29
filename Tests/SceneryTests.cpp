@@ -159,7 +159,7 @@ int main()
         else if(p.model==Prefab::PierCap)
         {
             const auto road=Nearest(p.position);
-            assert(road.segment->bridge());
+            assert(HasBridgeDeck(*road.segment));
             assert(Structures::PierClear(*road.segment,p.position));
         }
         else if(p.model==Prefab::PierFoot)
@@ -172,7 +172,7 @@ int main()
             const auto dir=Point{std::cos(p.heading),std::sin(p.heading)};
             const auto axis=Nearest(p.position);
             const bool tunnel=p.model!=Prefab::Girder;
-            assert((tunnel && axis.segment->tunnel()) || (!tunnel && axis.segment->bridge()) ||
+            assert((tunnel && axis.segment->tunnel()) || (!tunnel && HasBridgeDeck(*axis.segment)) ||
                    Nearest(p.position,axis.segment->route).distance<.01);
             const auto d=dir*(6*p.sx/std::hypot(1.,p.grade.dot(dir)));
             for(double sign:{-1.,1.})
@@ -249,7 +249,7 @@ int main()
     assert(counts[int(Prefab::PierHead)]==counts[int(Prefab::PierFoot)]);
     assert(counts[int(Prefab::PierLegs)]>counts[int(Prefab::PierHead)]);
     int spans=0,ribs=0;
-    for(const auto& road:Roads()) { spans+=road.bridge(); ribs+=road.tunnel()!=0; }
+    for(const auto& road:Roads()) { spans+=HasBridgeDeck(road); ribs+=road.tunnel()!=0; }
     assert(counts[int(Prefab::Girder)]==spans && counts[int(Prefab::TunnelRib)]+counts[int(Prefab::TunnelWideRib)]==ribs);
     std::printf("Structures: %d spans, %d piers, %d tunnel sections, %d ventilation units\n",
                 spans,counts[int(Prefab::PierCap)],ribs,counts[int(Prefab::TunnelFan)]);

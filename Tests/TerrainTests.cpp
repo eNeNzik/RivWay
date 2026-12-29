@@ -201,7 +201,7 @@ int main()
     // Probe the emergency shoulder and any roads crossing the back of
     // the high riverbank. These rocks are grounded in the outer fill,
     // which can be well above the underlying riverbed.
-    int courses=0,clearanceChecks=0;
+    int courses=0,clearanceChecks=0,cuts=0;
     for(const auto& road:Roads())
     {
         const auto mid=(road.a+road.b)*.5;
@@ -209,6 +209,7 @@ int main()
         for(int side:{-1,1})
         {
             const OuterSlope fill(road,side);
+            const int before=courses;
             auto inspect=[&](const Placement& p) {
                 const Point axis{std::cos(p.heading),std::sin(p.heading)};
                 const Point n=axis.normal();
@@ -227,9 +228,12 @@ int main()
                 ++courses;
             };
             for(unsigned seed:{392u,36720u,15112u}) Shore::RiverCut(road,side,seed+927u,inspect);
+            if(courses!=before) ++cuts;
         }
     }
-    assert(courses>700 && clearanceChecks>1500);
+    // Flooded sections under the two viaducts no longer have rock fill.
+    // Check stratification per remaining rock face across all three seeds.
+    assert(cuts>=35 && courses>cuts*6 && clearanceChecks>courses*6);
     std::printf("River cut PASS: %d grounded ledges, %d road clearances\n",courses,clearanceChecks);
     int shore=0;
     for(int i=0;i<360;++i)

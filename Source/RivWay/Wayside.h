@@ -21,7 +21,7 @@ inline bool Behind(Point p,double margin)
 }
 inline bool WorkEdge(const Segment& s,int side)
 {
-    if(s.bridge() || s.carriageway() || s.tunnel() || s.kind==RoadKind::Ramp ||
+    if(HasBridgeDeck(s) || s.carriageway() || s.tunnel() || s.kind==RoadKind::Ramp ||
        s.kind==RoadKind::Circle || ServiceAt(s) || DrivewayAt(s)) return false;
     const auto& edge=EdgeOf(s,side);
     if((!s.route && side>0) || edge.kind==Margin::Kind::Coast ||
@@ -137,7 +137,7 @@ struct Planner
                 {
                     const auto loc=lane.Ahead(-lead);
                     const auto& seg=loc.Road();
-                    if(seg.route!=s.route || seg.bridge() || seg.tunnel() || seg.carriageway() ||
+                    if(seg.route!=s.route || HasBridgeDeck(seg) || seg.tunnel() || seg.carriageway() ||
                        seg.kind==RoadKind::Circle || seg.kind==RoadKind::Ramp ||
                        loc.Ahead(lead).edge!=lane.edge || ServiceAt(seg) || DrivewayAt(seg)) continue;
                     const int flank=Shoulder(loc);
@@ -434,11 +434,11 @@ struct Planner
     {
         for(const auto& s:Roads())
         {
-            if(s.bridge() || s.tunnel()) continue;
+            if(HasBridgeDeck(s) || s.tunnel()) continue;
             for(int side:{-1,1})
             {
                 const auto approach=Street::Facing(s,side);
-                if(!approach.Ahead(s.length*.501).Road().bridge()) continue;
+                if(!HasBridgeDeck(approach.Ahead(s.length*.501).Road())) continue;
                 for(double ahead:{61.,95.,171.,212.,295.})
                     if(Compound(approach.Ahead(-ahead),false,true)) break;
             }

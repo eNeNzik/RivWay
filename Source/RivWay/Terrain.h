@@ -285,7 +285,14 @@ inline double TerrainVertex(Point p,double* displacement=nullptr,double* margin=
         const double gravel=Relief::Noise(p*(1./246.))+.53*Relief::Noise(p*(1./87.));
         const double gorge=Smooth((z-flood-67.)/270.);
         const double reach=12.+12.*Smooth((y-400.)/336.);
-        const double shore=std::max(0.,river-reach-gravel*16.);
+        // The source is a spring below the tunnel. Narrow the first pool
+        // before it reaches the junction so no isolated crescent of water
+        // appears on the uphill side of the feeder road.
+        const auto spring=MapPosition(River[0].x,River[0].y);
+        const auto source=p-spring;
+        const double upstream=source.dot({.546,-.838});
+        const double head=Smooth((164.-source.length())/61.)*Smooth((upstream-6.)/46.);
+        const double shore=std::max(0.,river*(1.+1.37*head)-reach-gravel*16.);
         const double climb=std::sqrt(shore*shore+26.*26.)-26.;
         const double bank=flood-17.+climb*(.639+.477*gorge-.087*gravel);
         const double width=Smooth((527.-river)/177.);
@@ -322,6 +329,22 @@ inline double TerrainVertex(Point p,double* displacement=nullptr,double* margin=
         z=upper+(SeaLevel-20.-upper)*beach;
         amplitude=amplitude*(1.-blend)+6.*(1.+high*4.67)*blend*(1.-blend)+
                   2.27*headland*beach*(1.-beach);
+    }
+    // Continue the stream through the coastal shelf. The last surveyed
+    // reach is already tidal, so both surfaces meet at exactly SeaLevel.
+    // Widen into a gently meandering inlet, then blend into open water.
+    constexpr auto tail=River[std::size(River)-1];
+    const auto delta=p-MapPosition(tail.x,tail.y);
+    if(delta.y> -56. && delta.y<449. && std::abs(delta.x)<210.)
+    {
+        const double spread=Smooth(delta.y/226.);
+        const double axis=delta.y*.087+14.*std::sin(delta.y*.021);
+        const double width=9.+21.*spread+8.7*Relief::Noise(p*(1./62.));
+        const double rim=std::max(0.,std::abs(delta.x-axis)-width);
+        const double bed=SeaLevel-14.+.61*(std::hypot(rim,17.)-17.);
+        const double flow=Smooth((delta.y+56.)/82.)*Smooth((449.-delta.y)/97.)*
+                          Smooth((210.-std::abs(delta.x))/54.);
+        z+=std::min(0.,bed-z)*flow;
     }
     if(displacement) *displacement=amplitude;
     return z;
@@ -583,9 +606,16 @@ public:
             // actually meet the water or the wet gravel immediately above it.
             const bool stream=NearChannel(centre) && RiverDistance(centre)<135. &&
                 std::abs((a+b+c+d)*.25-RiverLevel(centre)-.85)<5.25+.52*std::sqrt(steep);
-            const bool shore=stream || std::min({a,b,c,d})<SeaLevel+11.;
-            if(steep<sq(Grid*.651) && bend<Grid*.138 && !(shore && bend>.76)) continue;
-            levels[i]=(steep>sq(Grid*1.98) && bend>2.07) || bend>Grid*.28 || (shore && bend>1.97) ? 2 : 1;
+            const double low=std::min({a,b,c,d}),high=std::max({a,b,c,d});
+            const bool shore=stream || low<SeaLevel+11.;
+            const double water=stream ? RiverLevel(centre) :
+                (std::abs(LakeDistance(centre)-LakeRadius)<162. ? LakeLevel : SeaLevel);
+            // Interpolate the bank even where an almost planar square
+            // would normally stay coarse. A narrow transition row keeps
+            // every fine/coarse join shared along its complete edge.
+            const double gap=std::max(low-water,water-high);
+            if(gap>4.1 && steep<sq(Grid*.651) && bend<Grid*.138 && !(shore && bend>.76)) continue;
+            levels[i]=gap<.71 || (steep>sq(Grid*1.98) && bend>2.07) || bend>Grid*.28 || (shore && bend>1.97) ? 2 : 1;
             ++active;
         }
         constexpr int neighbours[]={-1,width,1,-width};
@@ -628,7 +658,26 @@ public:
                 const double shale=std::sin(raw*.876+p.y*.097+p.x*.122+1.93*fissure);
                 const double crag=.52*cut+.87*(.361-std::abs(fissure))+
                       .231*shale+.253*Seed(gx*4+a,gy*4+b);
-                return fit+.85*mask*crag*(.226+mask*.243);
+                double gravel=0.;
+                // Subtract the corner interpolation of the noise field,
+                // keeping every original survey peg and shared edge exact.
+                const bool tidal=std::abs(fit-SeaLevel)<3.8;
+                const bool lake=!tidal && std::abs(fit-LakeLevel)<3.8 && std::abs(LakeDistance(p)-LakeRadius)<155.;
+                const bool channel=!tidal && !lake && NearChannel(p) && RiverDistance(p)<136.;
+                const double gapToWater=tidal ? fit-SeaLevel : lake ? fit-LakeLevel :
+                    channel ? fit-RiverLevel(p) : 10.;
+                if(std::abs(gapToWater)<3.8)
+                {
+                    auto ripple=[](Point at) {
+                        return Noise(at*(1./10.7)+Point{51.47,32.12})+
+                          .45*Noise(at*(1./5.7)+Point{-17.4,23.41});
+                    };
+                    auto value=[&](int dx,int dy){return ripple({(gx+dx)*Grid,(gy+dy)*Grid});};
+                    const double base=(1.-v)*((1.-u)*value(0,0)+u*value(1,0))+
+                          v*((1.-u)*value(0,1)+u*value(1,1));
+                    gravel=(ripple(p)-base)*(tidal ? .42 : .274)*Smooth(1.-std::abs(gapToWater)/3.8);
+                }
+                return fit+.85*mask*crag*(.226+mask*.243)+gravel;
             };
             unsigned used=0;
             patch.shape.Each([&](Face face){

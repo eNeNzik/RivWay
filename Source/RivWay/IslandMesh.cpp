@@ -268,7 +268,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
         int Route=-1;
         for(const auto& S:Roads())
         {
-            if(S.bridge()!=Elevated) continue;
+            if(HasBridgeDeck(S)!=Elevated) continue;
             // A single triangle collider for the full 17 km island loses
             // precision when cooked. Keep collision and culling local.
             if(Count>=112 || Route!=S.route)
@@ -374,7 +374,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
     {
         // Keep the near shoulders and bridge side faces locally cullable.
         if(SpanCount++%160==0) Flush();
-        if(S.bridge())
+        if(HasBridgeDeck(S))
         {
             const auto A=RoadVertex(S.edge(-1,false),-.015,S.main());
             const auto B=RoadVertex(S.edge(1,false),-.015,S.main());

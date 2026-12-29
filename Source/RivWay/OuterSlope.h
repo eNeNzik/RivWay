@@ -63,7 +63,7 @@ struct OuterSlope
     OuterSlope(const Segment& s,int side) : left(s,side,false),right(s,side,true) {}
     static bool Drawn(const Segment& s)
     {
-        return !s.bridge();
+        return !HasBridgeDeck(s);
     }
     // Close the exposed cross section where an earthwork reaches a
     // bridge or an open end at a side road. Start on the last shoulder,
@@ -74,7 +74,7 @@ struct OuterSlope
         const int next=int(&s-Roads().data())+(end ? 1 : -1);
         if(!Drawn(s)) return;
         const bool continuous=next>=0 && next<int(Roads().size()) && Roads()[next].route==s.route;
-        if(continuous && !Roads()[next].bridge()) return;
+        if(continuous && !HasBridgeDeck(Roads()[next])) return;
         if(!continuous)
         {
             // Do not create a second face at the seam of a closed loop.

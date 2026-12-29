@@ -282,12 +282,34 @@ void Measure(const Parts& parts)
     std::printf("Approach road samples %d excess %d\n",roadPoints,errors);
     assert(west==2 && closures>=180 && roadPoints>40000 && errors==0);
     std::printf("Backfill %d closed approach sections\n",closures);
-    int shared=0,count=0;
-    for(const auto& road:Roads()) if(road.bridge())
+    int shared=0,count=0,tidal=0,upland=0;
+    double furthest=0.,least=1.e6;
+    for(const auto& road:Roads()) if(HasBridgeDeck(road))
     {
         const auto mid=(road.a+road.b)*.5;
         const auto& deck=Match(decks,mid);
         assert(std::abs(deck.sy*RoadHalf-(road.startWidth+road.endWidth)*.5)<.0001);
+        if(!road.bridge())
+        {
+            // New bridgework under a local road must retain the original
+            // traffic surface and barriers and have room for a pier.
+            assert(!OuterSlope::Drawn(road) && !road.tunnel());
+            assert(!ServiceAt(road) && !DrivewayAt(road) && road.kind==RoadKind::Local);
+            double support=1.e6;
+            for(const auto& cap:caps) support=std::min(support,(cap.position-mid).length());
+            furthest=std::max(furthest,support);
+            for(int k:{-1,1})
+            {
+                const auto& rim=EdgeOf(road,k);
+                assert(!rim.Loose() && !rim.Natural() && !rim.Raised());
+                const auto at=mid+road.dir.normal()*(k*5.5);
+                auto lane=surface.Find(at,road.main());
+                assert(lane && std::abs(lane.height-Surface(at,road.main()))<.25);
+                least=std::min(least,lane.height+SeatZ-RiverLevel(at));
+            }
+            if(road.route==0) ++tidal;
+            else ++upland;
+        }
         for(double sign:{-1.,1.})
         {
             const auto end=At(deck,6*sign,0,0);
@@ -302,6 +324,9 @@ void Measure(const Parts& parts)
         }
         ++count;
     }
+    std::printf("River crossings %d tidal + %d upland, max support distance %.2f m, lowest seat %.2f m above water\n",
+                tidal,upland,furthest,least);
+    assert(tidal>=16 && upland>=10 && furthest<41. && least>9.);
     assert(size_t(count)==decks.size() && size_t(shared)==parts[int(MedianGirder)].size());
     for(const auto& piece:parts[int(DeckEdge)]) assert(piece.sy==1 && piece.sz==1);
     assert(parts[int(SoilWall)].size()>50 && parts[int(Abutment)].size()>=10);

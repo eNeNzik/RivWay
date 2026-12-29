@@ -288,7 +288,7 @@ template<class Emit> void Build(Emit emit)
                 vents=0.;
             }
         }
-        if(!s.bridge())
+        if(!HasBridgeDeck(s))
         {
             last=-1;
             continue;
@@ -316,7 +316,7 @@ template<class Emit> void Build(Emit emit)
             piles=pitch*.58;
             EndSeat(s,false,emit);
         }
-        if(i+1==roads.size() || !roads[i+1].bridge() || roads[i+1].route!=s.route)
+        if(i+1==roads.size() || !HasBridgeDeck(roads[i+1]) || roads[i+1].route!=s.route)
             EndSeat(s,true,emit);
         piles+=s.length;
         if(lake && std::abs(p.x-(Pylons[0].x+Pylons[1].x)*.5)<307.) continue;

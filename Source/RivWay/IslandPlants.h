@@ -493,7 +493,7 @@ template<class Emit> void PlantIsland(const LayoutSettings& layout,Emit& output)
     for(const auto& s:Roads())
     {
         ++index;
-        if(s.bridge() || s.tunnel() || DeckRise(s.a)>1) continue;
+        if(HasBridgeDeck(s) || s.tunnel() || DeckRise(s.a)>1) continue;
         for(int side:{-1,1})
         {
             Scatter r(layout.seed,index*2+(side>0));

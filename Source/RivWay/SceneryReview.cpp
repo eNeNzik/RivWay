@@ -1756,6 +1756,36 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotFov=K>=0 ? 76. : 79.;
         }
     }
+    else if(Reel==TEXT("Inlets"))
+    {
+        // Both sides of the new decks, including the water-level view
+        // under the bearings and the transition to the old roadbed.
+        if(Step>=8) { End(); return; }
+        Label=FString::Printf(TEXT("Inlet%02d"),Step);
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const auto Pin=Step<4 ? River[4] : River[std::size(River)-1];
+            const auto Crossing=Nearest(MapPosition(Pin.x,Pin.y));
+            const auto Axis=Crossing.dir;
+            const auto Across=Axis.normal();
+            const Point Span=Crossing.centre;
+            const int Lens=Step%4;
+            const double Bank=Lens==0 ? -1. : 1.;
+            const auto Eye=Lens==3 ? Span-Axis*72. :
+                Span+Across*(Lens==2 ? -21. : Bank*56.)+Axis*(Lens==2 ? -7. : 19.);
+            const auto Aim=Lens==2 ? Span+Across*26.+Axis*14. : Span;
+            const double Water=RiverLevel(Span);
+            const double Road=Surface(Span,Crossing.main());
+            const double Top=Lens==3 ? Surface(Eye,Crossing.main())+4.5 :
+                FMath::Max(RiverLevel(Eye),Ground(Eye))+(Lens==2 ? 2.1 : 7.2);
+            const double Look=Lens==3 ? Road+1.4 : (Lens==2 ? Water+6. : .54*Road+.46*Water);
+            ShotEye=FVector(Eye.x,Eye.y,Top)*100.;
+            ShotTarget=FVector(Aim.x,Aim.y,Look)*100.;
+            ShotFov=Lens==2 ? 82. : 72.;
+        }
+    }
     else if(Reel==TEXT("Banks"))
     {
         // Water-level companion to the aerial survey. Look obliquely

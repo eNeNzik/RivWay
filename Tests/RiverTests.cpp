@@ -123,6 +123,16 @@ int main()
     }
     const auto mouth=River[std::size(River)-1];
     assert(std::abs(RiverLevel(MapPosition(mouth.x,mouth.y))-SeaLevel)<.001);
+    double channel=1.e5;
+    for(int along=0;along<=440;++along)
+        for(int side:{-12,0,12})
+        {
+            const auto p=MapPosition(mouth.x,mouth.y)+Point{side+along*.09,double(along)};
+            channel=std::min(channel,SeaLevel-Ground(p));
+        }
+    std::printf("Tidal outlet 441 sections, 24 m wide corridor, minimum depth %.2f m\n",channel);
+    std::fflush(stdout);
+    assert(channel>1.5);
     int roads=0,flooded=0;
     double clearance=1.e5;
     for(const auto& road:Roads())
