@@ -3,6 +3,7 @@ Run through UnrealEditor-Cmd -run=pythonscript -nullrhi after importing the mesh
 Only materials created by this script are regenerated.
 """
 import os
+from pathlib import Path
 import unreal as u
 
 tools=u.AssetToolsHelpers.get_asset_tools()
@@ -86,41 +87,7 @@ if(Pattern>3.5) {
   float checker=fmod(floor((x+420.)*.176)+floor((belt+150.)*.177),2.);
   c=lerp(c,light,checker*shoulder*smoothstep(86.,92.,abs(x))*
          (1.-smoothstep(5.13,5.71,abs(belt-48.))));
-  // 'POLICE' is built from analytic outlines. Its strokes are filtered
-  // using screen derivatives, including when viewed obliquely.
-  float side=step(57.,y);
-  float2 front=float2(-Body.y/10.,(168.-x)/14.);
-  // Short doors above an intake or a lower observation window.
-  bool highMark=Pattern>4.5;
-  float2 flank=highMark ? float2(sign(Body.y)*(x-12.)/9.6,(z-61.5)/12.6)
-                        : float2(sign(Body.y)*(x-3.)/12.1,(z-51.5)/17.1);
-  float2 q=lerp(front,flank,side);
-  q.x-=.119*q.y;
-  float lx=q.x+2.5;
-  float g=clamp(floor(lx+.5),0.,5.);
-  float2 p=float2(lx-g,q.y);
-  float2 a=abs(p);
-  float bar=max(abs(p.x+.268)-.108,a.y-.5);
-  float top=max(a.x-.344,abs(p.y-.399)-.099);
-  float mid=max(a.x-.273,a.y-.085);
-  float foot=max(a.x-.348,abs(p.y+.403)-.096);
-  float2 box=abs(float2(p.x,p.y-.207))-float2(.108,.064);
-  float bowl=abs(length(max(box,0.))+min(0.,max(box.x,box.y))-.139)-.094;
-  float2 ring=a-float2(.077,.193);
-  float o=abs(length(max(ring,0.))+min(0.,max(ring.x,ring.y))-.211)-.099;
-  float glyph=g<.5 ? min(bar,bowl) : g<1.5 ? o : g<2.5 ? min(bar,foot) :
-          g<3.5 ? max(a.x-.123,a.y-.5) : g<4.5 ? max(o,min(p.x,.142-a.y)):
-          min(min(top,bar),min(mid,foot));
-  float aa=clamp(fwidth(glyph)*.61,.004,.149);
-  float marking=(1.-smoothstep(-aa,aa,glyph))*smoothstep(24.,39.,z);
-  c=lerp(c,lerp(light,midnight,side),marking);
-  float2 unit=highMark ? float2((x-55.)*1.16,(z-62.)*1.28) : float2((x-56.)*.93,z-52.);
-  float d=length(unit);
-  float patch=1.-smoothstep(10.6,11.4,d);
-  float rim=1.-smoothstep(.47,1.17,abs(d-9.4));
-  float star=1.-smoothstep(-.37,.37,d-(5.54+2.38*cos(5.*atan2(unit.x,unit.y))));
-  float3 stamp=lerp(midnight,float3(.838,.586,.174),saturate(rim+star));
-  c=lerp(c,stamp,shoulder*patch);
+"""+Path(__file__).with_name('police_marks.ush').read_text(encoding='utf-8')+"""
 } else if(Pattern>0.5) {
   float stripe=smoothstep(1.5,2.3,y)*(1-smoothstep(15.0,15.9,y));
   stripe+=1-smoothstep(.4,1.15,abs(y-18));
