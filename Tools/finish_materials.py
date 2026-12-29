@@ -211,7 +211,9 @@ float3 light=ColorIn*Params.y;
 float3 sky=float3(.58,.78,1)*(smoothstep(-.16,.13,r.z)*.10+.08*saturate(r.z)+.35*rim);
 if(Params.z < .5) {
   // Wide sky gradient, a cooler horizon and grazing reflection on clearcoat.
-  float ridge=sin(dot(r.xy,float2(169.,43.)))*.037+.087*sin(dot(r.xy,float2(48.,65.)));
+  // Broad, filtered horizon. A high-frequency sine on the reflection
+  // vector produced travelling dents even across a perfectly flat door.
+  float ridge=.029*r.x-.044*r.y;
   float canopy=smoothstep(-.05,.074,r.z+ridge)*(1.-smoothstep(.097,.284,r.z+ridge));
   float bank=pow(1.-saturate(abs(r.z-.157)),9.);
   float3 spec=sky*(1.-.526*canopy)+float3(.35,.372,.405)*(.189*bank+.113*rim);
@@ -219,7 +221,7 @@ if(Params.z < .5) {
 }
 // Long industrial windows and two banks of overhead soft boxes.
 float3 p=Pos*0.01-float3(0,0,1500);
-float3 inv=sign(r)/max(.001,abs(r));
+float3 inv=(step(0.,r)*2.-1.)/max(.001,abs(r));
 if(Params.z>1.5) {
     // In the mobile post only the blue side ports and the door windows
     // supply a reflection. Keep the livery legible without overhead lamps.
@@ -242,9 +244,10 @@ if(Params.z>1.5) {
 float3 d=(sign(r)*float3(14,12,9)-p)*inv;
 float3 hit=p+r*max(0,min(d.x,min(d.y,d.z)));
 float a=lerp(hit.x,hit.y,step(d.x,d.y));
-float glass=smoothstep(1.95,2.18,hit.z)*(1-smoothstep(4.4,4.77,hit.z));
-glass*=.28+.72*smoothstep(.024,.085,abs(frac(a*.94)-.5));
-glass*=.3+.7*smoothstep(.02,.13,abs(frac(hit.z*1.84)-.5));
+float glass=smoothstep(1.95,2.26,hit.z)*(1-smoothstep(4.4,4.77,hit.z));
+float fade=saturate(1.-1.7*length(fwidth(hit)));
+glass*=lerp(.9,.38+.62*smoothstep(.02,.074,abs(frac(a*.47)-.5)),fade);
+glass*=lerp(.9,.4+.6*smoothstep(.02,.09,abs(frac(hit.z*.91)-.5)),fade);
 float boxes=(1-smoothstep(.52,.85,abs(abs(hit.y)-3.5)))*smoothstep(8.65,8.98,hit.z);
 boxes*=smoothstep(.018,.07,abs(frac(hit.x*.3)-.5));
 float3 warmth=float3(1,.63,.36);

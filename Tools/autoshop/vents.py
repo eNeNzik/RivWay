@@ -24,104 +24,64 @@ def scoops(c,side):
     n=c.name
     rear=-c.a+c.arch+.018
     front=-rear
-    if n in ('Chiron','Divo'):
-        # Scoop sill and the wraparound pillar follow three different surfaces.
-        g=[(rear+.039,.255),(rear+.046,.894),(rear+.233,.954),
-           (rear+.403,.766),(rear+.481,.384),(rear+.37,.266),(rear+.142,.193)]
-        s.well(g,.261,vent,piano,None,h=.011,depth=.027)
-        if c.middle:
-            s.slats(g,6,False,trim,.023,.005)
-        a=c.crown(c.style.brow-.108,.994)+Z*.006+Y*.014
-        b=c.crown(c.style.rear+.038,1)+Y*.022
-        low=s(rear+.017,.705,.038)
-        bottom=s(rear+.388,.172,.04)
-        end=s(front-.072,.139,.025)
-        ring=[]
-        for x,y,z,w in [(a,a-X*.345,b+X*.234+Z*.061,b),
-                        (b,b-X*.255+Y*.027,low+Z*.212-X*.092,low),
-                        (low,low-Z*.179,bottom-X*.236,bottom),
-                        (bottom,bottom+X*.345,end-X*.23-Z*.042,end)]:
-            ring.extend(bezier(x,y,z,w,c.steps(25,12,6,4))[:-1])
-        ring.append(end)
-        m.tube(ring,.024 if n=='Chiron' else .031,chrome if n=='Chiron' else carbon,c.steps(10,7,5,4))
-        if n=='Chiron':
-            # The dark horseshoe returns below the door to the rocker.
-            shadow=[(rear+.021,.654),(rear+.124,.938),(rear+.347,.974),
-                    (rear+.472,.802),(rear+.437,.203),(rear+.308,.187),(rear+.063,.294)]
-            s.patch(shadow,trim,.006,.18)
-            if c.middle:
-                s.line([(rear+.424,.169),(.128,.139),(front-.061,.136)],.018,piano,.018)
-        if n=='Divo':
-            vane(s,(rear+.218,.393),(rear+.916,.537),.064,c.paint)
-    elif n in ('Stingray','M750','Senna','F8','Revuelto','STO'):
+    if n in ('Stingray','ZR1','M750','Senna','Chiron','Divo'):
+        from track_design import flank
+        flank(c,s)
+    elif n in ('F8','Revuelto','STO'):
         conduits={
-            'Stingray':[(.018,.773),(.205,.931),(1.024,.967),(.403,.664),(.096,.126),(.018,.141)],
-            'M750':[(.03,.127),(.051,.735),(.288,.974),(.68,.919),
-                    (.598,.743),(.447,.706),(.31,.183)],
-            'Senna':[(.047,.105),(.003,.812),(.114,.959),(.359,.937),(.606,.607),(.38,.193)],
-            'F8':[(.014,.762),(.027,.939),(.391,.953),(.712,.883),(.387,.734),(.13,.608)],
-            'Revuelto':[(.012,.147),(.088,.836),(.283,.996),(.865,.916),(.439,.571),(.236,.102)],
-            'STO':[(.014,.212),(.046,.912),(.358,.858),(.537,.353),(.349,.201)]}
+            'F8':[(.014,.976),(.102,.99),(.447,.898),(.694,.771),(.447,.724),(.234,.753)],
+            'Revuelto':[(.033,.196),(.186,.222),(.901,.794),(.743,.85),(.442,.69)],
+            'STO':[(.045,.058),(.121,.23),(.355,.246),(.586,.103),(.574,.071)]}
         g=[(rear+x,t) for x,t in conduits[n]]
-        s.well(g,.053 if c.sharp else .138,mesh,carbon,h=.007,depth=.028,
-               pivot=(rear+.27,.775) if n=='Stingray' else None)
-        if n in ('F8','M750'):
-            s.line([(rear+.063,.656),(rear+.439,.859),(rear+.866,.911),(front-.13,.83)],
-                   .016,c.paint,.038,rounded=.139)
-            low=[(rear+.056,.067),(rear+.283,.349),(rear+.712,.443),
-                 (rear+.463,.274),(rear+.377,.132)]
-            s.well(low,.213,vent,carbon,h=.013,depth=.013)
-        if n=='Stingray':
-            s.line(g[2:5],.027,piano,.049)
-            vane(s,(rear+.208,.424),(rear+.535,.781),.036,piano)
-        if n=='Senna':
-            # Lower dihedral door observation pane.
-            s.well([(-.478,.304),(.471,.314),(.652,.638),(-.24,.566)],
-                   .155,smoke,carbon,satin,gap=.096,depth=.019)
-        if n in ('Revuelto','STO'):
-            blade=[(rear+.154,.061),(rear+.333,.533),(rear+.847,.903),
-                   (rear+.39,.506),(rear+.771,.141)]
-            s.patch(blade,carbon,.043,.023,dome=.032)
-            s.line(blade[:3],.009,c.paint,.056)
-            if n=='STO' and c.middle:
-                for j in range(3):
-                    vane(s,(rear+.034,.199+j*.117),(rear+.226,.314+j*.104),.06)
-        if n=='F8':
+        s.well(g,.053 if c.sharp else .138,mesh,carbon,h=.007,depth=.028)
+        if n=='Revuelto':
+            blade=[(rear+.051,.147),(rear+.297,.517),(rear+.869,.832),
+                   (rear+.558,.492),(rear+.218,.113)]
+            s.patch(blade,carbon,.037,.027,dome=.037)
+            s.line([blade[0],blade[1],blade[2]],.009,c.paint,.046)
+            s.line([(rear+.518,.437),(front-.254,.592),(front-.133,.778)],.006,c.paint,.012)
+        elif n=='STO':
+            vane(s,(rear+.011,.048),(rear+.566,.058),.038,c.paint)
+            s.line([(rear+.518,.058),(.036,.086),(front-.085,.101)],.011,carbon,.024)
+        elif n=='F8':
+            s.line([(rear+.16,.762),(rear+.407,.678),(.094,.576),(.788,.638)],.008,c.paint,.011)
             sidebadge(s,front-.124,.831)
     elif n in ('Huayra','Utopia'):
-        for j in range(2):
-            g=[(rear+.041,.173),(rear+.06,.464),(rear+.234,.524),(rear+.493,.493),
-               (rear+.359,.247),(rear+.19,.133)]
-            offset=.413 if j else 0.
-            port=[(x+.053*j,y+offset) for x,y in g]
-            s.well(port,.287,mesh,carbon,chrome if n=='Utopia' else None,h=.011,depth=.023)
-            if c.middle:
-                s.slats(port,4,False,satin,.022,.004)
-        s.line([(rear+.037,.51),(rear+.522,.526),(.304,.314),(front-.032,.381)],
-               .017,c.paint,.036,rounded=.14)
+        if n=='Utopia':
+            port=[(front-.017,.345),(front-.045,.641),(front-.227,.662),
+                  (front-.568,.555),(front-.287,.349),(front-.094,.304)]
+            s.well(port,.32,vent,piano,h=.01,depth=.019)
+            vane(s,(front-.042,.458),(front-.511,.55),.023,metal)
+            port=oval(rear+.229,.343,.19,.208,c.steps(24,16,10),-.036)
+            s.well(port,0.,mesh,carbon,metal,h=.01,depth=.018)
+            vane(s,(rear+.067,.371),(rear+.423,.307),.03,metal)
+        else:
+            port=[(rear+.029,.133),(rear+.08,.758),(rear+.219,.839),
+                  (rear+.419,.716),(rear+.253,.253)]
+            s.well(port,.27,mesh,carbon,h=.009,depth=.018)
+            vane(s,(rear+.06,.36),(rear+.374,.621),.038,c.paint)
+            s.line([(rear+.211,.182),(-.213,.075),(.423,.067),(front-.011,.126)],
+                   .016,carbon,.018)
         if c.near:
             m.sign(s(-.167,.189,.037),'UTOPIA' if n=='Utopia' else 'Huayra',.05,chrome,.267,pi if side>0 else 0)
-    elif n in ('F812','ZR1','M4','M5'):
-        g=[(front-.046,.089),(front-.033,.803),(front-.286,.658),(front-.29,.347)]
+    elif n in ('F812','M4','M5'):
         if n=='F812':
-            g=[(front-.027,.613),(front-.137,.852),(front-.512,.483),(-.371,.286),(front-.262,.31)]
+            g=[(front-.044,.473),(front-.292,.158),(front-.035,.201)]
             sidebadge(s,front-.195,.848)
         elif n in ('M4','M5'):
             g=[(front-.031,.747),(front-.39,.711),(front-.328,.618),(front-.029,.641)]
         s.well(g,.127,vent,piano,satin if n in ('M4','M5') else None,depth=.019,
-               pivot=(front-.33,.415) if n=='F812' else None)
-        if n in ('ZR1','F812'):
-            vane(s,g[1],g[2],.029)
+               pivot=(front-.122,.27) if n=='F812' else None)
+        if n=='F812':
+            s.line([g[1],(.441,.217),(-.343,.512),(-.596,.623)],.008,c.paint,.007)
+
         if c.near and n in ('M4','M5'):
             for i,tone in enumerate((finish(0x1980ca),finish(0x112368),scarlet)):
                 x=front-.155+i*.018
                 s.line([(x,.654),(x+.018,.709)],.008,tone,.032)
     elif n in ('Challenger','Charger'):
-        # Stamped blade on muscle-car doors.
-        s.line([(rear+.112,.536),(rear+.339,.703),(front-.164,.699),(front-.041,.748)],
-               .008,c.paint,.004,rounded=.13)
         if c.near:
-            m.sign(s(front-.156,.754,.027),'392',.039,chrome,.112,pi if side>0 else 0)
+            m.sign(s(front-.139,.716,.009),'392',.039,chrome,.112,pi if side>0 else 0)
     elif n in ('RS6','RS5','Panamera'):
         vane(s,(rear+.043,.113),(front-.019,.137),.021,trim)
         if n=='Panamera':
@@ -189,18 +149,22 @@ def bonnet(c):
             p.line(line,.0048,c.paint,.0021)
         p.line([(end-.016,.063),(end-.032,c.belt-.082)],.0042,rubber,.003)
     if n in ('Challenger','Charger'):
-        # Twin heat extractors and the forward opening of the raised scoop.
-        g=[(.752,.382),(.984,.428),(1.033,.578),(.714,.531)]
-        p.well(g,.128,mesh,piano,h=.006,depth=.021)
-        p.slats(g,5,True,carbon,.022,.006)
-        b=.352 if n=='Charger' else .479
+        # Shaker on the Challenger. The Charger has a broad low mouth.
+        shaker=n=='Challenger'
+        b,w,d=(.573,.221,.445) if shaker else (.448,.282,.698)
+        if shaker:
+            p.patch([(.488,0),(.506,.18),(.604,.244),(.993,.261),(1.061,.2),
+                     (1.072,0)],piano,.006,.146)
         rows=[]
         for i in seq(c.steps(27,13,7)):
-            q=b+i*.649
-            rows.append([p(q,v*.321,(.062*(1-i*i)+.004)*(1-.962*v**6)) for v in seq(18)])
+            q=b+i*d
+            high=(.071 if shaker else .051)*(1-i*i)+.007
+            rows.append([p(q,v*w,high*(1-.898*v**6)) for v in seq(c.steps(14,8,5))])
         c.m.sheet(rows,c.paint,Z)
-        c.m.sheet([[p(b,v*.321,.005) for v in seq(18)],rows[0]],mesh,X)
-        c.m.tube(rows[0],.008,piano,6)
+        c.m.sheet([[p(b,v*w,.004) for v in seq(c.steps(14,8,5))],rows[0]],mesh,X)
+        c.m.tube(rows[0],.007,piano,6)
+        if shaker and not c.m.mirror:
+            c.m.tube([p(b,0,.004),rows[0][0]],.012,c.paint,6)
     elif n=='GT3':
         g=[(.281,.116),(.287,.394),(.336,.414),(.321,.112)]
         p.well(g,.1,cut,carbon,h=.005,depth=.009)
@@ -216,9 +180,15 @@ def bonnet(c):
         p.well(g,.097,mesh,piano,h=.052 if n=='ZR1' else .006,depth=.016)
         if n!='F812':
             p.slats(g,5,True,carbon,.079 if n=='ZR1' else .017,.0071)
-    elif n in ('Revuelto','STO','Senna','M750','Divo','Huayra'):
+    elif n=='M750':
+        # Narrow cooling passages taper towards the headlamp recesses.
+        g=[(.577,.442),(.69,.408),(.97,.357),(.946,.444),(.791,.463)]
+        p.well(g,.137,cut,piano,h=.005,depth=.012)
+        if c.middle:
+            p.line([(.611,.449),(.777,.466),(.937,.444)],.006,satin,.015)
+    elif n in ('Revuelto','STO','Senna','Divo','Huayra'):
         g=[(.337,.173),(.581,.139),(.839,.441),(.763,.545),(.496,.378)]
-        if n in ('Senna','M750','Huayra'):
+        if n in ('Senna','Huayra'):
             g=[(.403,.121),(.526,.063),(.842,.071),(.763,.447),(.639,.381)]
         if n=='Revuelto':
             g=[(.173,.247),(.711,.14),(.791,.22),(.273,.276)]

@@ -108,17 +108,22 @@ static void MeasuredContact()
         }
     }
     assert(pods+below==bumpers*2 && below>0);
-    Car a{pad.x,pad.y,0},b{pad.x+4.50,pad.y+2.05,0};
+    Car a{pad.x,pad.y,0},b{pad.x+4.50,pad.y+1.99,0};
     // The two Challengers' rectangular bounds overlap, but the curved
     // rear and front corners still have daylight between the panels.
     assert(ContactBody(a,0).halfLength*2>b.x-a.x && ContactBody(a,0).halfWidth*2>b.y-a.y);
     assert(!Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0));
-    b.x-=.03; b.y-=.13;
+    b.x-=.03; b.y-=.05;
     auto corner=Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0);
-    assert(corner && std::abs(corner.normal.dot(Body::Plane[3])-1.)<1.e-8 && corner.depth<.06);
+    assert(corner && std::abs(corner.normal.dot(Body::Plane[3])-1.)<1.e-8 && std::abs(corner.depth-.044)<.008);
     b.x+=.32; b.y-=.186;
     corner=Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0);
-    assert(corner && std::abs(corner.normal.dot(Body::Plane[2])-1.)<1.e-8 && corner.depth<.12);
+    assert(corner && std::abs(corner.normal.dot(Body::Plane[1])-1.)<1.e-8 && std::abs(corner.depth-.019)<.008);
+    // The Challenger's 45-degree support is almost a point between the
+    // adjacent planes. The GT3 has a distinct 45-degree bumper face.
+    b={pad.x+4.16,pad.y+1.62,0};
+    corner=Contact::Sweep(ContactBody(a,2),ContactBody(b,2),0);
+    assert(corner && std::abs(corner.normal.dot(Body::Plane[2])-1.)<1.e-8 && std::abs(corner.depth-.035)<.008);
     // A glancing, rearward-moving pass across the entire minor axis.
     a.speed=95; b={pad.x-6,pad.y+1.31,Pi,103};
     auto catchUp=Contact::Sweep(ContactBody(a,4),ContactBody(b,2),.065);

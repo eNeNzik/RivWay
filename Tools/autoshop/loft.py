@@ -1,6 +1,7 @@
 """Coachbuilding sections in millimetres, from the tail to the nose."""
 from collections import namedtuple
 from bisect import bisect_right
+from math import copysign
 
 # Stations at -L, -L+240 mm, rear axle, -a/2, centre, .55*a, front
 # axle, L-360 mm and L. 'a' denotes half the wheelbase.
@@ -13,6 +14,39 @@ from bisect import bisect_right
 # aft: rear corner sweep (mm). roof: drop in mm at back/front headers,
 # transverse crown drop, additional lateral fullness of the roof (mm).
 Section=namedtuple('Section','spine shoulder inset flank turn start end aft roof')
+
+# Setback of the front and rear assemblies in mm after allowing for lips,
+# exhaust tips, registration plate and fixed aero panels. A single mapping
+# per car keeps the visible meshes, sockets and collision samples in phase.
+SETBACK={
+    'Challenger':(60,52), 'M4':(73,37), 'GT3':(36,50), 'RS5':(72,34),
+    'Stingray':(43,63), 'Huayra':(62,105), 'F8':(28,76), 'M750':(36,83),
+    'Chiron':(75,47), 'Revuelto':(71,92), 'Charger':(60,45), 'M5':(64,36),
+    'Panamera':(51,36), 'RS6':(73,38), 'ZR1':(49,39), 'Utopia':(56,76),
+    'F812':(74,24), 'Senna':(43,81), 'Divo':(69,60), 'STO':(77,93)}
+
+
+def fit_ends(c):
+    """Keep wheel openings fixed; translate the tips rigidly past the bumper."""
+    from coach import smooth
+    m=c.m
+    front,rear=SETBACK[c.name]
+    axis=c.a+c.arch
+    span=c.L-axis
+    def adjust(x):
+        shift=(front if x>0 else rear)*.001*smooth((abs(x)-axis)/span)
+        return x-copysign(shift,x)
+    for p in m.vertices:
+        # Lift the 750S venturi exit aft of the rear wheel. The lower
+        # strakes rise with the floor and resolve into the cutaway bumper.
+        if c.name=='M750' and p.x < -axis and p.z < .445:
+            run=smooth((-p.x-axis)/span)
+            p.z+=.155*run*smooth((.445-p.z)/.345)
+        if abs(p.x)>axis:
+            p.x=adjust(p.x)
+    for name,p in m.sockets.items():
+        if name.startswith(('Head','Tail','Plate','Exhaust')):
+            p[0]=round(100*adjust(.01*p[0]),4)
 
 
 class Spline:
@@ -50,47 +84,89 @@ def coachwork(c):
     on the near model before Kit generates projection UVs and livery data.
     """
     import bpy
-    from kit import X,Y,Z
-    from coach import mix,cut
+    from kit import X,Z
+    from coach import mix,cut,smooth
     m=c.m
     index={}
     vertices=[]
     faces=[]
     def vertex(p):
-        key=tuple(round(a,6) for a in p)
+        key=tuple(p)
         if key not in index:
             index[key]=len(vertices)
             vertices.append(p)
         return index[key]
 
-    def grid(rows,up,opening=None):
+    def grid(rows,reverse,opening=None):
         ids=[[vertex(v) for v in row] for row in rows]
         for i,(left,right) in enumerate(zip(ids,ids[1:])):
             for j,(a,b) in enumerate(zip(left,left[1:])):
                 if opening and opening(i,j):
                     continue
                 f=(a,b,right[j+1],right[j])
-                normal=(vertices[b]-vertices[a]).cross(vertices[f[3]]-vertices[a])
-                faces.append(f if normal.dot(up)>0 else f[::-1])
+                faces.append(f[::-1] if reverse else f)
     gx=c.ring
     p=c.section
     # Arc-length biased controls at the shoulder roll and near the sill.
     top=[0.,.19,.355,.471,.584,.68,.74,p.end,c.belt,.892,.947,.98,.995,1.]
-    side=[0.,.041,.126,.225,.37,.53,.69,.812,.9,.962,1.]
+    side=[0.,.093,.226,.376,.55,.711,.845,.948,1.]
+    skirt=[0.,.152,.498,.771]
     if not c.middle:
         top=[0.,.36,.61,c.belt,.933,.983,1.] if c.lod==2 else [0.,.48,c.belt,.952,1.]
-        side=[0.,.21,.485,.754,.916,1.] if c.lod==2 else [0.,.342,.764,1.]
+        side=[0.,.30,.638,.902,1.] if c.lod==2 else [0.,.544,1.]
+        skirt=[0.,.53] if c.lod==2 else [0.]
     us=sorted({*top,*(-v for v in top)})
     start=c.back if c.open else c.style.tail
-    grid([[c.top(x,u) for u in us] for x in gx],Z,
+    crowns=[[c.top(x,u) for u in us] for x in gx]
+    grid(crowns,True,
          lambda i,j: start<(gx[i]+gx[i+1])*.5<c.style.screen and abs(us[j]+us[j+1])<2*c.belt)
+    flanks={}
+    # The spring line of the arch continues through both doors. Only
+    # terminate the lower loops at the four vertical returns. Connecting
+    # a sill sample to the arch by a diagonal twists the faces at LOD1+.
+    belt=.347
+    def column(x,k,cap):
+        floor=c.arcs(x)
+        high=c.height(x,1)
+        z=mix(max(floor,c.r),mix(c.ground,high,belt),smooth(c.wrap(x)))
+        t=(z-floor)/(high-floor)
+        upper=[c.side(x,mix(t,1.,q),k) for q in side[:-1]]+[cap]
+        lower=[c.side(x,t*q,k) for q in skirt] if floor<c.r else []
+        return lower,upper
     for k in (-1,1):
-        grid([[c.side(x,t,k) for t in side] for x in gx],k*Y)
-        caps=[c.top(k*c.L,u) for u in us]
-        grid([[c.face(k,cap.y,mix(c.ground,cap.z,t)) for t in side] for cap in caps],k*X)
+        columns=[column(x,k,row[0 if k<0 else -1]) for x,row in zip(gx,crowns)]
+        flanks[k]=[low+high for low,high in columns]
+        grid([high for low,high in columns],k<0)
+        for i,((a,b),(d,e)) in enumerate(zip(columns,columns[1:])):
+            if not a and not d:
+                continue
+            def foot(j,points,top):
+                if points:
+                    return points+[top]
+                x=gx[j]
+                # Continue the same section below the start of the opening.
+                return [(x,k*(c.width(x)-c.flank((c.r-c.ground)*q/(c.height(x,1)-c.ground))),
+                         mix(c.ground,c.r,q)) for q in skirt]+[top]
+            grid([foot(i,a,b[0]),foot(i+1,d,e[0])],k<0)
+    progress=[q*belt for q in skirt]+[mix(belt,1,q) for q in side[:-1]]
+    for k in (-1,1):
+        end=0 if k<0 else -1
+        caps=crowns[end]
+        # Use identical corner vertices, independent of the precision
+        # of the inverse projection on steep bumper radii.
+        face=[flanks[-1][end]]
+        for cap in caps[1:-1]:
+            face.append([c.face(k,cap.y,mix(c.ground,cap.z,t)) for t in progress]+[cap])
+        face.append(flanks[1][end])
+        grid(face,k>0)
         if c.middle:
-            lip=[c.face(k,cap.y,c.ground) for cap in caps]
+            lip=[row[0] for row in face]
             m.sheet([[v,v-X*(k*.208)] for v in lip],cut,-Z)
+    # Remove the unused interior of the cabin cutout before subdivision.
+    used=sorted({i for face in faces for i in face})
+    remap={old:new for new,old in enumerate(used)}
+    vertices=[vertices[i] for i in used]
+    faces=[tuple(remap[i] for i in f) for f in faces]
     if c.near:
         mesh=bpy.data.meshes.new('Coach controls')
         mesh.from_pydata(vertices,[],faces)

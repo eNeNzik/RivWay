@@ -170,10 +170,10 @@ def material(mat,pigment,rim,duty,high_mark):
             sheet.image=police_sheet(high_mark)
             link(coords.outputs[0],sheet.inputs[0])
             color=sheet.outputs['Color']
-        rough=.217
-        metal=.52
-        set_pin(shader,'Coat Weight',.512)
-        set_pin(shader,'Coat Roughness',.111)
+        rough=.253
+        metal=.32
+        set_pin(shader,'Coat Weight',.71)
+        set_pin(shader,'Coat Roughness',.136)
     if slot=='Rim':
         color=rgb(rim)
     if slot in ('SirenRed','SirenBlue'):
@@ -309,8 +309,12 @@ for key in choices:
             material(mat,f.tint,color,duty,key in ('Senna','STO','Divo','Utopia'))
     size=f.half/2.22
     if close:
+        # The chase view shows the rear width and bumper with very little
+        # foreshortening, independent of the larger three-quarter view.
+        tail=-100*f.half
+        render(key+'Chase',(tail-383,63,108),(tail+25,0,f.roof*46),49)
         tyre=socket(pins,'Axle0')
-        render(key+'Hub',tyre+V((22,132,23)),tyre+V((0,9,0)),33)
+        render(key+'Hub',tyre+V((22,143,23)),tyre+V((0,9,0)),29)
         if key in ('Revuelto','STO','Senna','M750','F8','Chiron'):
             render(key+'Intake',(-187,43,202),(-107,0,76),43)
         beam=socket(pins,'HeadL')

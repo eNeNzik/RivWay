@@ -395,6 +395,11 @@ def dashboard(c):
         return
     for y in (-w*.87,w*.87,-.077,.077):
         vent(m,(dash-.112,y,h-.071),.051 if abs(y)<.1 else .056)
+    if c.name=='Utopia':
+        from italy_design import instruments
+        instruments(c,dash,h)
+        pedals(m,dash,driver)
+        return
     # Map screen, climate switches, start button and aluminium foot pedals.
     with m.local((dash-.13,.011,h-.221),pitch=.21):
         m.box((0,0,0),(.056,.297,.216),dark,.023)
@@ -462,7 +467,11 @@ def console(c):
     m.box((x+.084,0,z),(.468,.212,.057),carbon,.019)
     if not c.near:
         return
-    if c.name in MID_ENGINE+('F812','ZR1'):
+    if c.name in ('F812','F8','Huayra','Utopia','STO','Revuelto'):
+        from italy_design import selector
+        selector(c,x,z)
+        return
+    if c.name in MID_ENGINE+('ZR1',):
         # Glass-faced drive selector and twin gauges on the lower console.
         with m.local((x+.041,0,z+.049),pitch=-.362):
             m.box((0,0,0),(.414,.191,.079),piano,.016)
@@ -549,6 +558,9 @@ def rear_compartment(c,wall,h):
 def door_return(c,k,p):
     inner=c.inboard
     floor=c.ground+.069
+    if c.name=='F812':
+        # Tuck the card under the closed rear deck before the wing tapers.
+        p=p-Z*(.034*smooth((-p.x-1.39)/.453))
     # Pull the lower card towards the cabin without turning a strip
     # inside out on the short overhang of a hatchback.
     end=max(0.,-p.x-c.L+.607)*.587

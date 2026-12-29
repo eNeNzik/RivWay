@@ -83,8 +83,8 @@ def hull(c):
                 # Constant-width flange, measured radially from the hub.
                 # Keep the two vertical legs tangent to the circular edge.
                 lip=[]
-                radius=.039 if c.name in ('Challenger','Charger') else .018 if c.long else .012
-                depth=.019 if radius>.03 else .006
+                radius=.09 if c.name=='Challenger' else .075 if c.name=='Charger' else .018 if c.long else .012
+                depth=.035 if radius>.03 else .006
                 path=[(-1.,z,0.) for z in (c.ground,c.r-.065)]
                 path.extend((cos(a),c.r,sin(a)) for a in seq(c.steps(45,27,16,10),pi,0))
                 path.extend((1.,z,0.) for z in (c.r-.065,c.ground))
@@ -151,12 +151,14 @@ def sill(c,k):
         p.y=k*(c.width(x)-.009)
         h=.061+.027*rear+.014*front
         flare=.021 if c.long else .037
+        if c.section:
+            flare=.012 if c.long else .016
         if c.pressed:
             h=.061+.058*rear+.023*front
             flare=.009
         if c.sharp:
             h+=.077*rear
-            flare+=.044*rear
+            flare+=.007*rear
         verts.append([p+V((0,k*dy,dz)) for dy,dz in
                       ((-.089,.072),(-.006,h),(.009,.024),(flare,.004),(flare,-.021),(-.131,-.014))])
     def coating(i,j):
@@ -291,11 +293,77 @@ def doors(c,side):
         if c.near:
             m.box(p+V((-.05,.031*side,0)),(.012,.002,.009),chrome,.001)
 
+def sculpt_mirror(c,k,base):
+    # Horizontal offset beyond the nominal body, height above the glass
+    # foot, fore-aft position, half width, half height, sweep, squareness.
+    sizes={
+        'GT3':(-6,58,-91,114,52,17,.92), 'Panamera':(18,68,-68,117,55,21,.83),
+        'M4':(28,61,-63,112,54,31,.76), 'M5':(32,74,-54,116,55,27,.78),
+        'RS5':(23,67,-41,113,55,18,.72), 'RS6':(29,86,-51,119,59,23,.71),
+        'Challenger':(39,69,-138,128,61,12,.64), 'Charger':(38,71,-127,123,58,19,.71),
+        'Stingray':(28,105,17,115,48,34,.71), 'ZR1':(16,64,-118,112,47,32,.79),
+        'F8':(20,96,22,113,48,27,.89), 'F812':(19,70,-104,113,52,23,.88),
+        'M750':(38,132,88,107,47,28,.84), 'Senna':(43,142,121,103,46,36,.85),
+        'Revuelto':(31,107,45,113,48,39,.66), 'STO':(35,116,84,114,47,37,.7),
+        'Chiron':(18,106,-18,114,51,18,.86), 'Divo':(22,121,32,113,47,31,.77)}
+    extension,height,dx,w,h,sweep,shape=sizes[c.name]
+    m=c.m
+    sport=c.name in ('Senna','M750','Divo','STO','Revuelto')
+    bm=c.name in ('M4','M5')
+    w,h,sweep=w*.001,h*.001,sweep*.001
+    mid=V((base.x+dx*.001,k*(c.W+extension*.001),base.z+height*.001))
+    leg=bezier(base-Z*.024,base+V((.012,k*.096,.004)),
+               mid+V((.011,-k*.109,-.081)),mid+V((.005,-k*.046,-.027)),c.steps(10,6,3))
+    m.tube(leg,[.024+.021*(1-t)**3 for t in seq(len(leg)-1)],piano,c.steps(12,7,5))
+    if c.middle and (bm or c.name in ('GT3','Panamera')):
+        wing=bezier(base+Z*.012,base+V((-.014,k*.073,.053)),
+                    mid+V((.01,-k*.112,.047)),mid+V((0,-k*.068,.021)),c.steps(9,6,4))
+        if bm:
+            wing=wing[3:]
+        m.tube(wing,.012 if bm else .009,piano,8)
+    housing=len(m.vertices)
+    with m.local(mid,yaw=-k*.196):
+        def point(t,x,r):
+            def squircle(u):
+                return (1 if u>=0 else -1)*abs(u)**shape
+            y,z=squircle(cos(t)),squircle(sin(t))
+            return V((x-sweep*y*y*r*r,w*r*y,h*r*(z+.083*k*y)))
+        n=c.steps(32,16,10)
+        angles=circle(n)
+        bands=[(-.051,.794),(-.055,.911),(-.049,.979),(-.024,1.),(.013,.959),
+               (.042,.821),(.06,.593),(.073,.318),(.077,.066)]
+        if not c.middle:
+            bands=bands[::2]
+        coat=carbon if sport or bm else metal if c.name in ('RS5','RS6') else c.paint
+        def finish_at(i,j):
+            return piano if i<2 or sin(angles[j])<-.42 else coat
+        m.sheet([[point(t,x,r) for t in angles] for x,r in bands],finish_at,ring=True)
+        m.poly([point(t,.077,.066) for t in angles],coat,X)
+        m.sheet([[point(t,x,r) for t in angles] for x,r in
+                 ((-.058,.06),(-.057,.54),(-.052,.82))],mirror,-X,ring=True)
+        m.poly([point(t,-.058,.06) for t in angles],mirror,-X)
+        if c.near:
+            loop(m,[point(t,-.054,.837) for t in angles],.0034,trim)
+            line=[point(-.191 if k>0 else pi+.191,x,r) for x,r in bands[2:-1]]
+            m.tube(line,.006,trim,6)
+            m.tube([v+Y*k*.004 for v in line],.0031,pearl,6)
+    return housing
+
+
 def mirrors(c,k):
     m=c.m
     first=len(m.vertices)
     style=c.style
     base=c.glass_foot(min(style.screen-.184,c.a-c.arch-.157),k)+Z*.012
+    if c.section:
+        if c.name in ('Huayra','Utopia'):
+            from italy_design import petal
+            housing=petal(c,k,base)
+        else:
+            housing=sculpt_mirror(c,k,base)
+        if hasattr(m,'mirror_ranges'):
+            m.mirror_ranges[k]=(first,housing,len(m.vertices))
+        return
     if c.name=='ZAZ':
         out=V((base.x-.069,k*(c.W+.061),base.z+.103))
         m.tube([base-Z*.021,base+Y*k*.077,out-Y*k*.052-Z*.041,out-Z*.048],
@@ -308,14 +376,8 @@ def mirrors(c,k):
         if hasattr(m,'mirror_ranges'):
             m.mirror_ranges[k]=(first,housing,len(m.vertices))
         return
-    offset=.042 if c.civil or c.name in ('Challenger','Charger') else .026 if c.long else .017
-    if c.name=='GT3':
-        offset=-.008
+    offset=.042
     out=V((base.x-.117,k*(c.W+offset),base.z+.064))
-    if c.name in ('M750','Senna','STO','Huayra','Utopia'):
-        out+=V((.216,.018*k,.063))
-    if c.open:
-        out+=V((.041,.011*k,.036))
     m.tube([base-Z*.022,base+Y*k*.055,out-Y*.101*k-Z*.038,out-Y*.041*k],
            [.048,.029,.024,.026],piano,c.steps(12,7,4))
     housing=len(m.vertices)
@@ -476,6 +538,10 @@ def canopy(c):
     canopy_mat=glass if c.middle else smoke
     panels=(True,) if c.open else (True,False)
     for windscreen in panels:
+        if not windscreen and c.name in ('F812','Revuelto','STO'):
+            from italy_design import shield
+            shield(c,vs,front_ts)
+            continue
         def pt(t,h):
             return c.screen_at(t,h,windscreen)
         up=(X if windscreen else -X)+Z*.88
@@ -493,6 +559,8 @@ def canopy(c):
     if not c.open:
         xs=seq(c.steps(19,9,4,3),s.rear,s.brow)
         material=carbon if c.name in TRACK+GLASS_ROOF+('M4','M5','Challenger') else c.paint
+        if c.name in ('F8','F812','STO'):
+            material=c.paint
         if c.name=='GT3':
             material=c.paint
         m.sheet([[c.crown(x,t) for t in vs] for x in xs],material,Z)
@@ -500,10 +568,6 @@ def canopy(c):
             m.sheet([[c.crown(x,t)-Z*.032 for t in vs] for x in xs],trim,-Z)
             for side in (-1,1):
                 m.tube([c.crown(x,side*.927)+Z*.002 for x in xs],.0055,piano,6)
-                if c.name=='RS6':
-                    rail_path=[c.crown(x,side*.821)+Z*(.04+.045*sin(t*pi))
-                               for t,x in zip(seq(len(xs)-1),xs)]
-                    m.tube(rail_path,.027,metal,8)
     for side in (-1,1):
         col=rail if c.name not in ('Challenger','M4','M5') else c.paint
         pillar=[c.screen_at(side,t) for t in front_ts]
@@ -546,6 +610,8 @@ def canopy(c):
             continue
         def panel(i,j):
             if (xs[i]+xs[i+1])*.5<edge:
+                if c.name in ('F8','Revuelto','STO'):
+                    return c.paint
                 return carbon if c.name in GLASS_ROOF or c.sharp else c.paint
             return canopy_mat
         m.sheet([[window(x,t) for t in seq(c.steps(7,4,2))] for x in xs],panel,Y*side)
@@ -574,6 +640,6 @@ def canopy(c):
                  blade[8]+Z*.016]
             m.tube(arm,[.009,.008,.007],trim,7)
             m.cylinder(arm[0],.018,.018,trim,9)
-        if not c.open:
+        if not c.open and c.name!='F812':
             for u in (seq(10,.063,.883) if c.long or c.name=='GT3' else []):
                 m.tube([c.screen_at(t,u,False)+Z*.002 for t in seq(15,-.93,.93)],.00087,trim,3)

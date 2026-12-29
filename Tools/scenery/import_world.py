@@ -118,10 +118,16 @@ def verify(mesh, file):
 files = [p for p in sorted((source/group).glob('SM_*.fbx'))
          if '_LOD' not in p.stem and (not only or p.stem[3:] in only)]
 assert files and (not only or len(files)==len(only)), (group,only)
-for start in range(0,len(files),6):
-    batch = files[start:start+6]
+batch_size=2 if fleet else 6
+for start in range(0,len(files),batch_size):
+    batch = files[start:start+batch_size]
     tasks = [transfer(p) for p in batch]
     tools.import_asset_tasks(tasks)
     for p in batch:
         verify(u.load_asset(out+'/'+p.stem),p)
+    if fleet:
+        # A new four-LOD body can coexist with its previous render buffers
+        # and FBX source while reimporting. Release the completed tasks.
+        del tasks
+        u.SystemLibrary.collect_garbage()
 u.log(f'RIVWAY {group} IMPORT PASS {len(files)} prefabs')

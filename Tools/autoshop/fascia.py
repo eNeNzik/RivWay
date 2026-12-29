@@ -49,7 +49,7 @@ def badge(c):
     d=c.style.deck
     if n in ('RS5','RS6'):
         rings(m,nose(0,.507,.056),.043,X)
-        rings(m,tail(0,d-.176,.041),.034,-X)
+        rings(m,tail(0,d-.104,.041),.034,-X)
     elif n in ('M4','M5'):
         propeller(m,hood(.084,0,.011),Z,.042)
         propeller(m,tail(0,d-.129,.022),-X,.04)
@@ -95,13 +95,13 @@ def badge(c):
     if c.near and not c.civil:
         title={'GT3':'P O R S C H E','Panamera':'P O R S C H E','F8':'Ferrari','F812':'Ferrari',
                'Challenger':'D O D G E','Charger':'D O D G E','Revuelto':'Lamborghini','STO':'Lamborghini',
-               'Utopia':'P A G A N I','Huayra':'P A G A N I','M750':'McLaren','Senna':'McLaren',
-               'Divo':'B U G A T T I','Chiron':'B U G A T T I','ZR1':'CORVETTE','Stingray':'CORVETTE'}
+               'Utopia':'P A G A N I','Huayra':'P A G A N I','ZR1':'CORVETTE','Stingray':'CORVETTE'}
         if n in title:
             height=d-(.17 if n in ('Charger','Challenger') else .183 if n in ('GT3','Panamera','Divo') else .105)
+            height={'Utopia':.523,'Huayra':.546,'Revuelto':.545,'STO':.676}.get(n,height)
             m.sign(tail(0,height,.051),title[n],.032,chrome,.407,-pi/2,True)
         if n in ('RS6','RS5','M4','M5'):
-            marker=tail(.64,d-.314,.031)
+            marker=tail(.64 if n[0]=='M' else -.56,d-.314,.031)
             for j,color in enumerate([blue,enamel,scarlet] if n[0]=='M' else [scarlet]):
                 m.box(marker+V((0,-.067+j*.012,0)),(.004,.013,.032),color,.001,roll=.222)
             m.sign(marker,n,.035,chrome,.092,-pi/2,True)
@@ -117,13 +117,14 @@ def front(c):
         p.well(path,r,inside,carbon,bead,h=.009,depth=depth)
         if bars:
             p.slats(path,bars,vertical,satin if vertical else trim,h=.017,r=.0057)
-    if n in ('Challenger','Charger'):
-        shape=balance([(.866,h-.04),(.932,h-.076),(.901,h-.245),(.819,h-.273)])
-        port(shape,.157,0,bead=satin,depth=.028)
-        port(balance([(.465,.493),(.619,.267),(.571,.232)]),.099,5)
-        if c.near:
-            for u in (-.35,-.178,.178,.35):
-                p.line([(u,.471),(u*1.19,.261)],.008,piano,.024)
+    if n=='Challenger':
+        port(balance([(.846,.828),(.943,.786),(.944,.648),(.857,.596)]),
+             .164,0,bead=satin,depth=.021)
+        port(balance([(.664,.433),(.632,.301),(.557,.245)]),.173,1)
+    elif n=='Charger':
+        port(balance([(.477,.754),(.512,.616),(.395,.579)]),.102)
+        port(balance([(.514,.492),(.59,.296),(.537,.236)]),.107,0,inside=mesh)
+        p.well(balance([(.29,.585),(.362,.531)]),.16,cut,c.paint,h=.006,depth=.017)
     elif n in ('RS5','RS6'):
         # Hexagonal perimeter and a recessed crossbar for the four rings.
         shape=balance([(.424,h-.09),(.61,.545),(.488,.217)])
@@ -147,8 +148,10 @@ def front(c):
         port(balance([(.472,.364),(.57,.331),(.612,.214)]),.194,0,inside=mesh)
     elif n=='Panamera':
         port(balance([(.398,.448),(.527,.271),(.396,.208)]),.179,5)
-    elif n in ('M750','Senna','Stingray','ZR1','Revuelto','STO','F8','F812'):
-        high={'F8':.387,'Stingray':.428,'ZR1':.435,'M750':.339,'Senna':.293,
+    elif n=='M750':
+        port(balance([(.289,.271),(.423,.181),(.37,.163)]),.112,0,inside=mesh)
+    elif n in ('Senna','Stingray','ZR1','Revuelto','STO','F8','F812'):
+        high={'F8':.387,'Stingray':.428,'ZR1':.435,'Senna':.293,
               'F812':.458,'STO':.348,'Revuelto':.309}[n]
         half={'F8':.482,'F812':.701,'STO':.261,'Revuelto':.184,'Stingray':.375}.get(n,.455)
         port(balance([(half,high),(half+.118,.226),(half+.014,.194)]),.083,
@@ -180,11 +183,10 @@ def front(c):
                 path=[(.694,.546),(.942,.469),(.915,.228),(.538,.213),(.585,.288)]
                 port(path,.08,3)
                 p.line([(.641,.554),(.891,.461),(.816,.286),(.561,.275)],.029,piano,.043)
-            elif n in ('Challenger','Charger'):
-                path=[(.614,.49),(.887,.464),(.932,.281),(.717,.238)]
-                port(path,.189,3)
-                if n=='Charger':
-                    projector(p,.808,.361,.066,.049,False,True,.035)
+            elif n=='Challenger':
+                port([(.739,.431),(.868,.429),(.853,.263),(.696,.25)],.193)
+            elif n=='Charger':
+                port([(.634,.487),(.891,.504),(.904,.292),(.722,.255)],.12,4)
             elif n=='GT3':
                 p.line([(.588,.425),(.724,.426),(.844,.414)],.012,trim,.031)
                 p.line([(.602,.427),(.751,.425)],.006,refl,.045)
@@ -213,14 +215,23 @@ def front(c):
                 p.line([(.298,.182),(.591,.316),(.917,.381)],.024,carbon,.047)
                 p.line([(.598,.315),(.863,.19)],.019,carbon,.042)
                 if n=='STO': p.line([(.437,.205),(.912,.212),(.927,.28)],.012,scarlet,.049)
-            elif n in ('F8','F812','Stingray','ZR1','Senna','M750'):
+            elif n=='M750':
+                # The lower scoop is separated from the lamp cavity by a
+                # bridge of paint and edged by a thin, swept carbon blade.
+                port([(.435,.227),(.638,.326),(.807,.303),
+                      (.948,.213),(.797,.196),(.553,.185)],.18,0,inside=mesh)
+                p.line([(.448,.206),(.772,.21),(.946,.243)],.009,carbon,.038)
+                p.well([(.431,.478),(.889,.496),(.822,.371),(.708,.373)],
+                       .214,cut,piano,h=.008,depth=.012)
+                p.line([(.498,.459),(.723,.461),(.872,.486)],.007,steel,.029)
+            elif n in ('F8','F812','Stingray','ZR1','Senna'):
                 path={'Stingray':[(.39,.411),(.922,.479),(.865,.203),(.679,.198)],
                       'F812':[(.704,.418),(.929,.463),(.911,.254),(.802,.231)],
                       'Senna':[(.413,.302),(.691,.47),(.931,.42),(.884,.209),(.657,.189)]}.get(n,
                     [(.442,.382),(.85,h-.061),(.963,.259),(.661,.207)])
                 port(path,.058,0,inside=mesh)
                 p.line([(.486,.209),(.794,.234),(.894,.361)],.019,carbon,.044)
-                if n in ('Senna','ZR1','M750'):
+                if n in ('Senna','ZR1'):
                     for j in range(2):
                         p.line([(.584,.221+j*.067),(.906,.273+j*.072)],.011,carbon,.05)
             else:
@@ -265,8 +276,8 @@ def lip(c,k):
             rise=.032+.014*fall
             strip=[p+V((k*a,b*side,z)) for a,b,z in
                    ((-.055,-.127,.105),(.014,-.013,rise+.032),
-                    (.028,.028+.029*fall,rise),(.036,.049+.034*fall,.005),
-                    (.031,.047+.032*fall,-.023),(-.047,-.162,-.012))]
+                    (.028,.018+.039*fall,rise),(.036,.024+.059*fall,.005),
+                    (.031,.022+.057*fall,-.023),(-.047,-.162,-.012))]
             if side>0:
                 rows.append(strip)
             else:
@@ -342,9 +353,9 @@ def outlets(c):
     pair={
         'Challenger':(.687,.274),'Charger':(.692,.288),'M4':(.392,.27),'M5':(.599,.273),
         'RS5':(.654,.301),'RS6':(.704,.292),'Panamera':(.632,.306),'GT3':(.076,.266),
-        'Stingray':(.721,.279),'ZR1':(.129,.275),'F812':(.685,.294),'F8':(.635,.519),
+        'ZR1':(.129,.275),'F812':(.685,.294),'F8':(.635,.519),
         'Huayra':(.056,.702),'Utopia':(.054,.673),'Chiron':(.689,.337),'Divo':(.126,.257),
-        'Revuelto':(.094,.697),'STO':(.319,.529),'M750':(.095,.642),'Senna':(.084,.699)}
+        'Revuelto':(.094,.697),'STO':(.319,.529)}
     y,z=pair.get(n,(.526,.256))
     for k in (-1,1):
         with m.local(scale=(1,k,1)):
@@ -354,7 +365,9 @@ def outlets(c):
                     pipe(c,pos+Z*dz,.054,hot=True)
                 if c.middle and k==1:
                     m.torus(pos-Y*y+X*.023,-X,.142,.008,metal,36,6)
-            elif n in ('Challenger','Charger'):
+            elif n=='Charger':
+                pipe(c,pos,.076)
+            elif n=='Challenger':
                 pipe(c,pos,.128,.487,points=8)
                 for offset in (-.047,.047):
                     pipe(c,pos+Y*offset+X*.025,.045)
@@ -366,106 +379,25 @@ def outlets(c):
                 if c.middle:
                     for offset in (-.052,.052):
                         pipe(c,pos+Y*offset+X*.021,.049)
-            elif n in ('Revuelto','M750','Senna'):
-                pipe(c,pos,.096 if n=='Revuelto' else .085,1.,points=6 if n=='Revuelto' else 8,hot=True)
+            elif n=='Revuelto':
+                pipe(c,pos,.096,1.,points=6,hot=True)
             elif n in ('F8','STO','GT3'):
                 pipe(c,pos,.074 if n=='GT3' else .087,hot=True)
-            elif n in ('ZR1','Divo','Stingray','M4','M5','Panamera','F812'):
+            elif n=='F812':
+                from italy_design import rectangular_outlet
+                rectangular_outlet(c,pos)
+            elif n in ('ZR1','Divo','M4','M5','Panamera'):
                 for j in (-1,1):
-                    pipe(c,pos+Y*(.063*j),.057,.914 if n=='F812' else 1.,
-                         points=8 if n=='Divo' else None,hot=n in ('ZR1','Divo','F812'))
+                    pipe(c,pos+Y*(.063*j),.057,
+                         points=8 if n=='Divo' else None,hot=n in ('ZR1','Divo'))
             elif k<0:
                 pipe(c,pos,.046,.821)
             m.socket('ExhaustR' if k>0 else 'ExhaustL',pos)
 
-def rear(c):
-    if c.name=='GT3':
-        from gt3 import rear as gt3_rear
-        return gt3_rear(c)
-    p=Panel(c,'tail')
-    n,m,d=c.name,c.m,c.style.deck
-    high=n in ('Revuelto','STO','M750','Senna','Huayra','Utopia','F8')
-    motorsport=n in ('Chiron','Divo','GT3','ZR1','Stingray','F8','F812')
-    # Vent plenums behind the exhaust tips and the rear brake outlets.
-    if high:
-        pagani=n in ('Huayra','Utopia')
-        belt=balance([(.39,d-.028),(.886,d-.069),(.944,.581),(.816,.415),(.283,.452)])
-        p.well(belt,.161 if pagani else .054,mesh,carbon,h=.008,depth=.017)
-        if pagani:
-            p.well(oval(0,d-.174,.222,.175,c.steps(46,22,14,9)),0.,vent,piano,satin,h=.022,depth=.026)
-        if n=='Revuelto':
-            p.well(balance([(.172,.806),(.241,.706),(.138,.591)]),.058,vent,steel,h=.024,depth=.023)
-    elif n in ('Chiron','Divo'):
-        p.well(balance([(.828,d-.136),(.931,d-.188),(.887,.338),(.14,.332)]),
-               .166 if n=='Chiron' else .052,mesh,carbon,satin)
-        if n=='Chiron':
-            for sign in (-1,1):
-                with m.local(scale=(1,sign,1)):
-                    p.well(oval(.778,.351,.126,.191,32),0.,vent,carbon,h=.027,depth=.019)
-            p.line([(-.923,d-.105),(0,d-.097),(.923,d-.105)],.018,piano,.022)
-    top=.38 if high or motorsport else .373 if not c.civil else .316
-    # A strip section follows the tuck under the bumper. A centre fan
-    # folds over itself near the raised corners of this concave opening.
-    rows=[]
-    for u in seq(c.steps(56,32,18,10),-.957,.957):
-        t=abs(u)
-        edge=top-.043+.071*smooth((t-.392)/.443)-.061*smooth((t-.82)/.137)
-        base=c.ground-.007+.024*smooth((t-.521)/.445)
-        rows.append([p(u,mix(base,edge,q),.014+.011*sin(q*pi)) for q in seq(c.steps(8,6,3,2))])
-    m.sheet(rows,trim if c.civil else carbon,-X)
-    if c.middle:
-        m.tube([row[-1] for row in rows],.0085,piano,c.steps(8,5,4))
-    for k in (-1,1):
-        with m.local(scale=(1,k,1)):
-            if high or motorsport:
-                inner=.512 if n!='GT3' else .533
-                lower=.33 if high else .37
-                upper=d-.254 if n not in ('GT3','STO') else d-.208
-                if n not in ('Utopia','Chiron','Divo'):
-                    release=[(inner,upper-.027),(.917,upper+.024),(.881,lower),(.636,lower+.032)]
-                    p.well(release,.081,vent,carbon,h=.014,depth=.012)
-                    if n in ('ZR1','Stingray','F812','GT3'):
-                        p.slats(release,3,False,trim,.025,.005)
-                if c.middle:
-                    start=.429 if n not in ('M750','Senna','STO','Revuelto') else .309
-                    p.line([(.71,start),(.886,start+.016)],.0095,ruby,.041)
-                    p.line([(.747,start),(.869,start+.011)],.004,refl,.047)
-            else:
-                y=top+.084
-                blade=[(.565,y-.01),(.898,y+.019),(.921,y-.016),(.649,y-.044)]
-                p.well(blade,.184,ruby,piano,h=.012,depth=.009)
-                if c.middle:
-                    p.line([(.644,y-.018),(.875,y+.004)],.008,scarlet,.027)
-                if n in ('M5','M4','RS6','RS5'):
-                    g=[(.837,.562),(.955,.617),(.943,.378),(.856,.406)]
-                    p.well(g,.071,vent,carbon)
-                    p.slats(g,4,False,satin,.018,.0046)
-            if c.middle and not c.civil:
-                fins={'GT3':(.208,.31,.411,.572,.756),'M4':(.097,.251,.553,.702),
-                      'Divo':(.259,.432,.641,.796),'Chiron':(.056,.476,.586,.732),
-                      'ZR1':(.264,.446,.612),'Revuelto':(.104,.337,.506,.729),
-                      'STO':(.098,.318,.518,.693),'Stingray':(.14,.337,.508),
-                      'Senna':(.064,.188,.334,.476,.615,.767)}.get(n,(.105,.281,.453))
-                for u in fins:
-                    x=c.face(-1,u,.264,.062).x
-                    up=.428 if high and u>.402 else .314 if motorsport else .244
-                    z=c.ground-.026
-                    pts=[(x+.431,z+.002),(x+.046,z-.002),(x-.039,z+.034),
-                         (x-.037,up-.058),(x+.047,up),(x+.411,up-.026)]
-                    m.sheet([[(a,u+b,h) for a,h in pts] for b in (-.008,.008)],
-                            carbon,ring=True,cap=True,smooth=False)
-                    if c.near:
-                        m.tube([(a,u,h) for a,h in pts[1:5]],.0062,satin,5)
-            if c.near:
-                p.line([(.974,d-.307),(.813,d-.294),(.506,d-.321)],.0031,cut,.006)
-                for u in (.499,.886):
-                    m.cylinder(p(u,top+.132,.036),.012,.006,piano,12,-X)
-    plate(c,.413 if high else .481 if motorsport else .552 if n!='RS6' else .621)
-    outlets(c)
-
 def fascia(c):
     front(c)
-    rear(c)
+    from coach import DESIGNS
+    DESIGNS[c.name].rear(c)
     for k in (-1,1):
         lip(c,k)
     badge(c)

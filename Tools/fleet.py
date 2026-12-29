@@ -8,7 +8,8 @@ import sys
 toolkit=Path(__file__).resolve().parent
 sys.path[:0]=[str(toolkit/'scenery'),str(toolkit/'autoshop')]
 from kit import export_variants
-from coach import Coach,FRAMES
+from coach import Coach,FRAMES,DESIGNS
+from loft import fit_ends
 from shell import hull,canopy
 from occupants import torso,full_face,town_head,arm,glove
 from aero import aero
@@ -31,6 +32,9 @@ def body(m,name):
     fascia(c)
     vents(c)
     aero(c)
+    if name in DESIGNS and name!='GT3':
+        DESIGNS[name].detail(c)
+    fit_ends(c)
 
 def wheel_id(name):
     return 'Wheel'+name
