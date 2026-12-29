@@ -552,7 +552,7 @@ void Dash::TimeBoard()
             const float A=float(RivWay::Smooth(S.taskTime/.42));
             const auto Title=S.listPrize ? RivText::Format(TEXT("Ранг   %d"),D.Rank(P.police))+TEXT("    + ")+
                 Money(S.listPrize) : FString(RIV_TEXT("ЦІЛЬ ВИКОНАНО"));
-            Glow(1070,409,177,30,Fade(Color::Black,.6f*A));
+            CaptionShade({1043.5,409},307,25,.30*A);
             Text(Title,1197,409,18,Fade(S.listPrize ? Gold : Mint,A),1,307);
         }
     }
@@ -660,11 +660,11 @@ void Dash::Warnings()
         const double Radius=292.*Entry;
         const double Top=GatedRace() ? 493. : 213.;
         const Color Hue=P.police ? Blue : Red;
+        CaptionShade({640,Top+23},2*Radius-50,46,.37*A);
         for(int Side:{-1,1})
         {
             const double X=Side<0 ? 640.-Radius : 640.;
-            const Color Clear=Fade(Ink,0.f),Core=Fade(Ink,.78f*A);
-            Gradient(X,Top,Radius,47,Side<0 ? Clear : Core,Side<0 ? Core : Clear);
+            const Color Clear=Fade(White,0.f);
             const Color GlowEdge=Fade(White,.72f*A);
             Gradient(X,Top+47,Radius,1.2,Side<0 ? Clear : GlowEdge,Side<0 ? GlowEdge : Clear);
         }
@@ -679,7 +679,7 @@ void Dash::Warnings()
     if(Ratio<=0) return;
     const auto Hue=Bust==P.police ? Color(.15f,.82f,1.f) : Red;
     constexpr double Centre=640,Base=605,Radius=186;
-    Shade(Centre-Radius,Base-28,2*Radius,31,.48,24);
+    CaptionShade({Centre,Base-12.5},2*Radius,32,.30);
     constexpr int Segments=27;
     for(int Side:{-1,1})
     {
@@ -811,9 +811,7 @@ void Dash::Road()
         const double A=RivWay::Smooth(Age/.21)*RivWay::Smooth(G.FinishTime/.45);
         const double Y=206-12*(1-A);
         if(Age<.16) Fill(Fade(White,.42*(1-Age/.16)));
-        Gradient(298,Y-43,110,86,Fade(Ink,0),Fade(Ink,.83*A));
-        Rect(408,Y-43,464,86,Fade(Ink,.83*A));
-        Gradient(872,Y-43,110,86,Fade(Ink,.83*A),Fade(Ink,0));
+        CaptionShade({640,Y},448,91,.36*A);
         Line(418,Y-42,862,Y-42,Fade(White,.52*A));
         Text(RIV_TEXT("ЗАЇЗД ЗАВЕРШЕНО"),611,Y-17,26,Fade(White,A),.5,342);
         Text(Time(Finish.seconds),612,Y+17,24,Fade(White,A),.5);

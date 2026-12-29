@@ -10,6 +10,7 @@
 #include "FleetView.h"
 #include "ProgressStore.h"
 #include "GameFramework/PlayerController.h"
+#include <array>
 
 namespace RivHUD
 {
@@ -74,25 +75,36 @@ void Dash::CaptionShade(Vec Centre,double Width,double Height,double Opacity)
     const Color Core=Fade(Ink,float(Opacity));
     const Vec Extent=Vec(Width*.5,Height*.38)*K;
     const Vec FadeSize=Vec(.59,.24)*(Height*K);
-    auto Vertex=[&](int I,double Radius)
+    constexpr int Count=4*(Segments+1);
+    static const auto Directions=[]()
     {
-        const auto Corner=I/(Segments+1)%4;
-        const auto Offset=Vec(Corner==0 || Corner==1 ? Extent.X : -Extent.X,Corner>=1 && Corner<3 ? Extent.Y : -Extent.Y);
-        const auto Dir=Polar(1.,-90+90.*Corner+90.*(I%(Segments+1))/Segments);
-        return Origin+Offset+Vec(Dir.X*FadeSize.X,Dir.Y*FadeSize.Y)*Radius;
-    };
-    for(int I=0;I<4*(Segments+1);++I)
+        std::array<Vec,Count> Corners;
+        for(int I=0;I<Count;++I)
+            Corners[I]=Polar(1.,-90+90.*(I/(Segments+1))+90.*(I%(Segments+1))/Segments);
+        return Corners;
+    }();
+    Vec Inner[Count],Delta[Count];
+    for(int I=0;I<Count;++I)
     {
-        Vec A=Vertex(I,0.),B=Vertex(I+1,0.);
-        if(I%(Segments+1)==Segments) Faces.Add(Face(Origin,A,B,Core,Core,Core));
+        const int Corner=I/(Segments+1);
+        Inner[I]=Origin+Vec(Corner<2 ? Extent.X : -Extent.X,
+                            Corner==1 || Corner==2 ? Extent.Y : -Extent.Y);
+        Delta[I]=Vec(Directions[I].X*FadeSize.X,Directions[I].Y*FadeSize.Y);
+    }
+    for(int I=0;I<Count;++I)
+    {
+        const int Next=(I+1)%Count;
+        Vec A=Inner[I],B=Inner[Next];
+        const bool Edge=I%(Segments+1)==Segments;
+        if(Edge) Faces.Add(Face(Origin,A,B,Core,Core,Core));
         auto NearTone=Core;
         for(int J=1;J<=Bands;++J)
         {
             const double T1=double(J)/Bands;
             const auto FarTone=Fade(Core,float(Opacity*(1.-RivWay::Smooth(T1))));
-            const auto E=Vertex(I,T1),F=Vertex(I+1,T1);
+            const auto E=Inner[I]+Delta[I]*T1,F=Inner[Next]+Delta[Next]*T1;
             Faces.Add(Face(A,E,F,NearTone,FarTone,FarTone));
-            Faces.Add(Face(A,F,B,NearTone,FarTone,NearTone));
+            if(J>1 || Edge) Faces.Add(Face(A,F,B,NearTone,FarTone,NearTone));
             A=E; B=F; NearTone=FarTone;
         }
     }
