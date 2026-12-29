@@ -218,7 +218,7 @@ struct Obstacle
     // Predicted lateral offset includes both actual movement and the next
     // occupied lane of a merging vehicle. Do not extrapolate a turn forever.
     double destination;
-    bool cross;
+    bool cross,opposing;
     double Lateral(double seconds) const
     {
         return side+Limit(drift*std::min(1.,seconds),-3.,3.);
@@ -234,6 +234,7 @@ struct Survey
     Obstacle seen[BotCount+2]{};
     int n=0;
     bool yielding=false,stopped=false,holdRight=false,stopNow=false,makeRoom=false,hazard=false;
+    bool letPass=false;
     double frontRoom=1.e5,backRoom=1.e5;
     double yieldTo=0;
     Survey(const Motorist& b,const Preview& r,const Performance& spec,double offset)
@@ -247,9 +248,10 @@ struct Survey
         if(delta.dot(delta)>horizon*horizon) return;
         if(!civil && !Visible(self.body,body,self.Cop()))
         {
-            // A stationary obstruction on the same open straight is
-            // visible beyond the range used to recognise another driver.
-            if(std::abs(body.speed)>2. || delta.dot(self.body.Direction())<.96*delta.length()) return;
+            // A stopped or oncoming car on an open straight is visible
+            // before it is close enough to recognise the other driver.
+            const auto axis=self.body.Direction();
+            if(body.Direction().dot(axis)*body.speed>2. || delta.dot(axis)<.96*delta.length()) return;
         }
         const auto [x,y,axis,deck]=road.Project(pos);
         if((deck!=body.mainRoad && DeckRise(pos)>3.1) || x< -170 || x>horizon) return;
@@ -304,8 +306,20 @@ struct Survey
                     makeRoom=true;
             }
         }
-        if(x>=0 && std::abs(side)<width+.35 && std::abs(vx)<2.8 && !crossing)
+        // Give the approaching driver room for the last part of a
+        // three-point manoeuvre. Moving off as soon as they select first
+        // gear closes the gap they just made by reversing.
+        if(other && dot<-.68 && x>0. && x<22. && v>=0. && v<1.5 && vx<-.3 && vx> -12. &&
+           self.lateral>.5 && other->lateral<1. && other->goal>other->lateral+.45 &&
+           std::abs(side)<width+1.1)
+            letPass=true;
+        const bool noseToNose=dot<-.68 && x<21. && v<.55 && ((self.lateral<-.3 && side>0.) ||
+            (other && other->lateral<-.3 && side<0.));
+        if(x>=0 && std::abs(side)<width+(noseToNose ? 1.65 : .35) && std::abs(vx)<2.8 && !crossing)
         {
+            // A bumper can clear in a straight line but clip the other
+            // car once the front wheels turn back towards the home lane.
+            if(noseToNose) stopped=true;
             frontRoom=std::min(frontRoom,x-length);
             // In a stand-off the driver on the wrong side retreats first.
             if(other && dot<-.68 && self.lateral>.3 && other->lateral<-.3 &&
@@ -352,7 +366,7 @@ struct Survey
         }
         if(x>0 && x<std::max(32.,v*2.8) && std::abs(side)<width+.56 && std::abs(vx)<1.75 && !crossing)
             stopped=true;
-        if(n<BotCount+2) seen[n++]={x,y,vx,vy,length,width,intent,crossing};
+        if(n<BotCount+2) seen[n++]={x,y,vx,vy,length,width,intent,crossing,axis.dot(nose)<-.64};
     }
 
     struct Choice { double offset,speed,score; };
@@ -363,7 +377,7 @@ struct Survey
     {
         // Civilian queues have a separate stop, yield and return strategy.
         if((civil && car.forward<1.75) || v<9. || closure<2. || car.cross ||
-           car.forward< -1. || car.ahead<0.) return 0.;
+           car.ahead<0.) return 0.;
         const double enter=std::max(0.,(car.ahead-car.halfLength)/closure);
         if(enter>3.6) return 0.;
         const auto& sample=road.track[0];
@@ -394,7 +408,7 @@ struct Survey
     {
         // A wrong-way driver may be boxed in by a third car. Give them
         // priority to reverse first, then make space ourselves if safe.
-        if(stopNow || (holdRight && !makeRoom && v<3. && self.waiting<5.)) return {self.lateral,0,0};
+        if(letPass || (stopNow && civil) || (holdRight && !makeRoom && v<3. && self.waiting<5.)) return {self.lateral,0,0};
         const bool retreat=self.held<0;
         const double stopDistance=std::max(0.,-v)*.18+v*v/(2*brake);
         if((retreat || (self.waiting>(civil ? 1.65 : .8) && v>=0 && v<.25)) &&
@@ -453,7 +467,15 @@ struct Survey
                 const double closure=v-car.forward;
                 const double until=closure>.1 ? Limit(gap/closure,0.,5.) : 2.5;
                 const double predicted=car.Lateral(until);
-                risk+=PassRisk(car,offset,closure);
+                const double approach=PassRisk(car,offset,closure);
+                risk+=approach;
+                // If there is not enough time to reach this gap with
+                // steering alone, lift before the hard braking threshold.
+                if(!civil && v>23. && approach>0. && closure>5. && !car.cross)
+                {
+                    const double demand=Smooth(approach/25.)*Smooth((2.45-until)/1.12);
+                    speed=std::min(speed,v*(1.-.30*demand)+9.*(1.-demand));
+                }
                 const bool line=std::abs(offset-car.side)<clearance || std::abs(offset-predicted)<clearance;
                 const bool here=std::abs(self.lateral-car.side)<clearance;
                 const bool sweeps=(car.side-offset)*(car.side-self.lateral)<0;
@@ -469,6 +491,22 @@ struct Survey
                 if(car.cross && std::abs(car.side-self.lateral)>clearance && until>1.) continue;
                 if(changing && !here && crosses && gap<car.halfLength+2.4) return;
                 const double room=gap-car.halfLength;
+                if(!civil && car.opposing && gap<22.+std::max(0.,closure)*3.35)
+                {
+                    // Two drivers steering toward the same gap meet twice.
+                    // Prefer the right of an oncoming car and leave room to
+                    // steer away after backing out of a nose-to-nose stop.
+                    const double safeSide=car.side+clearance+.78;
+                    if(offset<safeSide && self.lateral>car.side-clearance-.5 && safeSide<=road.margin)
+                        risk+=34.*Smooth((safeSide-offset)/.86);
+                    if(v>16. && car.side<-.5 && offset<.5)
+                        risk+=7.*Smooth((3.2-until)/1.55)*Smooth((.5-offset)/2.);
+                    if(room<18. && v<12. && std::abs(self.lateral-car.side)<clearance+1.1)
+                    {
+                        if(self.lateral<1. && car.side<0.) risk+=4.*std::max(0.,std::min(road.margin,3.25)-offset);
+                        speed=std::min(speed,5.8);
+                    }
+                }
                 if(car.forward< -1.)
                 {
                     // Reserve enough time for an entire pass, including the
@@ -557,6 +595,7 @@ struct Survey
                 if(!civil && v>20.) { tryLine(side+4.3); tryLine(side-4.3); }
             }
         }
+        if(stopNow) best.speed=0.;
         if(passing && std::abs(best.offset-self.lateral)>1.4) best.speed=std::min(8.5,best.speed);
         return best;
     }

@@ -118,19 +118,30 @@ static void PrepareRace(ScenarioBot& race)
 }
 static void DriveRace(ScenarioBot& race)
 {
-    // Use the hard driver's corner-speed estimate on long straights and
-    // bends. ScenarioBot retains all steering, pedals and traffic checks.
+    // Use the same corner preview and surrounding traffic as an expert
+    // rival. The scripted driver still uses real steering, pedals, damage
+    // and opponents, and has to earn a medal at both alternate starts.
     const auto& game=race.game;
     const auto specs=game.profile.Specs();
+    Motorist driver;
+    driver.role=Role::Racer;
+    driver.model=game.profile.selected;
+    driver.preferred=driver.goal=2.6;
     while(!race.done)
     {
-        if(game.phase==Phase::Running && race.think>1./race.frequency)
+        if(game.phase==Phase::Running && race.think<=1./race.frequency)
         {
-            Motorist driver;
-            driver.role=Role::Racer;
             driver.body=race.player;
             driver.lane=game.route.At(game.progress);
-            race.pace=Traffic::Preview(driver,specs,specs.top/3.6+8.,nullptr,0,3).pace;
+            driver.lateral=(driver.Pos()-driver.lane.Centre()).dot(driver.lane.Dir().normal());
+            Traffic::Preview road(driver,specs,specs.top/3.6+8.,nullptr,0,3);
+            Traffic::Survey scan(driver,road,specs,driver.preferred);
+            for(const auto& other:game.bots)
+                if(other.active || other.Wreck()) scan.Observe(other.body,other.model,&other);
+            const auto choice=scan.Choose();
+            race.pace=choice.speed;
+            driver.goal=race.aimLane=choice.offset;
+            race.think=.10;
         }
         race.Drive();
     }

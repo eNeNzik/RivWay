@@ -321,6 +321,21 @@ void RoadSession::Patrol(int i)
         if(!assigned || (profile.police && (Suspect(id) || racing))) { unitCar.quarry=id; nearest=range; }
     }
 }
+namespace
+{
+Point ReturnTarget(const RaceRoute& route,double progress)
+{
+    const auto anchor=route.At(progress);
+    const auto point=anchor.Centre();
+    // A crossing is still drivable when the road centrelines do not
+    // share a vertex. A ramp diverging from the same road instead
+    // needs a target before the split, back on the shared approach.
+    const auto cross=Nearest(point,anchor.Road().route,false,DeckRise(point)>3.1 ? int(anchor.Road().main()) : -1);
+    if(cross.segment && cross.distance<cross.halfWidth && std::abs(cross.dir.dot(anchor.Dir()))<.85)
+        return point;
+    return route.At(std::max(0.,progress-55.)).Centre();
+}
+}
 void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel,bool reacted)
 {
     auto& b=bots[i];
@@ -444,7 +459,7 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel,
     }
 
     const bool rejoining=b.competitor && !b.finished && route.At(b.progress).edge!=b.lane.edge;
-    const Point merge=rejoining ? route.At(std::max(0.,b.progress-55.)).Centre() : Point{};
+    const Point merge=rejoining ? ReturnTarget(route,b.progress) : Point{};
     if(rejoining)
     {
         desired=0.;
@@ -521,7 +536,7 @@ void Project(Motorist& b,const RaceRoute& route,Point p,const Point* target,int 
     {
         const auto anchor=route.At(b.progress);
         const auto near=Nearest(p,-1,false,DeckRise(p)>4. ? int(car.mainRoad) : -1);
-        const auto preview=route.At(std::max(0.,b.progress-55.)).Centre();
+        const auto preview=ReturnTarget(route,b.progress);
         const auto returning=Lane::From(near,(preview-p).heading());
         b.lane=returning;
         const double along=Limit((p-anchor.Centre()).dot(anchor.Dir()),-240.,0.);
@@ -569,7 +584,7 @@ void Project(Motorist& b,const RaceRoute& route,Point p,const Point* target,int 
         const auto hit=Nearest(p,-1,false,DeckRise(p)>4. ? int(car.mainRoad) : -1);
         if(hit.distance*hit.distance+3.8<error.dot(error))
         {
-            const auto heading=b.competitor && !b.finished ? (route.At(std::max(0.,b.progress-55.)).Centre()-p).heading() : car.heading;
+            const auto heading=b.competitor && !b.finished ? (ReturnTarget(route,b.progress)-p).heading() : car.heading;
             const Lane actual=Lane::From(hit,heading);
             if(actual.edge!=b.lane.edge)
             {
@@ -632,7 +647,19 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         // rolling back on the throttle.
         const double corner=b.competitor && !b.finished && alignment<.95 && !rejoining ?
             std::min(b.held,7.+10.*Smooth((alignment-.67)/.28)) : b.held;
-        const double desired=b.stun>0 ? 0 : (alignment<.48 || tightTurn) ? turnSpeed : corner;
+        double desired=b.stun>0 ? 0 : (alignment<.48 || tightTurn) ? turnSpeed : corner;
+        // After a side impact the target may be far ahead while our
+        // tyres are sliding towards the shoulder. Scrub that motion
+        // before trying to catch up or fire the nitro again.
+        if(!civil && car.speed>4. && desired>turnSpeed)
+        {
+            const double room=std::min(b.lane.Road().startWidth,b.lane.Road().endWidth)-1.8;
+            const double outward=car.speed*car.Direction().dot(b.lane.Dir().normal())*
+                std::copysign(1.,b.lateral);
+            const bool shaken=car.impactTime>0. || b.impact>0. || std::abs(b.lateral)>room;
+            if(shaken && outward>2. && std::abs(b.lateral)+.67*outward>room)
+                desired=turnSpeed;
+        }
         const bool reverse=desired<0 || car.speed<0;
         const auto spec=b.Specs(profile);
         Tuning tune=spec.tune;
@@ -640,7 +667,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const double error=desired-velocity;
         const bool sprinting=b.Responding() || (b.competitor && !b.finished) || Suspect(i) || (b.role==Role::Racer && b.caution<=0);
         const bool tracking=b.Responding() && b.memory>0;
-        const Point target=rejoining ? route.At(std::max(0.,b.progress-55.)).Centre() :
+        const Point target=rejoining ? ReturnTarget(route,b.progress) :
             tracking ? Traffic::SearchPoint(b) : Point{};
         const Point* follow=(tracking || rejoining) ? &target : nullptr;
         // Measure the turn over two chords, independent of the steering
@@ -742,6 +769,13 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         double angle=std::atan(2*axle*side/(gain*std::max(4.,ray.dot(ray))));
         if(reverse)
             angle=Limit(.75*std::remainder(car.heading-b.lane.Dir().heading(),2*Pi),-.32,.32);
+        else if(!civil && alignment<-.15 && std::abs(b.lateral)>1.3)
+        {
+            // With the nose pointing back up the lane the steering sign is
+            // reversed. Turn into open road, even if wall contact makes
+            // the measured slip change sign on alternating frames.
+            angle=std::copysign(.64,b.lateral);
+        }
         else if(alignment<-.94 || ray.dot(forward)<0 || tightTurn)
         {
             // Commit to one lock for the first half of a U-turn, even as

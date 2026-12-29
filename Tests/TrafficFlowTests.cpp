@@ -377,6 +377,76 @@ void MissedExit(int hz)
           (b.Pos()-s.route.At(b.progress).Centre()).length()<9.,"rejoin after a collision at the split");
 }
 
+void ReturnFromSideRoad(int hz)
+{
+    // A spinning car leaves the racing line where two paved roads cross
+    // between survey nodes. A target behind the junction would send it in
+    // circles along the perpendicular road.
+    RoadSession s;
+    Car player;
+    s.profile.selected=6;
+    s.profile.Current().levels.fill(3);
+    s.SetSeed(4451+56);
+    s.Begin(56,player);
+    s.phase=Phase::Running;
+    s.grace=90.;
+    for(auto& other:s.bots) { other.active=false; other.retired=200.; }
+    auto& b=s.bots[CivilCount+3];
+    b.retired=0.; b.active=true; b.competitor=true;
+    b.progress=5509.6;
+    b.lane=s.route.At(b.progress);
+    b.body={};
+    b.body.mainRoad=b.lane.Road().main();
+    b.body.x=-1919.8; b.body.y=-938.1;
+    b.body.heading=.9; b.body.speed=8.9;
+    b.lateral=(b.Pos()-b.lane.Centre()).dot(b.lane.Dir().normal());
+    b.goal=0.; b.held=18.; b.decision=0.; b.impact=0.;
+    s.route.At(5390.).Place(player,2.7);
+    double anchor=0.,step=0.;
+    int detached=0;
+    bool frozen=true;
+    for(int tick=0;tick<hz*20;++tick)
+    {
+        const auto before=b.Pos();
+        s.Tick(1./hz,player);
+        step=std::max(step,(b.Pos()-before).length());
+        if(b.lane.edge==s.route.At(b.progress).edge) continue;
+        if(!detached) anchor=b.progress;
+        frozen&=b.progress==anchor;
+        ++detached;
+    }
+    std::printf("Crossing %d Hz, rejoining %.2f s, step %.2f m, reached %.1f m\n",
+                hz,double(detached)/hz,step,b.progress);
+    Check(detached>0 && detached<10*hz && frozen && step<.16+100./hz && b.active &&
+          b.progress>5900. && (b.Pos()-s.route.At(b.progress).Centre()).length()<9.,
+          "return from a perpendicular road under power without skipping course distance");
+}
+
+void OpposingTraffic(int hz)
+{
+    // Both moving and stationary approaches. Asymmetric offsets leave
+    // room for a bumper but not for a whole body rotating through the gap.
+    for(bool close:{false,true}) for(bool racers:{false,true})
+        for(double lateral:{-2.38,-3.74,-4.42,-5.10})
+    {
+        Scene s(hz);
+        const double distance=close ? 5.75 : 164.;
+        auto& a=s.Bot(CivilCount,0.,lateral,close ? 0. : 72.,88.);
+        a.model=6;
+        a.health=a.Specs(s.sim.profile).armour;
+        auto& b=s.Bot(racers ? CivilCount+1 : 0,distance,2.,close ? 0. : racers ? 28. : 15.,
+                      racers ? 28. : 15.,true);
+        if(close) { a.body.heading+=.18; a.impact=.16; }
+        const double hp=a.health+b.health;
+        for(int tick=0;tick<15*hz && s.Along(a)<distance+12.;++tick) s.Tick();
+        if(s.Along(a)<distance+12. || a.health+b.health<hp)
+            std::printf("Oncoming %d Hz close %d rivals %d lateral %.2f, progress %.1f, loss %.1f\n",
+                        hz,close,racers,lateral,s.Along(a),hp-a.health-b.health);
+        Check(s.Along(a)>=distance+12. && a.health+b.health==hp,
+              "oncoming drivers need a clear path through a pass or a stand-off");
+    }
+}
+
 void Reaction(int hz)
 {
     Scene s(hz);
@@ -697,6 +767,8 @@ int main()
     for(int hz:{30,60,120})
     {
         MissedExit(hz);
+        ReturnFromSideRoad(hz);
+        OpposingTraffic(hz);
         Reaction(hz);
         BlockedOpponent(hz);
         for(int index:{0,CivilCount,BotCount-1})
