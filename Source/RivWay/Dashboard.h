@@ -163,6 +163,7 @@ struct Dash
     void Badge(int Kind,double X,double Y,double R,Color Tint=White,double Angle=0)
         { Graphic(Kind,X,Y,2*R,2*R,Tint,Angle); }
     void Proof();
+    void PrepareRoadArt();
     void Hot(int Id,double X,double Y,double W,double Height);
     void Bar(double X,double Y,double W,double Ratio,Color Tint,double Height=4);
     void Selection(double X,double Y,double W,double Height,bool Focus,bool Hover=false);

@@ -1188,7 +1188,10 @@ void FFleetView::Checkpoint(APadCar& Player,const FRivGame& Game)
 {
     const auto& S=Game.Run;
     auto* PC=Player.GetWorld()->GetFirstPlayerController();
-    if(!Game.OnRoad() || S.phase!=RivWay::Phase::Running || S.crash.Active() || S.RacePolice() ||
+    // Register the offscreen label and shape the first string during the
+    // countdown. The marker layer and the beam must stay hidden until GO.
+    const bool Prepare=NativeMarkers() && S.phase==RivWay::Phase::Intro && S.countdown<S.IntroDuration-1.;
+    if(!Game.OnRoad() || (!Prepare && S.phase!=RivWay::Phase::Running) || S.crash.Active() || S.RacePolice() ||
        S.cleared>=S.Mission().gates || S.route.spans.empty() || !PC || !PC->PlayerCameraManager)
     {
         if(Gate && !Gate->IsHidden()) Gate->SetActorHiddenInGame(true);
@@ -1197,7 +1200,7 @@ void FFleetView::Checkpoint(APadCar& Player,const FRivGame& Game)
     const auto Lane=S.route.At(S.route.Gate(S.cleared+1));
     const auto P=Lane.Centre();
     const double Gap=(P-RivWay::Point{Player.State.x,Player.State.y}).length();
-    if(Gap>1050)
+    if(Gap>1050 && !Prepare)
     {
         if(Gate && !Gate->IsHidden()) Gate->SetActorHiddenInGame(true);
         return;
@@ -1216,7 +1219,7 @@ void FFleetView::Checkpoint(APadCar& Player,const FRivGame& Game)
         Legend=WorldPanel(Gate,FVector2D(1280,128),NativeMarkers());
         LastGate=-1;
     }
-    if(Gate->IsHidden()) Gate->SetActorHiddenInGame(false);
+    if(Gate->IsHidden()!=Prepare) Gate->SetActorHiddenInGame(Prepare);
     const bool Last=S.cleared+1==S.Mission().gates;
     if(LastGate!=int(Last) || LastLanguage!=S.profile.settings.language)
     {
@@ -1226,6 +1229,7 @@ void FFleetView::Checkpoint(APadCar& Player,const FRivGame& Game)
         Legend->SetSlateWidget(Layer ? Lettering(Title,77) : WorldLabel(Title,74,4));
         Legend->RequestRenderUpdate();
     }
+    if(Prepare) return;
     const FVector Base=FVector(P.x,P.y,RivWay::Pavement::Height(P,Lane.Road().main())+.04)*100.;
     const FVector Eye=PC->PlayerCameraManager->GetCameraLocation();
     const double Range=FVector::Distance(Base,Eye)*.01;

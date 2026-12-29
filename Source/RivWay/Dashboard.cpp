@@ -1268,6 +1268,9 @@ void Dash::Paint()
         Fill(Fade(Color::Black,float(1-RivWay::Smooth((S.crash.remaining-.075)/.22))));
         return;
     }
+    if((G.Page==Page::Garage && G.PageAge>.5) ||
+       (G.Page==Page::Road && S.phase==RivWay::Phase::Intro && S.countdown<S.IntroDuration-.4))
+        PrepareRoadArt();
     if(G.InGarage()) Gradient(-L/K,-T/K,485+L/K,C.SizeY/K,Fade(Color::Black,.38f),Fade(Color::Black,0));
     switch(G.Page)
     {

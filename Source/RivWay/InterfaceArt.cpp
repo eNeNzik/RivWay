@@ -16,9 +16,18 @@ struct FRivSymbols
     NSVGrasterizer* Raster=nsvgCreateRasterizer();
     ~FRivSymbols() { nsvgDeleteRasterizer(Raster); }
 
+    static uint64 MaskKey(int Kind,int W,int H)
+    {
+        return (uint64(Kind)<<40)|(uint64(W)<<20)|uint64(H);
+    }
+    static FIntPoint Extent(double Width,double Height,double Scale)
+    {
+        return {FMath::Clamp(FMath::RoundToInt32(Width*Scale),3,1536),
+                FMath::Clamp(FMath::RoundToInt32(Height*Scale),3,768)};
+    }
     UTexture2D* Get(int Kind,int W,int H)
     {
-        const uint64 Key=(uint64(Kind)<<40)|(uint64(W)<<20)|uint64(H);
+        const uint64 Key=MaskKey(Kind,W,H);
         if(const auto* Cached=Masks.Find(Key)) return Cached->Get();
         if(!Raster) return nullptr;
         FAnsiString Xml;
@@ -87,6 +96,29 @@ struct FRivSymbols
 
 namespace RivHUD
 {
+void Dash::PrepareRoadArt()
+{
+    // The large plate and the cluster of SVGs formerly rasterized together
+    // on the first driving frame. Generate one missing mask per frame using
+    // the same physical viewport and coverage as the regular drawing path.
+    if(!G.Symbols) G.Symbols=MakeShared<FRivSymbols>();
+    auto& Cache=*G.Symbols;
+    const struct { int Id; double Width,Height; } Items[]={
+        {ScorePlate,260,67}, {Cog,17.4,17.4}, {Service,16,16},
+        {Arrow,13.4,13.4}, {Arrow,10.8,10.8}, {Arrow,22,22}, {Arrow,17.6,17.6},
+        {Clock,22,22}, {Flag,24,24}, {Heat,20,20}, {Law,24,24}, {Law,28,28},
+        {S.phase==RivWay::Phase::Intro ? EventSymbol(S.event) : -1,23,23}
+    };
+    for(const auto& Item:Items)
+    {
+        const auto Px=FRivSymbols::Extent(Item.Width,Item.Height,K);
+        if(Item.Id<0 || Cache.Masks.Contains(FRivSymbols::MaskKey(Item.Id,Px.X,Px.Y))) continue;
+        if(!Cache.Get(Item.Id,Px.X,Px.Y)) G.bCheckOK=false;
+        return;
+    }
+    if(!Cache.Get(Chevron,128,128)) G.bCheckOK=false;
+}
+
 UTexture2D* WorldSymbol(FRivGame& Game,int Kind)
 {
     if(!Game.Symbols) Game.Symbols=MakeShared<FRivSymbols>();
@@ -97,8 +129,8 @@ void Dash::Graphic(int Kind,double X,double Y,double Width,double Height,Color T
 {
     if(Tint.A<=.001f || Width<=0 || Height<=0 || Kind<0) return;
     if(!G.Symbols) G.Symbols=MakeShared<FRivSymbols>();
-    const int W=FMath::Clamp(FMath::RoundToInt(Width*K),3,1536);
-    const int Ht=FMath::Clamp(FMath::RoundToInt(Height*K),3,768);
+    const auto Pixels=FRivSymbols::Extent(Width,Height,K);
+    const int W=Pixels.X,Ht=Pixels.Y;
     auto* Texture=G.Symbols->Get(Kind,W,Ht);
     if(!Texture) { G.bCheckOK=false; return; }
     Vec At=Screen(X,Y)-Vec(W*.5,Ht*.5);
