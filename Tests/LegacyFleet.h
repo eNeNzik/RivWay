@@ -4,10 +4,20 @@
 
 namespace RivWay::Fixtures
 {
+// Only three civilian IDs were encodable through v12. Use the same
+// three base shapes when constructing an expected migrated snapshot.
+inline void ClassicTraffic(SaveBlob& snapshot)
+{
+    for(auto& b:snapshot.run.bots)
+        if(b.role==Role::Civilian && b.model>=CarCount)
+            b.model=CarCount+(b.model-CarCount)%3;
+}
+
 // Encode the pre-split ten-slot layout. The v13 suffix contains no
 // floating point values, so the packed presence map keeps its alignment.
 inline Archive::Bytes LegacyFleet(SaveBlob old,bool compact=false)
 {
+    ClassicTraffic(old);
     auto& p=old.run.profile;
     if(p.police) {
         for(int i=0;i<ModelsPerCareer;++i) std::swap(p.cars[i],p.cars[i+ModelsPerCareer]);

@@ -20,7 +20,8 @@ void RoadSession::Spawn(int i,Lane lane,double lateral,double speed,bool rival)
     {
         constexpr int colours[]={5,8,4,9,6,10,3,11};
         b.model=CarCount+int(Random()%CivilModels);
-        b.paint=colours[Random()%8];
+        const int tone=int(Random()%16);
+        b.paint=tone<8 ? colours[tone] : CivilFleet[b.model-CarCount].paint;
     }
     else if(rival)
     {
@@ -491,7 +492,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
             if(b.progress>route.length+180) b.active=false;
         }
         car.lateralG+=(Limit(yaw*speed/(9.81*dt),-1.25,1.25)-car.lateralG)*(1-std::exp(-9*dt));
-        car.wheelAngle=std::remainder(car.wheelAngle+rolling/WheelRadius,2*Pi);
+        car.wheelAngle=std::remainder(car.wheelAngle+rolling/RollingRadius(b.model),2*Pi);
         car.longitudinalG=Limit((car.speed-velocity)/(9.81*dt),-1,1);
     }
     SeparateTraffic(dt);

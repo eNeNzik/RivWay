@@ -221,7 +221,7 @@ def front(c):
                         p.line([(.584,.221+j*.067),(.906,.273+j*.072)],.011,carbon,.05)
             else:
                 port([(.657,.463),(.846,.488),(.903,.309),(.694,.281)],.162,3)
-                if n!='Hatch': projector(p,.787,.376,.061,.041,False,True,.029)
+                projector(p,.787,.376,.061,.041,False,True,.029)
             if c.near:
                 # Parking transducers and screw rings lie on the bumper.
                 for u,z in ((.923,h-.288),(.524,.191)):

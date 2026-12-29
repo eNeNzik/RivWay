@@ -352,9 +352,9 @@ def motor(m,name,tint):
         m.data[k]=(mat._replace(slot='Civil',treatment=3),smooth,uv,weights)
 
 ASSETS={**MODELS,
-    'CivicHatch':(partial(motor,name='Hatch',tint=0xb9361d),3),
-    'CivicWagon':(partial(motor,name='Wagon',tint=0x284759),3),
-    'CivicSaloon':(partial(motor,name='Saloon',tint=0xd7d3c6),3),
+    'CivicHatch':(partial(motor,name='Clio',tint=0xb9361d),3),
+    'CivicWagon':(partial(motor,name='Octavia',tint=0x284759),3),
+    'CivicSaloon':(partial(motor,name='Corolla',tint=0xd7d3c6),3),
     'CivicCircle':(ring,3),'CivicSpiral':(helix,3),
     'CivicAvenue':(linear,3),'CivicParking':(partial(linear,parking=True),3),
     'CivicCrossing':(partial(crossing,mask=15),3),'CivicFork':(partial(crossing,mask=7),3),

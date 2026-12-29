@@ -20,7 +20,9 @@ editor=u.get_default_object(u.StaticMeshEditorSubsystem)
 garage=(root/'Source/RivWay/Garage.h').read_text(encoding='utf-8')
 playable=re.findall(r'^\s*\{"[^"]+","[^"]+","(\w+)",\d{4},',garage,re.M)
 assert len(set(playable))==len(playable)==20
-traffic=['Saloon','Hatch','Wagon']
+civil=(root/'Source/RivWay/CivilFleet.h').read_text(encoding='utf-8')
+traffic=re.findall(r'^\s*\{"[^"]+","[^"]+","(\w+)",\d{4},',civil,re.M)
+assert len(set(traffic))==len(traffic)==10 and set(playable).isdisjoint(traffic)
 roster=playable+traffic
 components='Caliper Yoke Steering Pointer Patrol NudgeBar Pilot Commuter RaceLid Cap Glove UpperArm Forearm'.split()
 fleet=roster+['Wheel'+model for model in roster]+components

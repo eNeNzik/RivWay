@@ -20,8 +20,16 @@ WHEELS={
     'ZR1':(5,.143,.118,20,False), 'Utopia':(9,.088,.172,21,True),
     'F812':(5,.174,-.042,20,False), 'Senna':(9,0,.172,20,True),
     'Divo':(10,.084,.145,21,False), 'STO':(6,.11,-.151,20,True),
-    'Saloon':(9,0,.083,17,False),'Hatch':(6,.101,-.041,16,False),
-    'Wagon':(6,0,.068,18,False)
+    'Corolla':(8,0.082,0.029,16,False),
+    'Clio':(5,0.167,-0.091,17,False),
+    'Octavia':(5,0.189,0.137,18,False),
+    'Maverick':(5,0.132,-0.087,17,False),
+    'E450':(10,0.057,0.078,19,False),
+    'CRV':(5,0.198,-0.095,19,False),
+    'Leaf':(5,0.191,0.139,17,False),
+    'Golf':(5,0.082,-0.038,16,False),
+    'Soul':(5,0.203,0.141,18,False),
+    'ZAZ':(10,0,0,13,False),
 }
 
 def radial(a,length,y=0):
@@ -36,7 +44,7 @@ def mark(m,text,y,r,start=0.,size=.021):
         with m.local(pitch=start+angle):
             m.sign((0,y,r),glyph,size,shade(rubberwall,1.94),size*.917,yaw=pi,bold=True)
 
-def tyre(m,h,r):
+def tyre(m,h,r,name,inches):
     n=(112,48,24,14)[m.lod]
     wall=[(-h*.78,r-.016),(-h*.97,r+.002),(-h,r+.017),(-h-.002,.292),
           (-h*.938,.317),(-h*.804,.334),(-h*.652,.34),(h*.652,.34),(h*.814,.335),
@@ -72,8 +80,8 @@ def tyre(m,h,r):
                 with m.local(pitch=angle):
                     m.box((.309,h-.001,0),(.007,.0028,.0043),trim)
         mark(m,'R I V W A Y',h+.0045,.282,0,.018)
-        mark(m,'SPORT  R  -  4S',h+.0045,.282,pi,.0134)
-        mark(m,'ZR',h+.0045,.282,pi*.5,.014)
+        mark(m,'TOURING' if name in CIVIL else 'SPORT  R  -  4S',h+.0045,.282,pi,.0134)
+        mark(m,'R'+str(inches) if name in CIVIL else 'ZR',h+.0045,.282,pi*.5,.014)
 
 def friction_track(m,r,y):
     # Drilled faces have an actual lip and bore into the ventilation gap.
@@ -172,6 +180,8 @@ def wheel(m,name):
     # Standard radius is 34 cm. In-game wheel hubs scale from the actual
     # model's tyre rolling radius. Keep the outer sidewall under the arch.
     h=clamp((f.width-f.track-.008)*.34/f.tyre,.099,.153)
+    if name=='ZAZ':
+        h=.0825*.34/f.tyre
     r=inches*.0127*.34/f.tyre
     r=clamp(r,.194,.254)
     performance=name not in CIVIL
@@ -179,7 +189,7 @@ def wheel(m,name):
     bearing=h-.086
     m.socket('BrakeOuter',(rotor,bearing,0))
     n=(88,38,21,12)[m.lod]
-    tyre(m,h,r)
+    tyre(m,h,r,name,inches)
     rings=[(-h*.938,r-.009),(-h*.901,r+.002),(h*.93,r+.002),(h+.004,r+.004),
            (h+.01,r-.004),(h+.008,r-.013),(h-.019,r-.017),(-h*.938,r-.017),(-h*.938,r-.009)]
     if m.lod>1:
@@ -190,6 +200,19 @@ def wheel(m,name):
         m.torus((0,h+.008,0),Y,r-.002,.0027,scarlet if name=='STO' else chrome,n,5)
     else:
         m.cylinder((0,bearing,0),rotor,.026,steel,n,Y)
+    if name=='ZAZ':
+        # Pressed 13 inch steel rim and convex chrome cap with small vents.
+        m.lathe((0,h,0),Y,[(-.052,r-.011),(-.011,r-.022),(-.013,r-.041),
+                           (-.037,r-.074),(-.036,.054),(-.01,.033)],finish(0xe4dfd1,.386,.333),n,True)
+        m.lathe((0,h,0),Y,[(-.038,.112),(-.013,.11),(.003,.094),(.013,.061),
+                           (.017,.022)],chrome,n,True)
+        if m.lod<3:
+            m.torus((0,h-.012,0),Y,r-.018,.007,chrome,min(n,44),6)
+            for a in circle(12):
+                m.cylinder(radial(a,.144,h-.014),.014,.008,cut,12 if not m.lod else 7,Y)
+            if not m.lod:
+                m.torus((0,h+.006,0),Y,.072,.0034,rim,32,6)
+        return
     for j,a in enumerate(circle(count if m.lod<3 else min(count,6))):
         spoke(m,name,a,splay if m.lod<3 else 0.,slope,h,r,count)
     m.cylinder((0,h-.041,0),min(.08,rotor*.553),.044,rim,n,Y,bevel=.006 if m.lod<2 else 0.)

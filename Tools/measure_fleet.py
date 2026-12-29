@@ -53,7 +53,9 @@ def measure(name,spec,bar):
             assert np.all(v<=k*.001+1e-7) and max(v)>=k*.001-.0011
         return values
     skirt,doors,shell,push=[project(part) for part in (sill,waist,all_points,guard)]
-    assert 0.76<skirt[4]*.001<1.16
+    # Compare sill and tyre envelope to each body, including the narrow
+    # ZAZ. Localised fender lips can stand proud of the nominal width.
+    assert abs(skirt[4]*.001-spec.width)<.082,(name,skirt[4],spec.width)
     assert abs(doors[0]*.001-spec.half)<.126 and abs(doors[8]*.001-spec.half)<.126
     assert all(a<=b for a,b in zip(doors,shell))
     assert doors[0]<push[0]<=doors[0]+146

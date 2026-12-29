@@ -12,6 +12,7 @@ from coach import Coach,FRAMES
 from shell import hull,canopy
 from occupants import torso,full_face,town_head,arm,glove
 from aero import aero
+from commuter import finish_body
 from vents import vents
 from fascia import fascia
 from lamps import lighting
@@ -23,6 +24,9 @@ def body(m,name):
     hull(c)
     canopy(c)
     interior(c)
+    if c.civil:
+        finish_body(c)
+        return
     lighting(c)
     fascia(c)
     vents(c)

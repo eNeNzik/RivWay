@@ -166,17 +166,6 @@ def headlamp(c,side):
             p.line([(u-.043,z+.03),(u+.043,z+.032),(u+.041,z-.03),(u-.041,z-.03)],
                    .0057,ice,.038,True,.153)
         strip(p,[(.834,.506),(.886,.509),(.921,.52)],.0058,.037,indicator)
-    elif c.civil:
-        roof=.12 if c.wagon else .095
-        shell=[(.422,h+.013),(.496,h+.078),(.941,h+roof),(.913,h-.052),
-               (.752,h-.121),(.53,h-.089)]
-        housing(p,shell,.217 if n=='Hatch' else .09)
-        projector(p,.639,h,.087,.067)
-        projector(p,.814,h+.021,.076,.061)
-        strip(p,[(.532,h-.059),(.755,h-.096),(.894,h-.038)],.0078)
-        bulbs(p,(.881,h-.013),(.906,h+.078),4,.0097,mat=indicator)
-        if n=='Hatch':
-            projector(face,.786,.334,.062,.046,False,True,.027)
     else:
         p=hood
         if n in ('GT3','Panamera'):

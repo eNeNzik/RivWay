@@ -147,8 +147,8 @@ class FRivMesh
     {
         const bool Civil=Last>=RivWay::CarCount;
         const FVector Seat=Socket(TEXT("DriverSeat"));
-        const double Height=Civil ? 1.055 : FMath::Clamp(
-            (RivWay::Fleet[Last].roof*100.-6.8-Seat.Z)/84.4,.89,1.085);
+        const double Roof=Civil ? RivWay::CivilFleet[Last-RivWay::CarCount].roof : RivWay::Fleet[Last].roof;
+        const double Height=FMath::Clamp((Roof*100.-6.8-Seat.Z)/84.4,.89,Civil ? 1.055 : 1.085);
         auto Body=[&](int Index,FVector Point,FVector Size=FVector::OneVector)
         {
             auto* Component=Part(Actor,Library.Cars[Index].Get(),Shell,Point,Size);
@@ -466,11 +466,10 @@ void FFleetView::FrameScene(APadCar& Player,const FVector& Eye,const FVector& Ta
 void FFleetView::Create(APadCar& Player)
 {
     const FString Root=TEXT("/Game/Models/Vehicles/Fleet/");
-    const TCHAR* Extra[]={TEXT("Saloon"),TEXT("Hatch"),TEXT("Wagon")};
     TArray<FString> Names;
     for(int I=0;I<FleetBodyCount;++I)
     {
-        const FString Name=I<RivWay::CarCount ? FString(ANSI_TO_TCHAR(RivWay::Fleet[I].mesh)) : FString(Extra[I-RivWay::CarCount]);
+        const FString Name=I<RivWay::CarCount ? FString(ANSI_TO_TCHAR(RivWay::Fleet[I].mesh)) : FString(ANSI_TO_TCHAR(RivWay::CivilFleet[I-RivWay::CarCount].mesh));
         Names.Add(Name);
         if(I<RivWay::CarCount)
             Thumbs.Emplace(LoadObject<UTexture2D>(nullptr,*(Root+TEXT("T_")+Name)));

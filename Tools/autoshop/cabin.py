@@ -10,7 +10,16 @@ LEATHER={
     'Chiron':0x99502d,'Revuelto':0x282932,'Charger':0x29313a,'M5':0x593524,
     'Panamera':0x252022,'RS6':0x232327,'ZR1':0x303033,'Utopia':0x614837,
     'F812':0x22232b,'Senna':0x35373c,'Divo':0x115765,'STO':0x142331,
-    'Saloon':0x554737,'Wagon':0x484648,'Hatch':0x283751,
+    'Corolla':0x434a52,
+    'Clio':0x282b38,
+    'Octavia':0x4d4c4b,
+    'Maverick':0x535f72,
+    'E450':0x8e6753,
+    'CRV':0xada69d,
+    'Leaf':0x3d4651,
+    'Golf':0x373e44,
+    'Soul':0x65272b,
+    'ZAZ':0x6b4529,
 }
 cloth=finish(0x22232b,.821,ao=.712,tile=.182)
 skin=finish(0x272832,.582,tile=.328)
@@ -115,7 +124,7 @@ def seat(c,k):
     hue=finish(LEATHER[c.name],.621,.027,tile=.268)
     seam=finish(c.frame.tint,.43) if sporty and c.name not in ('F812','GT3','Utopia') else thread
     # Sculpted bucket profiles with a recessed spine and raised bolsters.
-    y=k*(.373 if c.civil else .354)
+    y=k*(.319 if c.name=='ZAZ' else .373 if c.civil else .354)
     bottom=.373 if c.civil else .302
     if k<0:
         m.socket('DriverSeat',(c.seat,y,bottom))
@@ -305,7 +314,7 @@ def dashboard(c):
     m=c.m
     s=c.style
     # Driver position is measured from the axle pair, not from the bumper.
-    driver=-.373 if c.civil else -.354
+    driver=-.319 if c.name=='ZAZ' else -.373 if c.civil else -.354
     dash=min(s.screen-.172,c.seat+.834)
     wheel=dash-.266
     z=min(s.cowl-.114,c.frame.roof-.394)
@@ -345,6 +354,29 @@ def dashboard(c):
     m.tube([(dash-.064,driver,z-.062),(wheel,driver,z+lift)],[.083,.036],trim,12)
     if not c.near:
         return
+    if c.name=='ZAZ':
+        # Mechanical tuner, ashtray, glovebox and paired air registers.
+        with m.local((dash-.137,0,h-.166)):
+            m.box((.014,0,0),(.032,w*1.887,.139),finish(0x483124,.49),.012)
+            m.box((-.002,.339,-.006),(.015,.319,.105),rubber,.011)
+            m.box((-.012,.339,-.006),(.012,.312,.098),trim,.009)
+            m.box((-.019,.339,.026),(.018,.069,.011),chrome,.004)
+            m.box((-.008,0,0),(.027,.261,.097),metal,.009)
+            m.box((-.024,0,.018),(.014,.139,.041),piano,.004)
+            for j in range(-10,11):
+                m.box((-.032,j*.006,.02),(.002,.0016,.016 if j%5==0 else .009),pearl)
+            m.box((-.034,.017,.018),(.002,.002,.035),scarlet)
+            for j in range(-2,3):
+                m.box((-.025,j*.024,-.023),(.029,.021,.018),cut,.003)
+            for k in (-1,1):
+                m.cylinder((-.027,.096*k,0),.024,.031,rubber,16,X)
+                m.cylinder((-.043,.096*k,0),.019,.004,metal,18,X)
+                m.box((0,.08*k,.109),(.02,.134,.05),cut,.006)
+                for j in range(-2,3):
+                    m.box((-.012,.08*k,.109+j*.008),(.013,.123,.003),steel,pitch=-.22)
+                m.box((-.018,.08*k,.109),(.006,.012,.032),piano,.002)
+        pedals(m,dash,driver)
+        return
     for y in (-w*.87,w*.87,-.077,.077):
         vent(m,(dash-.112,y,h-.071),.051 if abs(y)<.1 else .056)
     # Map screen, climate switches, start button and aluminium foot pedals.
@@ -378,21 +410,36 @@ def dashboard(c):
         for sgn in (-1,1):
             m.cylinder((-.054,sgn*.116,-.072),.022,.035,chrome,13,X)
             m.cylinder((-.073,sgn*.116,-.072),.017,.009,rubber,13,X)
+    pedals(m,dash,driver)
+    m.tube([(dash-.129,.238,h-.122),(dash-.129,.514,h-.122)],.012,metal,7)
+    m.torus((dash-.147,-.176,h-.177),X,.022,.0029,chrome,25,6)
+    m.cylinder((dash-.134,-.176,h-.177),.021,.021,scarlet,24,X)
+    m.sign((dash-.146,-.176,h-.177),'START',.0062,thread,.029,-pi/2)
+
+def pedals(m,dash,driver):
     for i in range(3):
         y=driver+(i-1)*.106
         m.tube([(dash+.117,y,.29),(dash+.142,y,.419),(dash+.052,y,.569)],.011,steel,7)
         m.box((dash+.098,y,.294),(.025,.071,.132),metal,.007,pitch=.344)
         for j in range(4):
             m.box((dash+.066+.011*j,y,.241+.032*j),(.012,.064,.011),rubber,pitch=.344)
-    m.tube([(dash-.129,.238,h-.122),(dash-.129,.514,h-.122)],.012,metal,7)
-    m.torus((dash-.147,-.176,h-.177),X,.022,.0029,chrome,25,6)
-    m.cylinder((dash-.134,-.176,h-.177),.021,.021,scarlet,24,X)
-    m.sign((dash-.146,-.176,h-.177),'START',.0062,thread,.029,-pi/2)
+
 
 def console(c):
     m=c.m
     x=c.seat+.448
     z=.422 if not c.civil else .469
+    if c.name=='ZAZ':
+        m.box((x-.18,0,.256),(.993,.18,.088),cloth,.033)
+        if c.middle:
+            for i in range(6):
+                m.torus((x,0,.301+.011*i),Z,.068-.008*i,.008,rubber,19,6)
+            tip=V((x-.068,0,.625))
+            m.tube([(x,0,.319),(x,0,.376),tip],.009,chrome,10)
+            m.ellipse(tip,(.031,.031,.039),piano,14,9)
+            m.tube([(x-.37,.061,.276),(x-.351,.061,.33),(x-.139,.061,.376)],.013,steel,9)
+            m.tube([(x-.271,.061,.347),(x-.142,.061,.375)],.018,rubber,10)
+        return
     m.box((x-.083,0,.272),(1.141,.236,.296),skin,.035)
     m.box((x-.334,0,z-.019),(.543,.201,.106),trim,.036)
     m.box((x+.084,0,z),(.468,.212,.057),carbon,.019)
@@ -460,7 +507,7 @@ def interior(c):
     w=c.W*c.belt
     m.box(((a+b)*.5,0,.205),(a-b,w*1.936,.098),cloth,.018)
     rear_row=c.four or c.civil or c.name in ('Challenger','M4')
-    wall=b-.738 if rear_row else b
+    wall=-.994 if c.name=='ZAZ' else b-.738 if rear_row else b
     m.box((wall+.012,0,h*.541),(.066,1.984*w,h*.898),cloth,.027)
     if not c.open:
         rear=min(wall-.011,s.rear)
@@ -498,7 +545,20 @@ def interior(c):
                     (b-.104,0,c.frame.roof-.096)],.027,cage,9)
             m.tube([(b-.122,k*.496,c.frame.roof-.166),(s.tail+.294,k*.514,s.hip-.076)],.027,cage,8)
             m.tube([(b-.113,k*.468,c.frame.roof-.17),(b-.059,-k*.49,.437)],.026,cage,8)
-    if rear_row:
+    if c.name=='ZAZ':
+        # Short vinyl bench ends below the louvred rear engine cover.
+        vinyl=finish(LEATHER[c.name],.59,.019,tile=.154)
+        m.box((-.716,0,.365),(.425,1.056,.122),vinyl,.039)
+        with m.local((-.923,0,.572),pitch=-.157):
+            m.box((0,0,0),(.142,1.061,.474),vinyl,.044)
+            if c.near:
+                for j in range(-10,11):
+                    m.tube([(.071,.046*j,-.143),(.071,.046*j,.201)],.0025,skin,6)
+                    m.tube([(.068,.046*j,.21),(.049,.046*j,.234)],.002,thread,5)
+        if c.near:
+            for j in range(-10,11):
+                m.tube([(-.557,.046*j,.426),(-.824,.046*j,.426)],.0025,skin,6)
+    elif rear_row:
         m.box((b-.287,0,.439),(.537,1.21,.142),skin,.055)
         m.box((b-.585,0,.638),(.181,1.244,.607),cloth,.054,pitch=-.228)
         for k in (-1,1):

@@ -7,9 +7,9 @@ namespace RivWay
 static_assert(std::size(Body::Shapes)==BodyCount);
 // Nominal dimensions for axles, plate and effects. Collisions use the
 // independent, measured bumper and mirror contours in VehicleHull.h.
-constexpr int HalfLengthCm[BodyCount]={251,240,229,239,232,230,231,228,236,247,255,249,252,250,228,230,235,237,232,228,238,207,237};
-constexpr int HalfWidthCm[BodyCount]={100,94,93,93,97,102,99,97,102,102,99,95,97,98,98,102,99,98,101,97,93,90,98};
-constexpr double CollisionMass[BodyCount]={1.94,1.8,1.435,1.84,1.65,1.35,1.435,1.389,1.995,1.872,1.995,1.97,2.08,2.15,1.62,1.4,1.61,1.31,1.96,1.44,1.58,1.36,1.95};
+constexpr int HalfLengthCm[BodyCount]={251,240,229,239,232,230,231,228,236,247,255,249,252,250,228,230,235,237,232,228,232,203,235,254,247,231,224,213,210,188};
+constexpr int HalfWidthCm[BodyCount]={100,94,93,93,97,102,99,97,102,102,99,95,97,98,98,102,99,98,101,97,89,90,92,93,94,93,90,90,90,75};
+constexpr double CollisionMass[BodyCount]={1.94,1.8,1.435,1.84,1.65,1.35,1.435,1.389,1.995,1.872,1.995,1.97,2.08,2.15,1.62,1.4,1.61,1.31,1.96,1.44,1.38,1.18,1.39,1.67,1.94,1.71,1.75,1.36,1.38,0.84};
 
 struct ContactBody
 {

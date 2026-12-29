@@ -1,3 +1,4 @@
+#include "../Source/RivWay/Garage.h"
 #include "../Source/RivWay/Scenery.h"
 #include "../Source/RivWay/VehicleHull.h"
 #include <cassert>
@@ -11,7 +12,7 @@ using namespace Civic;
 int Model(Prefab id)
 {
     assert(id>=Prefab::CivicHatch && id<=Prefab::CivicSaloon);
-    return id==Prefab::CivicHatch ? 11 : id==Prefab::CivicWagon ? 12 : 10;
+    return CarCount+(id==Prefab::CivicHatch ? 1 : id==Prefab::CivicWagon ? 2 : 0);
 }
 
 void CheckPlan()

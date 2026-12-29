@@ -1,6 +1,7 @@
 #include "../Source/RivWay/SaveBlob.h"
 #include "../Source/RivWay/ScenarioBot.h"
 #include "../Source/RivWay/VehicleContact.h"
+#include "../Source/RivWay/SharedRoad.h"
 #include <cassert>
 #include <cstdio>
 using namespace RivWay;
@@ -323,6 +324,44 @@ void MissedExit(int hz)
           (b.Pos()-s.route.At(b.progress).Centre()).length()<9.,"rejoin after a collision at the split");
 }
 
+void CivilRoster()
+{
+    std::array<int,CivilModels> seen{};
+    int total=0;
+    for(int seed=1;seed<=64;++seed)
+    {
+        RoadSession run;
+        run.SetSeed(seed*9779u);
+        Car driver;
+        run.Begin(0,driver);
+        for(int slot=0;slot<CivilCount;++slot)
+        {
+            auto& bot=run.bots[slot];
+            if(!bot.active) continue;
+            const int id=bot.model-CarCount;
+            Check(id>=0 && id<CivilModels && bot.role==Role::Civilian,"traffic model range");
+            if(id<0 || id>=CivilModels) continue;
+            ++seen[id];
+            ++total;
+            Check(bot.cruise<=CivilMax && bot.paint>=0 && bot.paint<PaintCount,"traffic appearance and speed");
+            auto pose=TrafficPose::Pack(bot);
+            Check(pose.Valid(slot),"traffic packet");
+            Motorist remote;
+            pose.Apply(remote,1./60,false);
+            Check(remote.model==bot.model && remote.paint==bot.paint && remote.active,"traffic identity");
+            pose.model=BodyCount;
+            Check(!pose.Valid(slot),"traffic upper bound");
+        }
+    }
+    std::printf("Civil fleet %d spawns:",total);
+    for(int count:seen)
+    {
+        std::printf(" %d",count);
+        Check(count>0 && count*CivilModels*3>=total,"civil model underrepresented");
+    }
+    std::puts("");
+}
+
 void Parity()
 {
     for(int model=0;model<CarCount;++model)
@@ -336,11 +375,12 @@ void Parity()
         auto& racer=s.Bot(CivilCount,0,3.,0,stats.top/3.6);
         racer.model=model;
         racer.health=racer.Specs(p).armour;
-        for(const int id:{0,model,CarCount,CarCount+1,CarCount+2})
+        for(int id=0;id<BodyCount;++id)
         {
             Motorist b;
             b.model=id;
             const auto result=b.Specs(p);
+            Check(result.tune.axle==AxleSpacing(id) && RollingRadius(id)>.25,"model axle and rolling radius");
             const auto reference=id<CarCount ? BuildPerformance(id,p.Current()) : stats;
             for(int part=0;part<StatCount;++part) Check(result.Stat(part)==reference.Stat(part),"six stats parity");
         }
@@ -378,6 +418,7 @@ int main()
         Ram(hz,false);
         Ram(hz,true);
     }
+    CivilRoster();
     Parity();
     // Pile-ups recorded on the full island. Replay the actual test driver,
     // including continuous contacts at a barrier and two retreating cars.

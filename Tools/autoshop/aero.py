@@ -328,13 +328,13 @@ def utility(c):
     m=c.m
     if not c.middle or not (c.civil or c.wagon):
         return
-    if c.wagon:
+    if n in ('Octavia','CRV','Soul','RS6'):
         for k in (-1,1):
             rail=[c.crown(mix(s.rear,s.brow,t),k*.817)+Z*(.021+.046*sin(pi*t)) for t in seq(20)]
             m.tube(rail,.016,satin,8)
             for leg in (rail[1],rail[-2]):
                 m.box(leg-Z*.021,(.092,.038,.054),piano,.008)
-    if n=='Wagon':
+    if n=='Octavia':
         for t in (.189,.776):
             x=mix(s.rear,s.brow,t)
             path=[c.crown(x,u)+Z*(.111-.022*u*u) for u in seq(18,-.861,.861)]

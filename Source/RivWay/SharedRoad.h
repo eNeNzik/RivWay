@@ -82,7 +82,7 @@ struct TrafficPose
         else if(dt>0)
         {
             const double yaw=std::remainder(heading-b.body.heading,2*Pi)*a;
-            const double axle=model<CarCount ? Fleet[model].wheelbase : 2.7;
+            const double axle=AxleSpacing(model);
             const double travel=std::copysign(std::max(1.,std::abs(double(speed))),double(speed))*dt;
             const double steer=std::atan(axle*yaw/travel);
             b.body.steer+=(Limit(steer,-.64,.64)-b.body.steer)*(1-std::exp(-15*dt));
@@ -90,7 +90,7 @@ struct TrafficPose
         b.body.x+=(x-b.body.x)*a; b.body.y+=(y-b.body.y)*a;
         b.body.heading=std::remainder(b.body.heading+std::remainder(heading-b.body.heading,2*Pi)*a,2*Pi);
         b.body.speed=speed; b.body.mainRoad=(flags&16)!=0;
-        b.body.wheelAngle=std::remainder(b.body.wheelAngle+speed*dt/WheelRadius,2*Pi);
+        b.body.wheelAngle=std::remainder(b.body.wheelAngle+speed*dt/RollingRadius(model),2*Pi);
         b.progress=progress; b.health=hp;
         b.role=Role(role); b.model=model; b.paint=paint;
         b.active=(flags&1)!=0; b.competitor=(flags&2)!=0; b.chasing=(flags&4)!=0; b.finished=(flags&8)!=0;

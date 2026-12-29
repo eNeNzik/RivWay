@@ -2,6 +2,7 @@
 #include "DriveModel.h"
 #include "Graphics.h"
 #include "Speedlist.h"
+#include "CivilFleet.h"
 #include <array>
 #include <cstdint>
 
@@ -47,8 +48,15 @@ constexpr Vehicle Fleet[]={
 constexpr int CarCount=sizeof(Fleet)/sizeof(Vehicle);
 constexpr int ModelsPerCareer=10;
 static_assert(CarCount==2*ModelsPerCareer);
-constexpr int CivilModels=3;
 constexpr int BodyCount=CarCount+CivilModels;
+constexpr double AxleSpacing(int model)
+{
+    return model<CarCount ? Fleet[model].wheelbase : CivilFleet[model-CarCount].wheelbase;
+}
+constexpr double RollingRadius(int model)
+{
+    return model<CarCount ? Fleet[model].tyre : CivilFleet[model-CarCount].tyre;
+}
 constexpr int FirstCar(bool police) { return police ? ModelsPerCareer : 0; }
 constexpr bool InGarage(bool police,int id)
 {

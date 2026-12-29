@@ -9,6 +9,7 @@ from mathutils import Vector as V, Matrix
 root=Path(__file__).resolve().parent
 sys.path.insert(0,str(root))
 from fleet import models,FRAMES,wheel_id
+from coach import CIVIL
 from kit import init,Kit,OUT
 
 args=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
@@ -254,7 +255,7 @@ for key in choices:
                 part.scale.z*=radius/20
                 if j>=2:
                     part.rotation_euler.y=math.pi
-    yoke,_=asset('Steering' if key in ('Hatch','Saloon','Wagon') else 'Yoke')
+    yoke,_=asset('Steering' if key in CIVIL else 'Yoke')
     yoke.location=socket(pins,'Column')
     yoke.rotation_euler.y=.286
     for kind,fraction in (('Tach',.336),('Speed',.287)):

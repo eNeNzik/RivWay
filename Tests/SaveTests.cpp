@@ -57,7 +57,29 @@ void RoundTrip(int scenario)
 int main()
 {
     ScenarioBot bot(5);
+    {
+        static_assert(CivilCount>=CivilModels);
+        auto traffic=Save(bot,76);
+        for(int i=0;i<CivilModels;++i)
+        {
+            auto& vehicle=traffic.run.bots[i];
+            vehicle.role=Role::Civilian;
+            vehicle.model=CarCount+i;
+            vehicle.paint=CivilFleet[i].paint;
+        }
+        SaveBlob copy;
+        assert(Read(copy,traffic.Encode()));
+        assert(Read(copy,traffic.ForCloud()) && copy.Encode()==traffic.Encode());
+        for(int i=0;i<CivilModels;++i)
+        {
+            assert(copy.run.bots[i].model==CarCount+i);
+            assert(copy.run.bots[i].paint==CivilFleet[i].paint);
+        }
+        traffic.run.bots[0].model=BodyCount;
+        assert(!Read(copy,traffic.Encode()));
+    }
     auto saved=Save(bot,77);
+    Fixtures::ClassicTraffic(saved);
     auto bytes=saved.Encode();
     std::printf("Snapshot data %zu bytes\n",bytes.size());
     assert(bytes.size()<SaveBlob::MaxBytes);

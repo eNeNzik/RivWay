@@ -63,14 +63,21 @@ STYLES={
     'Senna':     (-1.690,-.512, .356,1.261,.568,.509, .837,.832,.624, .861, .819,.751,.194,.098),
     'Divo':      (-1.846,-.672, .331,1.093,.641,.533, .876,.812,.678, .845, .827,.793,.213,.071),
     'STO':       (-1.796,-.526, .263,1.378,.599,.49,  .831,.796,.593, .814, .816,.758,.197,.05),
-    'Saloon':    (-1.832,-1.023,.434,1.203,.76,.747,.965,.932,.884,.942,.917,.901,.185,.021),
-    'Hatch':     (-1.956,-1.549,.436,1.161,.753,.714,.963,.933,.856,.936,.902,.884,.149,.016),
-    'Wagon':     (-2.256,-1.846,.497,1.193,.792,.866,1.056,1.01,.972,1.023,.997,.982,.177,.017),
+    'Corolla':   (-1.731,-0.958,0.203,1.224,0.715,0.741,0.961,0.895,0.808,0.933,0.841,0.893,0.202,0.017),
+    'Clio':      (-1.864,-1.431,0.234,1.18,0.754,0.747,0.984,0.895,0.811,0.969,0.854,0.933,0.191,0.021),
+    'Octavia':   (-2.201,-1.77,0.257,1.19,0.761,0.82,1.006,0.922,0.874,0.967,0.913,0.962,0.136,0.012),
+    'Maverick':  (-1.1,-0.942,0.438,1.255,0.801,1.022,1.16,1.136,1.071,1.137,1.104,1.12,0.096,0.005),
+    'E450':      (-1.872,-1.072,0.278,1.091,0.721,0.783,0.961,0.923,0.871,0.941,0.911,0.927,0.179,0.014),
+    'CRV':       (-2.157,-1.787,0.296,1.307,0.768,0.893,1.052,1.061,0.964,1.136,1.045,1.083,0.186,0.021),
+    'Leaf':      (-2.127,-1.426,0.196,1.263,0.759,0.748,1.041,0.941,0.853,1.036,0.942,0.963,0.229,0.021),
+    'Golf':      (-2.016,-1.662,0.324,1.167,0.739,0.762,0.95,0.913,0.866,0.942,0.911,0.933,0.148,0.012),
+    'Soul':      (-1.982,-1.799,0.467,1.218,0.825,0.872,1.035,0.956,0.894,1.03,0.938,0.984,0.123,0.011),
+    'ZAZ':       (-1.114,-0.879,0.414,0.877,0.826,0.768,0.862,0.864,0.835,0.869,0.815,0.847,0.121,0.01),
 }
 
-CIVIL=('Saloon','Hatch','Wagon')
-ESTATES=('Wagon','Hatch','RS6')
-SALOONS=('Charger','M5','RS5','RS6','Panamera','Wagon','Saloon')
+CIVIL=tuple(STYLES)[20:]
+ESTATES=('Clio','Octavia','CRV','Leaf','Golf','Soul','RS6')
+SALOONS=('Charger','M5','RS5','RS6','Panamera')+tuple(n for n in CIVIL if n!='ZAZ')
 FRONT_ENGINE=('Challenger','Charger','M4','M5','RS5','RS6','Panamera','ZR1','F812')
 MID_ENGINE=('Stingray','F8','Senna','M750','Chiron','Divo','Utopia','Revuelto','STO')
 MUSCLE=('Challenger','Charger')
@@ -93,8 +100,11 @@ def read():
             if len(row)==19:
                 data[row[2]]=(*map(float,row[10:14]),palette[int(row[14])])
     assert len(data)==20
-    data.update(Saloon=(2.76,1.54,.335,1.45,0x506594),Hatch=(2.56,1.52,.32,1.48,0xb9b5b1),
-                Wagon=(2.82,1.61,.35,1.66,0x3b4c39))
+    for line in (ROAD/'CivilFleet.h').read_text(encoding='utf-8').splitlines():
+        if line.lstrip().startswith('{"'):
+            row=next(csv.reader([line.strip().strip(',{}')]))
+            data[row[2]]=(*map(float,row[4:8]),palette[int(row[8])])
+    assert len(data)==30
     assert list(STYLES)==list(data) and len(lengths)==len(widths)==len(data)
     result={}
     for i,(name,(wb,track,r,h,color)) in enumerate(data.items()):
@@ -190,12 +200,27 @@ class Coach:
         self.open=name=='Huayra'
         self.wide=not self.civil and (name in MID_ENGINE or name in ('F812','ZR1','Huayra'))
         self.ground=.193 if self.civil else .112 if self.sharp else .142
+        if self.civil:
+            self.ground=.246 if name in ('Maverick','CRV') else .219 if name=='ZAZ' else .171 if name=='Clio' else .19
         self.arch=f.tyre+(.049 if self.civil else .036)
         self.belt=.835 if self.civil else .806 if self.long else .773
         self.shoulder=.852 if self.long else .811
         self.center=(s.rear+s.brow)*.5
         self.seat=clamp(self.center+.027,-.49,.029) if not self.wagon else -.043
+        if self.civil:
+            self.seat={'Maverick':.045,'ZAZ':-.175,'E450':-.167,
+                       'Corolla':-.135,'Clio':-.117,'Leaf':-.103}.get(name,-.075)
         self.back=self.seat-.384
+        if self.civil:
+            # Belt-line position of the B pillar and the aft door cut, in
+            # metres from axle midpoint. Hatchbacks have a fixed quarter light.
+            self.post,self.door_end={
+                'Corolla':(-.261,-1.218),'Clio':(-.236,-1.117),
+                'Octavia':(-.264,-1.302),'Maverick':(-.133,-.974),
+                'E450':(-.241,-1.366),'CRV':(-.218,-1.267),
+                'Leaf':(-.227,-1.203),'Golf':(-.228,-1.199),
+                'Soul':(-.193,-1.112),'ZAZ':(-.142,-.142)
+            }[name]
         self.paint=paint._replace(rgb=f.tint)
         self.chord=[(-self.L,s.deck),(-self.L*.86,s.deck+.044),(-self.a,s.hip+.043),
                     (-.53,s.hip+.021),(.15,s.cowl),(self.a*.692,mix(s.hood,s.cowl,.585)),
@@ -210,6 +235,14 @@ class Coach:
                      (.03,self.W-s.pinch),(.561,self.W-s.pinch*.64),
                      (self.a,self.W-.011),(self.L-.342,self.W-.046),
                      (self.L,self.W-(.167 if self.wide else .146 if not self.civil else .118))]
+        if name=='ZAZ':
+            self.belt=.894
+            self.ridge=[(-self.L,.854),(-1.568,.894),(-self.a,.898),
+                        (-.511,.879),(.21,.877),(self.a,.868),(1.621,.853),(self.L,.807)]
+            self.widths=[(-self.L,.654),(-self.L+.164,.717),(-self.a,.742),(.0,.741),
+                         (self.a,.743),(1.708,.712),(self.L,.658)]
+            self.chord=[(-self.L,.847),(-1.603,.882),(-1.073,.872),
+                        (.13,.872),(.875,.864),(1.295,.844),(1.68,.799),(self.L,.766)]
         self.ring=self.stations()
         assert self.frame.track+self.r*.28 < self.W+.034
         beacon=(self.center,0,f.roof-.008)
@@ -229,6 +262,8 @@ class Coach:
     def stations(self):
         s=self.style
         xs=[-self.L,self.L,s.tail,s.screen,self.back,s.rear,s.brow,0.]
+        if self.name=='Maverick':
+            xs.extend([-2.382,-1.202])
         for k in (-1,1):
             if self.middle:
                 xs.extend(k*(self.L-j) for j in ([.006,.018,.038,.068,.114] if self.near else [.027,.091]))
@@ -268,7 +303,9 @@ class Coach:
 
     def apron(self,k,h):
         lip=self.roundover(k)
-        cutaway=(.082 if k>0 else .157)*(1.-h)**2
+        # A road car has a short vertical bumper return. The larger
+        # undercut at the back leaves room for the sports diffuser.
+        cutaway=(.082 if k>0 else .055 if self.civil else .157)*(1.-h)**2
         if k>0 and self.sharp:
             cutaway-=.035*(1.-h)*sin(pi*h)
         if k<0 and self.wide:
@@ -342,6 +379,8 @@ class Coach:
         if self.wide:
             delta-=reach*.038*exp(-((t-.266)/.229)**2-((x+.481)/.75)**2)
         delta*=min(1.,(top-floor)*4.41)*(1-end)
+        if self.name=='ZAZ':
+            delta*=.55
         px=self.nose(x,1.)+direction*self.apron(direction,t)*end
         py=w*mix(1.,self.tuck(direction,t),end)+delta+extra
         return V((px,py*k,mix(floor,top,t)))
@@ -361,7 +400,10 @@ class Coach:
         a=(x-s.rear)/(s.brow-s.rear)
         h=self.frame.roof-(.024+.018*(not self.sharp))*(2*a-1)**2
         w=self.W*(s.rail+.032*sin(pi*a)+.018*(1-a))
-        h-=.037*u*u+.018*u**6
+        if self.name=='ZAZ':
+            h=self.frame.roof-.025*(2*a-1)**6-.014*u*u-.039*u**8
+        else:
+            h-=.037*u*u+.018*u**6
         return V((x+(.066-.147*a)*u**2,t*w,h))
 
     def screen_at(self,t,q,front=True):
@@ -372,7 +414,7 @@ class Coach:
         b=self.crown(s.brow if front else s.rear,t)
         v=a.lerp(b,q)
         bow=sin(pi*q)
-        v.z+=bow*(.025 if self.sharp else .066 if not self.long else .049)
+        v.z+=bow*(.017 if self.name=='ZAZ' else .025 if self.sharp else .066 if not self.long else .049)
         if not front and self.name in ('GT3','Panamera'):
             v.z+=bow*.031*q
         v.x+=bow*(1 if front else -1)*(.037-.014*abs(t))

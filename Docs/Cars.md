@@ -32,6 +32,25 @@
 | [Bugatti Divo](https://newsroom.bugatti.com/press-releases/world-premiere-for-the-divo) | 2020 | 89 000 | 380 | 2,4 | 32,3 | 1,12 | 350 | 5,6 |
 | [Lamborghini Huracán STO](https://www.lamborghini.com/en-en/history/huracan-sto) | 2021 | 125 000 | 310 | 3 | 30 | 1,15 | 314 | 5,9 |
 
+## Цивільний рух
+
+Десять моделей трапляються на дорогах в обох кар’єрах. Їх немає в магазинах. Колісна база й висота в таблиці відповідають ігровим моделям. Розміри округлено, колію та радіуси кочення підібрано під конкретні колеса. Джерела стосуються відповідних серій авто, а оздоблення й диски змодельовано приблизно.
+
+| Модель | Рік | База, мм | Висота, мм | Особливість |
+|---|---:|---:|---:|---|
+| [Ford Maverick XLT Hybrid](https://media.ford.com/content/dam/fordmedia/North%20America/US/product/2022/maverick/pdf/2022-Ford-Maverick-Technical-Specifications.pdf#page=3) | 2022 | 3076 | 1745 | Пікап із відкритою вантажною платформою та подвійною кабіною |
+| [Renault Clio V](https://cdn.group.renault.com/ren/pt/comunicados/2019/07-ci-novo-clio-melhor/ci-Novo%20CLIO%20o%20melhor%20de%20todos%20os%20Clio.pdf#page=18) | 2019 | 2583 | 1440 | П’ятидверний хетчбек із ручками задніх дверей у стійках |
+| [Mercedes-Benz E 450 4MATIC](https://media.mbusa.com/news/2021-mercedes-benz-e-450-4matic-sedan) | 2021 | 2939 | 1468 | Седан із хромованою решіткою та двома вихлопними насадками |
+| [Škoda Octavia Combi](https://cdn.skoda-storyboard.com/2020/07/TD-OCTAVIA-COMBI-petrol-en.pdf#page=2) | 2020 | 2686 | 1468 | Універсал із рейлінгами та вертикальними планками решітки |
+| [Toyota Corolla XLE](https://pressroom.toyota.com/all-new-2020-toyota-corolla-ready-to-rock-the-sedan-world/) | 2020 | 2700 | 1435 | Седан з широким нижнім повітрозабірником |
+| [Honda CR-V Hybrid](https://hondanews.com/en-US/releases/release-168a00342ac55d54baad38f03e0055f5-2020-honda-cr-v-hybrid-press-kit) | 2020 | 2660 | 1689 | Кросовер із високими задніми ліхтарями |
+| [Nissan Leaf Plus](https://usa.nissannews.com/en-US/releases/2021-nissan-leaf-press-kit?lang=en-US) | 2021 | 2700 | 1575 | Електричний хетчбек із лючком заряджання в носовій частині |
+| [Volkswagen Golf 1.4 TSI](https://s3-us-west-2.amazonaws.com/hoyvolkswagen/2019Models/2019golf/golf/2019_Golf_Technical_Specifications--9069.pdf#page=1) | 2019 | 2637 | 1477 | Хетчбек із вузькою решіткою між фарами |
+| [Kia Soul GT-Line](https://www.kiamedia.com/us/en/media/pressreleases/14978/2020-soul-overview) | 2020 | 2600 | 1600 | Високий хетчбек із двоярусною передньою оптикою |
+| [ЗАЗ 968М](https://s3cf792cad773e861.jimcontent.com/download/version/1612696718/module/14688741322/name/ZAZ%20968M%20Owner%20manual.pdf#page=2) | 1987 | 2160 | 1370 | Дводверний седан із заднім двигуном, круглими фарами й хромованими ковпаками |
+
+Цивільний водій обирає крейсерську швидкість від 38 до 72 км/год. Для руху в заторі він може сповільнитись до повної зупинки. Фізика використовує власні розміри, масу, базу й радіус шин. Шість ігрових показників залишаються спільними з машиною гравця.
+
 ## Як читати таблиці
 
 Значення взято з базових налаштувань гри в `Source/RivWay/Garage.h`. Посилання в таблицях ведуть на технічні дані та матеріали про відповідні серії. Враховано спортивні пакети й підвищені обмежувачі швидкості. Наприклад, для GT3 узято коробку PDK. Параметри розгону й максимальної швидкості наближені, особливо для американських випробувань із розгоном до 60 миль/год і для обох Pagani, де виробник не наводить усіх вимірів. Контрольну цифру 0–100 перевіряють на прямій без нітро.
