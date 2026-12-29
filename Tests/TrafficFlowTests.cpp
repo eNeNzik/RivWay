@@ -323,6 +323,103 @@ void MissedExit(int hz)
           (b.Pos()-s.route.At(b.progress).Centre()).length()<9.,"rejoin after a collision at the split");
 }
 
+void HardGrid()
+{
+    for(int selected=0;selected<CarCount;++selected)
+    {
+        RoadSession sim;
+        Car player;
+        sim.profile.selected=selected;
+        sim.profile.Current().levels.fill(selected%6);
+        sim.Begin(7,player);
+        bool used[CarCount]{};
+        used[selected]=true;
+        for(int i=CivilCount;i<CivilCount+RivalCount;++i)
+        {
+            const auto& b=sim.bots[i];
+            Check(b.competitor && b.model>=CarCount-RivalCount-1 && !used[b.model],"hard grid class and variety");
+            used[b.model]=true;
+            const auto spec=BuildPerformance(b.model,sim.profile.Current());
+            Check(b.health==spec.armour && b.nitro==spec.nitro && b.cruise==spec.top/3.6,
+                  "hard rivals start with garage limits");
+        }
+    }
+}
+
+// Previously the first two cars swung across the road and hit the rail at
+// 8.5 and 15.6 km. Exercise the whole pack, including actual lane changes.
+void FastPack()
+{
+    RoadSession sim;
+    Car player;
+    sim.profile.selected=6;
+    sim.profile.Current().levels.fill(2);
+    sim.SetSeed(12391);
+    sim.Begin(6,player);
+    for(int n=0;n<60*15 && sim.phase==Phase::Intro;++n) sim.Tick(1./60,player);
+    for(auto& b:sim.bots) if(!b.competitor) { b={}; b.retired=300.; }
+    sim.pursuit=false;
+    sim.grace=300.;
+    StartLine(6).Ahead(-300.).Place(player,3.);
+    for(int n=0;n<60*220;++n) sim.Tick(1./60,player);
+    for(int i=CivilCount;i<CivilCount+RivalCount;++i)
+    {
+        const auto& b=sim.bots[i];
+        Check(b.active && b.health>0 && b.progress>16000.,"hard pack clears fast bends without wrecking");
+    }
+}
+
+// Run both difficulty settings on the same winding duel. Keep the model,
+// upgrades, initial pose and traffic identical so the driver decides the time.
+double TimedDuel(int event,int hz)
+{
+    RoadSession sim;
+    Car player;
+    sim.profile.selected=6;
+    sim.profile.Current().levels.fill(2);
+    sim.SetSeed(12391);
+    sim.Begin(event,player);
+    const auto start=StartLine(83);
+    sim.route.Build(start,Events[83].metres,Events[83].gates);
+    sim.phase=Phase::Running;
+    sim.countdown=0;
+    start.Ahead(-300.).Place(player,3.);
+    auto& b=sim.bots[CivilCount];
+    for(auto& other:sim.bots) if(&other!=&b) { other={}; other.retired=300.; }
+    Check(b.model==7,"same duel car at both difficulties");
+    b.body={};
+    b.lane=sim.route.At(b.progress);
+    b.lateral=b.goal=b.preferred=-2.4;
+    b.lane.Place(b.body,b.lateral);
+    b.body.speed=20.;
+    const auto spec=BuildPerformance(b.model,sim.profile.Current());
+    const double dt=1./hz;
+    double boost=0.,slide=0.,recovered=0.;
+    for(int n=0;n<110*hz && b.active && !b.finished;++n)
+    {
+        const double fuel=b.nitro;
+        sim.Tick(dt,player);
+        Check(b.nitro>=0 && b.nitro<=spec.nitro && b.body.speed<=(spec.top+4*Nitrous::Power())/3.6+.01,
+              "duel respects fuel and engine limits");
+        if(b.boosting)
+        {
+            boost+=dt;
+            Check(b.nitro<fuel && !b.body.Drifting(),"boost spends fuel outside the slide");
+        }
+        if(b.body.Drifting())
+        {
+            slide+=dt;
+            recovered+=std::max(0.,b.nitro-fuel);
+        }
+    }
+    Check(b.finished && b.health==spec.armour,"duel finishes without striking the barrier");
+    Check(boost>1.,"uses nitrous on the winding route");
+    if(Events[event].tier==3) Check(slide>1. && recovered>.2,"holds a drift and earns nitrous");
+    std::printf("Duel tier %d at %d Hz: %.2f s, %.2f s boost, %.2f s drift\n",
+                Events[event].tier,hz,sim.elapsed,boost,slide);
+    return sim.elapsed;
+}
+
 void Parity()
 {
     for(int model=0;model<CarCount;++model)
@@ -356,8 +453,19 @@ void Parity()
         Check(std::abs(racer.body.speed-driver.speed)<.35 && racer.health==stats.armour,"acceleration and health match");
         racer.nitro=stats.nitro;
         racer.recharge=0;
-        s.Tick();
+        driver=racer.body;
+        s.sim.nitro=stats.nitro;
+        const double previous=balance.boost;
+        balance.boost=.60;
+        for(int j=0;j<15;++j)
+        {
+            s.Tick();
+            driver.Update(1./60,1,0,false,s.sim.Controls(1./60,true,1,stats.tune));
+        }
+        balance.boost=previous;
         Check(racer.boosting && racer.nitro<stats.nitro,"racer uses available nitro on a clear straight");
+        Check(std::abs(driver.speed-racer.body.speed)<.35 && std::abs(s.sim.nitro-racer.nitro)<.001,
+              "boost acceleration and fuel match the player under non-default tuning");
     }
 }
 }
@@ -385,6 +493,13 @@ int main()
         Ram(hz,true);
     }
     Parity();
+    HardGrid();
+    FastPack();
+    for(int hz:{30,60,120})
+    {
+        const double easy=TimedDuel(79,hz),hard=TimedDuel(83,hz);
+        Check(hard<.95*easy,"hard duel takes a faster line on identical equipment");
+    }
     // Pile-ups recorded on the full island. Replay the actual test driver,
     // including continuous contacts at a barrier and two retreating cars.
     for(int id:{1,2,16,103,130,187,195,233,443,1305,1717,2923,3421,4269,4466,4617,4907,5503,5775,5851,5976})

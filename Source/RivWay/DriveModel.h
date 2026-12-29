@@ -19,6 +19,12 @@ struct Balance
 };
 inline Balance balance{};
 
+namespace Nitrous
+{
+inline double Power() { return 7.5*balance.boost; }
+inline constexpr double Delay=1.6,Refill=.18,DriftRefill=.4;
+}
+
 struct Tuning
 {
     double top=240, reverse=30, acceleration=8, brake=14, coast=1.5;
@@ -30,10 +36,11 @@ struct Tuning
 
     double SteeringLock(double v) const { return lock*Pi/180/(1+fade*.01*v); }
     double TurnRate(double speed,double rack) const { return turnFactor*speed*std::tan(rack)/axle; }
-    double CornerGrip(double v) const
+    double CornerGrip(double v,double slide=0.) const
     {
-        return turnFactor*(12.8-.032*drift)*lateral*(1+.59*Smooth((v-15)/55));
+        return turnFactor*(12.8-.032*drift)*lateral*(1+.59*Smooth((v-15)/55))*(1+.35*slide);
     }
+    double SlideLoss(double v,double throttle) const { return 1.+.063*v+.32*throttle*Thrust(v); }
 
     // Both human and AI inputs use the same torque, braking, drag, grade
     // and speed limiter. A driver chooses a pedal position, never a speed.
@@ -232,6 +239,15 @@ struct Car
         const double load=coastWindow>0 ? turn : 0.;
         driftSide=Approach(driftSide,load,h*(counter ? 12 : load==0 ? 5.8 : hand ? 8 : 5.8));
     }
+    void RearSlip(double h,double v,double rate,const Tuning& tune,bool hand,bool counter)
+    {
+        const double slide=std::abs(driftSide);
+        const double force=(hand ? 2.35 : 1.)*tune.drift*.021*Limit(v/36,.45,1.4);
+        const double recovery=counter ? 10. : .33+tune.grip*1.35*(1-slide)*(1-slide);
+        slip-=driftSide*force*h;
+        const double rolling=-Limit(v/14,0,1)*Limit(rate*.067,-.072,.072)*(1-slide);
+        slip+=(rolling-slip)*(1-std::exp(-recovery*h));
+    }
     void Corner(double h,double turn,bool stopping,double v,double ds,const Tuning& tune,bool hand)
     {
         if(spinOut!=0)
@@ -262,7 +278,7 @@ struct Car
         const double rate=std::min(tune.response*Pi/180,lock*(turn!=0 ? 8. : 11.));
         steer=Approach(steer,turn*lock,h*rate*(counter ? 2.1 : 1.));
         const double input=Limit(steer/std::max(.001,lock),-1,1);
-        const double grip=tune.CornerGrip(v)*(1+.35*slide);
+        const double grip=tune.CornerGrip(v,slide);
         const double cap=grip/std::max(1.,v)*(stopping && slide<.12 ? .89 : 1.);
         const double demand=tune.TurnRate(speed,lock);
         const double factor=input*(1-.28*slide)+driftSide*.28;
@@ -271,11 +287,7 @@ struct Car
         const double course=Course(),priorSlip=slip;
         // Integrate rear breakaway against grip recovery. More lock sustains
         // increasing yaw, easing off and counter-steer let the tyres bite.
-        const double force=(hand ? 2.35 : 1.)*tune.drift*.021*Limit(v/36,.45,1.4);
-        const double recovery=counter ? 10. : .33+tune.grip*1.35*(1-slide)*(1-slide);
-        slip-=driftSide*force*h;
-        const double rolling=-Limit(v/14,0,1)*Limit(yawRate*.067,-.072,.072)*(1-slide);
-        slip+=(rolling-slip)*(1-std::exp(-recovery*h));
+        RearSlip(h,v,yawRate,tune,hand,counter);
         if(slide>.3 && std::abs(slip)>1.08 && !counter)
         {
             // Beyond the tyres' recovery range the rear swings out, scrub
@@ -331,7 +343,7 @@ struct Car
                 const double loss=std::abs(driftSide);
                 if(speed>0 && loss>0)
                 {
-                    const double scrub=1.+.063*v+(!stopping && gas>0 ? .32*pedal*tune.Thrust(v) : 0);
+                    const double scrub=tune.SlideLoss(v,!stopping && gas>0 ? pedal : 0.);
                     speed=std::max(0.,speed-h*loss*scrub);
                 }
                 Corner(h,turn,stopping,v,speed*h*incline,tune,handbrake);

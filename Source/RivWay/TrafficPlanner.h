@@ -66,15 +66,16 @@ struct Preview
     Sample track[Count];
     int count=1;
     double pace,margin;
-    double leftLimit=-10.;
-    Preview(const Motorist& b,const Performance& spec,double requested,const Point* target,int variant)
-        :pace(requested),margin(8.6)
+    double leftLimit=-10.,apex=0.,entry=0.;
+    int tier;
+    Preview(const Motorist& b,const Performance& spec,double requested,const Point* target,int variant,int difficulty=0)
+        :pace(requested),margin(8.6),tier(difficulty)
     {
         Lane l=b.lane;
         const bool civil=b.role==Role::Civilian;
         const double v=b.body.speed;
         const double lateral=spec.tune.turnFactor*(civil ? 3.6 : 9.81*spec.handling*(b.Responding() ? .96 : .88));
-        const double braking=spec.tune.brake*(civil ? .50 : .79);
+        const double braking=spec.tune.brake*(civil ? .50 : tier==3 ? .88 : .79);
         const double range=civil ? 128 : Limit(160+v*3.8,208.,512.);
         track[0]={l.Centre(),l.Dir(),l.Road().main()};
         // Examine every segment for the whole pull-out and return. The
@@ -94,6 +95,7 @@ struct Preview
                 test.Advance(step,target,variant);
             }
         }
+        Point previous=l.Dir();
         for(int j=1;j<Count;++j)
         {
             const auto& segment=l.Road();
@@ -104,14 +106,48 @@ struct Preview
             l.Advance(Step,target,variant);
             track[j]={l.Centre(),l.Dir(),l.Road().main()};
             ++count;
-            const double bend=(track[j].axis-track[j-1].axis).length()/Step;
+            double bend=(track[j].axis-track[j-1].axis).length()/Step;
+            if(tier)
+            {
+                // Successive chords average out the 10 m survey joints.
+                // Keep the raw limit for abrupt turns at intersections.
+                const Point delta=track[j].pos-track[j-1].pos;
+                const Point chord=delta*(1./std::max(.001,delta.length()));
+                const double turn=previous.normal().dot(chord);
+                if(bend<.012) bend=(chord-previous).length()/Step;
+                previous=chord;
+                const double lead=std::max(28.,v*.85);
+                if(d<=lead) apex+=turn;
+                else if(d<=lead*2.) entry+=turn;
+            }
             if(bend>.00028)
             {
-                const double room=std::max(0.,d-v*.30);
-                pace=std::min(pace,std::sqrt(lateral/bend+2*braking*room));
+                const double room=std::max(0.,d-v*(tier==3 ? .24 : .30));
+                double speed2=lateral/bend;
+                if(tier)
+                {
+                    // Grip depends on speed. Estimate corner speed before
+                    // planning the braking point, including downhill runs.
+                    const double use=tier==3 ? .92 : tier==2 ? .81 : .69;
+                    for(int step=0;step<2;++step)
+                        speed2=spec.tune.CornerGrip(std::sqrt(speed2))*use/bend;
+                }
+                const double decel=tier ? std::max(braking*.5,braking+9.81*std::min(0.f,b.grade)) : braking;
+                pace=std::min(pace,std::sqrt(speed2+2*decel*room));
             }
             if(j*Step>=range) break;
         }
+    }
+
+    double RacingLine(double home) const
+    {
+        // Set up on the outside, clip the apex, then unwind. This is a
+        // preference only: the obstacle survey can reject the entire line.
+        const double inside=Limit(apex/.19,-1.,1.);
+        const double outside=Limit(entry/.24,-1.,1.)*(1.-std::abs(inside));
+        const double strength=tier==3 ? 1. : .55;
+        const double bias=strength*(inside-.60*outside);
+        return home*(1.-std::abs(bias))+bias*std::min(3.1,margin*.52);
     }
 
     struct Relative { double along,across; Point axis; bool deck; };
@@ -178,8 +214,13 @@ struct Survey
         double intent=y;
         if(other && std::abs(dot)>.68 && other->body.speed>1.5)
             intent=y+Limit((other->goal-other->lateral)*dot,-4.5,4.5);
-        const double width=.01*HalfWidthCm[self.model]+.01*(HalfWidthCm[model]*std::abs(dot)+HalfLengthCm[model]*std::abs(sine));
-        const double length=.01*HalfLengthCm[self.model]+.01*(HalfLengthCm[model]*std::abs(dot)+HalfWidthCm[model]*std::abs(sine));
+        // During a drift the velocity follows the road while the rear
+        // swings into the adjacent lane. Reserve the body's true width.
+        const Point nose{std::cos(body.heading),std::sin(body.heading)};
+        const double along=std::abs(nose.dot(axis)),across=std::abs(nose.dot(right));
+        const double tail=std::abs(std::sin(self.body.slip))*HalfLengthCm[self.model];
+        const double width=.01*(HalfWidthCm[self.model]+tail+HalfWidthCm[model]*along+HalfLengthCm[model]*across);
+        const double length=.01*(HalfLengthCm[self.model]+HalfLengthCm[model]*along+HalfWidthCm[model]*across);
         const bool crossing=std::abs(dot)<.70 && std::abs(vy)>1.5;
         // A car boxed in at its bumper needs room to turn. Check the rear
         // corridor as well as the lane a normal overtake would use.
@@ -342,7 +383,7 @@ struct Survey
                 // ours, even when the road curves around the obstruction.
                 const double lead=std::max(0.,car.forward);
                 const double buffer=civil ? (lead<1.75 ? 9.3 : 4.5) : 2.55;
-                const double headway=civil ? .86 : .36;
+                const double headway=civil ? .86 : road.tier==3 ? .29 : .36;
                 const double safe=std::sqrt(lead*lead+2*brake*std::max(0.,room-buffer-v*.20));
                 const double follow=std::max(0.,lead+(room-buffer-v*headway)*(civil ? .84 : 1.12));
                 if(line || (std::abs(offset-car.destination)<clearance && until<1.55 && !here))
@@ -350,6 +391,10 @@ struct Survey
                     speed=std::min({speed,safe,follow});
                     if(civil && lead<.5 && room<buffer+1.3) speed=0;
                     if(gap<std::max(12.,closure*1.65) && closure>1) risk+=8;
+                    // Start an overtake before the following-speed clamp
+                    // forces a lift. A blocked adjacent lane still loses.
+                    if(road.tier==3 && closure>2. && !car.cross)
+                        risk+=13.*Smooth((v*.45+closure*3.5-room)/std::max(10.,closure*1.7));
                     if(changing && !here && gap<car.halfLength+v*.56 && lead<v+1.) return;
                 }
                 else if(here && passing && room>1.1)

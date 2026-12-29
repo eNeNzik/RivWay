@@ -145,22 +145,13 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
         Spawn(CivilCount+n,route.At(s),side,rolling ? std::max(10.,player.speed) : RacePolice() ? 13. : 0,true);
         auto& b=bots[CivilCount+n];
         b.progress=s;
-        if(Kind()==Event::Intercept)
-        {
-            constexpr int models[]={0,4,9};
-            b.model=models[Mission().tier-1];
-            b.paint=Fleet[b.model].paint;
-            const auto specs=b.Specs(profile);
-            b.health=specs.armour;
-            b.nitro=specs.nitro;
-            b.cruise=specs.top/3.6*(.73+.079*Mission().tier);
-        }
         if(rolling && other.active)
         {
+            const double pace=b.cruise/b.Specs(profile).top;
             b.model=other.model; b.paint=other.paint;
             b.health=other.health; b.body.speed=other.body.speed;
             b.nitro=other.nitro; b.recharge=other.recharge;
-            b.cruise=std::min(b.cruise,Fleet[b.model].top/3.6);
+            b.cruise=b.Specs(profile).top*pace;
         }
     }
     FillRoad(player,true);
@@ -340,13 +331,13 @@ Tuning RoadSession::Controls(double dt,bool nitrous,int gas,const Tuning& base)
     if(boosting)
     {
         Track(Objective::Boost,std::min(dt,nitro));
-        tune.boost=7.5*balance.boost;
+        tune.boost=Nitrous::Power();
         nitro=std::max(0.,nitro-dt);
-        refillDelay=1.6;
+        refillDelay=Nitrous::Delay;
     }
     else if(refillDelay>0) refillDelay-=dt;
     else if(gas>0 && disabled<=0)
-        nitro=std::min(profile.Specs().nitro,nitro+.18*dt);
+        nitro=std::min(profile.Specs().nitro,nitro+Nitrous::Refill*dt);
     if(turbo>0) tune.boost=14;
     if(disabled>0) { tune.acceleration*=.18; tune.top*=.55; tune.boost=0; }
     return tune;
@@ -788,7 +779,7 @@ void RoadSession::Awards(double dt,const Car& player)
     {
         drift+=dt*speed;
         Track(Objective::Slide,dt*speed);
-        nitro=std::min(profile.Specs().nitro,nitro+dt*.4);
+        nitro=std::min(profile.Specs().nitro,nitro+dt*Nitrous::DriftRefill);
     }
     else if(drift>0)
     {
