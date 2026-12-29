@@ -69,6 +69,7 @@ int main()
     std::puts("Planar visibility PASS: open shore, ridge, inlet, reverse, pitch, hidden deck and distant sliver");
     double last=1.e6,minDepth=10000.,worst=0.,spill=0.;
     int count=0,outer=0,open=0,wet=0;
+    int banks=0,gentle=0,abrupt=0,split=0;
     double length=0.;
     for(unsigned j=1;j<std::size(River);++j)
     {
@@ -77,6 +78,23 @@ int main()
         const double span=(b-a).length();
         length+=span;
         const Point forward=(b-a)*(1./span);
+        // Test the same inlet search used for gravel and reeds. A wide
+        // meander can have two wet stretches within a single cross-section.
+        for(double s=8.;s<span;s+=8.) for(double side:{-1.,1.})
+        {
+            const Point start=a+forward*s,normal=forward.normal()*side;
+            const Point end=start+normal*172.;
+            Point edge;
+            if(!Shore::Strand(Shore::Water::Stream,start,end,edge)) continue;
+            assert(std::abs(Ground(edge)-RiverLevel(edge))<.02);
+            if(Ground(end)<RiverLevel(end)) ++split;
+            const auto h=[&](double d){ return Ground(edge+normal*d); };
+            const double grade=std::abs(h(3.)-h(-3.))/6.;
+            const double bend=std::abs(h(6.)+h(-6.)-2.*h(0.))/6.;
+            ++banks;
+            gentle+=grade<.44;
+            abrupt+=bend>.14;
+        }
         for(double s=0.;s<span;s+=2.)
         {
             const auto p=a+forward*s;
@@ -128,5 +146,8 @@ int main()
     assert(count>5500 && wet==count*3 && minDepth>.45);
     assert(worst<.35 && roads>5 && flooded==0);
     assert(outer>9000 && open==0 && spill==0.);
+    std::printf("Bank shape %d sections, %d gravel slopes, %d abrupt changes, %d inside bends\n",
+                banks,gentle,abrupt,split);
+    assert(banks>2750 && gentle*5>banks*2 && abrupt*100<banks && split>0);
     std::puts("River PASS");
 }

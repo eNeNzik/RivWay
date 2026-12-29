@@ -28,6 +28,20 @@ inline bool Edge(Water body,Point wet,Point dry,Point& edge)
     return true;
 }
 
+// A long cross-section at a sharp bend can pass across a sandbar and
+// end up in the next reach. Bracket the first dry tongue, not the far bank.
+inline bool Strand(Water body,Point wet,Point dry,Point& contact)
+{
+    if(body!=Water::Stream) return Edge(body,wet,dry,contact);
+    const Point d=(dry-wet)*(1./16.);
+    for(int i=1;i<=16;++i)
+    {
+        const auto next=wet+d*i;
+        if(Ground(next)>Level(body,next)) return Edge(body,next-d,next,contact);
+    }
+    return false;
+}
+
 inline bool Available(Point p,double size)
 {
     const auto h=Nearest(p);

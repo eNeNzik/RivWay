@@ -1,6 +1,7 @@
 #include "RoadGame.h"
 #include "PadGameMode.h"
 #include "Scenery.h"
+#include "Waterline.h"
 #include "RivFrameMeter.h"
 #include "RivSurfaceTile.h"
 #include "CrownReview.h"
@@ -1753,6 +1754,31 @@ void FRivGame::InspectScenery(APadCar& Car)
             ShotEye=FVector(Viewpoint.x,Viewpoint.y,EyeZ)*100.;
             ShotTarget=FVector(Site.x,Site.y,H)*100.;
             ShotFov=K>=0 ? 76. : 79.;
+        }
+    }
+    else if(Reel==TEXT("Banks"))
+    {
+        // Water-level companion to the aerial survey. Look obliquely
+        // across the same transects that place gravel and root clusters.
+        if(Step>=int(std::size(River))-1) { End(); return; }
+        Label=FString::Printf(TEXT("Bank%02d"),Step);
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const Point A=MapPosition(River[Step].x,River[Step].y);
+            const Point B=MapPosition(River[Step+1].x,River[Step+1].y);
+            const double Span=(B-A).length();
+            const Point Flow=(B-A)*(1./Span);
+            const Point Mid=A+Flow*(8.+21.*FMath::FloorToDouble((.5*Span-8.)/21.));
+            const Point Side=Flow.normal()*(Step%2 ? -1. : 1.);
+            Point Edge;
+            if(!Shore::Strand(Shore::Water::Stream,Mid,Mid+Side*172.,Edge)) Edge=Mid+Side*43.;
+            const double Range=Step%3==0 ? 51. : 19.;
+            const auto Eye=Edge-Flow*Range-Side*(Range*.67);
+            ShotEye=FVector(Eye.x,Eye.y,FMath::Max(Ground(Eye),RiverLevel(Eye))+.17*Range)*100.;
+            ShotTarget=FVector(Edge.x,Edge.y,RiverLevel(Edge)+.074*Range)*100.;
+            ShotFov=69.;
         }
     }
     else if(Reel==TEXT("Stream"))

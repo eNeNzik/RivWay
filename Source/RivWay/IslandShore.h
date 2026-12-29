@@ -10,18 +10,76 @@ inline bool Unoccupied(Point p,double size)
     return Available(p,size) && Harbour::FleetAtAnchor().ClearOfPiers(p,size);
 }
 
+// Gravel tongues taper in the current. Cluster stones along the water's
+// edge with a few exposed heads in the shallows and sedges farther back.
+template<class Emit> void GravelBar(Point strand,Point inland,Point along,
+                                    unsigned id,const LayoutSettings& layout,Emit& emit)
+{
+    using enum Prefab;
+    Scatter r(layout.seed+635u,id);
+    const double wet=Relief::Noise(strand*(1./112.)+Point{2.4,13.});
+    const double size=r.between(.83,1.88);
+    const double depth=r.between(1.1,4.8);
+    const double angle=along.heading();
+    if(wet<.36)
+    {
+        for(int i=-4;i<=4;++i)
+        {
+            const double a=i*.25;
+            const double radius=size*(1.-.61*a*a)*r.between(.42,1.13);
+            const auto p=strand+along*(size*(1.63*i+r.between(-.48,.48)))+
+                inland*(a*depth+r.between(-1.83,1.84));
+            const auto patch=SampleGround(p);
+            const double clearance=patch.height-RiverLevel(p);
+            if(clearance<-.66*radius || clearance>2.71 || patch.grade.length()>.93 ||
+               !Unoccupied(p,3.6*radius)) continue;
+            const auto type=i%3==0 ? Shale : (i%2 ? MossStone : Granite);
+            const double direction=angle+r.between(-.5,.5);
+            emit(Placement{type,p,patch.height-.26*radius,direction,patch.grade*.82,
+                radius*1.13,radius*.83,radius*r.between(.52,1.05)});
+        }
+    }
+    if(layout.density<=0) return;
+    const int clumps=int(layout.density*(4.+Smooth(.36+wet)*13.));
+    for(int i=0;i<clumps;++i)
+    {
+        const auto p=strand+along*r.between(-9.1,9.1)+inland*r.between(.2,10.2);
+        const auto patch=SampleGround(p);
+        const double rise=patch.height-RiverLevel(p);
+        const double slope=patch.grade.length();
+        if(rise<-.11 || slope>.66 || !Unoccupied(p,3.4)) continue;
+        const auto type=rise<.41 ? Reed : rise<1.71 ? (i%2 ? Sedge : Shingle) :
+            (i%3 ? DitchGrass : (wet>.16 ? Fern : Bramble));
+        const double scale=r.between(.74,1.23);
+        // Only use a clump if its entire root footprint follows the
+        // measured ground plane, including the far side of a tile edge.
+        const double extent=(type==Shingle ? .89 : type==Bramble || type==Fern ? .38 : .94)*scale;
+        bool supported=true;
+        for(double sign:{-1.,1.}) for(Point axis:{along,inland})
+        {
+            const Point rim=axis*(extent*sign);
+            if(std::abs(Ground(p+rim)-patch.height-patch.grade.dot(rim))>.052) supported=false;
+        }
+        if(supported)
+            emit(Placement{type,p,patch.height-.021,r.noise()*2.*Pi,patch.grade,
+                scale,scale,scale*(type==Reed ? 1.18 : 1.)});
+    }
+}
+
 template<class Emit> void Beach(Water body,Point water,Point land,unsigned id,
                                 const LayoutSettings& layout,Emit& emit)
 {
     using enum Prefab;
     Point strand;
-    if(!Edge(body,water,land,strand) || !Unoccupied(strand,8)) return;
+    if(!Strand(body,water,land,strand) || !Unoccupied(strand,8)) return;
     Scatter r(layout.seed+612u,id);
     const bool coast=body==Water::Sea;
     const auto soil=SampleGround(strand);
     const double steep=soil.grade.length();
     const Point inland=(land-water)*(1./(land-water).length());
     const Point along=inland.normal();
+    if(body==Water::Stream && steep<.853)
+        GravelBar(strand,inland,along,id,layout,emit);
     const double bearing=inland.heading()-.5*Pi;
     const double weight=Relief::Noise(strand*(1./143.));
     if(steep>.554 && weight+r.noise()>.31)

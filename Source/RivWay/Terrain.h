@@ -131,6 +131,14 @@ inline Point RiverGradient(Point p)
             (RiverLevel({p.x,p.y+1.})-RiverLevel({p.x,p.y-1.}))*.5};
 }
 
+// Entire bends are carved on the coarse survey. Keep the finer bank pass
+// local to the valley, including a margin around the source and mouth.
+inline bool NearChannel(Point p)
+{
+    const Point q=Plan(p);
+    return q.x>264 && q.x<611 && q.y>381 && q.y<883;
+}
+
 inline double PassFace(Point p)
 {
     const auto [x,y]=Plan(p);
@@ -338,6 +346,34 @@ struct Catchment
         return (y-top)*width+x-left;
     }
 
+    // Work below the scale of a valley, after broad erosion. On a point
+    // bar the low gravel becomes gently inclined. The opposite cut bank
+    // stays steeper. Vary the width within each reach to avoid parallel
+    // banks. Keep the thalweg, outer rim and graded roads intact.
+    void Banks(const std::vector<float>& freedom)
+    {
+        for(int j=1;j<height-1;++j) for(int i=1;i<width-1;++i)
+        {
+            const int ix=i+j*width;
+            if(freedom[ix]<=0.) continue;
+            const Point p{(left+i)*Grid,(top+j)*Grid};
+            if(!NearChannel(p)) continue;
+            const double r=RiverDistance(p);
+            if(r<=16. || r>=133.) continue;
+            const double level=RiverLevel(p);
+            const double d=bed[ix]-level;
+            if(d<=-14. || d>=24. || level<=SeaLevel+.2) continue;
+            const double bend=Noise(p*(1./145.)+Point{11.1,31.2});
+            const double bar=Smooth(.5+.97*bend+.41*Noise(p*(1./63.)));
+            const double riffle=Noise(p*(1./67.)+Point{13.2,5.4})+.47*Noise(p*(1./31.));
+            const double crest=6.8*bend+5.9*riffle;
+            const double delta=crest-(d+.27*crest)*(.29+.54*bar);
+            const double mask=Smooth((r-16.)/24.)*Smooth((133.-r)/46.)*Smooth((level-SeaLevel-.2)/19.);
+            const double feather=Smooth((24.-d)/17.)*Smooth((14.+d)/11.);
+            bed[ix]+=delta*feather*mask*freedom[ix];
+        }
+    }
+
     // Round the ridgelines and the transitions into the tidal shelf after
     // drainage has cut the valleys. Limit uphill movement under roads,
     // keep the graded city platform and the bed of the open sea fixed.
@@ -346,6 +382,7 @@ struct Catchment
         auto tmp=bed;
         for(int pass=0;pass<12;++pass)
         {
+            if(pass==5) Banks(freedom);
             for(int j=1;j<height-1;++j)
             for(int i=1+j*width;i<(j+1)*width-1;++i)
             {
@@ -541,7 +578,12 @@ public:
             for(int k:{i,i+width,i+width+1,i+1})
                 for(int dir:{1,width})
                     bend=std::max(bend,std::abs(2.*z[k]-z[k-dir]-z[k+dir]));
-            const bool shore=std::min({a,b,c,d})<SeaLevel+11.;
+            const Point centre{(Catchment::left+x+.5)*Grid,(Catchment::top+y+.5)*Grid};
+            // Only retain fine shoreline geometry where a triangle can
+            // actually meet the water or the wet gravel immediately above it.
+            const bool stream=NearChannel(centre) && RiverDistance(centre)<135. &&
+                std::abs((a+b+c+d)*.25-RiverLevel(centre)-.85)<5.25+.52*std::sqrt(steep);
+            const bool shore=stream || std::min({a,b,c,d})<SeaLevel+11.;
             if(steep<sq(Grid*.651) && bend<Grid*.138 && !(shore && bend>.76)) continue;
             levels[i]=(steep>sq(Grid*1.98) && bend>2.07) || bend>Grid*.28 || (shore && bend>1.97) ? 2 : 1;
             ++active;
@@ -754,6 +796,19 @@ inline Pigment Land(Point p,double z,double slope)
         const double willow=Band(205.+38.*n-d,67.)*Band(LakeLevel+21.-z,19.);
         const double shingle=Band(110.-d,28.)*Band(LakeLevel+6.5+1.21*n-z,7.);
         soil=soil.Mix(0x536748,willow).Mix(0x988f7d,shingle);
+    }
+    // Give a river its own changing ribbon of wet shingle and riparian
+    // green. Altitude alone cannot distinguish it from a high alpine lake.
+    if(NearChannel(p))
+    {
+        const double width=Band(135.-RiverDistance(p),26.);
+        if(width>0.)
+        {
+            const double bank=z-RiverLevel(p);
+            const double shade=width*Band(13.5-bank+3.24*n,9.)*(1.-Band(slope-.77,.24));
+            const auto gravel=Pigment(0x615f51).Mix(0xafa087,Band(bank-.36,3.7));
+            soil=soil.Mix(0x354e3b,shade*.78).Mix(gravel,shade*Band(4.1-bank+1.36*n,4.));
+        }
     }
     // Wet gravel gives way to dry beach grass several metres above surf.
     const double tide=Band(SeaLevel+4.7+n-z,5.);
