@@ -19,11 +19,11 @@ Section=namedtuple('Section','spine shoulder inset flank turn start end aft roof
 # exhaust tips, registration plate and fixed aero panels. A single mapping
 # per car keeps the visible meshes, sockets and collision samples in phase.
 SETBACK={
-    'Challenger':(60,52), 'M4':(73,37), 'GT3':(36,50), 'RS5':(72,34),
-    'Stingray':(43,63), 'Huayra':(62,105), 'F8':(28,76), 'M750':(36,83),
-    'Chiron':(75,47), 'Revuelto':(71,92), 'Charger':(60,45), 'M5':(64,36),
-    'Panamera':(51,36), 'RS6':(73,38), 'ZR1':(49,39), 'Utopia':(56,76),
-    'F812':(74,24), 'Senna':(43,81), 'Divo':(69,60), 'STO':(77,93)}
+    'Challenger':(58,47), 'M4':(71,35), 'GT3':(34,45), 'RS5':(72,32),
+    'Stingray':(43,62), 'Huayra':(55,100), 'F8':(28,62), 'M750':(36,80),
+    'Chiron':(71,37), 'Revuelto':(71,88), 'Charger':(57,40), 'M5':(62,35),
+    'Panamera':(51,34), 'RS6':(73,37), 'ZR1':(49,30), 'Utopia':(43,70),
+    'F812':(74,17), 'Senna':(43,71), 'Divo':(59,58), 'STO':(76,101)}
 
 
 def fit_ends(c):

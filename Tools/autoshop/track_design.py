@@ -71,7 +71,7 @@ def lamp_pair(c,side):
         for u in (.393,.669):
             path=[(u,h+.04),(u+.025,h+.072),(u+.239,h+.069),
                   (u+.227,h-.012),(u+.158,h-.064),(u+.031,h-.053)]
-            housing(p,path,.119,True)
+            housing(p,path,.153,True)
             rim=p.path(path,True,.155)
             m.sheet([[p(u+.116+(x-u-.116)*r,h+(y-h)*s,d) for x,y in rim]
                      for r,s,d in ((.966,.918,.033),(.908,.828,.046),

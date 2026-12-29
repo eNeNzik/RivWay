@@ -106,6 +106,11 @@ def return_light(c,k,u,h,span,reach):
         ceiling=c.height(x,v)
         y=mix(h,min(ceiling-.061,h+.023),inward)
         half=min(span,ceiling-y-.009)*(.986-.696*inward**3)
+        if c.section:
+            # Keep the return inside the rounded shoulder. The centre of
+            # the guide follows the crown instead of crossing the outer skin.
+            y=min(h+.018*inward,ceiling-.028)
+            half=min(span,ceiling-y-.006)*(.98-.62*inward**3)
         if c.pressed:
             # Rails on the hatch and saloon are cut to different lengths
             # on each wing. The final millimetres taper into the swage.
@@ -161,7 +166,7 @@ def headlamp(c,side):
         inner={'M4':.391,'M5':.452,'RS5':.54,'RS6':.553,'Charger':.457}[n]
         skew=.047 if n in ('M4','RS6') else .033
         housing(p,[(inner,h+.04),(.702,h+.078),(.95,h+.094),(.937,h-.031),
-                   (.829,h-.059),(inner+.053,h-.064)],.109)
+                   (.829,h-.059),(inner+.053,h-.064)],.14 if n=='M5' and c.lod==1 else .109)
         if n in ('M4','M5'):
             for u in (inner+.103,.772):
                 v=h+.015+(u-.68)*.091

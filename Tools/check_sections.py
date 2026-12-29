@@ -9,7 +9,7 @@ import bmesh
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from fleet import Coach,FRAMES,DESIGNS
-from coach import seq
+from coach import seq,mix
 from kit import Kit,init
 from loft import coachwork
 
@@ -24,6 +24,16 @@ def check(name,level):
     room=min(c.height(x,1)-c.arcs(x) for x in samples)
     assert room>.003,(name,'wing pinches arch',room)
     for k in (-1,1):
+        # Measure the plan tangent across the join at three heights, on
+        # the continuous skin rather than the coarse LOD chords.
+        for q in (.22,.55,.87):
+            x=k*c.L
+            u=.9998
+            before=c.side(x-k*.0002,q)
+            edge=c.side(x,q)
+            after=c.face(k,u*c.width(x),mix(c.ground,c.height(x,u),q))
+            angle=(edge-before).xy.angle((after-edge).xy)
+            assert angle<.009,(name,k,q,'bumper tangent',angle)
         for u in seq(16):
             a=c.side(c.L*k,u)
             assert (a-c.face(k,c.width(k*c.L),a.z)).length<.0002,(name,'corner gap',u)

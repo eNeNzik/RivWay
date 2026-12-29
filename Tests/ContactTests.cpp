@@ -113,17 +113,18 @@ static void MeasuredContact()
     // rear and front corners still have daylight between the panels.
     assert(ContactBody(a,0).halfLength*2>b.x-a.x && ContactBody(a,0).halfWidth*2>b.y-a.y);
     assert(!Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0));
-    b.x-=.03; b.y-=.05;
-    auto corner=Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0);
-    assert(corner && std::abs(corner.normal.dot(Body::Plane[3])-1.)<1.e-8 && std::abs(corner.depth-.044)<.008);
-    b.x+=.32; b.y-=.186;
-    corner=Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0);
-    assert(corner && std::abs(corner.normal.dot(Body::Plane[1])-1.)<1.e-8 && std::abs(corner.depth-.019)<.008);
-    // The Challenger's 45-degree support is almost a point between the
-    // adjacent planes. The GT3 has a distinct 45-degree bumper face.
-    b={pad.x+4.16,pad.y+1.62,0};
-    corner=Contact::Sweep(ContactBody(a,2),ContactBody(b,2),0);
-    assert(corner && std::abs(corner.normal.dot(Body::Plane[2])-1.)<1.e-8 && std::abs(corner.depth-.035)<.008);
+    // Independent samples from the rounded corners. Check the shallow
+    // hit as well as which way it will push the other car.
+    auto corner=[&](int model,double dx,double dy,int plane,double depth) {
+        const Car other{pad.x+dx,pad.y+dy,0};
+        const auto hit=Contact::Sweep(ContactBody(a,model),ContactBody(other,model),0);
+        assert(hit && !hit.mirror && std::abs(hit.normal.dot(Body::Plane[plane])-1.)<1.e-8);
+        assert(std::abs(hit.depth-depth)<.008);
+    };
+    corner(0,4.400,1.820,3,.027);
+    corner(0,4.845,1.600,2,.036);
+    corner(0,4.940,1.440,1,.033);
+    corner(2,4.080,1.485,2,.032);
     // A glancing, rearward-moving pass across the entire minor axis.
     a.speed=95; b={pad.x-6,pad.y+1.31,Pi,103};
     auto catchUp=Contact::Sweep(ContactBody(a,4),ContactBody(b,2),.065);

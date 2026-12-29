@@ -8,6 +8,7 @@ import re
 from math import sin,cos,pi,sqrt,atan2,exp,copysign
 from kit import ROOT,V,X,Y,Z,TAU,unit,coat,shade
 from loft import Spline
+from returns import Corner
 import gt3
 import road_design,italy_design,track_design
 
@@ -275,6 +276,7 @@ class Coach:
             self.shoulders=Spline(x,p.shoulder)
             self.inset=Spline(x,p.inset)
             self.flank=Spline((0.,.2,.45,.7,.86,1.),p.flank)
+            self.ends={k:Corner(self,k) for k in (-1,1)}
         self.ring=self.stations()
         assert self.frame.track+self.r*.28 < self.W+.034
         beacon=(self.center,0,f.roof-.008)
@@ -325,7 +327,8 @@ class Coach:
 
     def width(self,x):
         if self.section:
-            return self.W-self.inset(x)
+            tip=self.ends[1 if x>0 else -1]
+            return self.W-self.inset(x)-tip.taper*tip.fraction(x)**4
         return curve(x,self.widths)
 
     def arcs(self,x):
@@ -345,13 +348,7 @@ class Coach:
         # the wheel openings stay fixed in X as their half-width changes.
         u=abs(t)
         if self.section:
-            reach=self.style.corner if x>0 else self.section.aft*.001
-            # A progressive plan-view return avoids a pinched shoulder
-            # where the side and bumper change direction.
-            span=self.L-self.a-self.arch
-            sweep=min(reach,.49*span)*(.44*u*u+.56*u**3.4)
-            v=clamp((abs(x)-self.a-self.arch)/span)
-            return x-copysign((sweep+self.roundover(x))*smooth(v),x)
+            return x-copysign(self.ends[1 if x>0 else -1].sweep(x,u),x)
         entry=self.a+self.arch+.018
         a=smooth((abs(x)-entry)/(self.L-entry))
         shape=u**(3.25 if self.sharp else 3.7)+.271*u*u*(1.-u)
@@ -365,13 +362,15 @@ class Coach:
         return x-copysign(a*(shape*reach+self.roundover(x)),x)
 
     def roundover(self,x):
+        if self.section:
+            return self.ends[1 if x>0 else -1].radius
         return .017 if self.sharp else .034 if x>0 else .024
 
     def apron(self,k,h):
         lip=self.roundover(k)
         if self.section:
             chin=.067 if k>0 else .119
-            return lip*sqrt(max(0.,1-h**12))-chin*(1-h)**3
+            return lip*sqrt(max(0.,1-h**7))-chin*(1-h)**3
         # A road car has a short vertical bumper return. The larger
         # undercut at the back leaves room for the sports diffuser.
         cutaway=(.082 if k>0 else .055 if self.civil else .157)*(1.-h)**2
@@ -406,7 +405,10 @@ class Coach:
             # crowns. A continuous rolled shoulder meets the side panel.
             z=mix(h,crest,rising)
             z-=.006*u*u*(1-rising)
-            radius=p.turn*.001
+            # Roll the upper flank into both caps while retaining the
+            # measured clearance directly above each wheel.
+            roll=mix(self.ends[-1].roll,self.ends[1].roll,smooth(.5+.5*x/self.a))
+            radius=p.turn*.001+roll*smooth(abs(abs(x)-self.a)/.515)*smooth((u-p.end)/(1-p.end))
             roll=clamp((u-p.end)/(1-p.end))
             z-=radius*(1-sqrt(max(0.,1-roll*roll)))
             return z
@@ -474,6 +476,9 @@ class Coach:
         return V((self.nose(k*self.L,t)+k*(out+self.apron(k,height)),y*self.tuck(k,height),z))
 
     def glass_foot(self,x,k):
+        if self.section:
+            from canopy_profiles import foot
+            return foot(self,x,k)
         return self.top(x,k*self.belt)
 
     def crown(self,x,t):
@@ -481,12 +486,8 @@ class Coach:
         u=abs(t)
         a=(x-s.rear)/(s.brow-s.rear)
         if self.section:
-            back,front,camber,barrel=self.section.roof
-            aft=1-2*a
-            h=self.frame.roof-.001*((back if aft>0 else front)*aft**2+
-                                     camber*(.62*u*u+.38*u**6))
-            w=self.W*s.rail+.001*barrel*(1-aft*aft)+.011*(1-a)
-            return V((x+(.06-.129*a)*u*u,t*w,h))
+            from canopy_profiles import crown
+            return crown(self,x,t)
         h=self.frame.roof-(.024+.018*(not self.sharp))*(2*a-1)**2
         w=self.W*(s.rail+.032*sin(pi*a)+.018*(1-a))
         if self.name in ('Clio','Leaf','CRV','Golf','Corolla'):
@@ -504,19 +505,12 @@ class Coach:
         # Glass has double curvature between the header and cowl. Side
         # panels reuse its exact boundary rather than approximating a pillar.
         s=self.style
+        if self.section:
+            from canopy_profiles import pane
+            return pane(self,t,q,front)
         a=self.glass_foot(s.screen if front else s.tail,t)
         b=self.crown(s.brow if front else s.rear,t)
         v=a.lerp(b,q)
-        if self.section and not (not front and self.name in MID_ENGINE):
-            # Hermite interpolation of the glass tangent at the roof
-            # header prevents the double hump on the fastbacks.
-            rise=b.z-a.z
-            drop=self.section.roof[int(front)]*.001
-            slope=min(1.02*rise,4*drop*abs(b.x-a.x)/(s.brow-s.rear))
-            foot=rise*(1.28 if front else .77 if self.name in ('GT3','Panamera') else 1.07)
-            v.z+=q*(1-q)*((foot-rise)*(1-q)+(rise-slope)*q)
-            v.y+=.008*t*4*q*(1-q)
-            return v
         bow=sin(pi*q)
         v.z+=bow*(.017 if self.name=='ZAZ' else .025 if self.sharp else .066 if not self.long else .049)
         if not front and self.name in ('GT3','Panamera'):

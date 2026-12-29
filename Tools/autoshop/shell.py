@@ -137,6 +137,38 @@ def hull(c):
 def sill(c,k):
     m=c.m
     span=c.a-c.arch-.003
+    if c.section:
+        from fascia import LOWER
+        projection,ramp=LOWER[c.name][-2:]
+        rows=[]
+        for u in seq(c.steps(30,18,10,7),-1,1):
+            x=span*u
+            foot=c.side(x,0,k)
+            rear=smooth((-u-.29)/.71)
+            front=smooth((u-.63)/.37)
+            turn=smooth((abs(u)-.79)/.21)
+            height=.048+.001*ramp*rear+.021*front
+            # Roll the rocker into the actual lower door section and
+            # withdraw both tips towards the arches.
+            outward=Y*k
+            flare=c.width(x)+.001*projection-abs(foot.y)
+            edge=foot+outward*mix(flare,.009,turn)+Z*(.007*rear+.006*front)
+            top=c.side(x,height/(c.height(x,1)-foot.z),k)
+            row=[top-outward*.017+Z*.017,top+outward*.005,
+                 edge-outward*.008+Z*(height*.43),edge-outward*.002+Z*.010,
+                 edge-Z*.001,edge-outward*.004-Z*.011,
+                 edge-outward*.015-Z*.015,foot-outward*.065-Z*.014]
+            if not c.middle:
+                row=[row[j] for j in (0,1,2,4,6,7)]
+            rows.append(row)
+        def material(i,j):
+            if c.name=='STO' and c.middle and j==3:
+                return finish(0xf47817,.28,.18)
+            if c.name in ('ZR1','STO','M750','Senna','Revuelto'):
+                return carbon
+            return c.paint if j<(3 if c.middle else 2) else carbon
+        m.sheet(rows[::-1] if k>0 else rows,material,cap=True)
+        return
     if c.name=='ZAZ':
         rail=[c.side(x,0,k) for x in seq(c.steps(22,11,5,4),-span,span)]
         m.tube([p+Z*.017 for p in rail],.017,c.paint,c.steps(9,6,4))
@@ -151,8 +183,6 @@ def sill(c,k):
         p.y=k*(c.width(x)-.009)
         h=.061+.027*rear+.014*front
         flare=.021 if c.long else .037
-        if c.section:
-            flare=.012 if c.long else .016
         if c.pressed:
             h=.061+.058*rear+.023*front
             flare=.009
@@ -171,8 +201,6 @@ def sill(c,k):
             return c.paint if j<4 else trim
         return c.paint if j<2 and c.name not in ('ZR1','STO','M750','Senna','Revuelto') else carbon
     m.sheet(verts,coating,Y*k,smooth=False,cap=True)
-    if c.name=='STO' and c.middle:
-        m.tube([p[3]+Y*k*.004 for p in verts],.011,finish(0xf47817,.28,.18),6)
 
 def pull(c,x,k):
     # Arch-height changes quickly beneath the rear grip. Seat both feet
@@ -425,18 +453,26 @@ def quarter_glass(c,side,xs,window,upper,material):
     The floating roof on Leaf and Soul has a black, angled return panel.
     """
     name=c.name
-    edge,depth,bottom,top,run,belt=QUARTERS[name]
+    from canopy_profiles import LIGHTS
+    edge,depth,bottom,top,run,belt=LIGHTS[name] if name in LIGHTS else QUARTERS[name]
+    dark_sail=name in ('Utopia','Divo','Senna','M750')
+    post=c.post if c.fitted_side else c.style.rear+(c.style.brow-c.style.rear)*.193
     m,s=c.m,c.style
     mirror=side*Y
     float_roof=name in ('Leaf','Soul')
     def cutout(x):
         q=clamp(1.-(x-edge)/depth)
         fade=smooth((s.screen-x)/.47)
-        flank=smooth((c.post+.27-x)/(c.post+.27-edge))
+        flank=smooth((post+.27-x)/(post+.27-edge))
         # The lower cut on the Clio rises into an almost pointed tip.
         # On the Golf the cut stays flat while the roof dives towards it.
         qlow=q**(1.12 if name in ('Clio','Soul','GT3','Panamera') else 1.95)
         qhigh=q**(1.15 if name in ('Golf','Octavia','RS6','Challenger','GT3') else 1.72)
+        if name in LIGHTS:
+            # A forward-slanted rear edge on both Lamborghinis. The
+            # McLaren and Pagani instead have a rounded trailing corner.
+            qlow=q**(1.03 if c.sharp else 2.46)
+            qhigh=q**(1.12 if c.sharp else 2.14)
         low=belt+run*flank+bottom*qlow
         if name in ('M4','M5'):
             # Reverse the angle just above the waist where the glass
@@ -470,6 +506,7 @@ def quarter_glass(c,side,xs,window,upper,material):
 
     def panel(i,j):
         back=xs[i+1]<=edge
+        if dark_sail and (back or j==count+1): return carbon
         if j==0: return c.paint
         if j==count+1: return piano if back and float_roof else c.paint
         if back: return piano if float_roof else c.paint
@@ -488,9 +525,13 @@ def quarter_glass(c,side,xs,window,upper,material):
     radii=[min(r,thickness*.36+.42*min((p-lower[0]).length,(p-higher[0]).length))
            for p in gasket]
     m.tube(gasket,radii,piano,c.steps(7,5,4,3))
-    surround=piano if name in ('M4','RS6','Challenger') else c.paint
+    surround=piano if dark_sail or name in ('M4','RS6','Challenger') else c.paint
     m.tube([upper(x) for x in xs if x<=s.brow+.0001],.022,surround,c.steps(9,6,4))
     if not c.middle: return
+    if name in LIGHTS:
+        if name in ('F812','ZR1'):
+            m.tube([point(post+.079*t,t,.006) for t in seq(9)],.014,piano,6)
+        return
     if name in ('E450','Clio','Octavia','CRV'):
         m.tube([p+mirror*.0086 for p in gasket],[v*.64 for v in radii],chrome,6)
     elif name in ('Corolla','M5','Panamera','Challenger'):
@@ -531,6 +572,8 @@ def quarter_glass(c,side,xs,window,upper,material):
 
 
 def canopy(c):
+    from canopy_profiles import SHAPES,LIGHTS
+    profile=SHAPES.get(c.name)
     m,s=c.m,c.style
     vs=seq(c.steps(29,17,11,8),-1.,1.)
     front_ts=seq(c.steps(18,10,6,4))
@@ -546,10 +589,25 @@ def canopy(c):
             return c.screen_at(t,h,windscreen)
         up=(X if windscreen else -X)+Z*.88
         m.sheet([[pt(t,u) for t in vs] for u in front_ts],canopy_mat,up)
+        # The painted sail panel folds onto the backlight. A curved
+        # return closes the space between the roof rail and the glass.
+        if not windscreen and profile:
+            border={'GT3':.143,'RS6':.096,'Challenger':.174,'Charger':.159,
+                    'M4':.145,'M5':.124,'Panamera':.152,'RS5':.126}.get(c.name,.11)
+            wrap=carbon if c.name in ('M750','Senna','Divo','Utopia') else c.paint
+            for side in (-1,1):
+                def margin(q):
+                    return 1.-border*(1.-.61*q+.34*(1.-q)**5+.15*q**6)
+                rows=[[pt(side*mix(margin(q),1.,t),q)+up*.004 for t in seq(c.steps(4,3,2))]
+                      for q in front_ts]
+                m.sheet(rows,wrap,up)
+                if c.middle:
+                    m.tube([r[0] for r in rows],.008,piano,6)
         # Printed black frit follows all four curved edges.
         for lo,hi in [(0,.062 if windscreen else .051),(.958,1.)]:
             m.sheet([[pt(t,u)+up*.0018 for t in vs] for u in (lo,hi)],piano,up)
         for side in (-1,1):
+            if profile and not windscreen: continue
             m.sheet([[pt(t*side,u)+up*.0018 for t in (.939,1.)] for u in front_ts],piano,up)
         if c.middle:
             for t in (0.,1.):
@@ -571,7 +629,10 @@ def canopy(c):
     for side in (-1,1):
         col=rail if c.name not in ('Challenger','M4','M5') else c.paint
         pillar=[c.screen_at(side,t) for t in front_ts]
-        m.tube(pillar,.034 if not c.sharp else .039,col,c.steps(14,8,5))
+        radius=.034 if not c.sharp else .039
+        if profile:
+            radius=[.001*profile.post*(1.+.43*(1.-q)**5+.12*q**6) for q in front_ts]
+        m.tube(pillar,radius,col,c.steps(14,8,5))
         if c.middle:
             m.tube([p-Y*side*.031-X*.019 for p in pillar],.022,rubber,8)
         if c.open:
@@ -588,8 +649,10 @@ def canopy(c):
                 adjacent=min(s.rear-s.tail,s.brow-s.rear)*.38
                 x+=.122*(t**2-.276)*smooth(1.-abs(x-edge)/adjacent)
             a=c.glass_foot(x,side)
-            p=a.lerp(upper(x),t)
-            p.y+=side*sin(pi*t)*.019*clamp((upper(x).z-a.z)*3.1)
+            b=upper(x)
+            p=a.lerp(b,t)
+            bulge=.001*profile.bow if profile else .019
+            p.y+=side*sin(pi*t)*bulge*clamp((b.z-a.z)*3.1)
             return p
         partition=c.post if c.fitted_side else s.rear+(s.brow-s.rear)*(.537 if c.four else .193)
         edge=s.rear-(s.rear-s.tail)*(.307 if c.name=='GT3' else .157)
@@ -605,7 +668,7 @@ def canopy(c):
                    if x in (edge,partition) or min(abs(x-edge),abs(x-partition))>.002})
         xs[0]+=.003
         xs[-1]-=.003
-        if c.name in QUARTERS:
+        if c.name in QUARTERS or c.name in LIGHTS:
             quarter_glass(c,side,xs,window,upper,canopy_mat)
             continue
         def panel(i,j):

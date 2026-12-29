@@ -558,6 +558,11 @@ def rear_compartment(c,wall,h):
 def door_return(c,k,p):
     inner=c.inboard
     floor=c.ground+.069
+    if c.section:
+        # Keep the door card under the rolled rear quarter at the far
+        # end of the fixed glass, including the coarser wing chords.
+        fall=smooth((-p.x-c.a+.026)/.32)
+        p=p-Z*(.026*fall)-Y*(k*.019*fall)
     if c.name=='F812':
         # Tuck the card under the closed rear deck before the wing tapers.
         p=p-Z*(.034*smooth((-p.x-1.39)/.453))

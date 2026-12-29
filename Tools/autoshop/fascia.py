@@ -244,63 +244,83 @@ def front(c):
                     m.cylinder(p(u,z,.015),.013,.011,satin,16,X)
                     m.cylinder(p(u,z,.021),.009,.004,piano,16,X)
 
+# Air dam and diffuser return heights, flat fraction of the front and
+# rear edges, rocker projection and rear ramp height (dimensions in mm).
+LOWER={
+    'GT3':       (11,24,.49,.38, 6,21),
+    'Panamera':  (13,21,.33,.30,-9,13),
+    'M4':        (18,23,.51,.46, 3,25),
+    'M5':        (13,25,.43,.37,-4,15),
+    'RS5':       (16,22,.47,.49, 1,19),
+    'RS6':       (15,29,.52,.43,-2,23),
+    'Challenger':( 8,20,.63,.48,-6,12),
+    'Charger':   (12,25,.54,.45,-5,16),
+    'Stingray':  (13,23,.51,.51, 2,37),
+    'ZR1':       (22,30,.62,.54,10,46),
+    'F812':      (17,29,.45,.39, 1,32),
+    'F8':        (18,33,.46,.42, 4,53),
+    'Chiron':    (15,30,.31,.34,-1,27),
+    'Divo':      (24,36,.43,.41, 7,44),
+    'M750':      (21,31,.36,.41, 4,42),
+    'Senna':     (28,36,.59,.50,11,72),
+    'Utopia':    (14,25,.35,.34,-3,29),
+    'Huayra':    (19,31,.41,.37, 3,38),
+    'STO':       (31,34,.61,.49,10,67),
+    'Revuelto':  (26,37,.57,.50, 8,59),
+}
+
+
 def lip(c,k):
-    m=c.m
-    racing=not c.civil
-    u=c.steps(48,24,14,10)
-    rows=[]
-    for t in seq(u,-1,1):
-        a=abs(t)
-        high=smooth((a-.458)/.481)
-        reach=(.112 if k>0 else .125) if racing else .072
-        rise=.018+high*.033
-        if c.sharp:
-            reach+=.061*high+.022*cos(t*pi*2)
-            rise+=.041*(1.-smooth(abs(a-.611)/.203))
-        if k<0:
-            reach+=.026
-        if c.name=='GT3':
-            reach=.084 if k>0 else .103
-            rise=.019+.009*high
+    # Sweep a rolled cross-section continuously from the centre to the
+    # arch. Match the longitudinal centre datum to the existing undertray.
+    front=k>0
+    profile=LOWER[c.name]
+    rise=profile[0 if front else 1]*.001
+    span=profile[2 if front else 3]
+    reach=.112 if front else .151
+    if c.sharp:
+        # The STO stripe now follows the rolled skin. Include the old
+        # raised piping in the tip dimension of the two near meshes.
+        reach+=.033 if c.name=='STO' and c.middle else .022
+    elif c.name=='GT3':
+        reach=.084 if front else .103
+    n=c.steps(26,16,10,7)
+    path=[]
+    for t in seq(n):
         p=c.face(k,c.width(k*c.L)*t,c.ground)
-        rows.append([p+V((k*x,y*t,z)) for x,y,z in
-                     ((-.122,-.021,.082),(-.011,.004,rise+.028),
-                      (reach-.029,.053,rise),(reach,.083,.005),
-                      (reach-.006,.079,-.023),(-.224,-.011,-.012))])
-    for side in (-1,1):
-        # Curl back towards the wheel opening.
-        for t in seq(c.steps(12,7,4,2))[1:]:
-            x=mix(c.L,c.a+c.arch+.011,t)
-            p=c.side(k*x,0,side)
-            fall=(1.-t)**2
-            rise=.032+.014*fall
-            strip=[p+V((k*a,b*side,z)) for a,b,z in
-                   ((-.055,-.127,.105),(.014,-.013,rise+.032),
-                    (.028,.018+.039*fall,rise),(.036,.024+.059*fall,.005),
-                    (.031,.022+.057*fall,-.023),(-.047,-.162,-.012))]
-            if side>0:
-                rows.append(strip)
-            else:
-                rows.insert(0,strip)
-    mat=carbon if racing else trim
+        turn=smooth((t-span)/(1-span))
+        path.append((p,V((k*reach*(1-.78*turn),.046*t,0)),rise*turn))
+    for t in seq(c.steps(13,9,6,4))[1:]:
+        x=mix(c.L,c.a+c.arch+.009,t)
+        p=c.side(k*x,0)
+        fade=smooth(t)
+        path.append((p,V((k*reach*.22*(1-t)**2,.046-.039*fade,0)),rise*(1-.56*fade)))
+    # Fair all three rails through the corner in plan. Keep this operation
+    # local so it does not pull in the middle of the splitter at lower LODs.
+    for _ in range(c.steps(10,5,3,2)):
+        path=[path[0]]+[tuple((a+2*b+d)*.25 for a,b,d in zip(prev,mid,nxt))
+                          for prev,mid,nxt in zip(path,path[1:],path[2:])]+[path[-1]]
+    half=[]
+    for p,offset,h in path:
+        edge=p+offset+h*Z
+        axis=offset.normalized()
+        section=[p-axis*.026+Z*(.048+h), p+offset*.36+Z*(.024+h),
+                 edge-axis*.009+Z*.009,edge-axis*.002+Z*.005,
+                 edge-Z*.002,edge-axis*.002-Z*.010,edge-axis*.012-Z*.015,
+                 p-axis*.042-Z*.014]
+        if not c.middle:
+            section=[section[j] for j in (0,1,2,4,6,7)]
+        half.append(section)
+    rows=[[V((v.x,-v.y,v.z)) for v in row] for row in half[:0:-1]]+half
+    # Keep the shelf below the diffuser dark, including under police paint.
+    painted=front and c.name in ('M4','M5','F812','F8','RS5','RS6','Charger','Challenger','Panamera')
+    orange=finish(0xf47817,.28,.18)
     def coat(i,j):
-        if j<2 and (not racing or c.name in ('M4','M5','F812','F8','RS5','RS6','Charger','Challenger')):
-            return c.paint
-        return mat
-    def normal(i,j):
-        if j==4:
-            return -Z
-        side=rows[i][1].y
-        sign=1 if side>0 else -1
-        along=smooth((abs(side)-c.W*.679)/(.226*c.W))
-        return X*k*(1.-along)+Y*sign*along+Z*(.811 if j<3 else -.012)
-    m.sheet(rows,coat,normal,smooth=False)
-    for index in (0,-1):
-        m.poly(rows[index],mat,-X*k)
-    if c.middle and c.name=='STO':
-        m.tube([r[3] for r in rows],.012,finish(0xf47817,.28,.18),6)
-    if c.near:
-        m.tube([r[2] for r in rows],.0045,piano,5)
+        if c.name=='STO' and c.middle and j in (3,4):
+            return orange
+        return c.paint if painted and j<2 else carbon
+    c.m.sheet(rows if front else rows[::-1],coat,cap=True)
+
 
 def plate(c,h):
     m=c.m
