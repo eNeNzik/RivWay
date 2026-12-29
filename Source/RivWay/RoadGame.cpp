@@ -178,6 +178,7 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayHandling"))) ReplayFrame=62*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayLossShots"))) ReplayFrame=72*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayCareer"))) ReplayFrame=75*76;
+    if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayRaceShots"))) ReplayFrame=89*76;
     bInputCheck=FParse::Param(FCommandLine::Get(),TEXT("RivWayInputTest"));
     bCheck=bInputCheck || FParse::Param(FCommandLine::Get(),TEXT("RivWayGameTest"));
     bLobbyCheck=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
@@ -528,6 +529,17 @@ void FRivGame::OpenMap(bool FromRoad)
     Navigate(PageId::Map);
     SelectDestination(FromRoad ? Run.event : Goal>0 ? Goal : LastGarage);
     Atlas.Open(Destination,FromRoad ? &LastPose : nullptr,Run.profile.police);
+    if(FromRoad && Navigation().direct && Navigation().Active())
+    {
+        // Fit the entire GPS ribbon, bends included, around the player.
+        for(const auto Pt:Navigation().path)
+        {
+            const auto Offset=RivWay::Plan(Pt)-Atlas.target;
+            Atlas.desired=FMath::Min(Atlas.desired,FMath::Min(
+                516./FMath::Max(1.,FMath::Abs(Offset.x)),174./FMath::Max(1.,FMath::Abs(Offset.y))));
+        }
+        Atlas.desired=FMath::Max(.34,Atlas.desired);
+    }
 }
 void FRivGame::Filter(int Next)
 {
@@ -1417,6 +1429,7 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     if(bInputCheck) CheckInput(Car,PC);
     if(Live && !bSharedStep && Car.Lobby && Car.Lobby->Active()) CoDrive(Car,PC,Dt);
     FollowFinish(Car.State,Dt);
+    CourseMarkers.Update(Run,Dt,OnRoad(),Solo.IsValid());
     if(Page==PageId::Road || (Online && !InGarage()))
         Dials.Update(Dt,Car.State,Run.profile,Run.nitro,Run.health,Run.unbanked,Run.cleared,Run.noticeTime,Run.DriftMetres());
     if(Audio) Audio->Update(*this,Car);
@@ -1446,7 +1459,8 @@ void FRivGame::Showcase(APadCar& Car)
         TEXT("Orbit"),TEXT("Cockpit"),TEXT("Reacquired"),TEXT("EscapeBar"),TEXT("CrashPan"),TEXT("Arrest"),
         TEXT("Wreck"),TEXT("PursuitWreck"),
         TEXT("StartGate"),TEXT("LowIntro"),TEXT("PackIntro"),TEXT("OfficerIntro"),TEXT("CheckpointHUD"),
-        TEXT("FinishHUD"),TEXT("Busting"),TEXT("Escaping"),TEXT("RankChoices"),TEXT("EditControls"),TEXT("Wheelspin"),TEXT("WrongWay"),TEXT("RollingFinish"),TEXT("FreeCursor")};
+        TEXT("FinishHUD"),TEXT("Busting"),TEXT("Escaping"),TEXT("RankChoices"),TEXT("EditControls"),TEXT("Wheelspin"),TEXT("WrongWay"),TEXT("RollingFinish"),TEXT("FreeCursor"),
+        TEXT("Challenge"),TEXT("DuelGPS"),TEXT("DuelRoute"),TEXT("Standings"),TEXT("JetStream"),TEXT("RearImpact"),TEXT("AfterRepair")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)) || (Step==17 && FParse::Param(FCommandLine::Get(),TEXT("RivWayMotionShots"))))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
@@ -1761,6 +1775,66 @@ void FRivGame::Showcase(APadCar& Car)
                 OpenMap(true);
                 Atlas.Aim(1,.45,.29);
                 break;
+            case 89:
+            {
+                Run.profile.ChangeCareer(false);
+                Launch(Car,0);
+                const auto Lane=RivWay::StartLine(1).Ahead(273.);
+                Lane.Place(Car.State,1.8);
+                Car.State.speed=31.;
+                for(auto& B:Run.bots) { B.active=false; B.retired=0.; }
+                auto& Rival=Run.bots[RivWay::CivilCount];
+                Rival={}; Rival.active=true; Rival.role=RivWay::Role::Racer;
+                Rival.model=4; Rival.paint=2;
+                Rival.lane=Lane.Ahead(16.);
+                Rival.lane.Place(Rival.body,-2.);
+                Rival.body.speed=33.;
+                Rival.health=Rival.Specs(Run.profile).armour;
+                Run.duel.offer=RivWay::CivilCount;
+                Run.duel.seconds=5.2;
+                break;
+            }
+            case 90:
+                Challenge(Car);
+                bCheckOK&=Run.duel.Active() && DuelGPS.Active() && Run.route.gates==1;
+                Run.noticeTime=0.;
+                break;
+            case 91:
+                OpenMap(true);
+                break;
+            case 92:
+            {
+                Launch(Car,1,true);
+                Run.cleared=1;
+                Run.progress=Run.route.Gate(2)-81.;
+                Run.route.At(Run.progress).Place(Car.State,1.8);
+                Car.State.speed=46.;
+                Run.elapsed=Run.progress/43.;
+                for(int I=0;I<Run.grid;++I)
+                {
+                    auto& B=Run.bots[RivWay::CivilCount+I];
+                    B.progress=Run.progress+14.+12.*I;
+                    B.lane=Run.route.At(B.progress);
+                    B.lane.Place(B.body,I%2 ? 2.8 : -2.8);
+                    B.body.speed=47.;
+                }
+                break;
+            }
+            case 93:
+                Run.Cruise(Car.State);
+                Run.boosting=true;
+                Run.nitro*=.68;
+                break;
+            case 94:
+                Run.boosting=false;
+                Run.health*=.51;
+                Car.State.Dent(Car.State.Direction()*(-1.),.39);
+                Car.State.Dent(Car.State.Direction().normal(),.10);
+                break;
+            case 95:
+                Run.health=Run.profile.Specs().armour;
+                Car.State.dents=0;
+                break;
             case 79: case 80: Run.profile.ChangeCareer(false); [[fallthrough]];
             case 19: case 20:
             {
@@ -1777,6 +1851,7 @@ void FRivGame::Showcase(APadCar& Car)
         }
     }
     if(Step==85) Run.Drive(Car.State,1./60,1,0,true,false,Run.profile.Specs().tune,false,1.);
+    if(Step>=89 && Step<=95) Run.clock+=1./60;
     if(Step==29) Run.escape=Frame/18.;
     if(Step==14) Run.Drive(Car.State,1./120,1,-.72,Frame<30,false,Run.profile.Specs().tune,Frame<30);
     if(Step==15 || Step==71) Run.Tick(1./60,Car.State);
@@ -1804,6 +1879,15 @@ void FRivGame::Showcase(APadCar& Car)
         FScreenshotRequest::RequestScreenshot(Root/File,false,false);
         if(Step==14) bCheckOK&=Car.State.Drifting() && Visuals->Skidding();
         if(Step==15) bCheckOK&=Run.crash.Sliding() && Run.health>0 && Visuals->Skidding();
+        if(Step>=89 && Step<=95)
+        {
+            if(Step==90 || Step==91) bCheckOK&=DuelGPS.Active() && Run.Position()==2;
+            if(Step==92) bCheckOK&=Run.grid>=4 && Run.Position()==Run.grid+1 && CourseMarkers.current.Visible();
+            if(Step==93) bCheckOK&=Visuals->TrailSummary().Contains(TEXT("jets=1"));
+            if(Step==94 || Step==95) bCheckOK&=(bool(Car.State.dents)==(Step==94));
+            UE_LOG(LogTemp,Display,TEXT("RivWay race shot %s | GPS=%.0f place=%d dents=%03x %s"),
+                Labels[Step],DuelGPS.length,Run.Position(),uint32(Car.State.dents),*Visuals->TrailSummary());
+        }
         if(Step==14 || Step==15 || Step==16)
             UE_LOG(LogTemp,Display,TEXT("RivWay showcase %s | drift=%d slip=%.2f impact=%d speed=%.1f"),
                 Labels[Step],int(Car.State.Drifting()),Car.State.slip,int(Run.crash.Active()),Car.State.speed*3.6);

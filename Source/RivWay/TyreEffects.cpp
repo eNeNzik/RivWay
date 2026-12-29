@@ -21,7 +21,7 @@ bool FTyreEffects::Create(AActor* Owner,UMaterialInterface* Material)
     Mesh->SetMaterial(0,Material);
     Mesh->SetVisibility(false);
     Mesh->RegisterComponent();
-    constexpr int Count=Segments+Particles;
+    constexpr int Count=Segments+Particles+(RivWay::BotCount+2)*JetQuads;
     Points.Init(FVector::ZeroVector,Count*4);
     UV.Init(FVector2D::ZeroVector,Count*4);
     Tint.Init(FColor::Transparent,Count*4);
@@ -150,6 +150,66 @@ void FTyreEffects::RearAxle(int Index,const FTransform& Body,const FVector& Left
     Slot.Placed=true;
 }
 
+void FTyreEffects::Exhaust(int Index,const FTransform& Body,const FVector* Ports,const RivWay::Car& Car,
+                          double Clock,bool Boost)
+{
+    auto& Jet=Jets[Index];
+    if(!Boost && !Jet.Burn.intensity) return;
+    Jet.Seen=true;
+    Jet.Boost=Boost;
+    Jet.Time=Clock;
+    Jet.Speed=Car.speed;
+    Jet.Slip=Car.slip;
+    Jet.Axis=-Body.GetUnitAxis(EAxis::X);
+    Jet.Side=Body.GetUnitAxis(EAxis::Y);
+    Jet.Up=Body.GetUnitAxis(EAxis::Z);
+    for(int I=0;I<2;++I) Jet.Exit[I]=Body.TransformPosition(Ports[I]);
+}
+
+void FTyreEffects::Flames(const FVector& Eye,const FVector& Right,const FVector& Up,double Dt)
+{
+    // Same soft emissive atlas and draw as the impact sparks. Each nozzle
+    // gets a hot throat, expanding blue exhaust and sparse cooling flecks.
+    Burning=0;
+    for(auto& Jet:Jets)
+    {
+        if(!Jet.Seen) { Jet.Burn={}; continue; }
+        Jet.Seen=false;
+        Jet.Burn.Update(Jet.Boost,Dt);
+        const double Fade=RivWay::Smooth((11100.-FVector::Distance(Eye,Jet.Exit[0]))/3700.);
+        if(!Jet.Burn.intensity || Fade<.001) continue;
+        ++Burning;
+        const FVector Along=Right*(Right|Jet.Axis)+Up*(Up|Jet.Axis);
+        const auto Stretch=Along.GetSafeNormal();
+        auto Draw=[&](FVector At,double Size,double Length,FColor Ink,double Alpha)
+        {
+            Ink.A=uint8(255.*RivWay::Limit(Alpha*Fade,0.,1.));
+            if(!Ink.A) return;
+            const auto X=Right*Size+Along*((Right|Stretch)*Length);
+            const auto Y=Up*Size+Along*((Up|Stretch)*Length);
+            Quad(At-X-Y,At+X-Y,At+X+Y,At-X+Y,Ink,double(EKind::Spark));
+        };
+        for(int Port=0;Port<2;++Port)
+        {
+            const double Phase=Port*2.72+Jet.Exit[Port].Z*.002;
+            const auto Tip=Jet.Exit[Port];
+            const auto Heat=Jet.Burn.intensity*RivWay::BoostPlume::Pulse(Jet.Time,Phase);
+            Draw(Tip+Jet.Axis*8.,10.,8.,FColor(5,47,255),.11*Heat);
+            for(int I=0;I<RivWay::BoostPlume::Parcels+RivWay::BoostPlume::Sparks;++I)
+            {
+                const bool Spark=I>=RivWay::BoostPlume::Parcels;
+                const auto Sample=Jet.Burn.Gas(Jet.Time,Phase,Jet.Speed,Jet.Slip,
+                    Spark ? I-RivWay::BoostPlume::Parcels : I,Spark);
+                const auto At=Tip+Jet.Axis*Sample.axial+Jet.Side*Sample.lateral+Jet.Up*Sample.rise;
+                const auto Ink=Spark ? FColor(148,185,255) :
+                    Sample.axial<14. ? FColor(42,144,255) : Sample.axial<35. ? FColor(6,54,255) : FColor(31,14,159);
+                Draw(At,Sample.radius,Spark ? 5.1 : 9.6,Ink,Sample.opacity*(Spark ? .91 : .29));
+            }
+            Draw(Tip+Jet.Axis*6.,3.3,9.,FColor(139,206,255),Heat*.73);
+        }
+    }
+}
+
 void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt,double Pedal,double Skid)
 {
     auto& Slot=Axles[Index];
@@ -237,6 +297,8 @@ void FTyreEffects::Clear(bool Clean)
     if(Drawing) Mesh->SetVisibility(false);
     Drawing=false; LocalMarks=false; Hit=0;
     for(auto& Axle:Axles) Axle.Stop(Clean);
+    for(auto& Jet:Jets) Jet={};
+    Burning=0;
     for(auto& P:Puffs) P.Life=0;
     for(auto& M:Marks) M.Alpha=0;
     Start=Dust=0;
@@ -253,8 +315,8 @@ FString FTyreEffects::Summary() const
         DustCloud+=P.Kind==EKind::Sand || P.Kind==EKind::Loam || P.Kind==EKind::Shingle;
         Chips+=P.Kind==EKind::Chaff || P.Kind==EKind::Chip;
     }
-    return FString::Printf(TEXT("rubber=%d ruts=%d particles=%d dust=%d debris=%d film=%.3f sand=%.3f bot=%.3f"),
-        Rubber,Ruts,Live,DustCloud,Chips,BodyFilm(0).amount,BodyFilm(0).sand,BodyFilm(2).amount);
+    return FString::Printf(TEXT("rubber=%d ruts=%d particles=%d dust=%d debris=%d film=%.3f sand=%.3f bot=%.3f jets=%d"),
+        Rubber,Ruts,Live,DustCloud,Chips,BodyFilm(0).amount,BodyFilm(0).sand,BodyFilm(2).amount,Burning);
 }
 
 void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
@@ -365,6 +427,7 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
         }
         Quad(C-X-Y,C+X-Y,C+X+Y,C-X+Y,P.Shade,double(P.Kind));
     }
+    Flames(Eye,Right,Up,Dt);
     if((Quads>0)!=Drawing)
     {
         Drawing=Quads>0;

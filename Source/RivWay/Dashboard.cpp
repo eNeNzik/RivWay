@@ -224,11 +224,12 @@ void Dash::Halo(double X,double Y,double R,Color Tint)
     }
     Shapes(C,Faces);
 }
-void Dash::Text(FString Value,double X,double Y,double Size,Color Tint,double Anchor,double Max,bool Heavy,double Stretch)
+void Dash::Text(FString Value,double X,double Y,double Size,Color Tint,double Anchor,double Max,bool Heavy,double Stretch,bool Outline)
 {
     if(Value.IsEmpty() || Tint.A<=0) return;
     const float Pt=FMath::Max(6.f,float(FMath::RoundToInt(Size*K*.75)));
-    const auto Font=FCoreStyle::GetDefaultFontStyle(Heavy ? TEXT("Black") : TEXT("BoldCondensed"),Pt);
+    auto Font=FCoreStyle::GetDefaultFontStyle(Heavy ? TEXT("Black") : TEXT("BoldCondensed"),Pt);
+    if(Outline) Font.OutlineSettings=FFontOutlineSettings(FMath::Max(1,FMath::RoundToInt(K*1.1f)),Color(0,0,0,Tint.A));
     LabelItem Item(Screen(X,Y),FText::FromString(Value),Font,Tint);
     Item.Font=H.CanvasFont;
     Item.Scale=Vec(Stretch,1);

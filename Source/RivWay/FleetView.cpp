@@ -1,7 +1,5 @@
 #include "FleetView.h"
 #include "CameraRig.h"
-#include "InterfaceArt.h"
-#include "RivText.h"
 #include "RivDetailMesh.h"
 #include "RoadGame.h"
 #include "PadGameMode.h"
@@ -17,7 +15,6 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/RectLightComponent.h"
 #include "Components/TextRenderComponent.h"
-#include "Components/WidgetComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Engine/Font.h"
@@ -26,14 +23,6 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
-#include "Brushes/SlateImageBrush.h"
-#include "Brushes/SlateRoundedBoxBrush.h"
-#include "Styling/CoreStyle.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Layout/SScaleBox.h"
-#include "Widgets/SBoxPanel.h"
-#include "Widgets/Text/STextBlock.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -124,61 +113,22 @@ UStaticMeshComponent* Part(AActor* Actor,UStaticMesh* Shape,USceneComponent* Par
     return Mesh;
 }
 
-// Render the composite game font into the scene. World-space widgets are
-// occluded by the actual terrain, including render-only tunnels and bridges.
-UWidgetComponent* WorldPanel(AActor* Actor,FVector2D Size)
-{
-    auto* Panel=NewObject<UWidgetComponent>(Actor);
-    Actor->AddInstanceComponent(Panel);
-    Panel->SetupAttachment(Actor->GetRootComponent());
-    Panel->SetWidgetSpace(EWidgetSpace::World);
-    Panel->SetWindowFocusable(false);
-    Panel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Panel->SetGenerateOverlapEvents(false);
-    Panel->SetCanEverAffectNavigation(false);
-    Panel->SetCastShadow(false);
-    Panel->SetDrawSize(Size);
-    Panel->SetBlendMode(EWidgetBlendMode::Transparent);
-    Panel->SetManuallyRedraw(true);
-    Panel->RegisterComponent();
-    return Panel;
 }
 
-TSharedRef<SWidget> WorldLabel(const FString& Label,int Size,int Outline=0,EHorizontalAlignment Align=HAlign_Center)
-{
-    auto Font=FCoreStyle::GetDefaultFontStyle(TEXT("BoldCondensed"),Size);
-    Font.OutlineSettings=FFontOutlineSettings(Outline,FLinearColor::Black);
-    return SNew(SScaleBox).HAlign(Align).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
-    [
-        SNew(STextBlock).Font(Font).Text(FText::FromString(Label)).ColorAndOpacity(FLinearColor::White)
-    ];
-}
-}
-
-// Reuse a board and one strip mesh per nearby start, not per event in
-// the catalogue. Refresh the arrow only when the heading visibly changes.
+// The arrows are geometry on the road. The HUD projects the sign after
+// motion blur, using this same start lane and its direction.
 struct FRivEventGate
 {
     AActor* Actor;
-    UWidgetComponent* Board;
     UProceduralMeshComponent* Paint;
     UMaterialInstanceDynamic* Ink;
-    TStrongObjectPtr<UTexture2D> Symbol,Direction;
-    FSlateImageBrush Pointer{static_cast<UObject*>(nullptr),FVector2f(110,110)};
-    TSharedPtr<SImage> Heading;
-    int Bearing=1000;
-    FSlateImageBrush Badge{static_cast<UObject*>(nullptr),FVector2f(112,112)};
-    FSlateRoundedBoxBrush Frame{FLinearColor(.012f,.026f,.046f,.86f),5.f,FLinearColor(.9f,.96f,1.f,.95f),4.f};
-    int Id=-1,Language=-1;
-    FVector Centre,ReverseCentre;
+    int Id=-1;
     TArray<FVector> Stripes;
     float Visibility=1.f;
-    static constexpr double PanelWidth=1120.;
 
     FRivEventGate(UWorld* World,UMaterialInterface* Material)
     {
         Actor=Rig(World);
-        Board=WorldPanel(Actor,FVector2D(PanelWidth,178));
         Paint=NewObject<UProceduralMeshComponent>(Actor);
         Actor->AddInstanceComponent(Paint);
         Paint->SetupAttachment(Actor->GetRootComponent());
@@ -208,8 +158,6 @@ struct FRivEventGate
         };
         const FVector Origin=Surface({});
         Actor->SetActorLocation(Origin);
-        Centre=Surface({13.,0.});
-        ReverseCentre=Surface({-13.,0.});
         TArray<FVector> Points,Normals;
         TArray<int32> Indices;
         auto Strip=[&](Point A,Point B,double Thickness)
@@ -240,46 +188,20 @@ struct FRivEventGate
         Visibility=-1.f;
     }
 
-    void Show(FRivGame& Game,int EventId,const RivWay::Lane& Lane,const FVector& Eye,const RivWay::Car& Driver)
+    void Show(const FRivGame& Game,int EventId,const RivWay::Lane& Lane)
     {
-        const auto& Profile=Game.Run.profile;
         if(Actor->IsHidden()) Actor->SetActorHiddenInGame(false);
-        if(Id!=EventId || Language!=Profile.settings.language)
+        if(Id!=EventId)
         {
-            if(Id!=EventId) Mark(Lane);
+            Mark(Lane);
             Id=EventId;
-            Language=Profile.settings.language;
-            const auto& Event=RivWay::Events[Id];
-            const auto Accent=Profile.police ? RGB(0x65caff) : RGB(0x67fbd0);
+            const auto Accent=Game.Run.profile.police ? RGB(0x65caff) : RGB(0x67fbd0);
             Ink->SetVectorParameterValue(TEXT("Color"),Accent);
-            Symbol.Reset(RivHUD::WorldSymbol(Game,RivHUD::EventSymbol(Id,Profile.police)));
-            Direction.Reset(RivHUD::WorldSymbol(Game,RivHUD::Arrow));
-            Pointer.SetResourceObject(Direction.Get());
-            Bearing=1000;
-            Badge.SetResourceObject(Symbol.Get());
-            const FString Title=RivText::Upper(RivHUD::Kinds[int(Event.kind)]);
-            const FString Details=FString(RivHUD::Events[Id])+TEXT("   /   ")+RivHUD::Levels[Event.tier];
-            Board->SetSlateWidget(
-                SNew(SBorder).BorderImage(&Frame).Padding(FMargin(26,12))
-                [
-                    SNew(SHorizontalBox)
-                    +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,28,0)
-                    [ SNew(SImage).Image(&Badge).ColorAndOpacity(Accent) ]
-                    +SHorizontalBox::Slot().FillWidth(1)
-                    [
-                        SNew(SVerticalBox)
-                        +SVerticalBox::Slot().FillHeight(.59f) [ WorldLabel(Title,59,0,HAlign_Left) ]
-                        +SVerticalBox::Slot().FillHeight(.41f) [ WorldLabel(Details,39,0,HAlign_Left) ]
-                    ]
-                    +SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(17,0,8,0)
-                    [ SAssignNew(Heading,SImage).Image(&Pointer).RenderTransformPivot(FVector2D(.5,.5)) ]
-                ]);
         }
         const float Alpha=float(Game.Run.StartMarkAlpha());
         if(Alpha!=Visibility)
         {
             Visibility=Alpha;
-            Board->SetTintColorAndOpacity(FLinearColor(1.f,1.f,1.f,Alpha));
             // These stripes are opaque and conform to banked pavement.
             // Close each edge pair in place so arrows never clip the road.
             TArray<FVector> Vertices=Stripes;
@@ -292,24 +214,6 @@ struct FRivEventGate
             Paint->UpdateMeshSection(0,Vertices,{},{},{},{});
             Ink->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.1f,1.6f*Alpha,0.f));
         }
-        // The board stays on the far side when approaching in reverse.
-        // Its arrow shows the required rotation relative to the driver.
-        const double Angle=std::remainder(Lane.Dir().heading()-Driver.heading,2.*RivWay::Pi);
-        const int Next=FMath::RoundToInt(Angle*Degrees/5.);
-        if(Bearing!=Next)
-        {
-            Bearing=Next;
-            const FSlateRenderTransform Rotation{FQuat2D(float(Bearing*5./Degrees))};
-            Heading->SetRenderTransform(TOptional<FSlateRenderTransform>(Rotation));
-            Heading->SetColorAndOpacity(FMath::Abs(Bearing)>9 ? RGB(0xff8659) : RGB(0x67fbd0));
-            Board->RequestRenderUpdate();
-        }
-        const auto& Anchor=std::cos(Angle)<0 ? ReverseCentre : Centre;
-        const double Range=FVector::Distance(Anchor,Eye)*.01;
-        const double Size=FMath::Clamp(1.3+Range*.41,3.5,27.);
-        const FVector Position=Anchor+FVector(0,0,375.+Size*10.);
-        Board->SetWorldLocationAndRotation(Position,(Eye-Position).Rotation());
-        Board->SetRelativeScale3D(FVector(Size*100./PanelWidth*(.80+.20*Alpha)));
     }
 };
 
@@ -326,9 +230,7 @@ class FRivMesh
     UStaticMeshComponent* Yoke=nullptr;
     UStaticMeshComponent* Needles[2]{};
     FVector Hubs[4]{};
-    FVector Thrust{};
     double BrakeOffset=0.;
-    UStaticMeshComponent* Exhaust[4]{};
     FVector Ports[2]{};
     UMaterialInstanceDynamic *Enamel=nullptr,*Spokes=nullptr;
     int DirtLevel=0,SandLevel=0;
@@ -461,25 +363,6 @@ class FRivMesh
         }
         Part(Actor,Library.Cars[NudgeBarKit].Get(),Shell,Socket(TEXT("Pushbar")));
     }
-    void StartJets()
-    {
-        // Defer the four components until a driver actually presses boost.
-        Mat* Blue=Material(0x007bff,.05f,4);
-        Mat* White=Material(0x95faff,.05f,6);
-        const FRotator JetAngle(90.,0.,0.);
-        Thrust=JetAngle.RotateVector(FVector::UpVector);
-        Ports[0]=Socket(TEXT("ExhaustL"));
-        Ports[1]=Socket(TEXT("ExhaustR"));
-        for(int I=0;I<4;++I)
-        {
-            auto* Flame=Part(Actor,Library.Jet.Get(),Shell,Ports[I%2]);
-            Flame->SetMaterial(0,I<2 ? Blue : White);
-            Flame->SetRelativeRotation(JetAngle);
-            Flame->SetCastShadow(false);
-            Flame->SetCullDistance(9400.f);
-            Exhaust[I]=Flame;
-        }
-    }
 public:
     FRivMesh(FFleetView& Assets,int Index):Library(Assets),AxleIndex(Index) {}
     void Destroy()
@@ -492,7 +375,6 @@ public:
         DirtLevel=SandLevel=0;
         Driver=Rider{};
         for(auto& Needle:Needles) Needle=nullptr;
-        for(auto& Flame:Exhaust) Flame=nullptr;
         Last=-1;
     }
     void Grime(const RivWay::WheelFX::Film& Coating)
@@ -552,6 +434,8 @@ public:
         const bool HighMark=Id==15 || Id==17 || Id==18 || Id==19;
         Enamel=Material(RivWay::Paints[Paint],.932f,0,.49f,Police ? (HighMark ? 5 : 4) : Stripe);
         Shell->SetMaterialByName(TEXT("Paint"),Enamel);
+        Ports[0]=Socket(TEXT("ExhaustL"));
+        Ports[1]=Socket(TEXT("ExhaustR"));
         const bool SealedBeam=Id==RivWay::CarCount+9;
         Shell->SetMaterialByName(TEXT("Ice"),Material(SealedBeam ? 0xffeab9 : 0xbde7ff,.86f,
             !Room ? 3.11f : Law ? .28f : Id==9 ? 68.f : 22.f));
@@ -636,9 +520,9 @@ public:
             Scuffs->SetGenerateOverlapEvents(false);
             Scuffs->SetCanEverAffectNavigation(false);
             Scuffs->SetCastShadow(false);
-            Scuffs->SetCullDistance(6600.f);
-            Scuffs->SetMaterial(0,Material(0x282b2f,.17f));
-            Scuffs->SetMaterial(1,Material(0xc7c2b8,.63f,0.f,.52f));
+            Scuffs->SetCullDistance(8600.f);
+            Scuffs->SetMaterial(0,Material(0x22242a,.09f));
+            Scuffs->SetMaterial(1,Material(0xd3d1c8,.54f,0.f,.58f));
             Scuffs->RegisterComponent();
         }
         Scuffs->SetVisibility(true);
@@ -657,14 +541,19 @@ public:
                 const FVector Out=Panel ? FVector(End,0,0) : FVector(0,Side,0);
                 // A ragged exposed edge runs through a wider primer scrape.
                 // Vary the apparent bevel with the depth of the crease.
-                FRandomStream Seed(713*Last+31*Panel+17*Flank+AxleIndex);
-                for(int Strip=0;Strip<=Depth;++Strip)
+                // Stable across owner and visitor even when their render
+                // slots differ. Small chips surround the deeper creases.
+                FRandomStream Seed(713*Last+31*Panel+17*Flank);
+                for(int Strip=0;Strip<=Depth*2;++Strip)
                 {
-                    const double Slope=Seed.FRandRange(-1.9f,1.9f);
-                    const double Span=Strip ? Seed.FRandRange(.37f,.74f) : .76+.08*Depth;
-                    const double Centre=Strip ? Seed.FRandRange(-.22f,.22f) : 0.;
-                    const double Width=Strip ? .52 : .74+.32*Depth;
-                    const double Offset=Strip==0 ? 0. : Strip==1 ? -2.6 : Strip==2 ? 2.2 : -4.1;
+                    const bool Chip=Strip>3;
+                    const double Slope=Seed.FRandRange(-2.8f,2.8f);
+                    const double Span=Chip ? Seed.FRandRange(.07f,.28f) :
+                        Strip ? Seed.FRandRange(.41f,.81f) : .76+.08*Depth;
+                    const double Centre=Chip ? Seed.FRandRange(-.66f,.66f) :
+                        Strip ? Seed.FRandRange(-.17f,.17f) : 0.;
+                    const double Width=Chip ? .56 : Strip ? .56+.16*Depth : 1.26+.48*Depth;
+                    const double Offset=Strip==0 ? 0. : (Strip%2 ? -1. : 1.)*(2.3+.97*Strip);
                     for(int J=0;J<=12;++J)
                     {
                         const double U=J/6.-1.;
@@ -674,7 +563,7 @@ public:
                         const int Base=Points.Num();
                         for(double Edge:{-1.,1.})
                         {
-                            const double Z=Height+Ridge*(Metal ? .24*Edge+.36 : Edge);
+                            const double Z=Height+Ridge*(Metal ? .31*Edge+.32 : Edge);
                             const double Reach=Skin.Reach(T,Z)+.65+.13*Metal;
                             const FVector P=Panel ? FVector(End*Reach,Side*Skin.width*(.53+.19*T),Skin.height+Z) :
                                                    FVector(22.3+18.8*T,Side*Reach,Skin.height+Z);
@@ -775,20 +664,8 @@ public:
                 }
             }
         }
-        if(Boost && !Exhaust[0]) StartJets();
-        if(Exhaust[0])
-            for(int I=0;I<4;++I)
-            {
-                auto* Flame=Exhaust[I];
-                Flame->SetVisibility(Boost);
-                if(Boost)
-                {
-                    const double Len=(I<2 ? 41 : 27)*(1+.27*std::sin(Clock*59+I*4));
-                    const double Radius=I<2 ? .105 : .077;
-                    Flame->SetRelativeScale3D(FVector(Radius,Radius,Len*.01));
-                    Flame->SetRelativeLocation(Ports[I%2]+Thrust*(Len*.5));
-                }
-            }
+        if(!Studio && Library.Tyres)
+            Library.Tyres->Exhaust(AxleIndex,Shell->GetComponentTransform(),Ports,State,Clock,Boost && !Airborne);
     }
 };
 
@@ -830,7 +707,6 @@ void FFleetView::Create(APadCar& Player)
     DentedGlass.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_DentedCabinGlass"))));
     BayFocus.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_BayFocus"))));
     Box.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
-    Jet.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cone.Cone")));
     auto* W=Player.GetWorld();
     Rubber=Rig(W);
     Tyres=MakeShared<FTyreEffects>();
@@ -910,7 +786,7 @@ FString FFleetView::TrailSummary() const { return Tyres ? Tyres->Summary() : TEX
 bool FFleetView::Skidding() const { return Tyres && Tyres->HasTracks(); }
 bool FFleetView::Ready() const
 {
-    if(!Tyres || !TerrainMap || !Finish || !Box || !Jet || !Showroom || !CommandPost || !Walls || Cars.Num()!=KitCount || Thumbs.Num()!=RivWay::CarCount) return false;
+    if(!Tyres || !TerrainMap || !Finish || !Box || !Showroom || !CommandPost || !Walls || Cars.Num()!=KitCount || Thumbs.Num()!=RivWay::CarCount) return false;
     for(const auto& Mesh:Cars) if(!Mesh) return false;
     for(const auto& Image:Thumbs) if(!Image) return false;
     if(!CabinGlass || !BayFocus || !DentedEnamel || !DentedCoach || !DentedGlass) return false;
@@ -947,16 +823,13 @@ void FFleetView::Destroy()
     Models.Reset();
     if(IsValid(Hangar)) Hangar->Destroy();
     if(IsValid(Fragments)) Fragments->Destroy();
-    if(IsValid(Gate)) Gate->Destroy();
+    for(auto* Marker:Gate) if(IsValid(Marker)) Marker->Destroy();
     for(const auto& Start:Entrances)
     {
-        if(IsValid(Start->Board)) Start->Board->SetSlateWidget(nullptr);
         if(IsValid(Start->Actor)) Start->Actor->Destroy();
     }
     Entrances.Reset();
-    Gate=nullptr;
-    Beam=nullptr;
-    Legend=nullptr;
+    for(int I=0;I<2;++I) { Gate[I]=nullptr; Beam[I]=nullptr; BeamLight[I]=nullptr; }
     Fragments=nullptr;
     Tyres.Reset();
     if(IsValid(Rubber)) Rubber->Destroy();
@@ -1156,58 +1029,36 @@ void FFleetView::CheckFraming(APadCar& Player,FRivGame& Game)
 
 void FFleetView::Checkpoint(APadCar& Player,const FRivGame& Game)
 {
-    const auto& S=Game.Run;
-    auto* PC=Player.GetWorld()->GetFirstPlayerController();
-    if(!Game.OnRoad() || S.phase!=RivWay::Phase::Running || S.crash.Active() || S.RacePolice() ||
-       S.cleared>=S.Mission().gates || S.route.spans.empty() || !PC || !PC->PlayerCameraManager)
+    const RivWay::Point Driver{Player.State.x,Player.State.y};
+    for(int I=0;I<2;++I)
     {
-        if(Gate && !Gate->IsHidden()) Gate->SetActorHiddenInGame(true);
-        return;
+        const auto& Mark=I ? Game.CourseMarkers.departing : Game.CourseMarkers.current;
+        const double Range=Mark.Visible() ? (Mark.lane.Centre()-Driver).length() : 1100.;
+        const double Alpha=Mark.Strength(Range);
+        if(Alpha<.005)
+        {
+            if(Gate[I] && !Gate[I]->IsHidden()) Gate[I]->SetActorHiddenInGame(true);
+            continue;
+        }
+        if(!Gate[I])
+        {
+            Gate[I]=Rig(Player.GetWorld());
+            Beam[I]=Part(Gate[I],Box.Get());
+            BeamLight[I]=UMaterialInstanceDynamic::Create(Finish.Get(),Gate[I]);
+            BeamLight[I]->SetVectorParameterValue(TEXT("Color"),FLinearColor::White);
+            Beam[I]->SetMaterial(0,BeamLight[I]);
+            Beam[I]->SetCastShadow(false);
+        }
+        if(Gate[I]->IsHidden()) Gate[I]->SetActorHiddenInGame(false);
+        const auto P=Mark.lane.Centre();
+        const FVector Base=FVector(P.x,P.y,RivWay::Pavement::Height(P,Mark.lane.Road().main())+.04)*100.;
+        const double Height=Mark.Height()*(.64+.36*Alpha);
+        const double Width=(.116+.002*Range)*Alpha;
+        Gate[I]->SetActorLocation(Base);
+        Beam[I]->SetRelativeLocation(FVector(0,0,Height*50.));
+        Beam[I]->SetRelativeScale3D(FVector(Width,Width,Height));
+        BeamLight[I]->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.1f,float(2.3*Alpha),0.f));
     }
-    const auto Lane=S.route.At(S.route.Gate(S.cleared+1));
-    const auto P=Lane.Centre();
-    const double Gap=(P-RivWay::Point{Player.State.x,Player.State.y}).length();
-    if(Gap>1050)
-    {
-        if(Gate && !Gate->IsHidden()) Gate->SetActorHiddenInGame(true);
-        return;
-    }
-    // Both elements use the scene depth buffer. The terrain and most
-    // buildings are render-only meshes, invisible to physics line traces.
-    if(!Gate)
-    {
-        Gate=Rig(Player.GetWorld());
-        Beam=Part(Gate,Box.Get());
-        auto* White=UMaterialInstanceDynamic::Create(Finish.Get(),Gate);
-        White->SetVectorParameterValue(TEXT("Color"),FLinearColor::White);
-        White->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.1f,2.3f,0.f));
-        Beam->SetMaterial(0,White);
-        Beam->SetCastShadow(false);
-        Legend=WorldPanel(Gate,FVector2D(1280,128));
-        LastGate=-1;
-    }
-    if(Gate->IsHidden()) Gate->SetActorHiddenInGame(false);
-    const bool Last=S.cleared+1==S.Mission().gates;
-    if(LastGate!=int(Last) || LastLanguage!=S.profile.settings.language)
-    {
-        LastGate=int(Last);
-        LastLanguage=S.profile.settings.language;
-        Legend->SetSlateWidget(WorldLabel(Last ? RIV_TEXT("ФІНІШ") : RIV_TEXT("КОНТРОЛЬНА ТОЧКА"),74,4));
-        Legend->RequestRenderUpdate();
-    }
-    const FVector Base=FVector(P.x,P.y,RivWay::Pavement::Height(P,Lane.Road().main())+.04)*100.;
-    const FVector Eye=PC->PlayerCameraManager->GetCameraLocation();
-    const double Range=FVector::Distance(Base,Eye)*.01;
-    const bool Covered=Lane.Road().tunnel() || (!Lane.Road().main() && RivWay::DeckRise(P)>4);
-    const double Height=Covered ? 3.5 : 6.7;
-    const double Width=.116+.002*Range;
-    const double Size=RivWay::CameraRig::LegendSize(Range,Covered,Last);
-    Gate->SetActorLocation(Base);
-    Beam->SetRelativeLocation(FVector(0,0,Height*50.));
-    Beam->SetRelativeScale3D(FVector(Width,Width,Height));
-    const FVector Centre=Base+FVector(0,0,100.*(Height+Size*.59));
-    Legend->SetWorldLocationAndRotation(Centre,(Eye-Centre).Rotation());
-    Legend->SetRelativeScale3D(FVector(Size*100./128.));
 }
 
 void FFleetView::EventEntrances(APadCar& Player,FRivGame& Game)
@@ -1219,7 +1070,6 @@ void FFleetView::EventEntrances(APadCar& Player,FRivGame& Game)
        (Game.FinishTime<=0 || std::abs(Player.State.speed)<12.) &&
        S.health>0 && PC && PC->PlayerCameraManager)
     {
-        const FVector Eye=PC->PlayerCameraManager->GetCameraLocation();
         const RivWay::Point Here{Player.State.x,Player.State.y};
         for(int I=0;I<RivWay::EventCount;++I)
         {
@@ -1230,7 +1080,7 @@ void FFleetView::EventEntrances(APadCar& Player,FRivGame& Game)
                (Lane.Road().main()!=Player.State.mainRoad && RivWay::DeckRise(Here)>4)) continue;
             if(Entrances.Num()==Used)
                 Entrances.Add(MakeShared<FRivEventGate>(Player.GetWorld(),Finish.Get()));
-            Entrances[Used++]->Show(Game,I,Lane,Eye,Player.State);
+            Entrances[Used++]->Show(Game,I,Lane);
         }
     }
     for(int I=Used;I<Entrances.Num();++I)

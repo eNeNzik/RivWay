@@ -1,9 +1,5 @@
 #pragma once
 #include "Dashboard.h"
-namespace RivHUD
-{
-UTexture2D* WorldSymbol(FRivGame& Game,int Kind);
-}
 
 // Original, scale-independent artwork. Each small badge uses a 48-unit
 // square. White adds coverage, black cuts a hole (including soft edges).

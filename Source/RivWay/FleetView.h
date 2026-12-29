@@ -43,7 +43,6 @@ private:
     TStrongObjectPtr<UMaterialInterface> Finish, CabinGlass, BayFocus;
     TStrongObjectPtr<UMaterialInterface> DentedEnamel, DentedCoach, DentedGlass;
     TStrongObjectPtr<UStaticMesh> Box;
-    TStrongObjectPtr<UStaticMesh> Jet;
     TStrongObjectPtr<UStaticMesh> Showroom,CommandPost;
     TArray<TSharedPtr<FRivMesh>> Models;
     ACameraActor* Camera=nullptr;
@@ -52,10 +51,9 @@ private:
     class UStaticMeshComponent* MobileSet=nullptr;
     class URectLightComponent* WorkshopLights[3]{};
     AActor* Fragments=nullptr;
-    AActor* Gate=nullptr;
-    class UStaticMeshComponent* Beam=nullptr;
-    class UWidgetComponent* Legend=nullptr;
-    int LastGate=-1,LastLanguage=-1;
+    AActor* Gate[2]{};
+    class UStaticMeshComponent* Beam[2]{};
+    class UMaterialInstanceDynamic* BeamLight[2]{};
     TArray<TSharedPtr<struct FRivEventGate>> Entrances;
     bool bFramed=false;
     AActor* Rubber=nullptr;

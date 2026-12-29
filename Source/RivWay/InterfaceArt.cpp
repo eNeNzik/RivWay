@@ -93,12 +93,6 @@ struct FRivSymbols
 
 namespace RivHUD
 {
-UTexture2D* WorldSymbol(FRivGame& Game,int Kind)
-{
-    if(!Game.Symbols) Game.Symbols=MakeShared<FRivSymbols>();
-    return Game.Symbols->Get(Kind,128,128);
-}
-
 void Dash::Graphic(int Kind,double X,double Y,double Width,double Height,Color Tint,double Angle)
 {
     if(Tint.A<=.001f || Width<=0 || Height<=0 || Kind<0) return;

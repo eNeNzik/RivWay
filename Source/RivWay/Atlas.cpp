@@ -121,7 +121,10 @@ void Dash::Map()
 {
     auto& View=G.Atlas;
     const double Z=View.zoom;
-    const double Wide=RivWay::Smooth((.79-Z)/.26);
+    const bool FinishRoute=G.bMapFromRoad && G.Navigation().direct && G.Navigation().Active();
+    // On opening the duel map keep both sides clear for the route.
+    // Moving the cursor brings back the event and session panels.
+    const double Wide=FinishRoute && View.atPlayer ? 1. : RivWay::Smooth((.79-Z)/.26);
     const Vec Pivot(CentreX,CentreY+Wide*17);
     const double MinX=-L/K,MinY=-T/K,Width=C.SizeX/K,Height=C.SizeY/K;
     auto Plan=[&](double X,double Y) {return Pivot+Vec((X-View.centre.x)*Z,(Y-View.centre.y)*Z);};
@@ -183,6 +186,7 @@ void Dash::Map()
     const double Info=Centred && !View.freeAim && !View.atPlayer && !G.bPickSpawn ? RivWay::Smooth((View.age-.28)/.26) : 0.;
     // Keep the relief and roads visible through the glass, but fade labels
     // and disable covered hit areas before drawing the panels over them.
+    const auto FinishPin=FinishRoute ? Project(G.Navigation().path.back()) : Vec::ZeroVector;
     auto Visibility=[&](Vec At,double Rx,double Ry)
     {
         double A=RivWay::Smooth((At.Y-102-Ry)/12)*RivWay::Smooth((614-At.Y-Ry)/13);
@@ -192,6 +196,11 @@ void Dash::Map()
             A*=1.-Strength*(1.-RivWay::Smooth((Edge+3.)/15.));
         };
         Cover(427,565,416,49);
+        if(FinishRoute)
+        {
+            if(View.atPlayer) Cover(CentreX-99,122,198,30);
+            if(Visible(FinishPin)) Cover(FinishPin.X-5,FinishPin.Y-26,27,32);
+        }
         Cover(PX,359,285,237,.94);
         Cover(GoalsX-46,244,315,D.lists.active>=0 ? 211. : 143.,.94);
         if(Info>.001) Cover(InfoX,InfoY,394,InfoHeight,Info);
@@ -225,8 +234,8 @@ void Dash::Map()
         Stroke(Path,Fade(Turf,.14f),7.4);
         Stroke(Path,Fade(Turf,.88f),2.25);
     };
-    const auto& Route=G.bMapFromRoad && S.event==View.pin && S.Mission().gates ? S.route : G.PreviewRoute;
-    if(!S.duel.Active() && !View.freeAim && Route.gates && View.pin<RivWay::EventCount && !View.atPlayer && !(G.bMapFromRoad && G.GPS.goal==View.pin))
+    const auto& Route=G.bMapFromRoad && !S.duel.Active() && S.event==View.pin && S.Mission().gates ? S.route : G.PreviewRoute;
+    if(!FinishRoute && !View.freeAim && Route.gates && View.pin<RivWay::EventCount && !View.atPlayer && !(G.bMapFromRoad && G.GPS.goal==View.pin))
     {
         const double Total=Route.length*RivWay::Smooth(View.age/.68);
         Path.Reset();
@@ -244,7 +253,7 @@ void Dash::Map()
             Badge(Flag,End.X,End.Y-10,9,White);
         }
     }
-    else if(G.bMapFromRoad && G.Navigation().Active() && (!G.Solo || S.duel.Active()))
+    else if(G.bMapFromRoad && G.Navigation().Active() && (!G.Solo || FinishRoute))
     {
         Path.Reset();
         for(const auto& Pt:G.Navigation().path)
@@ -253,15 +262,6 @@ void Dash::Map()
             if(!Path.Num() || (Path.Last()-V).SizeSquared()>5) Path.Add(V);
         }
         Ribbon();
-        if(S.duel.Active())
-        {
-            const auto End=Project(G.DuelGPS.path.back());
-            if(Visible(End))
-            {
-                Glow(End.X,End.Y,25,20,Fade(Mint,.5f));
-                Badge(Flag,End.X,End.Y-10,10,White);
-            }
-        }
     }
     double HoverDistance=1.e9;
     int Hover=-1;
@@ -343,6 +343,19 @@ void Dash::Map()
         };
         if(!View.atPlayer) Driver(Player.State,White);
         if(Player.Lobby) if(const auto* Peer=Player.Lobby->Other()) Driver(*Peer,Mint);
+    }
+    if(FinishRoute)
+    {
+        const auto End=FinishPin;
+        if(Visible(End))
+        {
+            Glow(End.X,End.Y,32,28,Fade(Ink,.86f));
+            Dot(End.X,End.Y,3.3,Mint);
+            Line(End.X,End.Y,End.X,End.Y-18,White,1.7);
+            Badge(Flag,End.X+8,End.Y-14,12,White);
+        }
+        if(View.atPlayer)
+            WorldTag(FString(RIV_TEXT("До фінішу"))+TEXT("   ")+Distance(G.Navigation().length),Vec(CentreX,137),198,19);
     }
     // Soft edges over the map preserve roads and terrain under the chrome.
     Gradient(MinX,MinY,316+L/K,Height,Fade(Color::Black,.61f),Fade(Ink,0));

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "IslandGuide.h"
+#include "RaceMarkers.h"
 #include "RenderSetup.h"
 #include "Instruments.h"
 #include "DriveLobby.h"
@@ -118,7 +119,8 @@ struct FRivGame
     FString Note, Plate, Driver=TEXT("ВОДІЙ"), SteamId, SyncText;
     RivWay::IslandGuide Atlas;
     RivWay::Guidance GPS,DuelGPS;
-    const RivWay::Guidance& Navigation() const { return Run.duel.Active() ? DuelGPS : GPS; }
+    RivWay::RaceMarkers CourseMarkers; // Same fade for the projected type and 3D pillars.
+    const RivWay::Guidance& Navigation() const { return Run.duel.Active() && !Run.duel.Spectating(Solo.IsValid()) ? DuelGPS : GPS; }
     void FollowFinish(const RivWay::Car& State,double Dt);
     void Challenge(APadCar& Car);
     RivWay::Instruments Dials;
