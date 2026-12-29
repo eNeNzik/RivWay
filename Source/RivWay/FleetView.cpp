@@ -45,6 +45,10 @@ constexpr int FleetBodyCount=RivWay::BodyCount;
 enum : int { CaliperKit=2*FleetBodyCount,YokeKit,SteeringKit,PatrolKit,NudgeBarKit,
     PilotKit,CommuterKit,RaceLidKit,CapKit,UpperArmKit,ForearmKit,GloveKit,PointerKit,KitCount };
 constexpr auto& HalfLength=RivWay::HalfLengthCm;
+constexpr RivWay::CoachWear::Panel DonorPanels[][3][2]={
+#include "DonorPanels.inl"
+};
+static_assert(std::size(DonorPanels)==FleetBodyCount);
 const FVector StudioOrigin(0,0,150000);
 
 bool FleetHasRenderData()
@@ -298,9 +302,12 @@ class FRivMesh
     const int AxleIndex;
     AActor* Actor=nullptr;
     UStaticMeshComponent* Shell=nullptr;
+    UStaticMeshComponent* Exterior=nullptr;
+    UMaterialInstanceDynamic* BodyFinish=nullptr;
     UProceduralMeshComponent* Scuffs=nullptr;
     RivWay::CoachWear::History Wear;
     UStaticMeshComponent* Wheels[4]{};
+    USceneComponent* Knuckles[4]{};
     UStaticMeshComponent* Calipers[4]{};
     UStaticMeshComponent* Yoke=nullptr;
     UStaticMeshComponent* Needles[2]{};
@@ -330,6 +337,8 @@ class FRivMesh
     }
     FVector Socket(FName Name) const
     {
+        if(Exterior && Exterior->DoesSocketExist(Name))
+            return Exterior->GetSocketTransform(Name,RTS_Component).GetLocation();
         return Shell->GetSocketTransform(Name,RTS_Component).GetLocation();
     }
     struct Rider
@@ -446,6 +455,8 @@ public:
         if(IsValid(Actor)) Actor->Destroy();
         Actor=nullptr;
         Scuffs=nullptr;
+        Exterior=nullptr;
+        BodyFinish=nullptr;
         Wear={};
         Enamel=Spokes=Glass=Rear=nullptr;
         DirtLevel=SandLevel=0;
@@ -466,6 +477,7 @@ public:
         static const FName Param(TEXT("RoadFilm"));
         FLinearColor Coat(DirtLevel/128.f,SandLevel/32.f,float(FMath::Abs(Hubs[0].X)));
         Enamel->SetVectorParameterValue(Param,Coat);
+        if(BodyFinish) BodyFinish->SetScalarParameterValue(TEXT("Dirt"),Coat.R);
         Coat.B=-1.f; // rotating rim, in wheel space
         if(Spokes) Spokes->SetVectorParameterValue(Param,Coat);
     }
@@ -480,13 +492,16 @@ public:
         return Shell->GetComponentTransform().TransformPosition(
             Driver.Head->GetRelativeLocation()+FVector(11,0,15*Driver.Head->GetRelativeScale3D().Z));
     }
-    void Apply(UWorld* W,int Id,const RivWay::Setup& Options,bool Law,bool Room,int Quality,int Number=0)
+    void Apply(UWorld* W,int Id,const RivWay::Setup& Options,bool Law,bool Room,int Quality,int Number=0,bool Cockpit=false)
     {
+        // The downloaded models have opaque baked windows. The cockpit
+        // view uses the matching open shell with its working instruments.
+        const bool Direct=Library.bOriginalBodies && !Cockpit;
         const int Mode=Room ? (Law ? 2 : 1) : 0;
         const FString Tag=Number ? FString::Printf(TEXT("%s %03d"),Law ? TEXT("PD") : TEXT("RW"),
             (119+Number*183+Id*37)%1000) : FString(ANSI_TO_TCHAR(Options.plate.data()));
         if(Last==Id && Detail==Quality && Paint==Options.paint && Rims==Options.rims && Stripe==Options.stripe &&
-           Studio==Mode && Police==Law && Text==Tag)
+           Studio==Mode && Police==Law && Text==Tag && Direct==(Exterior!=nullptr))
         {
             if(Actor->IsHidden()) Actor->SetActorHiddenInGame(false);
             return;
@@ -507,6 +522,19 @@ public:
         Tint=-1;
         Glass=Shell->CreateDynamicMaterialInstance(Shell->GetMaterialIndex(TEXT("Glazing")),Library.CabinGlass.Get());
         const bool Civil=Id>=RivWay::CarCount;
+        if(Direct)
+        {
+            // Keep the chassis sockets and suspension unmodified. Only the
+            // wheel-free skin follows the sprung body, never the knuckles.
+            Shell->SetVisibility(false);
+            Exterior=Part(Actor,Library.Donors[Id].Get(),Shell);
+            BodyFinish=Exterior->CreateDynamicMaterialInstance(Exterior->GetMaterialIndex(TEXT("Donor")));
+            const int Factory=Civil ? RivWay::CivilFleet[Id-RivWay::CarCount].paint : RivWay::Fleet[Id].paint;
+            BodyFinish->SetVectorParameterValue(TEXT("Paint"),RGB(RivWay::Paints[Paint]));
+            BodyFinish->SetScalarParameterValue(TEXT("Repaint"),Paint==Factory ? 0.f : 1.f);
+            BodyFinish->SetScalarParameterValue(TEXT("Stripe"),float(Stripe));
+            BodyFinish->SetScalarParameterValue(TEXT("Law"),Police ? 1.f : 0.f);
+        }
         Rear=Material(0xf20b16,.59f,Room && Law ? .16f : .73f);
         const bool HighMark=Id==15 || Id==17 || Id==18 || Id==19;
         Enamel=Material(RivWay::Paints[Paint],.932f,0,.49f,Police ? (HighMark ? 5 : 4) : Stripe);
@@ -535,8 +563,17 @@ public:
             const double Outside=I%2 ? Scale : -Scale;
             const FName Axle(*FString::Printf(TEXT("Axle%d"),I));
             Hubs[I]=Socket(Axle);
-            // Turn the left wheel 180 degrees instead of mirroring the lettering.
-            Wheels[I]=Part(Actor,WheelModel,nullptr,Hubs[I],FVector(Outside,Outside,Scale));
+            // Align local Z with the axle. The continuously varying angle
+            // is now yaw, so crossing 90 degrees cannot snap the pitch
+            // or perturb the steering in UE's relative rotator cache.
+            auto* Pivot=NewObject<USceneComponent>(Actor);
+            Actor->AddInstanceComponent(Pivot);
+            Pivot->SetupAttachment(Actor->GetRootComponent());
+            Pivot->SetMobility(EComponentMobility::Movable);
+            Pivot->SetRelativeLocationAndRotation(Hubs[I],FRotator(0.,0.,90.));
+            Pivot->RegisterComponent();
+            Knuckles[I]=Pivot;
+            Wheels[I]=Part(Actor,WheelModel,Pivot,FVector::ZeroVector,FVector(Scale));
             Wheels[I]->SetMaterialByName(TEXT("Rim"),Spokes);
             Calipers[I]=Part(Actor,Library.Cars[CaliperKit].Get(),nullptr,Hubs[I],
                              FVector(CarrierScale,Outside,CarrierScale));
@@ -544,10 +581,18 @@ public:
             Calipers[I]->SetCullDistance(3650.f);
         }
         Yoke=Part(Actor,Library.Cars[Civil ? SteeringKit : YokeKit].Get(),Shell,Socket(TEXT("Column")));
+        Yoke->SetVisibility(!Direct);
         Yoke->SetCullDistance(2850.f);
         if(Police) LawKit();
         if(!Text.IsEmpty())
         {
+            if(Direct)
+            {
+                const FVector Panel=Socket(TEXT("Plate"))+FVector(1.15,0,0);
+                auto* Backing=Part(Actor,Library.Box.Get(),Shell,Panel,FVector(.021,.526,.119));
+                Backing->SetMaterial(0,Material(0xe7e9e8,.52f));
+                Backing->SetCullDistance(3650.f);
+            }
             auto* Plate=NewObject<UTextRenderComponent>(Actor);
             Actor->AddInstanceComponent(Plate);
             Plate->SetupAttachment(Shell);
@@ -606,7 +651,7 @@ public:
             {
                 const int Depth=int(Wear.depth[Panel][Flank]);
                 if(!Depth) continue;
-                const auto& Skin=RivWay::CoachWear::Skin[Last][Panel];
+                const auto& Skin=Exterior ? DonorPanels[Last][Panel][Flank] : RivWay::CoachWear::Skin[Last][Panel];
                 const double Side=Flank ? 1. : -1.;
                 const double End=Panel==1 ? 1. : -1.;
                 const FVector Out=Panel ? FVector(End,0,0) : FVector(0,Side,0);
@@ -668,6 +713,59 @@ public:
             Needle->SetRelativeRotation(FQuat(FVector::YAxisVector,-.114)*FQuat(FVector::XAxisVector,Angle));
         }
     }
+    void AuditWheels(const RivWay::Motorist& Bot,int Frame) const
+    {
+        // Inspect the live scene components after Pose. Axis vectors avoid
+        // Euler flips past 90 degrees and include the left rims' half-turn.
+        const auto& Root=Actor->GetActorTransform();
+        const double Radius=RivWay::RollingRadius(Bot.model);
+        const double Phase=Bot.progress/Radius;
+        double Spin[4]{},Steer[4]{},Brake[4]{};
+        bool OK=Library.bOriginalBodies ?
+            (Exterior && Exterior->GetStaticMesh()==Library.Donors[Bot.model].Get() && Exterior->IsVisible() && !Shell->IsVisible()) :
+            (!Exterior && Shell->IsVisible());
+        if(!OK) UE_LOG(LogTemp,Error,TEXT("RivWay WheelAudit FAIL | model=%d unexpected exterior"),Bot.model);
+        for(int I=0;I<4;++I)
+        {
+            const auto& Wheel=Wheels[I]->GetComponentTransform();
+            const auto& Caliper=Calipers[I]->GetComponentTransform();
+            const double Side=I%2 ? 1. : -1.;
+            const double Yaw=I<2 ? Bot.body.steer : 0.;
+            const FVector Forward(std::cos(Yaw),std::sin(Yaw),0.);
+            const FVector Axle(-Forward.Y,Forward.X,0.);
+            auto Outward=[&](const FTransform& Component)
+            {
+                return Root.InverseTransformVectorNoScale(Component.GetScaledAxis(EAxis::Y)).GetSafeNormal()*Side;
+            };
+            const FVector WheelAxis=Outward(Wheel),BrakeAxis=Outward(Caliper);
+            const FVector WheelUp=Root.InverseTransformVectorNoScale(Wheel.GetUnitAxis(EAxis::Z));
+            const FVector BrakeUp=Root.InverseTransformVectorNoScale(Caliper.GetUnitAxis(EAxis::Z))*(I<2 ? 1. : -1.);
+            Spin[I]=Degrees*std::atan2(WheelUp.Dot(Forward),WheelUp.Z);
+            Steer[I]=Degrees*std::atan2(-WheelAxis.X,WheelAxis.Y);
+            Brake[I]=Degrees*std::atan2(BrakeUp.Dot(Forward),BrakeUp.Z);
+            const FVector Centre=Root.InverseTransformPosition(Wheel.GetLocation());
+            const FVector Mount=Root.InverseTransformPosition(Caliper.GetLocation());
+            const FVector Up=Forward*std::sin(Phase)+FVector::UpVector*std::cos(Phase);
+            const bool Aligned=WheelAxis.Equals(Axle,.0001) && BrakeAxis.Equals(Axle,.0001) &&
+                WheelUp.Equals(Up,.0001) && BrakeUp.Equals(FVector::UpVector,.0001);
+            // Only the road spring can displace a hub, up to 15 cm vertically.
+            const bool Seated=FVector::Dist2D(Centre,Hubs[I])<.01 && FMath::Abs(Centre.Z-Hubs[I].Z)<15.01 &&
+                FMath::Abs(Hubs[I].Z-100.*Radius)<.01 && BrakeOffset>0. &&
+                Mount.Equals(Centre+Axle*(Side*BrakeOffset),.01);
+            if(!Aligned || !Seated || Wheels[I]->GetStaticMesh()!=Library.Cars[FleetBodyCount+Bot.model].Get() ||
+               Calipers[I]->GetStaticMesh()!=Library.Cars[CaliperKit].Get() ||
+               (Frame==24 && (Spin[I]<90. || (I<2 && Steer[I]<10.))))
+            {
+                OK=false;
+                UE_LOG(LogTemp,Error,TEXT("RivWay WheelAudit FAIL | model=%d frame=%d hub=%d spin=%.3f steer=%.3f brake=%.3f axes=%d seated=%d"),
+                    Bot.model,Frame,I,Spin[I],Steer[I],Brake[I],int(Aligned),int(Seated));
+            }
+        }
+        if(OK && Frame==24)
+            UE_LOG(LogTemp,Display,TEXT("RivWay WheelAudit PASS | model=%d frame=%d spin=%.2f,%.2f,%.2f,%.2f steer=%.2f,%.2f,%.2f,%.2f brake=%.2f,%.2f,%.2f,%.2f"),
+                Bot.model,Frame,Spin[0],Spin[1],Spin[2],Spin[3],Steer[0],Steer[1],Steer[2],Steer[3],
+                Brake[0],Brake[1],Brake[2],Brake[3]);
+    }
     void Pose(const RivWay::Car& State,const FTransform& Position,double Clock,bool Sirens,bool Boost=false,
               bool Inside=true,bool Airborne=false,bool Cockpit=false,double RPM=0.)
     {
@@ -681,7 +779,7 @@ public:
         double Load=0.;
         const double Twist=Degrees*State.steer*11.8;
         Yoke->SetRelativeRotation(FRotator(-16.39,0,Twist));
-        if(!Studio && Inside) PoseDriver(State,Clock,Twist);
+        if(!Studio && Inside && !Exterior) PoseDriver(State,Clock,Twist);
         if(Driver.Head) Driver.Head->SetVisibility(!Cockpit);
         if(Cockpit || Needles[0]) Instruments(Cockpit,RPM,State.speed);
         // Keep the road readable from inside even at maximum external tint.
@@ -693,7 +791,7 @@ public:
         }
         for(int I=0;I<4;++I)
         {
-            const double Rotation=-Degrees*State.WheelAngle(I);
+            const double Rotation=Degrees*State.WheelAngle(I);
             const double Yaw=I<2 ? Degrees*State.steer : 0.;
             auto Hub=Hubs[I];
             if(!Studio && !Airborne)
@@ -704,7 +802,10 @@ public:
                 Hub.Z+=Lift*100.;
                 Load+=Lift*25.;
             }
-            Wheels[I]->SetRelativeLocationAndRotation(Hub,FRotator(Rotation,Yaw,0.));
+            Knuckles[I]->SetRelativeLocationAndRotation(Hub,FRotator(0.,Yaw,90.));
+            // On the left, rotate the whole rim by a half turn to keep
+            // lettering readable. Both rims still roll in world +X.
+            Wheels[I]->SetRelativeRotation(I%2 ? FRotator(0.,Rotation,-90.) : FRotator(0.,Rotation+180.,90.));
             const FRotator Knuckle(I<2 ? 0. : 180.,Yaw,0.);
             const FVector Offset=Knuckle.RotateVector(FVector(0,(I%2 ? 1 : -1)*BrakeOffset,0));
             Calipers[I]->SetRelativeLocationAndRotation(Hub+Offset,Knuckle);
@@ -714,6 +815,7 @@ public:
         if(Stop!=Braking)
         {
             Braking=Stop;
+            if(BodyFinish) BodyFinish->SetScalarParameterValue(TEXT("Brake"),Stop ? 1.f : 0.f);
             Rear->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.55f,Stop ? 4.8f : .77f,float(Studio)));
         }
         if(Police)
@@ -758,13 +860,19 @@ void FFleetView::FrameScene(APadCar& Player,const FVector& Eye,const FVector& Ta
 void FFleetView::Create(APadCar& Player)
 {
     const FString Root=TEXT("/Game/Models/Vehicles/Fleet/");
+    const FString Cut=TEXT("/Game/Models/Vehicles/Donors/");
+    bOriginalBodies=!FParse::Param(FCommandLine::Get(),TEXT("RivWayCoachwork"));
     TArray<FString> Names;
     for(int I=0;I<FleetBodyCount;++I)
     {
         const FString Name=I<RivWay::CarCount ? FString(ANSI_TO_TCHAR(RivWay::Fleet[I].mesh)) : FString(ANSI_TO_TCHAR(RivWay::CivilFleet[I-RivWay::CarCount].mesh));
         Names.Add(Name);
+        Donors.Emplace(LoadObject<UStaticMesh>(nullptr,*(Cut+TEXT("SM_Donor")+Name)));
         if(I<RivWay::CarCount)
+        {
             Thumbs.Emplace(LoadObject<UTexture2D>(nullptr,*(Root+TEXT("T_")+Name)));
+            DonorThumbs.Emplace(LoadObject<UTexture2D>(nullptr,*(Cut+TEXT("T_Preview")+Name)));
+        }
     }
     for(int I=0;I<FleetBodyCount;++I)
     {
@@ -793,6 +901,8 @@ void FFleetView::Create(APadCar& Player)
     auto* Workshop=LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_Workshop")));
     Walls=UMaterialInstanceDynamic::Create(Workshop,Hangar);
     if(!ensure(Ready())) return;
+    UE_LOG(LogTemp,Display,TEXT("RivWay body sets | direct=%d coachwork=%d previews=%d usingDirect=%d"),
+           Donors.Num(),FleetBodyCount,DonorThumbs.Num(),int(bOriginalBodies));
     UE_LOG(LogTemp,Display,TEXT("RivWay fleet | bodies=%d wheels=%d portraits=%d levels=%s"),
         FleetBodyCount,FleetBodyCount,Thumbs.Num(),
         FleetHasRenderData() ? TEXT("4") : TEXT("unavailable in cooked NullRHI"));
@@ -864,6 +974,8 @@ bool FFleetView::Ready() const
     if(!Tyres || !TerrainMap || !Finish || !Box || !Jet || !Showroom || !CommandPost || !Walls || Cars.Num()!=KitCount || Thumbs.Num()!=RivWay::CarCount) return false;
     for(const auto& Mesh:Cars) if(!Mesh) return false;
     for(const auto& Image:Thumbs) if(!Image) return false;
+    if(Donors.Num()!=FleetBodyCount || DonorThumbs.Num()!=RivWay::CarCount) return false;
+    for(const auto& Image:DonorThumbs) if(!Image) return false;
     if(!CabinGlass || !BayFocus) return false;
     const bool CheckLevels=FleetHasRenderData();
     for(int Index:{PilotKit,CommuterKit})
@@ -872,6 +984,9 @@ bool FFleetView::Ready() const
     for(int I=0;I<FleetBodyCount;++I)
     {
         const auto* Model=Cars[I].Get();
+        const auto* Cut=Donors[I].Get();
+        if(!Cut || Cut->GetMaterialIndex(TEXT("Donor"))==INDEX_NONE || !Cut->FindSocket(TEXT("Plate")) ||
+           (CheckLevels && Cut->GetNumLODs()!=4)) return false;
         const auto* Rim=Cars[FleetBodyCount+I].Get();
         if(CheckLevels && (Model->GetNumLODs()!=4 || Rim->GetNumLODs()!=4))
         {
@@ -915,6 +1030,8 @@ void FFleetView::Destroy()
     Debris.Reset();
     if(IsValid(Camera)) Camera->Destroy();
     Cars.Reset();
+    Donors.Reset();
+    DonorThumbs.Reset();
     Thumbs.Reset();
     Hangar=nullptr;
     WorkshopSet=MobileSet=nullptr;
@@ -1219,13 +1336,13 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     }
     auto* World=Player.GetWorld();
     const bool Emergency=S.suspects || S.RacePolice() || S.Kind()==RivWay::Event::Response || S.pursuit;
-    Models[0]->Apply(World,Game.Model(),Game.Look(),Police,Room,Detail);
     const bool Impact=!Room && S.crash.Active();
     const bool Busted=Game.Page==ERivPage::Results && S.result.busted && S.health>0;
     const bool CabinReview=Game.Gallery.StartsWith(TEXT("Cabins"));
     const bool Cockpit=CabinReview || (!Room && !Busted && !Impact && Game.CameraMode==3 && !Game.bLookBack &&
         S.phase!=RivWay::Phase::Intro && Game.Gallery.IsEmpty());
     const double Time=Room ? Game.Clock : S.clock;
+    Models[0]->Apply(World,Game.Model(),Game.Look(),Police,Room,Detail,0,Cockpit);
     if(Fragments && (!Impact || S.crash.tracking) && !Fragments->IsHidden()) Fragments->SetActorHiddenInGame(true);
     const FTransform Body=Room ? FTransform(StudioOrigin) : Impact ? Accident(Player,Game) : Player.GetActorTransform();
     Models[0]->BodyWear(Player.State,Room ? 1. : S.health/S.profile.Specs().armour);
@@ -1277,6 +1394,8 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         Graphic.BodyWear(B.body,B.health/B.Specs(S.profile).armour);
         Graphic.Pose(B.body,RoadTransform(B.body),Time+.19*I,!B.Wreck() && (B.Responding() || (B.Cop() && Emergency)),B.active && B.boosting,
                      Cabin.InRange(Distance,51.));
+        if(I==0 && Game.ReplayFrame>0 && Game.Gallery.StartsWith(TEXT("WheelAudit")))
+            Graphic.AuditWheels(B,FMath::RoundToInt(S.clock*60.));
     }
     auto& Peer=*Models.Last();
     if(!Room && Other)

@@ -19,7 +19,8 @@ public:
     void Update(APadCar& Player,FRivGame& Game,double Dt);
     void FrameScene(APadCar& Player,const FVector& Eye,const FVector& Target,double FOV);
     void Destroy();
-    UTexture2D* Thumbnail(int I) const { return Thumbs[I].Get(); }
+    UTexture2D* Thumbnail(int I) const { return (bOriginalBodies ? DonorThumbs : Thumbs)[I].Get(); }
+    void ToggleBodies() { bOriginalBodies=!bOriginalBodies; }
     UTexture2D* IslandAtlas() const { return TerrainMap.Get(); }
     bool Ready() const;
     bool Skidding() const;
@@ -37,8 +38,9 @@ private:
     void Checkpoint(APadCar& Player,const FRivGame& Game);
     void EventEntrances(APadCar& Player,FRivGame& Game);
     FTransform Accident(APadCar& Player,const FRivGame& Game);
-    TArray<TStrongObjectPtr<UStaticMesh>> Cars;
-    TArray<TStrongObjectPtr<UTexture2D>> Thumbs;
+    TArray<TStrongObjectPtr<UStaticMesh>> Cars,Donors;
+    TArray<TStrongObjectPtr<UTexture2D>> Thumbs,DonorThumbs;
+    bool bOriginalBodies=true;
     TStrongObjectPtr<UTexture2D> TerrainMap;
     TStrongObjectPtr<UMaterialInterface> Finish, CabinGlass, BayFocus;
     TStrongObjectPtr<UStaticMesh> Box;

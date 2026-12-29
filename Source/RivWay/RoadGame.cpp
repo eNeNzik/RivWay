@@ -914,6 +914,11 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
     }
     if(!bPlate && Ask==AskId::Nothing && !Exit)
     {
+        if(Visuals && (InGarage() || Page==PageId::Road) && PC->WasInputKeyJustPressed(EKeys::F7))
+        {
+            Visuals->ToggleBodies();
+            return;
+        }
         const FKey MapKey=Bound(EKeys::Tab);
         if((Shortcut && HotKey==MapKey) || (MapKey.IsValid() && PC->WasInputKeyJustPressed(MapKey)) ||
             Press(EKeys::Gamepad_Special_Left))
