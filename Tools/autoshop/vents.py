@@ -116,10 +116,6 @@ def scoops(c,side):
             for i,tone in enumerate((finish(0x1980ca),finish(0x112368),scarlet)):
                 x=front-.155+i*.018
                 s.line([(x,.654),(x+.018,.709)],.008,tone,.032)
-    elif n=='GT3':
-        s.line([(rear+.113,.173),(-.113,.076),(front-.12,.102)],.021,carbon,.025)
-        if c.near:
-            m.sign(s(.273,.174,.029),'GT3',.053,trim,.123,pi if side>0 else 0)
     elif n in ('Challenger','Charger'):
         # Stamped blade on muscle-car doors.
         s.line([(rear+.112,.536),(rear+.339,.703),(front-.164,.699),(front-.041,.748)],
@@ -132,9 +128,9 @@ def scoops(c,side):
             g=[(front-.067,.368),(front-.044,.713),(front-.195,.696),(front-.157,.32)]
             s.well(g,.092,mesh,piano)
             s.slats(g,3,False,satin,.023,.005)
-    elif c.middle:
+    elif c.middle and not c.section:
         s.line([(rear+.031,.43),(-.015,.447),(front-.062,.499)],.012,trim,.013)
-    if c.middle:
+    if c.middle and not c.section:
         for k in (-1,1):
             x=k*(c.a+c.arch+.094)
             s.patch(oval(x,.526,.082,.032,16),scarlet if k<0 else bronze,.009,seam=(.0024,cut))
@@ -206,9 +202,9 @@ def bonnet(c):
         c.m.sheet([[p(b,v*.321,.005) for v in seq(18)],rows[0]],mesh,X)
         c.m.tube(rows[0],.008,piano,6)
     elif n=='GT3':
-        g=[(.255,.043),(.263,.352),(.426,.386),(.381,.053)]
-        p.well(g,.128,mesh,carbon,h=.005,depth=.013)
-        p.slats(g,3,True,trim,.017,.005)
+        g=[(.281,.116),(.287,.394),(.336,.414),(.321,.112)]
+        p.well(g,.1,cut,carbon,h=.005,depth=.009)
+        p.line([(.333,.414),(.589,.452),(.761,.471)],.004,c.paint,.004)
     elif n in ('F812','ZR1','F8'):
         g=[(.312,.024),(.591,.081),(.738,.383),(.461,.271)]
         if n=='F812':

@@ -142,8 +142,11 @@ def front(c):
     elif n in ('M4','M5'):
         if n=='M5':
             port(balance([(.427,.421),(.481,.253),(.406,.222)]),.066,4)
-    elif n in ('GT3','Panamera'):
-        port(balance([(.398,.448),(.527,.271),(.396,.208)]),.179,5 if n=='Panamera' else 0)
+    elif n=='GT3':
+        port(balance([(.715,.438),(.878,.412),(.962,.171)]),.132,0)
+        port(balance([(.472,.364),(.57,.331),(.612,.214)]),.194,0,inside=mesh)
+    elif n=='Panamera':
+        port(balance([(.398,.448),(.527,.271),(.396,.208)]),.179,5)
     elif n in ('M750','Senna','Stingray','ZR1','Revuelto','STO','F8','F812'):
         high={'F8':.387,'Stingray':.428,'ZR1':.435,'M750':.339,'Senna':.293,
               'F812':.458,'STO':.348,'Revuelto':.309}[n]
@@ -182,12 +185,13 @@ def front(c):
                 port(path,.189,3)
                 if n=='Charger':
                     projector(p,.808,.361,.066,.049,False,True,.035)
-            elif n in ('GT3','Panamera'):
+            elif n=='GT3':
+                p.line([(.588,.425),(.724,.426),(.844,.414)],.012,trim,.031)
+                p.line([(.602,.427),(.751,.425)],.006,refl,.045)
+                p.line([(.608,.376),(.683,.366),(.847,.372),(.914,.211)],.016,carbon,.04)
+            elif n=='Panamera':
                 path=[(.394,.473),(.824,.49),(.946,.339),(.858,.212),(.575,.234)]
-                port(path,.164,4 if n=='Panamera' else 1)
-                if n=='GT3':
-                    for i in range(3):
-                        p.line([(.523+i*.102,.253),(.492+i*.109,.452)],.007,trim,.022)
+                port(path,.164,4)
                 p.line([(.541,.443),(.801,.449)],.008,aluminium,.042)
             elif n in ('Divo','Chiron'):
                 path=[(.315,.442),(.877,.467),(.928,.231),(.792,.207),(.35,.242)]
@@ -244,6 +248,9 @@ def lip(c,k):
             rise+=.041*(1.-smooth(abs(a-.611)/.203))
         if k<0:
             reach+=.026
+        if c.name=='GT3':
+            reach=.084 if k>0 else .103
+            rise=.019+.009*high
         p=c.face(k,c.width(k*c.L)*t,c.ground)
         rows.append([p+V((k*x,y*t,z)) for x,y,z in
                      ((-.122,-.021,.082),(-.011,.004,rise+.028),
@@ -372,6 +379,9 @@ def outlets(c):
             m.socket('ExhaustR' if k>0 else 'ExhaustL',pos)
 
 def rear(c):
+    if c.name=='GT3':
+        from gt3 import rear as gt3_rear
+        return gt3_rear(c)
     p=Panel(c,'tail')
     n,m,d=c.name,c.m,c.style.deck
     high=n in ('Revuelto','STO','M750','Senna','Huayra','Utopia','F8')
@@ -393,8 +403,6 @@ def rear(c):
                 with m.local(scale=(1,sign,1)):
                     p.well(oval(.778,.351,.126,.191,32),0.,vent,carbon,h=.027,depth=.019)
             p.line([(-.923,d-.105),(0,d-.097),(.923,d-.105)],.018,piano,.022)
-    elif n=='GT3':
-        p.well(balance([(.481,.381),(.857,.441),(.905,.201),(.079,.157)]),.089,vent,carbon)
     top=.38 if high or motorsport else .373 if not c.civil else .316
     # A strip section follows the tuck under the bumper. A centre fan
     # folds over itself near the raised corners of this concave opening.

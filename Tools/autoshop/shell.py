@@ -3,7 +3,7 @@ from coach import (MID_ENGINE,GLASS_ROOF,TRACK,X,Y,Z,V,TAU,pi,cos,sin,unit,seq,m
                    bezier,perimeter,loop,circle,finish,shade,rubber,trim,piano,carbon,steel,
                    cut,metal,chrome,glass,mirror,indicator,scarlet,pearl,smoke,paint)
 
-def hull(c):
+def civil_skin(c):
     m=c.m
     style=c.style
     gx=c.ring
@@ -37,11 +37,19 @@ def hull(c):
         if c.middle:
             m.sheet([[c.face(k,c.width(k*c.L)*t,c.ground),
                       c.face(k,c.width(k*c.L)*t,c.ground)-X*(k*.208)] for t in ts],cut,-Z)
+def hull(c):
+    m,gx=c.m,c.ring
+    if c.section:
+        from loft import coachwork
+        coachwork(c)
+    else:
+        civil_skin(c)
     side_steps=([0,.013,.051,.115,.184,.273,.355,.485,.58,.688,.737,.765,.792,.833,.915,.97,.993,1.]
                 if c.near else [0,.042,.147,.242,.348,.61,.737,.785,.884,1.] if c.middle else
                 [0,.174,.324,.73,.824,1.] if c.lod==2 else [0,.31,.794,1.])
     for side in (-1,1):
-        m.sheet([[c.side(x,h,side) for h in side_steps] for x in gx],c.paint,Y*side)
+        if not c.section:
+            m.sheet([[c.side(x,h,side) for h in side_steps] for x in gx],c.paint,Y*side)
         m.sheet([[c.side(x,0,side),c.side(x,0,side)-Y*side*.343] for x in gx],
                 rubber,-Z)
         # Close the wheel housings on the inboard side and form rolled edges
@@ -70,6 +78,28 @@ def hull(c):
                 if c.middle:
                     m.tube([row[2] for row in rows],.005,c.paint,7)
                     m.tube([row[3] for row in rows],.004,cut,6)
+                continue
+            if c.section:
+                # Constant-width flange, measured radially from the hub.
+                # Keep the two vertical legs tangent to the circular edge.
+                lip=[]
+                radius=.039 if c.name in ('Challenger','Charger') else .018 if c.long else .012
+                depth=.019 if radius>.03 else .006
+                path=[(-1.,z,0.) for z in (c.ground,c.r-.065)]
+                path.extend((cos(a),c.r,sin(a)) for a in seq(c.steps(45,27,16,10),pi,0))
+                path.extend((1.,z,0.) for z in (c.r-.065,c.ground))
+                for dx,base,dz in path:
+                    row=[]
+                    profile=[(-.004,-.029),(-.003,depth*.5),(.001,depth),(.6*radius,depth),
+                             (radius,.001),(radius+.004,-.004)] if c.middle else [(0,-.024),(0,.003),(radius,0)]
+                    for d,off in profile:
+                        x=cx+dx*(c.arch+d)
+                        z=base+dz*(c.arch+d)
+                        q=clamp((z-c.ground)/(c.height(x,1)-c.ground))
+                        y=c.width(x)-c.flank(q)+off
+                        row.append((x,side*y,z))
+                    lip.append(row)
+                m.sheet(lip,carbon if c.name=='STO' else c.paint,side*Y)
                 continue
             if not c.middle:
                 continue
@@ -205,6 +235,10 @@ def doors(c,side):
             # window. Use positions outside the opening for every sample.
             crease[-3:]=[(rear,.309),(mix(rear,c.door_end,.12),.512),
                          (mix(rear,c.door_end,.63),.718),(c.door_end,.857),(c.door_end,1)]
+        if c.name=='GT3':
+            crease=[(front,1),(front-.063,.66),(front-.088,.223),(front-.132,.165),
+                    (front-.224,.151),(-.113,.145),(-.26,.172),(-.364,.233),
+                    (-.469,.407),(-.526,.628),(-.536,.821),(c.door_end,1)]
         path=[]
         for a,b in zip(crease,crease[1:]):
             for t in seq(6 if c.near else 3)[:-1]:
@@ -221,7 +255,7 @@ def doors(c,side):
         for x in (front,end):
             m.tube([c.top(x,side*t,.0021) for t in seq(7,c.belt,1)],.0037,cut,5)
         # Shoulder pressing and a lower rising door crease.
-        if c.near:
+        if c.near and not c.section:
             xx=seq(51,rear,front)
             m.sheet([[c.side(x,.776+j,side,.0017) for j in (-.005,.006)] for x in xx],c.paint,side*Y)
             if not c.long:
@@ -236,7 +270,7 @@ def doors(c,side):
         if c.four and c.name!='Clio':
             handles.append(c.door_end+(.163 if c.name=='Maverick' else .217))
     for x in handles:
-        if c.pressed:
+        if c.pressed or (c.section and c.long):
             pull(c,x,side)
             continue
         if c.name=='ZAZ':
@@ -275,6 +309,8 @@ def mirrors(c,k):
             m.mirror_ranges[k]=(first,housing,len(m.vertices))
         return
     offset=.042 if c.civil or c.name in ('Challenger','Charger') else .026 if c.long else .017
+    if c.name=='GT3':
+        offset=-.008
     out=V((base.x-.117,k*(c.W+offset),base.z+.064))
     if c.name in ('M750','Senna','STO','Huayra','Utopia'):
         out+=V((.216,.018*k,.063))
@@ -306,7 +342,7 @@ QUARTERS={
     'Charger': (-1.383,.421,.137,.511,.126,.059),
     'M4':      (-1.216,.398,.083,.577,.107,.065),
     'M5':      (-1.427,.381,.047,.615,.067,.071),
-    'GT3':     (-1.261,.439,.176,.517,.111,.062),
+    'GT3':     (-1.116,.387,.162,.494,.113,.091),
     'Panamera':(-1.612,.597,.189,.484,.11,.064),
     'RS5':     (-1.397,.433,.119,.537,.123,.063),
     'RS6':     (-1.872,.387,.053,.718,.039,.062),
@@ -457,6 +493,8 @@ def canopy(c):
     if not c.open:
         xs=seq(c.steps(19,9,4,3),s.rear,s.brow)
         material=carbon if c.name in TRACK+GLASS_ROOF+('M4','M5','Challenger') else c.paint
+        if c.name=='GT3':
+            material=c.paint
         m.sheet([[c.crown(x,t) for t in vs] for x in xs],material,Z)
         if c.middle:
             m.sheet([[c.crown(x,t)-Z*.032 for t in vs] for x in xs],trim,-Z)

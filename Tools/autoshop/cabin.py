@@ -265,7 +265,9 @@ def cluster(c):
     digital=c.name in ('M750','Senna','STO','Revuelto','Stingray','RS5','RS6')
     twin=c.name in ('M4','M5','Huayra','Utopia','Charger','Challenger') or c.civil
     accent=finish(0xedba27,.41,0,.219) if c.name in ('F812','F8','GT3') else cut
-    if digital:
+    if c.name=='GT3':
+        layout=[('Tach',-.043,.005,.056,cut,accent),('Speed',.068,0,.046,led,cut)]
+    elif digital:
         # Raised dial on a wide glass panel, speed on the right.
         layout=[('Tach',-.055,.005,.052,lime if c.name=='Revuelto' else led,cut),
                 ('Speed',.065,0,.051,led,cut)]
@@ -282,7 +284,17 @@ def cluster(c):
                 instrument(m,kind,y,z,r,color,face)
     if not c.near:
         return
-    if digital:
+    if c.name=='GT3':
+        for k in (-1,1):
+            with m.local((-.017,.158*k,-.006),yaw=-.162*k):
+                m.cylinder((0,0,0),.036,.031,trim,24,X)
+                m.torus((-.017,0,0),X,.034,.0028,steel,28,6)
+                for i in range(11):
+                    a=pi*(1.156-i*.131)
+                    m.box((-.018,.026*cos(a),.026*sin(a)),(.002,.006,.0016),
+                          led if i<9 else red_light,roll=a)
+                m.sign((-.019,0,-.009),'TEMP' if k<0 else 'FUEL',.006,led,.019,-pi/2)
+    elif digital:
         m.box((-.044,0,0),(.024,.342,.151),navy,.012)
         for i in range(2):
             y=-.141 if not i else .143

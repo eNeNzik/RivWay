@@ -11,7 +11,7 @@ cast=finish(0x676970,.357,.694,0,.954,.539)
 # groups / spread angle / spoke tilt / diameter in inches / centre lock
 WHEELS={
     'Challenger':(5,.167,-.013,20,False), 'M4':(5,.184,.047,20,False),
-    'GT3':(10,.058,.096,21,True), 'RS5':(5,.204,.093,20,False),
+    'GT3':(10,.085,.013,21,True), 'RS5':(5,.204,.093,20,False),
     'Stingray':(5,.145,.093,20,False), 'Huayra':(7,.138,-.032,21,True),
     'F8':(5,.104,.064,20,False), 'M750':(10,0,.174,20,False),
     'Chiron':(8,.084,.071,21,False), 'Revuelto':(5,.241,.107,21,True),

@@ -26,7 +26,10 @@ def airfoil(c,center,half,chord,sweep,arc,coat=carbon):
 def spoiler(c):
     m=c.m
     n=c.name
-    if n in ('F8','Charger','Challenger','M4','M5','RS5','Panamera','F812','Chiron','Revuelto','GT3'):
+    if n=='GT3':
+        from gt3 import wing
+        return wing(c)
+    if n in ('F8','Charger','Challenger','M4','M5','RS5','Panamera','F812','Chiron','Revuelto'):
         # The trailing ledge blends upward into the boot lid.
         for i in (-1,1):
             lip=[]
@@ -41,8 +44,7 @@ def spoiler(c):
         finish=piano if n=='Leaf' else c.paint
         airfoil(c,p,c.W*c.style.rail,.264 if n=='Clio' else .222,.073,-.034,finish)
     # Axial inset, height, half span, chord, sweep, dihedral, support spacing.
-    foils={'GT3':(.333,1.122,.818,.258,.098,.011,.367),
-           'Senna':(.273,1.232,.867,.362,.093,.038,.478),
+    foils={'Senna':(.273,1.232,.867,.362,.093,.038,.478),
            'ZR1':(.202,1.044,.819,.229,.074,.034,.386),
            'STO':(.241,1.182,.83,.27,.129,.036,.482),
            'Divo':(.306,1.056,.87,.256,.109,.021,.436),
@@ -60,7 +62,7 @@ def spoiler(c):
         with m.local(scale=(1,k,1)):
             a=c.top(-x+sweep*(mount/span)**2+.043,mount/c.width(-x))-.017*Z
             b=main+V((sweep*(mount/span)**2,mount,arc*(mount/span)**2))
-            if n in ('GT3','Senna'):
+            if n=='Senna':
                 # Swan-neck mounts curl around the leading wing edge.
                 path=[a-X*.048,a+Z*.061,b+V((chord*.604,0,-.052)),b+V((chord*.569,0,.041)),b+V((.008,0,.019))]
                 foot=[q-X*t for q,t in zip(path,(.106,.077,.035,.028,.013))]
@@ -82,7 +84,7 @@ def spoiler(c):
                 for u in (-.047,.041):
                     m.cylinder(b+Y*.029+X*u-Z*.009,.0082,.009,metal,7,Y)
                     m.cylinder(a+X*(u*1.629)+Z*.038,.0072,.009,steel,6,Z)
-                if n in ('GT3','STO','ZR1'):
+                if n in ('STO','ZR1'):
                     m.cylinder(a.lerp(b,.51)+Y*.013,.025,.004,piano,13,Y)
                     m.cylinder(a.lerp(b,.51)+Y*.016,.016,.004,metal,13,Y)
             if n not in ('M750','Divo'):

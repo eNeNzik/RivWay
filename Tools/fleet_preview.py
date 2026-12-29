@@ -15,6 +15,7 @@ from kit import init,Kit,OUT
 args=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
 close='close' in args
 review='review' in args
+zebra='zebra' in args
 cabin='cabin' in args
 patrol='patrol' in args
 choices=[n for n in args if n in FRAMES]
@@ -27,12 +28,23 @@ init()
 scene=bpy.context.scene
 scene.render.engine='CYCLES'
 scene.cycles.samples=5 if review else 9 if cabin or close else 22
+if 'gpu' in args:
+    prefs=bpy.context.preferences.addons['cycles'].preferences
+    prefs.compute_device_type='OPTIX'
+    prefs.refresh_devices()
+    if any(device.type=='OPTIX' for device in prefs.devices):
+        for device in prefs.devices:
+            device.use=device.type=='OPTIX'
+        scene.cycles.device='GPU'
 scene.cycles.max_bounces=4
 scene.cycles.use_denoising=True
 scene.cycles.transparent_max_bounces=12
 scene.render.resolution_x=1160 if review or cabin else 1440
 scene.render.resolution_y=626 if review or cabin else 688
 scene.render.resolution_percentage=100
+if 'proof' in args:
+    scene.render.resolution_percentage=76
+    scene.cycles.samples=3
 scene.render.film_transparent=True
 scene.render.image_settings.file_format='PNG'
 scene.render.image_settings.color_mode='RGBA'
@@ -189,6 +201,28 @@ def material(mat,pigment,rim,duty,high_mark):
         final=gloss.outputs[0]
     link(final,out.inputs[0])
 
+def reflection_bands(mat):
+    """Alternating studio strips in the reflection vector reveal kinks."""
+    tree=mat.node_tree
+    tree.nodes.clear()
+    def node(kind):
+        return tree.nodes.new('ShaderNode'+kind)
+    coords=node('TexCoord')
+    project=node('VectorMath')
+    project.operation='DOT_PRODUCT'
+    project.inputs[1].default_value=(.43,.23,1.)
+    tree.links.new(coords.outputs['Reflection'],project.inputs[0])
+    value=project.outputs['Value']
+    for op,factor in [('MULTIPLY',34.),('SINE',0.),('GREATER_THAN',0.),('ADD',.035)]:
+        stage=node('Math')
+        stage.operation=op
+        tree.links.new(value,stage.inputs[0])
+        stage.inputs[1].default_value=factor
+        value=stage.outputs[0]
+    emission=node('Emission')
+    tree.links.new(value,emission.inputs[0])
+    tree.links.new(emission.outputs[0],node('OutputMaterial').inputs[0])
+
 def point(obj,at):
     obj.rotation_euler=(V(at)-obj.location).to_track_quat('-Z','Y').to_euler()
 
@@ -288,6 +322,10 @@ for key in choices:
                                      ('Above',(544,372,701),(0,0,61),55)]:
             eye=V(where)*size*(1.14 if tag in ("Tail","Above") else 1.03)
             render(key+tag,eye,target,lens)
+        if zebra:
+            reflection_bands(bpy.data.materials['Paint'])
+            render(key+'Zebra',V((-467,731,255))*size,(0,0,66),51)
+            render(key+'Hood',V((612,477,342))*size,(0,0,61),48)
     elif cabin:
         seat=socket(pins,'Column')
         render(key+'Cabin',seat+V((-54,-21,33)),seat+V((30,-15,-6)),20)

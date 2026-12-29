@@ -200,8 +200,8 @@ def headlamp(c,side):
     else:
         p=hood
         if n in ('GT3','Panamera'):
-            x,u,rx,ry=(.3,.726,.188,.151) if n=='GT3' else (.328,.705,.209,.166)
-            shell=oval(x,u,rx,ry,34,.028) if n=='GT3' else [
+            x,u,rx,ry=(.263,.77,.166,.146) if n=='GT3' else (.328,.705,.209,.166)
+            shell=oval(x,u,rx,ry,34,-.027) if n=='GT3' else [
                 (.113,.596),(.188,.55),(.416,.556),(.553,.714),(.423,.868),(.172,.839)]
             housing(p,shell,.244)
             projector(p,x,u,.089,.083,z=.015)
@@ -212,7 +212,8 @@ def headlamp(c,side):
                     strip(p,[(i-.012,j-.016),(i+.019,j+.012)],.012,.037)
             if n=='GT3':
                 p.line(shell,.007,chrome,.021,True,cuts=1)
-            strip(face,[(.53,.355),(.716,.371),(.882,.384)],.009,.033)
+            if n!='GT3':
+                strip(face,[(.53,.355),(.716,.371),(.882,.384)],.009,.033)
         elif n in ('Huayra','Utopia'):
             u=.717
             x=.35 if n=='Huayra' else .299
@@ -365,7 +366,15 @@ def taillamp(c,side):
             p.line([(u-.058,h+.002),(u+.077,h+.02)],.009,clear,.041)
             bulbs(p,(u-.043,h-.033),(u+.047,h-.031),6,.005,.045,lamp)
         p.line([(.92,h+.082),(.88,h-.109),(.772,h-.198)],.032,piano,.021)
-    elif n in ('GT3','Panamera','Chiron','Divo','M750','Senna'):
+    elif n=='GT3':
+        h=.731
+        p.patch([(0,.748),(.51,.741),(.92,.752),(.991,.735),(.904,.683),
+                 (.667,.68),(.499,.702),(0,.695)],shroud,.009,.048)
+        strip(p,[(0,h),(.526,h-.003),(.847,h+.001),(.973,h-.003)],.009,.025,lamp)
+        if c.middle:
+            strip(p,[(.557,.704),(.795,.701),(.934,.71)],.006,.024,ruby)
+            strip(p,[(.684,.689),(.824,.693)],.004,.026,clear)
+    elif n in ('Panamera','Chiron','Divo','M750','Senna'):
         h+=.028 if n!='Senna' else -.013
         width=.038 if n in ('GT3','Chiron','M750') else .077
         if n in ('Senna','M750'):
@@ -447,6 +456,6 @@ def lighting(c):
             m.tube([c.screen_at(u,.061,False)+Z*.006 for u in seq(14,-.327,.327)],.0075,lamp,6)
         elif c.civil:
             m.tube([c.screen_at(u,.924,False)+Z*.006 for u in seq(14,-.266,.266)],.0081,lamp,6)
-        else:
+        elif c.name!='GT3':
             p.line([(-.286,c.style.deck-.038),(.286,c.style.deck-.038)],.0093,piano,.011)
             p.line([(-.262,c.style.deck-.038),(.262,c.style.deck-.038)],.0057,lamp,.019)
