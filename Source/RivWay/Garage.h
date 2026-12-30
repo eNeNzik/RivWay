@@ -136,6 +136,7 @@ inline Performance BuildPerformance(int id,const Setup& car)
     auto& t=p.tune;
     t.production=true;
     t.axle=spec.wheelbase;
+    t.wheelRadius=RollingRadius(id);
     t.top=p.top;
     constexpr double hundred=100/3.6;
     t.acceleration=hundred/p.sprint;

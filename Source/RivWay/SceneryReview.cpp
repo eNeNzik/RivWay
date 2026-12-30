@@ -51,6 +51,8 @@ void FRivGame::InspectScenery(APadCar& Car)
             LimitViews=FCString::Atoi(*Length);
         }
     }
+    // Keep the wheel inspection frame available even in a short contact sheet.
+    if(Reel==TEXT("WheelAudit")) Hold=FMath::Max(Hold,30);
     const int ReviewOffset=FMath::Clamp(First,0,4095);
     const int Step=ReviewOffset+ReplayFrame/Hold,Frame=ReplayFrame%Hold;
     FString Label;
@@ -1148,6 +1150,46 @@ void FRivGame::InspectScenery(APadCar& Car)
         if(!Frame) WindFocus=FVector::ZeroVector;
         if(Step>=4 && !WindFocus.IsZero()) ShotTarget=WindFocus;
     }
+    else if(Reel==TEXT("WheelAudit"))
+    {
+        if(Step>=BodyCount) { End(); return; }
+        const bool Civil=Step>=CarCount;
+        const char* Mesh=Civil ? CivilFleet[Step-CarCount].mesh : Fleet[Step].mesh;
+        Label=FString::Printf(TEXT("WheelAudit_%02d_%s"),Step,ANSI_TO_TCHAR(Mesh));
+        constexpr Point Station{-3998.250261,1359.696387},D{.87242178,-.48875376};
+        auto& Bot=Run.bots[0];
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const Point Away=Station-D*26.;
+            Car.State={Away.x,Away.y,D.heading()};
+            Car.State.mainRoad=false;
+            Bot.model=Step;
+            Bot.role=Civil ? Role::Civilian : RivWay::InGarage(true,Step) ? Role::Patrol : Role::Racer;
+            Bot.paint=Civil ? CivilFleet[Step-CarCount].paint : Fleet[Step].paint;
+            Bot.health=Bot.Specs(Run.profile).armour;
+            Bot.active=true;
+        }
+        // At 60 Hz this short arc moves 0.60 m between frames 4 and 24.
+        // Even the largest tyre turns over 90 degrees between the two views.
+        // Longer holds let the source atlases stream in before the
+        // first screenshot. The measured motion is always 30 frames.
+        Run.clock=FMath::Max(0,Frame-(Hold-30))/60.;
+        Bot.progress=1.8*Run.clock;
+        constexpr double Steer=.24;
+        const double Radius=AxleSpacing(Step)/std::tan(Steer);
+        const double Turn=(Bot.progress-.72)/Radius;
+        const Point At=Station+D*(Radius*std::sin(Turn))+D.normal()*(Radius*(1.-std::cos(Turn)));
+        const Point Forward=D*std::cos(Turn)+D.normal()*std::sin(Turn);
+        Bot.body={At.x,At.y,Forward.heading()};
+        Bot.body.mainRoad=false;
+        Bot.body.speed=1.8;
+        Bot.body.steer=Steer;
+        Bot.body.RollWheels(Bot.progress,RollingRadius(Step));
+        const double Zoom=HalfLengthCm[Step]/232.;
+        View(At,Forward,false,{2.9*Zoom,-5.55*Zoom,1.05},{.23,0,.62},48.);
+    }
     else if(Reel==TEXT("Tracks") || Reel==TEXT("WheelPass"))
     {
         // Real collision triangles. The two straight run-outs can take
@@ -1192,7 +1234,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         const double T=(Frame-Hold+6)/60.;
         const double Span=Soft ? 194. : 228.;
         double Speed=V;
-        double Advance=FMath::Fmod(T*V,Span);
+        double Advance=T*V;
         if(Shot==1 && T>-.85)
         {
             const double Seconds=T+.85;
@@ -1200,7 +1242,8 @@ void FRivGame::InspectScenery(APadCar& Car)
             Speed-=11.4*Seconds;
         }
         bool Main=Sand;
-        auto At=Station+D*Advance;
+        // Only the road loops. Keep the wheel phase continuous at the seam.
+        auto At=Station+D*FMath::Fmod(Advance,Span);
         if(Shot==11)
         {
             const auto Lane=DrivingRoad(At,Main);
@@ -1213,6 +1256,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             Main=Pump.lane.Road().main();
             const double Approach=Wash ? FMath::Min(11.,-10.+40.*(T+.91)) : -10.;
             At=Pump.Centre()+D*Approach;
+            Advance=-.91*V+(Approach+10.);
             Speed=Wash && Approach<11. ? 40. : 0.;
             if(T>-.37)
             {
@@ -1241,6 +1285,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             Car.State={Local.x,Local.y,D.heading()};
             Car.State.mainRoad=Main;
         }
+        TestCar.RollWheels(Advance,RollingRadius(Bot ? Run.bots[0].model : Id));
         if(Fast) View(At,D,Main,{-8.1,-10.8,2.67},{-4.75,0,.63},70.);
         else if(Side) View(At,D,Main,{-3.8,-4.94,1.16},{-.38,0,.58},47.);
         else if(Shot==7 || Shot==0) View(At,D,Main,{-6.2,0,2.1},{1.5,0,.91},70.);
@@ -1829,7 +1874,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         RivCrownReview::Lens(Step,Frame,Hold,Reel==TEXT("Passing"),ShotEye,ShotTarget,ShotFov);
     }
     else if(Reel==TEXT("RoadViews") || Reel==TEXT("Quality") || Reel==TEXT("Rolling") || Reel==TEXT("Traverse") ||
-            Reel==TEXT("Cabins"))
+            Reel==TEXT("Cabins") || Reel==TEXT("FleetChase"))
     {
         // The first four camera stations were surveyed from the roads and
         // north bearings on the driver's minimap. Keep the same tyre patch
@@ -1849,16 +1894,18 @@ void FRivGame::InspectScenery(APadCar& Car)
         const bool Compare=Reel==TEXT("Quality");
         const bool Traverse=Reel==TEXT("Traverse");
         const bool Cabin=Reel==TEXT("Cabins");
+        const bool FleetChase=Reel==TEXT("FleetChase");
+        const bool PerCar=Cabin || FleetChase;
         constexpr int Samples=40;
-        if(Step>=(Cabin ? CarCount : Traverse ? Count+Samples : Count*(Compare ? Graphics::Count : 1))) { End(); return; }
+        if(Step>=(PerCar ? CarCount : Traverse ? Count+Samples : Count*(Compare ? Graphics::Count : 1))) { End(); return; }
         auto V=Views[Step%Count];
         const int Level=Compare ? Step/Count : GraphicsMode();
-        const bool Moving=Reel==TEXT("Rolling") || Traverse;
+        const bool Moving=Reel==TEXT("Rolling") || Traverse || FleetChase;
         Label=FString::Printf(TEXT("%s%d_%s"),Traverse ? TEXT("Traffic") : Moving ? TEXT("Rolling") : TEXT("View"),Level,V.Name);
-        if(Cabin)
+        if(PerCar)
         {
             V.Model=Step;
-            Label=FString(TEXT("Cabin_"))+ANSI_TO_TCHAR(Fleet[Step].mesh);
+            Label=FString(Cabin ? TEXT("Cabin_") : TEXT("Chase_"))+ANSI_TO_TCHAR(Fleet[Step].mesh);
         }
         if(Traverse && Step>=Count)
         {
@@ -1903,7 +1950,9 @@ void FRivGame::InspectScenery(APadCar& Car)
             const auto Station=Nearest(MapPosition(V.Coord.x,V.Coord.y));
             const auto Heading=std::abs(V.Heading)>Pi ? Station.dir.heading()+(V.Heading<0 ? Pi : 0.) : V.Heading;
             auto CameraLane=Lane::From(Station,Heading);
-            const double Travel=Traverse ? 1.08*Hold : 206.;
+            // Drive the whole roster through the same surveyed stations as
+            // the cabin reel, at 32 m/s in the 60 Hz inspection timeline.
+            const double Travel=FleetChase ? 32.*Hold/60. : Traverse ? 1.08*Hold : 206.;
             CameraLane.Advance(Travel*(double(Frame)/Hold-.639));
             auto Ahead=CameraLane,Behind=CameraLane;
             Ahead.Advance(7.);
@@ -1913,6 +1962,8 @@ void FRivGame::InspectScenery(APadCar& Car)
             const Point D=Track*(1./std::max(.001,Track.length()));
             Car.State={At.x,At.y,D.heading()};
             Car.State.mainRoad=CameraLane.Road().main();
+            Car.State.RollWheels(Travel*double(Frame)/Hold,RollingRadius(V.Model));
+            if(FleetChase) Car.State.speed=32.;
             if(Traverse)
             {
                 // Keep the lens path deterministic while exercising the real
@@ -2380,15 +2431,17 @@ void FRivGame::InspectScenery(APadCar& Car)
         FParse::Value(FCommandLine::Get(),TEXT("RivWayGPUAt="),At);
         if(Frame==FMath::Clamp(At,1,97)*Hold/100) FRivFrameMeter::Detail(Car.GetWorld(),Label);
     }
+    const bool WheelStart=Reel==TEXT("WheelAudit") && Frame==Hold-26 &&
+        FParse::Param(FCommandLine::Get(),TEXT("RivWayWheelPair"));
     int32 Burst=0;
     FParse::Value(FCommandLine::Get(),TEXT("RivWayBurst="),Burst);
     Burst=FMath::Clamp(Burst,0,FMath::Min(120,Hold-6));
     const int Gap=Hold-6-Frame;
-    if(Gap==0 || (Gap>0 && Gap<Burst))
+    if(WheelStart || Gap==0 || (Gap>0 && Gap<Burst))
     {
         const FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Screenshots/Gallery"));
         IFileManager::Get().MakeDirectory(*Root,true);
-        const auto Shot=Gap ? FString::Printf(TEXT("%s_b%03d"),*Label,Gap) : Label;
+        const auto Shot=WheelStart ? Label+TEXT("_Start") : Gap ? FString::Printf(TEXT("%s_b%03d"),*Label,Gap) : Label;
         if(Burst)
             UE_LOG(LogTemp,Display,TEXT("RivWay burst %s frame=%u kmh=%.2f"),*Shot,GFrameNumber,Car.State.speed*3.6);
         FScreenshotRequest::RequestScreenshot(Root/(Shot+TEXT(".png")),false,false);

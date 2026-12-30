@@ -29,6 +29,18 @@ def settings(obj, **kwargs):
         obj.set_editor_property(name,value)
     return obj
 
+def replace_pigment(mesh):
+    # The unattended legacy reimport factory reads the mesh's saved
+    # options, even when the task requests replace_existing_settings.
+    # IGNORE looks up old colours by exact position and leaves new
+    # vertices white. Apply the same policy before importing any LOD.
+    data=mesh.get_editor_property('asset_import_data')
+    if isinstance(data,u.FbxStaticMeshImportData):
+        if data.get_editor_property('vertex_color_import_option')!=u.VertexColorImportOption.REPLACE:
+            settings(data,vertex_color_import_option=u.VertexColorImportOption.REPLACE)
+            return False
+    return True
+
 def transfer(file):
     task = settings(u.AssetImportTask(), filename=str(file), destination_path=out,
                     destination_name=file.stem, automated=True, save=False,
@@ -118,10 +130,27 @@ def verify(mesh, file):
 files = [p for p in sorted((source/group).glob('SM_*.fbx'))
          if '_LOD' not in p.stem and (not only or p.stem[3:] in only)]
 assert files and (not only or len(files)==len(only)), (group,only)
-for start in range(0,len(files),6):
-    batch = files[start:start+6]
+batch_size=2 if fleet else 6
+for start in range(0,len(files),batch_size):
+    batch = files[start:start+batch_size]
+    if fleet:
+        prior=[u.load_asset(out+'/'+p.stem) for p in batch if asset.does_asset_exist(out+'/'+p.stem)]
+        for mesh in prior:
+            replace_pigment(mesh)
     tasks = [transfer(p) for p in batch]
     tools.import_asset_tasks(tasks)
     for p in batch:
-        verify(u.load_asset(out+'/'+p.stem),p)
+        mesh=u.load_asset(out+'/'+p.stem)
+        if fleet and not replace_pigment(mesh):
+            # An Interchange asset migrated to the legacy factory can
+            # acquire a newly created import data object on the first pass.
+            tools.import_asset_tasks([transfer(p)])
+            mesh=u.load_asset(out+'/'+p.stem)
+            assert replace_pigment(mesh),p
+        verify(mesh,p)
+    if fleet:
+        # A new four-LOD body can coexist with its previous render buffers
+        # and FBX source while reimporting. Release the completed tasks.
+        del tasks,prior,mesh
+        u.SystemLibrary.collect_garbage()
 u.log(f'RIVWAY {group} IMPORT PASS {len(files)} prefabs')

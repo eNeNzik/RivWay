@@ -76,6 +76,56 @@ def bulbs(p,a,b,n,r=.006,z=.022,mat=ice):
         p.m.cylinder(pos,r,.007,mat,8,p.axis)
         p.m.cylinder(pos-p.axis*.003,r*1.39,.0045,steel,8,p.axis)
 
+def swept_headlamp(p,inner,h):
+    """Carry the projector bowl, seal and cover around the front corner together."""
+    c=p.c
+    # Wing length, fall at the shoulder, tip height, tip thickness (mm).
+    reach,drop,rise,tip=[v*.001 for v in {
+        'RS5':(173,53,43,21),'RS6':(213,49,58,29),
+        'M4':(155,74,36,17),'M5':(184,67,39,22),
+        'Charger':(115,63,29,33)}[c.name]]
+    rows,cover,guide=[],[],[]
+    steps=14 if c.near else 7
+    def station(u,d,top,bottom,angle,skew=0.):
+        # Project horizontal sections. Following the hood seam vertically
+        # here would transfer the sharp change in height at u=1 to the DRL.
+        x=c.L-d
+        normal=X*cos(angle)+Y*sin(angle)
+        def point(q,lift):
+            z=h+mix(bottom,top,q)
+            if d:
+                base=c.side(x,(z-c.ground)/(c.height(x,1.)-c.ground))
+            else:
+                base=c.face(1,p.w*(u+skew*(1.-q)),z)
+            return base+normal*(lift+p.lift)
+        heights=(0.,.09,.32,.64,.91,1.)
+        # Ease the lens crown down to the gasket on both short edges.
+        dome=smooth((u-inner)/.063)*(1.-smooth(d/reach))
+        rows.append([point(q,.004+.009*dome*sin(pi*q)**.4) for q in heights])
+        if c.near:
+            cover.append([point(q,.009+.035*dome*sin(pi*q)**.6) for q in heights])
+        if u>=.94:
+            guide.append(point(.37,.012+.01*dome))
+    for t in seq(steps)[:-1]:
+        u=mix(inner,.903,t)
+        trim=.009*(1.-smooth(t*steps))
+        station(u,0.,.04+.053*(1.-(1.-t)**1.7)-trim,
+                -.064+.025*t**3+trim,0.,.053*(1.-t)**3)
+    for t in seq(steps)[:-1]:
+        station(.903+.097*t,0.,.093-drop*smooth(t),mix(-.039,-.044,smooth(t)),
+                .83*smooth(t))
+    for t in seq(steps):
+        station(1.,reach*t,mix(.093-drop,rise,smooth(t)),
+                mix(-.044,rise-tip,smooth(t)),.83+(.5*pi-.83)*smooth(t))
+    c.m.sheet(rows,shroud,X+Y)
+    if c.near:
+        c.m.sheet(cover,lens,X+Y)
+    rim=[r[-1] for r in rows]+list(reversed([r[0] for r in rows]))
+    loop(c.m,rim,.0068,rubber,8 if c.near else 5)
+    if c.near:
+        c.m.tube([row[-1] for row in cover],.0032,steel,7)
+    c.m.tube(guide[1:-2],.0055,indicator,8 if c.near else 5)
+
 def return_light(c,k,u,h,span,reach):
     # Continue one lens across the seam between the end and the wing.
     # A common x/y/z section prevents isolated side pieces or open corners.
@@ -106,6 +156,11 @@ def return_light(c,k,u,h,span,reach):
         ceiling=c.height(x,v)
         y=mix(h,min(ceiling-.061,h+.023),inward)
         half=min(span,ceiling-y-.009)*(.986-.696*inward**3)
+        if c.section:
+            # Keep the return inside the rounded shoulder. The centre of
+            # the guide follows the crown instead of crossing the outer skin.
+            y=min(h+.018*inward,ceiling-.028)
+            half=min(span,ceiling-y-.006)*(.98-.62*inward**3)
         if c.pressed:
             # Rails on the hatch and saloon are cut to different lengths
             # on each wing. The final millimetres taper into the swage.
@@ -156,13 +211,15 @@ def headlamp(c,side):
             if c.near:
                 p.line(oval(u,h,.082,.076,32),.003,ice,.039,True,cuts=1)
                 bulbs(p,(u-.042,h-.047),(u+.042,h-.047),7,.004,.036,indicator)
-        strip(p,[(.622,.323),(.796,.323)],.009,.037)
     elif n in ('M4','M5','Charger','RS6','RS5'):
         # Twin laser notches, segmented Audi blades or a wrapped DRL.
         inner={'M4':.391,'M5':.452,'RS5':.54,'RS6':.553,'Charger':.457}[n]
         skew=.047 if n in ('M4','RS6') else .033
-        housing(p,[(inner,h+.04),(.702,h+.078),(.95,h+.094),(.937,h-.031),
-                   (.829,h-.059),(inner+.053,h-.064)],.109)
+        if c.middle:
+            swept_headlamp(p,inner,h)
+        else:
+            housing(p,[(inner,h+.04),(.702,h+.078),(.95,h+.094),(.937,h-.031),
+                       (.829,h-.059),(inner+.053,h-.064)])
         if n in ('M4','M5'):
             for u in (inner+.103,.772):
                 v=h+.015+(u-.68)*.091
@@ -180,10 +237,12 @@ def headlamp(c,side):
         else:
             projector(p,.792,h-.002,.063,.038,z=.014)
             projector(p,.663,h-.007,.052,.035,z=.015)
-            strip(p,[(inner+.023,h+.018),(.689,h+.02),(.738,h+.052),(.933,h+.082)],.0092,.039)
-            for j in range(7):
-                u=.714+.031*j
-                strip(p,[(u,h+.064+skew*(u-.72)),(u+.011,h+.051+skew*(u-.72))],.0046,.041)
+            elbow,level,count=(.703,.039,6) if n=='RS6' else (.728,.044,7)
+            strip(p,[(inner+.023,h+.018),(elbow-.046,h+.022),(elbow,h+level),(.919,h+level+.012)],.008,.039)
+            for j in range(count):
+                u=elbow+j*.173/(count-1)
+                z=h+level+skew*(u-elbow)
+                strip(p,[(u,z+.03),(u+.012,z+.01)],.0047,.041)
             strip(p,[(.628,h-.047),(.829,h-.037),(.876,h-.019)],.005,.032,indicator)
     elif n=='Chiron':
         # Four independent square projectors across each recessed fascia.
@@ -200,8 +259,8 @@ def headlamp(c,side):
     else:
         p=hood
         if n in ('GT3','Panamera'):
-            x,u,rx,ry=(.3,.726,.188,.151) if n=='GT3' else (.328,.705,.209,.166)
-            shell=oval(x,u,rx,ry,34,.028) if n=='GT3' else [
+            x,u,rx,ry=(.292,.757,.186,.155) if n=='GT3' else (.328,.705,.209,.166)
+            shell=oval(x,u,rx,ry,34,-.027) if n=='GT3' else [
                 (.113,.596),(.188,.55),(.416,.556),(.553,.714),(.423,.868),(.172,.839)]
             housing(p,shell,.244)
             projector(p,x,u,.089,.083,z=.015)
@@ -212,15 +271,24 @@ def headlamp(c,side):
                     strip(p,[(i-.012,j-.016),(i+.019,j+.012)],.012,.037)
             if n=='GT3':
                 p.line(shell,.007,chrome,.021,True,cuts=1)
-            strip(face,[(.53,.355),(.716,.371),(.882,.384)],.009,.033)
+            if n!='GT3':
+                strip(face,[(.53,.355),(.716,.371),(.882,.384)],.009,.033)
         elif n in ('Huayra','Utopia'):
             u=.717
             x=.35 if n=='Huayra' else .299
-            housing(p,oval(x,u,.234,.129,30,.038),0.)
-            projector(p,x+.049,u+.029,.099,.084,n=='Utopia',z=.016)
-            projector(p,x-.1,u-.021,.064,.059,True,z=.017)
-            strip(p,[(x-.152,u-.073),(x-.059,u-.089),(x+.041,u-.077),(x+.162,u-.019)],.006,.036)
-            bulbs(p,(x-.135,u+.028),(x-.031,u+.075),6,.005,.033)
+            if n=='Huayra':
+                housing(p,oval(x,u,.214,.121,30,.047),0.)
+                projector(p,x+.049,u+.029,.083,.072,z=.016)
+                projector(p,x-.091,u-.039,.057,.051,True,z=.017)
+                projector(p,x-.031,u+.055,.031,.029,False,True,z=.02)
+                strip(p,[(x-.141,u-.087),(x-.062,u-.098),(x+.047,u-.078),(x+.168,u-.011)],.006,.036)
+            else:
+                housing(p,oval(x,u,.152,.132,30,.019),0.)
+                projector(p,x+.049,u+.029,.076,.072,True,z=.016)
+                projector(p,x-.067,u-.05,.047,.043,z=.017)
+                if c.middle:
+                    p.line(oval(x,u,.148,.131,32,.019),.0053,metal,.024,True,cuts=1)
+                bulbs(p,(x-.108,u+.025),(x-.046,u+.094),6,.004,.033)
         elif n in ('M750','Senna'):
             shell=[(.081,.417),(.176,.488),(.428,.629),(.493,.83),(.426,.918),
                    (.212,.906),(.078,.823),(.042,.659)]
@@ -251,9 +319,14 @@ def headlamp(c,side):
                 housing(p,shell,.055)
                 projector(p,.389,.729,.077,.067,z=.019)
                 projector(p,.479,.82,.064,.047,z=.018)
-                strip(p,[(.058,.411),(.259,.723),(.439,.893)],.014,.046)
-                strip(p,[(.263,.724),(.142,.889)],.013,.045)
-                strip(face,[(.898,.404),(.739,.311),(.601,.232)],.012,.041)
+                # Continuous fork across the leading edge and intake corner.
+                path=[p(.013,.496,.019),p(.079,.648,.024),p(.152,.836,.029)]
+                face.well([(.423,.294),(.513,.403),(.862,.451),(.938,.403),
+                           (.785,.224),(.517,.213)],.062,shroud,carbon,h=.017,depth=.015)
+                c.m.tube(path,.011,ice,c.steps(9,6,4))
+                c.m.tube([p(.323,.946,.024),path[-1],
+                          face(.919,.426,.052),face(.832,.353,.086),
+                          face(.777,.296,.081),face(.625,.205,.057)],.012,ice,c.steps(9,6,4))
             else:
                 housing(p,[(.072,.496),(.351,.599),(.61,.904),(.394,.912),(.165,.798)],.053)
                 projector(p,.39,.761,.083,.071,z=.017)
@@ -292,9 +365,6 @@ def headlamp(c,side):
         start=c.L-min(c.L-c.a-c.arch-.037,.291 if p==hood else .343)
         sidepanel=Panel(c,'side')
         t=.776 if p==hood else .514
-        if p==face:
-            if n not in ('Challenger','Chiron'):
-                return_light(c,1,.868,h,.071,.291 if c.civil else .234)
         sidepanel.patch(oval(start+.086,t-.031,.072,.035,16,-.017),rubber,.003,bands=1,cuts=1)
         sidepanel.patch(oval(start+.086,t-.031,.063,.025,16,-.014),orange,.005,
                         dome=.0027,bands=2,cuts=1)
@@ -334,77 +404,40 @@ def taillamp(c,side):
         else:
             h-=.03
             if n=='Utopia':
-                round_tail(p,.724,h+.046,.098)
-                round_tail(p,.741,h-.113,.057,False)
+                round_tail(p,.742,h+.054,.079)
+                round_tail(p,.742,h-.109,.079,False)
             else:
                 for j,(u,y) in enumerate(((.628,-.034),(.763,.035),(.825,-.081))):
                     round_tail(p,u,h+y,.052,j!=2)
-    elif n in ('Challenger','Charger'):
-        start=.051 if n=='Challenger' else 0.
-        h-=.048
-        shell=[(start,h+.087),(.744,h+.104),(.937,h+.088),(.953,h-.068),(.81,h-.109),(start,h-.112)]
-        housing(p,shell,.124,True)
-        path=[(start+.027 if start else 0.,h+.057),(.729,h+.071),(.871,h+.057),
-              (.919,h+.017),(.871,h-.056),(.773,h-.07),(start+.027 if start else 0.,h-.077)]
-        if start:
-            path.extend([(.065,h-.049),(.067,h+.032),(.079,h+.056)])
-        strip(p,path,.013,.043,lamp)
-        p.line([(.526,h-.006),(.847,h-.001)],.018,clear,.034)
-        if c.near:
-            bulbs(p,(.172,h-.068),(.761,h-.062),23,.004,.052,lamp)
-    elif n in ('Stingray','ZR1'):
-        h-=.029
-        for u in (.479,.748):
-            r=.116 if n=='ZR1' else .153
-            tilt=.087 if n=='Stingray' else .019
-            path=[(u-r,h+.043),(u-r+.047,h+.077),(u+r,h+.058+tilt*.36),
-                  (u+r-.031,h-.054),(u+r-.079,h-.073),(u-r+.052,h-.053)]
-            housing(p,path,.117,True)
-            ring=[(u+(a-u)*.807,h+(b-h)*.687) for a,b in path]
-            p.line(ring,.014,lamp,.045,True,.12)
-            p.line([(u-.058,h+.002),(u+.077,h+.02)],.009,clear,.041)
-            bulbs(p,(u-.043,h-.033),(u+.047,h-.031),6,.005,.045,lamp)
-        p.line([(.92,h+.082),(.88,h-.109),(.772,h-.198)],.032,piano,.021)
-    elif n in ('GT3','Panamera','Chiron','Divo','M750','Senna'):
-        h+=.028 if n!='Senna' else -.013
-        width=.038 if n in ('GT3','Chiron','M750') else .077
-        if n in ('Senna','M750'):
-            path=[(.336,h-.021),(.488,h+.014),(.841,h+.031),(.919,h+.017),(.953,h-.035)]
-        elif n=='Chiron':
-            path=[(0,h+.018),(.499,h+.021),(.947,h+.003)]
-        elif n=='Divo':
-            path=[(0,h+.052),(.583,h+.038),(.909,h+.05)]
-        else:
-            path=[(0,h+.016),(.449,h+.008),(.623,h+.016),(.871,h+.032),(.946,h+.002)]
-        p.line(path,width,shroud,.019)
-        strip(p,path,.0105,.047,lamp)
-        if n in ('GT3','Panamera'):
-            for j in range(4):
-                u=.597+.067*j
-                strip(p,[(u,h-.019),(u+.043,h-.013),(u+.068,h+.007)],.0078,.046,lamp)
-            strip(p,[(.437,h-.031),(.787,h-.05),(.909,h-.015)],.006,.037,ruby)
-        elif n=='Divo':
-            # Offset blocks sit proud of the black honeycomb, getting
-            # taller and more widely spaced towards the corner.
-            for j in range(14 if c.middle else 7):
-                u=.403+j*(.037 if c.middle else .074)
-                for i in range(3 if c.middle else 1):
-                    y=h-.018-.028*i+.019*sin(9*u+i*.43)
-                    c.m.box(p(u-i*.012,y,.04+.013*cos(i+j)),(.021,.022,.016),
-                            lamp if (j+i)%4 else ruby,.003 if c.near else 0)
-        elif n=='Senna':
-            bulbs(p,(.421,h+.004),(.832,h+.03),17,.007,.052,lamp)
+    elif n in ('Challenger','Charger','M4','M5','RS5','RS6','Panamera'):
+        from road_design import rear_light
+        h=rear_light(p)
+    elif n in ('Stingray','ZR1','M750','Senna','Divo','Chiron'):
+        from track_design import lamp_pair
+        return lamp_pair(c,side)
+    elif n=='GT3':
+        h=.731
+        p.patch([(0,.748),(.51,.741),(.92,.752),(.991,.735),(.904,.683),
+                 (.667,.68),(.499,.702),(0,.695)],shroud,.009,.048)
+        strip(p,[(0,h),(.526,h-.003),(.847,h+.001),(.973,h-.003)],.009,.025,lamp)
+        if c.middle:
+            strip(p,[(.557,.704),(.795,.701),(.934,.71)],.006,.024,ruby)
+            strip(p,[(.684,.689),(.824,.693)],.004,.026,clear)
+
     elif c.sharp:
         h+=.017
         shell=[(.278,h+.076),(.681,h+.096),(.93,h+.082),(.941,h-.013),
                (.781,h-.082),(.336,h-.059)]
-        housing(p,shell,.086,True)
+        housing(p,shell,.213,True)
         count=1 if n=='Revuelto' else 3
         for j in range(count):
             u=.344+.162*j
             k=.406 if count==1 else .111
             strip(p,[(u,h-.012),(u+k,h+.014),(u+1.39*k,h+.062)],.011,.046,lamp)
-            strip(p,[(u+k,h+.014),(u+1.4*k,h-.047)],.011,.046,lamp)
+            if n=='Revuelto':
+                strip(p,[(u+k,h+.014),(u+1.4*k,h-.047)],.011,.046,lamp)
+            else:
+                strip(p,[(u,h+.056),(u+k,h+.014)],.009,.046,lamp)
         if n=='Revuelto':
             strip(p,[(.301,h+.044),(.667,h+.061),(.768,h+.088)],.006,.04,lamp)
     else:
@@ -413,26 +446,18 @@ def taillamp(c,side):
         if c.wagon and c.civil:
             outline=[(.619,h+.136),(.941,h+.094),(.934,h-.187),(.696,h-.184),(.622,h-.105)]
         housing(p,outline,.126,True)
-        if n in ('M4','M5'):
-            for j in range(3):
-                strip(p,[(.421,h+.024-j*.018),(.663,h+.056-j*.021),(.776,h+.021-j*.033),
-                         (.921,h+.03-j*.036)],.0077,.043,lamp)
-            strip(p,[(.651,h-.012),(.7,h-.061),(.867,h-.074)],.008,.046,lamp)
-        elif n in ('RS5','RS6'):
-            strip(p,[(.401,h+.026),(.641,h+.05),(.833,h+.042),(.917,h+.002)],.012,.039,lamp)
-            for i in range(8):
-                u=.542+i*.044
-                strip(p,[(u,h+.011),(u+.037,h-.028-i*.003)],.008,.043,lamp)
-            if n=='RS6': p.line([(0,h+.044),(.574,h+.038)],.009,chrome,.028)
-        elif c.wagon:
+        if c.wagon:
             for v in (-.122,-.031,.06):
                 strip(p,[(.692,h+v),(.891,h+v-.011)],.021,.031,refl if v==-.031 else lamp)
         else:
             strip(p,[(.413,h+.026),(.836,h+.046),(.881,h-.057),(.666,h-.087)],.014,.038,lamp)
             p.line([(.653,h-.013),(.822,h-.018)],.014,clear,.036)
         bulbs(p,(.789,h-.068),(.913,h-.069),5,.006,.042,orange)
-    if n not in ('F8','F812','Utopia','Huayra','Divo','Chiron') and c.lod<3:
-        return_light(c,-1,.89,h,.056,.243 if c.long else .19)
+    if n not in ('F8','F812','Utopia','Huayra','Divo','Chiron','Challenger','Revuelto','STO') and c.lod<3:
+        span,reach={'Charger':(.044,.114),'M4':(.059,.283),'M5':(.068,.244),
+                    'Panamera':(.033,.186),'RS5':(.063,.196),'RS6':(.071,.247)
+                    }.get(n,(.056,.243 if c.long else .19))
+        return_light(c,-1,.89,h,span,reach)
     c.m.socket('TailR' if side>0 else 'TailL',c.face(-1,.761*p.w,h,.062))
 
 def lighting(c):
@@ -447,6 +472,6 @@ def lighting(c):
             m.tube([c.screen_at(u,.061,False)+Z*.006 for u in seq(14,-.327,.327)],.0075,lamp,6)
         elif c.civil:
             m.tube([c.screen_at(u,.924,False)+Z*.006 for u in seq(14,-.266,.266)],.0081,lamp,6)
-        else:
+        elif c.name!='GT3':
             p.line([(-.286,c.style.deck-.038),(.286,c.style.deck-.038)],.0093,piano,.011)
             p.line([(-.262,c.style.deck-.038),(.262,c.style.deck-.038)],.0057,lamp,.019)

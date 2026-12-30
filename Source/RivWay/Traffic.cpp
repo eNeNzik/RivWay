@@ -110,7 +110,7 @@ void RoadSession::Arrival(Car& player,double dt)
         const double ds=.5*(old+player.speed)*dt;
         const Point movement=player.Direction()*ds;
         player.x+=movement.x; player.y+=movement.y;
-        player.wheelAngle=std::remainder(player.wheelAngle+ds/WheelRadius,2.*Pi);
+        player.RollWheels(ds,RollingRadius(profile.selected));
         if(ds!=0.) player.Confine(dt,{profile.selected,profile.police},movement);
     }
     const double along=(Point{player.x,player.y}-start.Centre()).dot(start.Dir());
@@ -155,7 +155,7 @@ void RoadSession::Arrival(Car& player,double dt)
         if(dt>0)
         {
             const double travel=(b.Pos()-before).length();
-            b.body.wheelAngle=std::remainder(b.body.wheelAngle+travel/RollingRadius(b.model),2*Pi);
+            b.body.RollWheels(travel,RollingRadius(b.model));
             const double yaw=std::remainder(b.body.heading-angle,2*Pi);
             b.body.steer=Limit(std::atan(Fleet[b.model].wheelbase*yaw/std::max(.05,travel)),-.45,.45);
         }
@@ -744,7 +744,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         }
         if(b.finished && (b.Pos()-Point{player.x,player.y}).length()>930.) b.active=false;
         car.lateralG+=(Limit(yaw*speed/(9.81*dt),-1.25,1.25)-car.lateralG)*(1-std::exp(-9*dt));
-        car.wheelAngle=std::remainder(car.wheelAngle+rolling/RollingRadius(b.model),2*Pi);
+        car.RollWheels(rolling,RollingRadius(b.model));
         car.longitudinalG=Limit((car.speed-velocity)/(9.81*dt),-1,1);
     }
     if(phase!=Phase::Intro) SeparateTraffic(dt);

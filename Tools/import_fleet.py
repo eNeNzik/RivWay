@@ -57,10 +57,35 @@ def portraits():
         assert u.EditorAssetLibrary.save_loaded_asset(asset,False)
     u.log(f'RIVWAY PORTRAITS IMPORT PASS {len(images)}')
 
+def check_pigment(mesh,index,scratch):
+    # A reimport can keep a few shared colours and silently turn the rest
+    # white. HasVertexColors only tests for one coloured vertex on any LOD.
+    lod=u.GeometryScriptMeshReadLOD(lod_type=u.GeometryScriptLODType.RENDER_DATA,lod_index=index)
+    geo,outcome=u.GeometryScript_AssetUtils.copy_mesh_from_static_mesh(
+        mesh,scratch,u.GeometryScriptCopyMeshFromAssetOptions(),lod)
+    key=(mesh.get_name(),index)
+    assert outcome==u.GeometryScriptOutcomePins.SUCCESS,key
+    _,colors,valid,_=u.GeometryScript_VertexColors.get_mesh_per_vertex_colors(geo)
+    length=u.GeometryScript_List.get_color_list_length(colors)
+    assert valid and length>0,(key,'Missing render vertex colours')
+    count=min(length,1024)
+    swatches=set()
+    white=0
+    for i in range(count):
+        color,found=u.GeometryScript_List.get_color_list_item(colors,i*length//count)
+        assert found,key
+        rgb=tuple(round(f*255) for f in (color.r,color.g,color.b))
+        swatches.add(rgb)
+        white+=rgb==(255,255,255)
+    assert len(swatches)>=3 and white<count*.05,(key,len(swatches),white,count)
+    u.log(f'RIV FLEET {key} swatches={len(swatches)} white={white}/{count}')
+
 def audit():
     items=[source/'Vehicles'/('SM_'+name+'.json') for name in fleet]
     assert all(p.is_file() for p in items)
-    rendered=0
+    rendered=checked=0
+    scratch=u.DynamicMesh()
+    painted={'SM_'+prefix+model for prefix in ('','Wheel') for model in playable}
     bodies=[]
     wheels=[]
     for path in items:
@@ -90,6 +115,9 @@ def audit():
             assert shape.get_num_sections(idx)==len(row['slots']),(key,idx)
             triangles.append(count)
             rendered+=1
+            if key in painted:
+                check_pigment(shape,idx,scratch)
+                checked+=1
             assert editor.get_num_uv_channels(shape,idx)>=3,key
             for section,slot in enumerate(row['slots']):
                 actual=editor.get_lod_material_slot(shape,idx,section)
@@ -126,6 +154,8 @@ def audit():
         u.log(f'RIV FLEET {key} render={triangles} screen={sizes}')
     assert set(bodies)=={'SM_'+model for model in roster}
     assert set(wheels)=={'SM_Wheel'+model for model in roster}
+    assert checked==4*len(painted),checked
+    u.log(f'RIVWAY FLEET COLOUR PASS {checked} LODs')
     u.log(f'RIVWAY FLEET RENDER PASS {rendered} LODs')
     u.log(f'RIVWAY FLEET AUDIT PASS {len(bodies)} bodies, {len(wheels)} wheels, {len(components)} attachments')
 

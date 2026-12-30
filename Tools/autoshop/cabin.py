@@ -265,7 +265,9 @@ def cluster(c):
     digital=c.name in ('M750','Senna','STO','Revuelto','Stingray','RS5','RS6')
     twin=c.name in ('M4','M5','Huayra','Utopia','Charger','Challenger') or c.civil
     accent=finish(0xedba27,.41,0,.219) if c.name in ('F812','F8','GT3') else cut
-    if digital:
+    if c.name=='GT3':
+        layout=[('Tach',-.043,.005,.056,cut,accent),('Speed',.068,0,.046,led,cut)]
+    elif digital:
         # Raised dial on a wide glass panel, speed on the right.
         layout=[('Tach',-.055,.005,.052,lime if c.name=='Revuelto' else led,cut),
                 ('Speed',.065,0,.051,led,cut)]
@@ -282,7 +284,17 @@ def cluster(c):
                 instrument(m,kind,y,z,r,color,face)
     if not c.near:
         return
-    if digital:
+    if c.name=='GT3':
+        for k in (-1,1):
+            with m.local((-.017,.158*k,-.006),yaw=-.162*k):
+                m.cylinder((0,0,0),.036,.031,trim,24,X)
+                m.torus((-.017,0,0),X,.034,.0028,steel,28,6)
+                for i in range(11):
+                    a=pi*(1.156-i*.131)
+                    m.box((-.018,.026*cos(a),.026*sin(a)),(.002,.006,.0016),
+                          led if i<9 else red_light,roll=a)
+                m.sign((-.019,0,-.009),'TEMP' if k<0 else 'FUEL',.006,led,.019,-pi/2)
+    elif digital:
         m.box((-.044,0,0),(.024,.342,.151),navy,.012)
         for i in range(2):
             y=-.141 if not i else .143
@@ -383,6 +395,11 @@ def dashboard(c):
         return
     for y in (-w*.87,w*.87,-.077,.077):
         vent(m,(dash-.112,y,h-.071),.051 if abs(y)<.1 else .056)
+    if c.name=='Utopia':
+        from italy_design import instruments
+        instruments(c,dash,h)
+        pedals(m,dash,driver)
+        return
     # Map screen, climate switches, start button and aluminium foot pedals.
     with m.local((dash-.13,.011,h-.221),pitch=.21):
         m.box((0,0,0),(.056,.297,.216),dark,.023)
@@ -450,7 +467,11 @@ def console(c):
     m.box((x+.084,0,z),(.468,.212,.057),carbon,.019)
     if not c.near:
         return
-    if c.name in MID_ENGINE+('F812','ZR1'):
+    if c.name in ('F812','F8','Huayra','Utopia','STO','Revuelto'):
+        from italy_design import selector
+        selector(c,x,z)
+        return
+    if c.name in MID_ENGINE+('ZR1',):
         # Glass-faced drive selector and twin gauges on the lower console.
         with m.local((x+.041,0,z+.049),pitch=-.362):
             m.box((0,0,0),(.414,.191,.079),piano,.016)
@@ -537,6 +558,14 @@ def rear_compartment(c,wall,h):
 def door_return(c,k,p):
     inner=c.inboard
     floor=c.ground+.069
+    if c.section:
+        # Keep the door card under the rolled rear quarter at the far
+        # end of the fixed glass, including the coarser wing chords.
+        fall=smooth((-p.x-c.a+.026)/.32)
+        p=p-Z*(.026*fall)-Y*(k*.019*fall)
+    if c.name=='F812':
+        # Tuck the card under the closed rear deck before the wing tapers.
+        p=p-Z*(.034*smooth((-p.x-1.39)/.453))
     # Pull the lower card towards the cabin without turning a strip
     # inside out on the short overhang of a hatchback.
     end=max(0.,-p.x-c.L+.607)*.587

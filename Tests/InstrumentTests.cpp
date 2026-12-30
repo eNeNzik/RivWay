@@ -3,8 +3,36 @@
 #include <cstdio>
 
 using namespace RivWay;
+static void WheelTravel(int id,const Tuning& tune)
+{
+    const double radius=Fleet[id].tyre;
+    assert(tune.wheelRadius==radius && radius>0);
+    for(int direction:{-1,1})
+    {
+        Car car;
+        car.speed=direction*5.;
+        car.wheelAngle=direction*(Pi-.01);
+        car.rearOffset=.35;
+        constexpr double dt=1./120;
+        for(int i=0;i<48;++i)
+        {
+            const double angle=car.wheelAngle;
+            car.Update(dt,direction,0,false,tune);
+            assert(!car.contact && !car.Burnout() && car.speed*direction>0);
+            const double expected=angle+car.speed*dt/radius;
+            for(int wheel=0;wheel<4;++wheel)
+            {
+                const double phase=expected+(wheel>=2 ? .35 : 0.);
+                assert(std::abs(std::remainder(car.WheelAngle(wheel)-phase,2*Pi))<1.e-10);
+            }
+            assert(std::abs(car.wheelAngle)<=Pi);
+        }
+    }
+}
+
 int main()
 {
+    static_assert(Tuning{}.wheelRadius==WheelRadius);
     int changes=0;
     double maxJump=0;
     for(int id=0;id<CarCount;++id)
@@ -16,6 +44,7 @@ int main()
             p.cars[id].owned=true;
             p.selected=id;
             const auto spec=p.Specs();
+            if(fps==120) WheelTravel(id,spec.tune);
             Instruments d;
             Car c;
             auto sample=[&](int score,int gates,double drift,double charge) {
@@ -57,9 +86,15 @@ int main()
             // The new garages include V8s with a 6,400 rpm redline.
             // Burnout holds the same fraction of each engine's rev range.
             const double expected=900.+.84*(Fleet[id].redline-900.);
-            assert(d.gear==1 && std::abs(d.rpm-expected)<1. && std::abs(c.WheelAngle(2))>.5);
+            assert(d.gear==1 && std::abs(d.rpm-expected)<1.);
+            // A full second can end near zero phase after several complete turns.
+            const double rear=std::remainder(15./Fleet[id].tyre,2*Pi);
+            for(int wheel=0;wheel<4;++wheel)
+                assert(std::abs(c.WheelAngle(wheel)-(wheel<2 ? 0. : rear))<1.e-10);
+            c.Update(dt,0,0,true,spec.tune);
+            assert(!c.Burnout() && !c.wheelAngle && std::abs(c.rearOffset-rear)<1.e-10);
             c.Update(dt,1,0,false,spec.tune);
-            assert(!c.Burnout() && c.speed>0);
+            assert(!c.Burnout() && c.speed>0 && c.wheelAngle>0 && std::abs(c.rearOffset-rear)<1.e-10);
         }
     assert(changes==CarCount*4*6 && maxJump<2060);
     std::printf("Instruments PASS: %d upshifts at 30-240 fps; max RPM jump %.1f, skid/score/charge/health OK\n",changes,maxJump);

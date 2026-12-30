@@ -108,17 +108,27 @@ static void MeasuredContact()
         }
     }
     assert(pods+below==bumpers*2 && below>0);
-    Car a{pad.x,pad.y,0},b{pad.x+4.50,pad.y+2.05,0};
+    Car a{pad.x,pad.y,0},b{pad.x+4.50,pad.y+1.99,0};
     // The two Challengers' rectangular bounds overlap, but the curved
     // rear and front corners still have daylight between the panels.
     assert(ContactBody(a,0).halfLength*2>b.x-a.x && ContactBody(a,0).halfWidth*2>b.y-a.y);
     assert(!Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0));
-    b.x-=.03; b.y-=.13;
-    auto corner=Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0);
-    assert(corner && std::abs(corner.normal.dot(Body::Plane[3])-1.)<1.e-8 && corner.depth<.06);
-    b.x+=.32; b.y-=.186;
-    corner=Contact::Sweep(ContactBody(a,0),ContactBody(b,0),0);
-    assert(corner && std::abs(corner.normal.dot(Body::Plane[2])-1.)<1.e-8 && corner.depth<.12);
+    // Independent samples from the rounded corners. Check the shallow
+    // hit as well as which way it will push the other car.
+    auto corner=[&](int model,double dx,double dy,int plane,double depth) {
+        const Car other{pad.x+dx,pad.y+dy,0};
+        const auto hit=Contact::Sweep(ContactBody(a,model),ContactBody(other,model),0);
+        assert(hit && !hit.mirror && std::abs(hit.normal.dot(Body::Plane[plane])-1.)<1.e-8);
+        assert(std::abs(hit.depth-depth)<.008);
+    };
+    // The reprofiled front and rear returns now clear the old corner
+    // samples by 23 and 25 mm. Keep both as separation regressions.
+    assert(!Contact::Sweep(ContactBody(a,0),ContactBody({pad.x+4.400,pad.y+1.820,0},0),0));
+    assert(!Contact::Sweep(ContactBody(a,2),ContactBody({pad.x+4.080,pad.y+1.485,0},2),0));
+    corner(0,4.381,1.774,3,.027);
+    corner(0,4.848,1.555,2,.036);
+    corner(0,4.916,1.430,1,.033);
+    corner(2,4.040,1.445,2,.032);
     // A glancing, rearward-moving pass across the entire minor axis.
     a.speed=95; b={pad.x-6,pad.y+1.31,Pi,103};
     auto catchUp=Contact::Sweep(ContactBody(a,4),ContactBody(b,2),.065);

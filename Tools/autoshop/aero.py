@@ -13,7 +13,9 @@ def airfoil(c,center,half,chord,sweep,arc,coat=carbon):
         a=center+V((off,t*half,arc*t*t))
         d=chord*(1-.114*abs(t)**3)
         thick=.049 if c.name=='STO' else .029
-        rows.append([a+V((u*d,0,h*thick)) for u,h in
+        # The 750S brake blade is pitched up about its hydraulic mounts.
+        pitch=.44 if c.name=='M750' else 0.
+        rows.append([a+V((u*d,0,h*thick-u*d*pitch)) for u,h in
                      ((.51,-.174),(.483,.126),(.42,.286),(.263,.344),
                       (.021,.384),(-.31,.682),(-.537,1.069),(-.553,.774),
                       (-.426,.454),(-.206,.037),(.087,-.37),(.331,-.428),(.473,-.311))])
@@ -26,27 +28,32 @@ def airfoil(c,center,half,chord,sweep,arc,coat=carbon):
 def spoiler(c):
     m=c.m
     n=c.name
-    if n in ('F8','Charger','Challenger','M4','M5','RS5','Panamera','F812','Chiron','Revuelto','GT3'):
+    if n=='GT3':
+        from gt3 import wing
+        return wing(c)
+    if n in ('Challenger','Charger','M4','M5','RS5'):
+        from road_design import deck_lip
+        return deck_lip(c)
+    if n in ('F8','F812','Chiron','Revuelto'):
         # The trailing ledge blends upward into the boot lid.
         for i in (-1,1):
             lip=[]
             for t in seq(c.steps(24,12,6),0,.91):
                 edge=c.top(-c.L+.108,i*t)
-                lift=(.062 if n in ('Charger','Challenger','F812') else .038)*(1.-t**4)
+                lift=(.062 if n=='F812' else .038)*(1.-t**4)
                 lip.append([edge+V((x,0,z)) for x,z in (
                     (.119,-.041),(.047,lift*.33),(-.034,lift),(-.083,lift+.003),(-.051,-.04))])
-            c.m.sheet(lip,carbon if n in ('M4','M5','Challenger','Charger','F812') else c.paint,Z)
+            c.m.sheet(lip,carbon if n=='F812' else c.paint,Z)
     if c.wagon:
         p=V((c.style.rear-.031,0,c.crown(c.style.rear,0).z+.011))
         finish=piano if n=='Leaf' else c.paint
         airfoil(c,p,c.W*c.style.rail,.264 if n=='Clio' else .222,.073,-.034,finish)
     # Axial inset, height, half span, chord, sweep, dihedral, support spacing.
-    foils={'GT3':(.333,1.122,.818,.258,.098,.011,.367),
-           'Senna':(.273,1.232,.867,.362,.093,.038,.478),
+    foils={'Senna':(.273,1.143,.867,.362,.093,.023,.478),
            'ZR1':(.202,1.044,.819,.229,.074,.034,.386),
-           'STO':(.241,1.182,.83,.27,.129,.036,.482),
+           'STO':(.245,1.119,.814,.282,.122,.023,.447),
            'Divo':(.306,1.056,.87,.256,.109,.021,.436),
-           'M750':(.262,.994,.776,.255,.127,.032,.413),
+           'M750':(.159,1.041,.824,.309,.053,.039,.413),
            'Huayra':(.182,1.047,.797,.226,.087,.035,.417)}
     if n not in foils:
         return
@@ -54,13 +61,15 @@ def spoiler(c):
     x=c.L-inset
     main=V((-x,0,h))
     airfoil(c,main,span,chord,sweep,arc,c.paint if n in ('M750','Divo') else carbon)
+    if n=='STO' and c.middle:
+        airfoil(c,main+V((.097,0,-.067)),span*.993,.151,sweep,.023,carbon)
     if n=='Senna' and c.middle:
         airfoil(c,main+V((.089,0,-.065)),span*.921,chord*.577,sweep,arc,carbon)
     for k in (-1,1):
         with m.local(scale=(1,k,1)):
             a=c.top(-x+sweep*(mount/span)**2+.043,mount/c.width(-x))-.017*Z
             b=main+V((sweep*(mount/span)**2,mount,arc*(mount/span)**2))
-            if n in ('GT3','Senna'):
+            if n=='Senna':
                 # Swan-neck mounts curl around the leading wing edge.
                 path=[a-X*.048,a+Z*.061,b+V((chord*.604,0,-.052)),b+V((chord*.569,0,.041)),b+V((.008,0,.019))]
                 foot=[q-X*t for q,t in zip(path,(.106,.077,.035,.028,.013))]
@@ -82,7 +91,7 @@ def spoiler(c):
                 for u in (-.047,.041):
                     m.cylinder(b+Y*.029+X*u-Z*.009,.0082,.009,metal,7,Y)
                     m.cylinder(a+X*(u*1.629)+Z*.038,.0072,.009,steel,6,Z)
-                if n in ('GT3','STO','ZR1'):
+                if n in ('STO','ZR1'):
                     m.cylinder(a.lerp(b,.51)+Y*.013,.025,.004,piano,13,Y)
                     m.cylinder(a.lerp(b,.51)+Y*.016,.016,.004,metal,13,Y)
             if n not in ('M750','Divo'):
@@ -269,6 +278,8 @@ def motor(c):
 def induction(c):
     motor(c)
     n,m=c.name,c.m
+    if n in ('STO','Revuelto'):
+        return
     if c.middle:
         # Black ceramic surround and longitudinal heat ducts.
         for t in (-1,1):
@@ -302,7 +313,7 @@ def scoop(c):
     rows=[]
     for t in seq(c.steps(20,11,5,3)):
         x=mix(front,rear,t)
-        arc=.107*(1-t*t)+.011
+        arc=(.053 if n=='STO' else .065)*(1-t*t)+.011
         grille=[]
         for u in seq(c.steps(16,10,6,4),-1,1):
             p=location(x,u*(1-.454*t))
@@ -339,7 +350,8 @@ def roof_aerial(c):
     rings=[]
     for u,w,h in profile:
         p=c.crown(x+u,0.)
-        rings.append([p+V((0,w*t,h*(1.-t*t)**.56)) for t in seq(10,-1.,1.)])
+        rise=h*.68 if c.name=='RS6' else h
+        rings.append([p+V((0,w*t,rise*(1.-t*t)**.56)) for t in seq(10,-1.,1.)])
     m.sheet(rings,colour,Z)
     for end in (0,-1):
         m.poly(rings[end],colour,X if end<0 else -X)
@@ -355,7 +367,8 @@ def utility(c):
         return
     if n in ('Octavia','CRV','Soul','RS6'):
         for k in (-1,1):
-            rail=[c.crown(mix(s.rear,s.brow,t),k*.817)+Z*(.021+.046*sin(pi*t)) for t in seq(20)]
+            lift=.013 if n=='RS6' else .046
+            rail=[c.crown(mix(s.rear,s.brow,t),k*.817)+Z*(.021+lift*sin(pi*t)) for t in seq(20)]
             m.tube(rail,.016,satin,8)
             for leg in (rail[1],rail[-2]):
                 m.box(leg-Z*.021,(.092,.038,.054),piano,.008)
@@ -369,7 +382,7 @@ def utility(c):
     if n in ('E450','Corolla'):
         roof_aerial(c)
     if c.wagon:
-        if c.pressed:
+        if c.pressed or n=='RS6':
             roof_aerial(c)
         else:
             b=c.crown(s.rear+.266,0)

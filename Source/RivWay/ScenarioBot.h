@@ -103,6 +103,7 @@ struct ScenarioBot
                     const double room=std::max(0.,d-std::max(0.,player.speed)*.38);
                     pace=std::min(pace,std::sqrt(lateral*20/std::max(.001,curve.length())+2*braking*room));
                 }
+                const double previousAim=aimLane;
                 aimLane=0;
                 if(game.profile.police && target>=0 && distance<85)
                 {
@@ -124,7 +125,7 @@ struct ScenarioBot
                     double closest=1e6;
                     for(const auto& b:game.bots)
                     {
-                        if(!b.active || b.finished || b.chasing) continue;
+                        if(!b.active || b.finished || (b.chasing && game.Kind()!=Event::Race)) continue;
                         const auto d=b.Pos()-before;
                         const double along=d.dot(ahead);
                         const bool oncoming=b.lane.Dir().dot(ahead)<-.4;
@@ -136,7 +137,12 @@ struct ScenarioBot
                         const double side=(b.Pos()-reference.Centre()).dot(reference.Dir().normal());
                         if(std::abs(side)>4.4 || (reference.Road().main()!=b.body.mainRoad && DeckRise(before)>3)) continue;
                         closest=along;
-                        aimLane=side>0 ? -2.8 : 2.8;
+                        // A patrol can weave across the centreline during a pass. Keep the
+                        // chosen side until the patrol moves halfway into that lane.
+                        const double gap=b.chasing ? 4.2 : 2.8;
+                        if(b.chasing && previousAim!=0 && std::abs(side)<gap*.5)
+                            aimLane=std::copysign(gap,previousAim);
+                        else aimLane=side>0 ? -gap : gap;
                         if(oncoming && std::abs(d.dot(ahead.normal()))<2.4 && along<25)
                             pace=std::min(pace,std::max(8.,along*1.45));
                     }

@@ -11,7 +11,7 @@ cast=finish(0x676970,.357,.694,0,.954,.539)
 # groups / spread angle / spoke tilt / diameter in inches / centre lock
 WHEELS={
     'Challenger':(5,.167,-.013,20,False), 'M4':(5,.184,.047,20,False),
-    'GT3':(10,.058,.096,21,True), 'RS5':(5,.204,.093,20,False),
+    'GT3':(10,.085,.013,21,True), 'RS5':(5,.204,.093,20,False),
     'Stingray':(5,.145,.093,20,False), 'Huayra':(7,.138,-.032,21,True),
     'F8':(5,.104,.064,20,False), 'M750':(10,0,.174,20,False),
     'Chiron':(8,.084,.071,21,False), 'Revuelto':(5,.241,.107,21,True),
@@ -214,7 +214,72 @@ def city_casting(m,name,centre,h,r):
         m.sheet(section,piano,ring=True,cap=True,smooth=False)
 
 
+# Fork point, crown width, spoke taper and twist of the milled faces.
+# All radial dimensions scale with the local rim. Keep the brake side of
+# the casting on the same clearance envelope as its in-game counterpart.
+FORGINGS={
+    'Challenger':(.35,1.09,1.13,-.032), 'M4':(.45,.87,.84,.037),
+    'GT3':(.24,.88,.73,.008), 'RS5':(.51,.97,1.2,-.021),
+    'Stingray':(.28,1.06,.93,.069), 'Huayra':(.42,.88,.73,.034),
+    'F8':(.55,.99,.87,.031), 'M750':(.3,.83,1.31,.09),
+    'Chiron':(.4,.95,.89,.026), 'Revuelto':(.53,.87,1.23,.058),
+    'Charger':(.29,1.11,.93,.023), 'M5':(.36,.89,1.21,.051),
+    'Panamera':(.43,1.09,.81,.014), 'RS6':(.48,1.13,1.34,.071),
+    'ZR1':(.27,1.03,1.17,.055), 'Utopia':(.51,.91,1.26,.082),
+    'F812':(.47,.95,1.06,.027), 'Senna':(.31,.83,1.09,.077),
+    'Divo':(.44,.84,1.18,.049), 'STO':(.37,.76,.82,-.029)}
+
+
+def forged(m,name,centre,splay,slope,h,r,count):
+    split,width,taper,sweep=FORGINGS[name]
+    thin=.018 if count>=7 else .026
+    if not splay:
+        thin*=1.3
+    machined=name in ('M4','M5','RS5','RS6','Revuelto','Panamera','F8','Divo','Stingray')
+    for sign in ((-1,1) if splay else (1,)):
+        rows=[]
+        samples=(.205,.304,.399,.51,.633,.756,.873,.947,.99) if not m.lod else (.205,.4,.61,.85,.99)
+        for t in samples:
+            fork=smooth((t-split+.13)/.48)
+            a=centre+slope*(t-.29)+splay*sign*(.14+.86*fork)+sweep*sin((t-.22)*pi/.77)
+            # Increasing dish towards the boss; the rolled rim picks up
+            # the last few millimetres without a hard step in the face.
+            depth=-.036+.04*smooth((t-.17)/.79)
+            point=radial(a,r*t,h+depth)
+            tangent=radial(a+pi/2,1)
+            half=thin*width*(.81-.31*sin(t*pi)+.17*t**6)*mix(1,taper,t)
+            if m.lod:
+                section=[(-1,-.02),(-1,0),(1,0),(1,-.02)]
+            else:
+                section=[(-.83,-.026),(-1,-.008),(-.91,-.003),(-.61,.002),
+                         (.47,.003),(.91,.001),(1,-.005),(.85,-.026)]
+            rows.append([point+tangent*(u*half)+Y*max(-.051-depth,d+.019*u*sweep)
+                         for u,d in section])
+        def surface(i,j):
+            if m.lod: return rim
+            if j==3 and machined: return metal
+            if j in (0,6): return piano if machined else steel
+            return rim
+        m.sheet([row[::-1] for row in rows],surface,ring=True,cap=True,smooth=False)
+    if name in ('Utopia','Divo','STO','Revuelto'):
+        # Scalloped blade inserts follow the barrel, with a rolled leading
+        # lip. Keep the centre free so the rotor remains visible.
+        rows=[]
+        arc=TAU/count
+        for u in seq(10 if not m.lod else 5):
+            a=centre+slope*.65+arc*(.12+.76*u)
+            root=r*(.798+.103*u-.061*sin(pi*u))
+            outer=r-.009
+            rows.append([radial(a,root,h-.012),radial(a,root+.007,h-.004),
+                         radial(a,outer,h+.001),radial(a,outer,h-.008)])
+        m.sheet(rows,carbon,Y)
+        if not m.lod:
+            m.tube([row[1] for row in rows],.0019,scarlet if name=='STO' else steel,5)
+
+
 def spoke(m,name,centre,splay,slope,h,r,count):
+    if m.lod<2 and name in FORGINGS:
+        return forged(m,name,centre,splay,slope,h,r,count)
     if m.lod<2 and name in CITY_CASTINGS:
         city_casting(m,name,centre,h,r)
         return
@@ -274,6 +339,10 @@ def wheel(m,name):
     if m.lod<2:
         disc(m,bearing,rotor,performance)
         m.torus((0,h+.008,0),Y,r-.002,.0027,scarlet if name=='STO' else chrome,n,5)
+        if performance and not m.lod:
+            m.lathe((0,h,0),Y,[(.001,r-.017),(.006,r-.014),(.008,r-.011),
+                               (.007,r-.007),(.009,r-.005)],rim,n)
+            m.torus((0,h+.007,0),Y,r-.012,.0017,piano,n,4)
     else:
         m.cylinder((0,bearing,0),rotor,.026,steel,n,Y)
     if name=='ZAZ':

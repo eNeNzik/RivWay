@@ -7,6 +7,12 @@ import csv
 import re
 from math import sin,cos,pi,sqrt,atan2,exp,copysign
 from kit import ROOT,V,X,Y,Z,TAU,unit,coat,shade
+from loft import Spline
+from returns import Corner
+import gt3
+import road_design,italy_design,track_design
+
+DESIGNS={key:module for module in (gt3,road_design,italy_design,track_design) for key in module.PROFILES}
 
 def finish(color,rough=.421,metal=0.,emit=0.,ao=1.,tile=.934):
     return coat(color,rough,metal,emit,ao,'Coach',tile)
@@ -43,23 +49,23 @@ Style=namedtuple('Style','tail rear brow screen rail nose deck cowl hood hip fla
 # rear glass foot, roof start and finish, wiper line, roof width ratio,
 # centre line elevations, shoulder, arch crowns and bumper corner radii.
 STYLES={
-    'Challenger':(-1.688,-1.01, .166, .828,.735,.869,1.069,.985,.947,1.006, .962,.962,.092,.012),
-    'M4':        (-1.859,-.786, .196, .973,.718,.756, .974,.923,.851, .942, .886,.889,.142,.032),
-    'GT3':       (-1.757,-.610, .219, .948,.681,.499, .811,.866,.681, .823, .859,.809,.281,.064),
-    'RS5':       (-1.913,-.963, .219,1.025,.746,.789, .981,.926,.834, .948, .91, .903,.137,.024),
+    'Challenger':(-1.786,-1.05, .158, .828,.735,.869,1.069,.985,.947,1.006, .962,.962,.123,.012),
+    'M4':        (-1.932,-.944, .151, .913,.718,.756, .974,.923,.851, .942, .886,.889,.166,.032),
+    'GT3':       (-1.686,-.643, .178, .914,.663,.481, .813,.866,.74, .847, .856,.817,.201,.041),
+    'RS5':       (-1.913,-.963, .168, .943,.746,.789, .981,.926,.834, .948, .91, .903,.168,.024),
     'Stingray':  (-1.754,-.648, .327,1.258,.629,.501, .961,.853,.617, .864, .813,.798,.211,.083),
-    'Huayra':    (-1.721,-.605, .407,1.272,.578,.488, .897,.809,.654, .837, .819,.742,.238,.092),
-    'F8':        (-1.817,-.571, .287,1.309,.631,.487, .921,.796,.606, .861, .788,.738,.243,.086),
-    'M750':      (-1.711,-.534, .360,1.247,.591,.512, .872,.811,.664, .857, .812,.758,.270,.102),
+    'Huayra':    (-1.721,-.605, .407,1.272,.578,.488, .897,.809,.654, .837, .819,.742,.175,.092),
+    'F8':        (-1.817,-.571, .287,1.309,.631,.487, .921,.796,.606, .861, .788,.738,.184,.086),
+    'M750':      (-1.711,-.601, .429,1.315,.591,.512, .872,.811,.664, .857, .812,.758,.249,.102),
     'Chiron':    (-1.962,-.627, .319,1.124,.638,.612, .807,.809,.673, .840, .822,.799,.215,.064),
     'Revuelto':  (-1.924,-.609, .334,1.489,.607,.426, .847,.763,.579, .812, .811,.742,.184,.077),
-    'Charger':   (-1.875,-1.074,.338,1.055,.734,.821,1.025,.974,.897, .977, .945,.908,.108,.018),
-    'M5':        (-1.826,-1.187,.284,1.103,.766,.807,1.023,.949,.879, .966, .94, .939,.147,.017),
-    'Panamera':  (-2.073,-1.052,.310,1.106,.711,.643, .941,.901,.765, .942, .901,.865,.253,.025),
-    'RS6':       (-2.313,-1.769,.332,1.193,.757,.812,1.062,.98, .878, .981, .938,.936,.146,.018),
+    'Charger':   (-1.875,-1.038,.227, .951,.734,.821,1.025,.974,.897, .977, .945,.908,.161,.018),
+    'M5':        (-1.886,-1.187,.192,1.017,.766,.807,1.023,.949,.879, .966, .94, .939,.159,.017),
+    'Panamera':  (-1.981,-1.052,.254,1.032,.711,.643, .941,.901,.765, .942, .901,.865,.253,.025),
+    'RS6':       (-2.266,-1.726,.239,1.111,.757,.812,1.062,.98, .878, .981, .938,.936,.165,.018),
     'ZR1':       (-1.803,-.886, .076, .914,.674,.554, .927,.874,.668, .898, .839,.795,.192,.061),
-    'Utopia':    (-1.734,-.617, .298,1.181,.566,.554, .84, .771,.626, .842, .82, .737,.248,.103),
-    'F812':      (-1.913,-1.014,-.136,.677,.677,.551, .923,.887,.736, .881, .86, .804,.225,.058),
+    'Utopia':    (-1.734,-.617, .298,1.181,.566,.554, .84, .771,.626, .842, .82, .737,.176,.103),
+    'F812':      (-1.913,-1.014,-.136,.677,.677,.551, .923,.887,.736, .881, .86, .804,.186,.058),
     'Senna':     (-1.690,-.512, .356,1.261,.568,.509, .837,.832,.624, .861, .819,.751,.194,.098),
     'Divo':      (-1.846,-.672, .331,1.093,.641,.533, .876,.812,.678, .845, .827,.793,.213,.071),
     'STO':       (-1.796,-.526, .263,1.378,.599,.49,  .831,.796,.593, .814, .816,.758,.197,.05),
@@ -192,7 +198,7 @@ def loop(m,pts,r,mat,n=6):
 SIDE_LIGHTS={
     'Challenger':(-.533,-.533,.869), 'Charger':(-.274,-1.294,.865),
     'M4':(-.597,-.597,.864), 'M5':(-.239,-1.266,.871),
-    'GT3':(-.658,-.658,.837), 'Panamera':(-.303,-1.314,.848),
+    'GT3':(-.532,-.532,.831), 'Panamera':(-.303,-1.314,.848),
     'RS5':(-.246,-1.258,.861), 'RS6':(-.223,-1.332,.876),
 }
 
@@ -262,6 +268,15 @@ class Coach:
                          (self.a,.743),(1.708,.712),(self.L,.658)]
             self.chord=[(-self.L,.847),(-1.603,.882),(-1.073,.872),
                         (.13,.872),(.875,.864),(1.295,.844),(1.68,.799),(self.L,.766)]
+        self.section=None
+        if name in DESIGNS:
+            self.section=p=DESIGNS[name].PROFILES[name]
+            x=(-self.L,.24-self.L,-self.a,-.5*self.a,0.,.55*self.a,self.a,self.L-.36,self.L)
+            self.spine=Spline(x,p.spine)
+            self.shoulders=Spline(x,p.shoulder)
+            self.inset=Spline(x,p.inset)
+            self.flank=Spline((0.,.2,.45,.7,.86,1.),p.flank)
+            self.ends={k:Corner(self,k) for k in (-1,1)}
         self.ring=self.stations()
         assert self.frame.track+self.r*.28 < self.W+.034
         beacon=(self.center,0,f.roof-.008)
@@ -280,6 +295,20 @@ class Coach:
 
     def stations(self):
         s=self.style
+        if self.section:
+            # Keep the arch spring points exact. The two skirt returns
+            # are outside the tyre and supported by parallel edge loops.
+            xs=[-self.L,self.L,s.tail,s.screen,self.back,s.rear,s.brow,0.]
+            for k in (-1,1):
+                n=self.steps(20,17,12,8)
+                xs.extend(self.a*k+self.arch*cos(pi*j/n) for j in range(n+1))
+                xs.extend(self.a*k+(self.arch+.009)*d for d in (-1,1))
+                if self.middle:
+                    xs.extend(k*(self.L-d) for d in (.014,.043,.091))
+            for x in seq(self.steps(55,47,29,17),-self.L,self.L):
+                if min(abs(x-v) for v in xs)>.029:
+                    xs.append(x)
+            return sorted(set(xs))
         xs=[-self.L,self.L,s.tail,s.screen,self.back,s.rear,s.brow,0.]
         if self.name=='Maverick':
             xs.extend([-2.382,-1.202])
@@ -297,6 +326,9 @@ class Coach:
         return sorted(set(xs))
 
     def width(self,x):
+        if self.section:
+            tip=self.ends[1 if x>0 else -1]
+            return self.W-self.inset(x)-tip.taper*tip.fraction(x)**4
         return curve(x,self.widths)
 
     def arcs(self,x):
@@ -315,6 +347,8 @@ class Coach:
         # The bumper wraps around the ends of the car. Inner stations at
         # the wheel openings stay fixed in X as their half-width changes.
         u=abs(t)
+        if self.section:
+            return x-copysign(self.ends[1 if x>0 else -1].sweep(x,u),x)
         entry=self.a+self.arch+.018
         a=smooth((abs(x)-entry)/(self.L-entry))
         shape=u**(3.25 if self.sharp else 3.7)+.271*u*u*(1.-u)
@@ -328,10 +362,15 @@ class Coach:
         return x-copysign(a*(shape*reach+self.roundover(x)),x)
 
     def roundover(self,x):
+        if self.section:
+            return self.ends[1 if x>0 else -1].radius
         return .017 if self.sharp else .034 if x>0 else .024
 
     def apron(self,k,h):
         lip=self.roundover(k)
+        if self.section:
+            chin=.067 if k>0 else .119
+            return lip*sqrt(max(0.,1-h**7))-chin*(1-h)**3
         # A road car has a short vertical bumper return. The larger
         # undercut at the back leaves room for the sports diffuser.
         cutaway=(.082 if k>0 else .055 if self.civil else .157)*(1.-h)**2
@@ -357,41 +396,36 @@ class Coach:
 
     def height(self,x,t):
         u=abs(t)
-        s=self.style
+        if self.section:
+            p=self.section
+            h=self.spine(x)
+            rising=smooth((u-p.start)/(p.end-p.start))
+            crest=self.shoulders(x)
+            # The bonnet's transverse section flows up to the two wing
+            # crowns. A continuous rolled shoulder meets the side panel.
+            z=mix(h,crest,rising)
+            z-=.006*u*u*(1-rising)
+            # Roll the upper flank into both caps while retaining the
+            # measured clearance directly above each wheel.
+            roll=mix(self.ends[-1].roll,self.ends[1].roll,smooth(.5+.5*x/self.a))
+            radius=p.turn*.001+roll*smooth(abs(abs(x)-self.a)/.515)*smooth((u-p.end)/(1-p.end))
+            roll=clamp((u-p.end)/(1-p.end))
+            z-=radius*(1-sqrt(max(0.,1-roll*roll)))
+            return z
         centre=curve(x,self.chord)
         crest=curve(x,self.ridge)
-        if self.name in FRONT_ENGINE:
-            centre+=.041*smooth((x-.573)/.49)*smooth((self.L-x)/.838)*(1-smooth((u-.251)/.105))
-        if self.name in ('Divo','Senna','M750','Revuelto'):
-            centre-=.061*smooth((x-.983)/.51)*smooth((self.L-x)/.383)*exp(-((u-.386)/.139)**2)
-        radius=.14 if self.sharp else .194
-        drop=.041 if self.sharp else (.056 if not self.civil else .047)
-        shoulder=smooth((u-(.63 if self.sharp else .411))/(.846-(.63 if self.sharp else .411)))
+        radius,drop=.194,.047
+        shoulder=smooth((u-.411)/(.846-.411))
         chamfer=max(0,(u-(1-radius))/radius)
         high=max(crest,self.arcs(x)+drop+.026)
         z=mix(centre,high,shoulder)-.0095*u*u
         z+=.013*sin(pi*min(1.,u*1.161))*exp(-((u-.717)/.228)**2)
-        if self.sharp:
-            z-=.017*max(0.,1.-abs(u-.503)*10.)*smooth((x-.74)/.824)
         inset=self.L-abs(x)
         turn=self.roundover(x)
         z+=turn*sqrt(max(0.,1-max(0.,1-inset/(turn*1.89))**2))*smooth((.45-inset)/.39)
-        # The headlamp pockets follow the swept outer skin in world
-        # coordinates. Interpolating between the bonnet and a tall wheel
-        # arch across the lens itself would turn its normal inwards.
-        if x>self.a and self.name not in MUSCLE+('M4','M5','RS5','RS6')+CIVIL:
-            span=self.L-self.a
-            bugatti=self.name in ('Divo','Chiron')
-            shoulder_in=.158 if bugatti else .284 if self.sharp else .336
-            edge=.397 if bugatti else .614
-            footprint=smooth((u-shoulder_in)/(edge-shoulder_in))*smooth((span-inset)/.372)
-            # Use the *swept* nose here, including its setback at the
-            # corner. A small fall towards the wing aims the outer prism.
-            run=clamp((self.L-self.nose(x,u))/span)
-            height=s.nose+(s.flare-s.nose)*run*(1.691-.691*run)
-            lens_seat=height+.02-.084*(u-.678)-.026*(u-.678)**2
-            z=mix(z,max(lens_seat,self.arcs(x)+drop+.026),footprint)
-        return z-drop*chamfer**2.16
+        # A rolled shoulder has a vertical outer tangent where it meets
+        # the door. The final fraction is shared with the side normals.
+        return z-drop*(1.-sqrt(max(0.,1.-chamfer*chamfer)))
 
     def top(self,x,t,up=0.):
         return V((self.nose(x,t),t*self.width(x),self.height(x,t)+up))
@@ -401,41 +435,36 @@ class Coach:
         w=self.width(x)
         floor=self.arcs(x)
         top=self.height(x,1)
-        reach=smooth((self.a-self.arch-abs(x))/.267)
-        fold=exp(-((t-.258)/.174)**2)
-        waist=(.017 if self.long else .028)*reach*fold
-        sculpt=0
-        if not self.long:
-            shift=.7-t
-            peak=-.589+.489*shift
-            sculpt=reach*.063*exp(-((x-peak)/.361)**2-((t-.53)/.307)**2)
+        if self.section:
+            # Cut the arch out of a complete section. Using the wheel
+            # opening as the datum used to squeeze every crease to a point.
+            z=mix(floor,top,t)
+            q=(z-self.ground)/(top-self.ground)
+            end=smooth(self.wrap(x))
+            direction=1 if x>0 else -1
+            px=self.nose(x,1.)+direction*self.apron(direction,q)*end
+            py=w*mix(1.,self.tuck(direction,q),end)-self.flank(q)*(1-end)
+            return V((px,(py+extra)*k,z))
+        z=mix(floor,top,t)
+        ratio=(z-self.ground)/(top-self.ground)
         end=self.wrap(x) if self.pressed else smooth((abs(x)-self.a-self.arch)/(self.L-self.a-self.arch))
         direction=1 if x>0 else -1
-        hip=.019 if self.civil else .031
-        delta=(.013*sin(t*pi)-hip*(1-t)**4-waist-sculpt+.007*exp(-((t-.762)/.066)**2))
+        delta=.011*sin(ratio*pi)-.024*(1-ratio)**4
         if self.pressed:
             # The stamped sweep below the beltline and a rounded rocker
             # carry through the rear arch and into the bumper.
-            ratio=(mix(floor,top,t)-self.ground)/(top-self.ground)
             waistline=.803-.119*clamp(x*.444+.5)
             flare=self.name in ('Leaf','CRV','Clio','Soul')
-            delta+=.016*sin(pi*t)-.035*(1.-ratio)**5
-            delta-=.026*reach*exp(-((ratio-waistline+.213)/.169)**2)
-            delta+=.008*exp(-((ratio-waistline)/.044)**2)
+            delta+=.008*sin(pi*ratio)-.012*(1.-ratio)**5
+            delta+=.004*exp(-((ratio-waistline)/.074)**2)
             if flare:
-                delta+=.014*exp(-((abs(x)-self.a)/.334)**2)*sin(pi*t)
-                delta-=.023*exp(-((ratio-.248-.191*smooth(-x))/.164)**2)*reach
-        if self.name in MUSCLE:
-            # Full-length shoulder crease and a small waist below it.
-            delta+=reach*(.012*exp(-((t-.76)/.042)**2)-.018*exp(-((t-.554)/.137)**2))
-        if self.wide:
-            delta-=reach*.038*exp(-((t-.266)/.229)**2-((x+.481)/.75)**2)
+                delta+=.010*exp(-((abs(x)-self.a)/.34)**2)*sin(pi*ratio)
         delta*=min(1.,(top-floor)*4.41)*(1-end)
         if self.name=='ZAZ':
             delta*=.55
         px=self.nose(x,1.)+direction*self.apron(direction,t)*end
         py=w*mix(1.,self.tuck(direction,t),end)+delta+extra
-        return V((px,py*k,mix(floor,top,t)))
+        return V((px,py*k,z))
 
     def face(self,k,y,z,out=0.):
         t=y/self.width(k*self.L)
@@ -444,12 +473,18 @@ class Coach:
         return V((self.nose(k*self.L,t)+k*(out+self.apron(k,height)),y*self.tuck(k,height),z))
 
     def glass_foot(self,x,k):
+        if self.section:
+            from canopy_profiles import foot
+            return foot(self,x,k)
         return self.top(x,k*self.belt)
 
     def crown(self,x,t):
         s=self.style
         u=abs(t)
         a=(x-s.rear)/(s.brow-s.rear)
+        if self.section:
+            from canopy_profiles import crown
+            return crown(self,x,t)
         h=self.frame.roof-(.024+.018*(not self.sharp))*(2*a-1)**2
         w=self.W*(s.rail+.032*sin(pi*a)+.018*(1-a))
         if self.name in ('Clio','Leaf','CRV','Golf','Corolla'):
@@ -467,6 +502,9 @@ class Coach:
         # Glass has double curvature between the header and cowl. Side
         # panels reuse its exact boundary rather than approximating a pillar.
         s=self.style
+        if self.section:
+            from canopy_profiles import pane
+            return pane(self,t,q,front)
         a=self.glass_foot(s.screen if front else s.tail,t)
         b=self.crown(s.brow if front else s.rear,t)
         v=a.lerp(b,q)
