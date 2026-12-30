@@ -4,16 +4,20 @@ RIVWAY_DONORS unset imports all bodies. A space-separated list selects meshes.
 Previews imports the 20 menu images. Verify reads all 30 meshes and 20 images
 without modifying them. Verify GT3 or Verify Previews checks just that subset.
 Finish updates the master, instances and linear maps without replacing meshes.
+Mesh imports the new geometry with previously verified source textures.
 """
 import json
 import os
 from pathlib import Path
 import re
+import sys
 
 import unreal as u
 
 root=Path(os.environ.get('RIVWAY_ASSETS',Path(__file__).resolve().parents[1]))
 source=root/'Saved/Scenery/Donors'
+sys.path.insert(0,str(root/'Tools'/'autoshop'))
+from donor_stations import STATIONS
 dest='/Game/Models/Vehicles/Donors'
 assets=u.EditorAssetLibrary
 tools=u.AssetToolsHelpers.get_asset_tools()
@@ -126,6 +130,12 @@ def make_material(liner):
                 for i,key in enumerate(controls)}
         # Only an approximate paint mask can be inferred from a single
         # colour texture. Protect low values, specular highlights and lamps.
+        rails=node('VectorParameter',-1100,1420,parameter_name='DoorStops',
+                   default_value=u.LinearColor(.35,-.32,.67,1.))
+        post=node('VectorParameter',-1100,1580,parameter_name='DoorPost',
+                  default_value=u.LinearColor(1.,0.,0.,1.))
+        factory=node('VectorParameter',-1100,1770,parameter_name='FactoryColour',
+                     default_value=u.LinearColor(.08,.12,.31,1.))
         base=shader('Body paint and markings',-590,"""
 float3 p=Body.xyz/Size.xyz;
 float y=abs(p.y);
@@ -134,8 +144,10 @@ float hi=max(c.r,max(c.g,c.b)), lo=min(c.r,min(c.g,c.b));
 float light=dot(c,float3(.213,.715,.072));
 float mask=smoothstep(.035,.16,hi)*(1.-smoothstep(.65,.96,lo));
 float flank=smoothstep(.65,.82,y);
-float window=smoothstep(.52,.68,p.z)*(1.-smoothstep(.76,.93,p.z));
-mask*=1.-window*(1.-smoothstep(.025,.12,hi-lo));
+// Paint over the old window silhouettes on the pillars and roof.
+float upper=smoothstep(Doors.z-.067,Doors.z+.03,p.z)*(1.-smoothstep(.57,.79,abs(p.x)));
+c=lerp(c,Stock.rgb*(.97+.28*saturate(light)),upper*.92);
+mask=max(mask,upper);
 mask*=1.-smoothstep(.77,.95,abs(p.x))*smoothstep(.29,.42,p.z);
 float gain=clamp(.28+1.28*light+.38*(hi-lo),.28,1.15);
 float3 tint=lerp(c,PaintRGB.rgb*gain,saturate(Amount));
@@ -152,11 +164,9 @@ if(Police>.5) {
 """+(root/'Tools/police_marks.ush').read_text(encoding='utf-8')+"""
     }
     tint=c*clamp(.67+gain*.43,.72,1.1);
-    // Keep the baked glass, tyres, vents and lenses. Overspray across
-    // the nose used to expose bright patches of the original road paint.
+    // Protect vents and lenses at the nose.
     mask=max(mask,smoothstep(.02,.12,hi-lo)*(1.-smoothstep(.57,.71,p.z)));
     mask=max(mask,door*smoothstep(.24,.38,p.z)*(1.-smoothstep(.51,.615,p.z)));
-    mask*=1.-smoothstep(.53,.66,p.z)*(1.-smoothstep(.69,.81,abs(p.x)));
 } else if(Pattern>.5) {
     float band=(1.-smoothstep(.087,.098,abs(y-.139)))*smoothstep(.52,.68,p.z);
     float3 ink=Pattern<1.5 ? float3(.91,.92,.95) :
@@ -165,7 +175,7 @@ if(Police>.5) {
 }
 float dust=saturate(Soil)*(1.-smoothstep(.08,.57,p.z));
 return lerp(lerp(c,tint,mask),float3(.21,.151,.093),dust*.57);
-""",Tex=atlas,Body=local,Size=extents,PaintRGB=paint,Amount=params['Repaint'],
+""",Tex=atlas,Body=local,Size=extents,PaintRGB=paint,Doors=rails,Stock=factory,Amount=params['Repaint'],
                     Police=params['Law'],Pattern=params['Stripe'],Soil=params['Dirt'])
         # Draw fine light guides in local space so they stay aligned as
         # the wheels steer, LODs change and texture resolution drops.
@@ -186,12 +196,9 @@ float edge=abs(along-.5);
 float span=(1.-smoothstep(.46,.51,edge))*smoothstep(.683,.82,abs(p.x));
 float mask=span*(1.-smoothstep(.024,.034,abs(h)+.047*edge*edge));
 """
-        coating=shader('Lamp bezels',-210,profile+"""
-float3 bezel=p.x>0. ? float3(.013,.021,.034) : float3(.104,.001,.004);
-float grille=(p.x>.92 && Sweep.b>.5) ? (1.-smoothstep(.37,.43,d))*(1.-smoothstep(.042,.06,abs(p.z-.455))) : 0.;
-float3 paint=lerp(Coat.rgb,float3(.008,.011,.014)+.017*pow(abs(cos(p.y*116.)),8.),grille);
-return lerp(paint,bezel,mask*.88);
-""",Coat=base,**lens)
+        coating=shader('Panel gaps, handles, grille and lamp bezels',-210,
+            profile+(root/'Tools/donor_finish.ush').read_text(encoding='utf8'),
+            Coat=base,Doors=rails,Post=post,**lens)
         stop=shader('LED guides and brake lamps',40,profile+"""
 float tail=smoothstep(.75,.93,-p.x)*smoothstep(.22,.36,p.z)*(1.-smoothstep(.62,.78,p.z));
 float red=smoothstep(.04,.24,Tex.r-2.*max(Tex.g,Tex.b));
@@ -202,17 +209,41 @@ float3 beam=p.x>0. ? float3(.86,1.,1.18)*(1.73*ledBar+3.74*projector) :
 return beam+float3(3.4,.055,.012)*tail*red*saturate(Pedal);
 """,Tex=atlas,Pedal=params['Brake'],**lens)
         output(coating,mp.MP_BASE_COLOR)
-        output(stop,mp.MP_EMISSIVE_COLOR)
+        reflection=shader('Lacquer strip reflections',258,"""
+float3 r=reflect(-V,N);
+float edge=pow(1.-saturate(abs(dot(N,V))),4.);
+float gloss=smoothstep(.005,.13,dot(Colour,float3(.213,.715,.072)));
+float horizon=smoothstep(-.058,.105,r.z);
+float band=1.-smoothstep(.014,.072,abs(r.z-.144));
+float3 sheen=float3(.49,.68,.92)*(.036+.155*horizon+.116*band+.31*edge);
+if(P.z>140000.){
+    float3 p=P*.01-float3(0,0,1500);
+    float3 t=(sign(r)*float3(14,12,9)-p)*sign(r)/max(.001,abs(r));
+    float3 hit=p+r*max(0.,min(t.x,min(t.y,t.z)));
+    float a=t.x<t.y ? hit.y : hit.x;
+    float pane=smoothstep(1.96,2.24,hit.z)*(1.-smoothstep(4.4,4.63,hit.z));
+    float stripe=1.-smoothstep(.52,.84,abs(abs(hit.y)-3.5));
+    sheen=.035*float3(.61,.77,1.)+stripe*smoothstep(8.6,9.,hit.z)*float3(.62,.74,.88)
+         +pane*float3(.44,.33,.24)*(.41+.59*smoothstep(.017,.06,abs(frac(.47*a)-.5)));
+}
+return Beams+Colour*(P.z>140000. ? .31 : .041)+sheen*(.22+.61*gloss)*(.56+edge)*(1.-.84*Soil);
+""",Colour=coating,Beams=stop,Soil=params['Dirt'],N=node('PixelNormalWS',-950,1723),
+                       V=node('CameraVectorWS',-950,1904),P=node('WorldPosition',-950,2066))
+        output(reflection,mp.MP_EMISSIVE_COLOR)
         normal=node('TextureSampleParameter2D',-380,420,parameter_name='NormalMap',
                     texture=require('T_NormalGT3',u.Texture2D),
                     sampler_type=u.MaterialSamplerType.SAMPLERTYPE_NORMAL)
-        output(normal,mp.MP_NORMAL)
+        output(shader('Retain scan relief without baked dents',596,
+                      'return normalize(float3(M.xy*.39,1.));',M=normal),mp.MP_NORMAL)
         packed=node('TextureSampleParameter2D',-780,750,parameter_name='SurfaceMap',
                     texture=require('T_ORMGT3',u.Texture2D),
                     sampler_type=u.MaterialSamplerType.SAMPLERTYPE_MASKS)
+        finish=shader('Clear finish and road film',884,"""
+return float3(max(.41,Maps.r),lerp(.166+Maps.g*.19,.81,Soil),.13+Maps.b*.36);
+""",Maps=packed,Soil=params['Dirt'])
         for index,prop in enumerate((mp.MP_AMBIENT_OCCLUSION,mp.MP_ROUGHNESS,mp.MP_METALLIC)):
             mask=node('ComponentMask',-370,740+150*index,r=index==0,g=index==1,b=index==2,a=False)
-            wire(packed,mask)
+            wire(finish,mask)
             output(mask,prop)
     # PostEditChange refreshes parameter metadata even under -nullrhi.
     mat.set_editor_property('two_sided',liner,u.PropertyAccessChangeNotifyMode.ALWAYS)
@@ -230,6 +261,7 @@ def task(file,meta=None):
                      import_materials=False,import_textures=False,mesh_type_to_import=u.FBXImportType.FBXIT_STATIC_MESH)
         method=u.FBXNormalImportMethod
         configure(ui.get_editor_property('static_mesh_import_data'),convert_scene=True,combine_meshes=True,
+                  vertex_color_import_option=u.VertexColorImportOption.REPLACE,
                   generate_lightmap_u_vs=False,auto_generate_collision=False,
                   normal_import_method=(method.FBXNIM_IMPORT_NORMALS_AND_TANGENTS if meta.get('include_tangents')
                                         else method.FBXNIM_IMPORT_NORMALS))
@@ -285,10 +317,15 @@ def maps(key,verify):
     return result
 
 
-def instance(key,master,tex,dimensions,verify,maps):
+def instance(key,master,tex,dimensions,verify,maps,stock):
     name='MI_Donor'+key
     anchors=lamps[key]
+    a,b,d,e,belt,post=STATIONS[key]
+    start=min(.415,(170-a)/156+.046)
+    end=max(-.547,(170-e)/156+.066) if post else max(-.289,(170-e)/156+.14)
     guides={'HeadGuide':anchors[:3],'TailGuide':anchors[3:6],
+            'FactoryColour':stock,
+            'DoorStops':(start,end,belt),'DoorPost':((170-post)/156 if post else 1.,0.,0.),
             'LampSweep':(*anchors[6:],float(key=='Charger'))}
     if not verify:
         mat=editable(name,u.MaterialInstanceConstant,u.MaterialInstanceConstantFactoryNew)
@@ -360,8 +397,7 @@ def check(mesh,meta,materials):
     tris=[]
     for i,(ratio,size) in enumerate(levels):
         count=mesh.get_num_triangles(i)
-        # UV0 carries the atlas. The shared Kit FBX exporter may add
-        # Finish and EmissionAO layers, which this material never samples.
+        # The cockpit trim and both kinds of glass use UV1 and UV2.
         assert abs(sizes[i]-size)<.0001,(key,i,sizes)
         # Reduced LODs have render buffers but no imported MeshDescription.
         # Read UVs from the same vertex buffers used in the game.
@@ -369,7 +405,26 @@ def check(mesh,meta,materials):
         geo,result=u.GeometryScript_AssetUtils.copy_mesh_from_static_mesh(
             mesh,u.DynamicMesh(),u.GeometryScriptCopyMeshFromAssetOptions(),lod)
         assert result==u.GeometryScriptOutcomePins.SUCCESS,(key,i,result)
-        assert u.GeometryScript_MeshQueries.get_num_uv_sets(geo)>=1,(key,i,'UV0')
+        assert u.GeometryScript_MeshQueries.get_num_uv_sets(geo)>=3,(key,i,'UV2')
+        if os.environ.get('RIVWAY_TANGENTS')=='1':
+            _,tx,ty,valid,gaps=u.GeometryScript_Normals.get_mesh_tangent_element_values(geo)
+            assert valid and not gaps,(key,i,'missing tangent data')
+            for axis,values in (('T',tx),('B',ty)):
+                n=u.GeometryScript_List.get_vector_list_length(values)
+                assert n>0,(key,i,axis)
+                for j in range(n):
+                    v,ok=u.GeometryScript_List.get_vector_list_item(values,j)
+                    assert ok and .94<v.x*v.x+v.y*v.y+v.z*v.z<1.06,(key,i,axis,j,v)
+        if i==0:
+            _,colours,valid,_=u.GeometryScript_VertexColors.get_mesh_per_vertex_colors(geo)
+            assert valid,key
+            n=u.GeometryScript_List.get_color_list_length(colours)
+            swatches=set()
+            for j in range(512):
+                colour,found=u.GeometryScript_List.get_color_list_item(colours,j*n//512)
+                assert found,key
+                swatches.add(tuple(round(k*255) for k in (colour.r,colour.g,colour.b)))
+            assert len(swatches)>4,(key,swatches)
         assert count>0 and (count<tris[-1] if tris else .98*meta['tris']<=count<=meta['tris']),(key,i,count,tris)
         assert abs(editor.get_lod_reduction_settings(mesh,i).get_editor_property('percent_triangles')-ratio)<.0001,(key,i)
         actual=[editor.get_lod_material_slot(mesh,i,j) for j in range(mesh.get_num_sections(i))]
@@ -383,6 +438,9 @@ def main():
     fleet=playable+roster('CivilFleet.h')
     assert len(playable)==20 and len(set(fleet))==len(fleet)==30
     args=os.environ.get('RIVWAY_DONORS','').split()
+    mesh_only=args[:1]==['Mesh']
+    if mesh_only:
+        args=args[1:]
     shader_only=args[:1]==['Shader']
     finish=shader_only or args[:1]==['Finish']
     if finish:
@@ -398,12 +456,12 @@ def main():
         for key in keys:
             name='SM_Donor'+key
             meta=json.loads((source/(name+'.json')).read_text(encoding='utf-8'))
-            assert meta['name']==name and meta['slots'] in (['Donor'],['Donor','Liner']),name
+            assert meta['name']==name and set(meta['slots'])=={'Donor','Coach','Glazing','Liner'},name
             assert {'Beacon','Plate','ExhaustL','ExhaustR'}<=set(meta['sockets']),name
             assert all(len(xyz)==3 for xyz in meta['sockets'].values()),name
             records[key]=meta
         if not verify:
-            maps('GT3',shader_only)
+            maps('GT3',shader_only or mesh_only)
             make_material(False)
             make_material(True)
         master=require('M_Donor',u.Material)
@@ -411,15 +469,31 @@ def main():
         assert set(controls)<={str(n) for n in lib.get_scalar_parameter_names(master)}
         assert {'Paint','Dimensions'}<={str(n) for n in lib.get_vector_parameter_names(master)}
         for key,meta in records.items():
-            atlases=maps(key,verify or shader_only or key=='GT3')
+            atlases=maps(key,verify or shader_only or mesh_only or key=='GT3')
             tex_name='T_Donor'+key
             if not verify and not finish:
-                tools.import_asset_tasks([task(source/(tex_name+'.png')),task(source/(meta['name']+'.fbx'),meta)])
+                if not mesh_only:
+                    tools.import_asset_tasks([task(source/(tex_name+'.png'))])
+                # The legacy FBX reimporter consults the saved policy first.
+                if assets.does_asset_exist(dest+'/'+meta['name']):
+                    prior=require(meta['name'],u.StaticMesh)
+                    old=prior.get_editor_property('asset_import_data')
+                    if isinstance(old,u.FbxStaticMeshImportData):
+                        configure(old,vertex_color_import_option=u.VertexColorImportOption.REPLACE)
+                    # These generated LODs will be rebuilt in build(). Drop
+                    # them in memory before reimport so UE doesn't reduce
+                    # them again for every intermediate material assignment.
+                    if editor.get_lod_count(prior)>1:
+                        assert editor.remove_lods(prior),meta['name']
+                tools.import_asset_tasks([task(source/(meta['name']+'.fbx'),meta)])
             mesh=require(meta['name'],u.StaticMesh)
-            tex=texture(tex_name,False,verify or finish)
+            tex=texture(tex_name,False,verify or finish or mesh_only)
             dims=[100.*max(abs(a),abs(b)) for a,b in zip(meta['low'],meta['high'])]
             assert all(d>0 for d in dims),key
-            materials={'Donor':instance(key,master,tex,dims,verify,atlases),'Liner':liner}
+            materials={'Donor':instance(key,master,tex,dims,verify,atlases,meta['factory_colour']),'Liner':liner,
+                       'Glazing':u.load_asset('/Game/World/Surfaces/M_CabinGlass'),
+                       'Coach':u.load_asset('/Game/World/Surfaces/M_Coach')}
+            assert all(materials.values()),key
             if not verify and not finish:
                 build(mesh,meta,materials)
                 # Finish the asynchronous mesh build before inspecting GPU data.

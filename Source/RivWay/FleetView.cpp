@@ -112,7 +112,8 @@ AActor* Rig(UWorld* World)
     return A;
 }
 UStaticMeshComponent* Part(AActor* Actor,UStaticMesh* Shape,USceneComponent* Parent=nullptr,
-                           FVector Centre=FVector::ZeroVector,FVector Scale=FVector::OneVector)
+                           FVector Centre=FVector::ZeroVector,FVector Scale=FVector::OneVector,
+                           bool FullTextureDetail=false)
 {
     auto* Mesh=NewObject<URivDetailMesh>(Actor);
     Actor->AddInstanceComponent(Mesh);
@@ -121,6 +122,7 @@ UStaticMeshComponent* Part(AActor* Actor,UStaticMesh* Shape,USceneComponent* Par
     Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Mesh->SetGenerateOverlapEvents(false);
     Mesh->SetCanEverAffectNavigation(false);
+    Mesh->bForceMipStreaming=FullTextureDetail;
     Mesh->SetStaticMesh(Shape);
     Mesh->SetRelativeLocation(Centre);
     Mesh->SetRelativeScale3D(Scale);
@@ -322,6 +324,7 @@ class FRivMesh
     UMaterialInstanceDynamic* Glass=nullptr;
     UMaterialInstanceDynamic* Flashes[2]{};
     int Detail=-1,Last=-1,Paint=-1,Rims=-1,Stripe=-1,Studio=0,Flash=-1,Tint=-1;
+    bool DriverView=false;
     bool Police=false,Braking=false;
     FString Text;
     using Mat=UMaterialInstanceDynamic;
@@ -494,8 +497,8 @@ public:
     }
     void Apply(UWorld* W,int Id,const RivWay::Setup& Options,bool Law,bool Room,int Quality,int Number=0,bool Cockpit=false)
     {
-        // The downloaded models have opaque baked windows. The cockpit
-        // view uses the matching open shell with its working instruments.
+        // Both sets have transparent glass. The cockpit always uses the
+        // high-detail dashboard with calibrated gauge and pointer sockets.
         const bool Direct=Library.bOriginalBodies && !Cockpit;
         const int Mode=Room ? (Law ? 2 : 1) : 0;
         const FString Tag=Number ? FString::Printf(TEXT("%s %03d"),Law ? TEXT("PD") : TEXT("RW"),
@@ -520,14 +523,15 @@ public:
         Flash=-1;
         Shell=Part(Actor,Library.Cars[Id].Get());
         Tint=-1;
-        Glass=Shell->CreateDynamicMaterialInstance(Shell->GetMaterialIndex(TEXT("Glazing")),Library.CabinGlass.Get());
         const bool Civil=Id>=RivWay::CarCount;
         if(Direct)
         {
             // Keep the chassis sockets and suspension unmodified. Only the
             // wheel-free skin follows the sprung body, never the knuckles.
             Shell->SetVisibility(false);
-            Exterior=Part(Actor,Library.Donors[Id].Get(),Shell);
+            // Force mip residency on the player's component only. A flag
+            // on the shared texture would persist after changing cars.
+            Exterior=Part(Actor,Library.Donors[Id].Get(),Shell,FVector::ZeroVector,FVector::OneVector,AxleIndex==0);
             BodyFinish=Exterior->CreateDynamicMaterialInstance(Exterior->GetMaterialIndex(TEXT("Donor")));
             const int Factory=Civil ? RivWay::CivilFleet[Id-RivWay::CarCount].paint : RivWay::Fleet[Id].paint;
             BodyFinish->SetVectorParameterValue(TEXT("Paint"),RGB(RivWay::Paints[Paint]));
@@ -535,6 +539,8 @@ public:
             BodyFinish->SetScalarParameterValue(TEXT("Stripe"),float(Stripe));
             BodyFinish->SetScalarParameterValue(TEXT("Law"),Police ? 1.f : 0.f);
         }
+        auto* Glazed=Direct ? Exterior : Shell;
+        Glass=Glazed->CreateDynamicMaterialInstance(Glazed->GetMaterialIndex(TEXT("Glazing")),Library.CabinGlass.Get());
         Rear=Material(0xf20b16,.59f,Room && Law ? .16f : .73f);
         const bool HighMark=Id==15 || Id==17 || Id==18 || Id==19;
         Enamel=Material(RivWay::Paints[Paint],.932f,0,.49f,Police ? (HighMark ? 5 : 4) : Stripe);
@@ -581,7 +587,6 @@ public:
             Calipers[I]->SetCullDistance(3650.f);
         }
         Yoke=Part(Actor,Library.Cars[Civil ? SteeringKit : YokeKit].Get(),Shell,Socket(TEXT("Column")));
-        Yoke->SetVisibility(!Direct);
         Yoke->SetCullDistance(2850.f);
         if(Police) LawKit();
         if(!Text.IsEmpty())
@@ -761,6 +766,12 @@ public:
                     Bot.model,Frame,I,Spin[I],Steer[I],Brake[I],int(Aligned),int(Seated));
             }
         }
+        if(Frame==24 && (!Glass || !Yoke->IsVisible() ||
+             (Exterior ? Exterior : Shell)->GetMaterialIndex(TEXT("Coach"))==INDEX_NONE))
+        {
+            UE_LOG(LogTemp,Error,TEXT("RivWay WheelAudit FAIL | model=%d missing glass, trim or steering wheel"),Bot.model);
+            OK=false;
+        }
         if(OK && Frame==24)
             UE_LOG(LogTemp,Display,TEXT("RivWay WheelAudit PASS | model=%d frame=%d spin=%.2f,%.2f,%.2f,%.2f steer=%.2f,%.2f,%.2f,%.2f brake=%.2f,%.2f,%.2f,%.2f"),
                 Bot.model,Frame,Spin[0],Spin[1],Spin[2],Spin[3],Steer[0],Steer[1],Steer[2],Steer[3],
@@ -779,15 +790,17 @@ public:
         double Load=0.;
         const double Twist=Degrees*State.steer*11.8;
         Yoke->SetRelativeRotation(FRotator(-16.39,0,Twist));
-        if(!Studio && Inside && !Exterior) PoseDriver(State,Clock,Twist);
+        if(!Studio && Inside) PoseDriver(State,Clock,Twist);
         if(Driver.Head) Driver.Head->SetVisibility(!Cockpit);
         if(Cockpit || Needles[0]) Instruments(Cockpit,RPM,State.speed);
         // Keep the road readable from inside even at maximum external tint.
         const int Film=Cockpit ? Library.Tint/3 : Library.Tint;
-        if(Glass && Film!=Tint)
+        if(Glass && (Film!=Tint || DriverView!=Cockpit))
         {
+            DriverView=Cockpit;
             Tint=Film;
             Glass->SetScalarParameterValue(TEXT("WindowTint"),Tint*.01f);
+            Glass->SetScalarParameterValue(TEXT("DriverView"),Cockpit ? 1.f : 0.f);
         }
         for(int I=0;I<4;++I)
         {
@@ -861,7 +874,8 @@ void FFleetView::Create(APadCar& Player)
 {
     const FString Root=TEXT("/Game/Models/Vehicles/Fleet/");
     const FString Cut=TEXT("/Game/Models/Vehicles/Donors/");
-    bOriginalBodies=!FParse::Param(FCommandLine::Get(),TEXT("RivWayCoachwork"));
+    bOriginalBodies=FParse::Param(FCommandLine::Get(),TEXT("RivWayDonors")) &&
+        !FParse::Param(FCommandLine::Get(),TEXT("RivWayCoachwork"));
     TArray<FString> Names;
     for(int I=0;I<FleetBodyCount;++I)
     {
@@ -962,7 +976,7 @@ void FFleetView::Create(APadCar& Player)
     Post.bOverride_BloomThreshold=true;
     Post.BloomThreshold=.52f;
     Post.bOverride_SceneFringeIntensity=true;
-    Post.SceneFringeIntensity=.42f;
+    Post.SceneFringeIntensity=0.f;
     for(int I=0;I<RivWay::BotCount+2;++I)
         Models.Add(MakeShared<FRivMesh>(*this,I==0 ? 0 : I==RivWay::BotCount+1 ? 1 : I+1));
 }
@@ -985,8 +999,13 @@ bool FFleetView::Ready() const
     {
         const auto* Model=Cars[I].Get();
         const auto* Cut=Donors[I].Get();
-        if(!Cut || Cut->GetMaterialIndex(TEXT("Donor"))==INDEX_NONE || !Cut->FindSocket(TEXT("Plate")) ||
+        if(!Cut || !Cut->FindSocket(TEXT("Plate")) ||
            (CheckLevels && Cut->GetNumLODs()!=4)) return false;
+        for(const TCHAR* Slot:{TEXT("Donor"),TEXT("Glazing"),TEXT("Coach"),TEXT("Liner")})
+        {
+            const int32 Index=Cut->GetMaterialIndex(FName(Slot));
+            if(Index==INDEX_NONE || !Cut->GetMaterial(Index)) return false;
+        }
         const auto* Rim=Cars[FleetBodyCount+I].Get();
         if(CheckLevels && (Model->GetNumLODs()!=4 || Rim->GetNumLODs()!=4))
         {
@@ -1330,7 +1349,6 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         else Lens->RemoveBlendable(BayFocus.Get());
         Lens->PostProcessSettings.BloomIntensity=Room && Police ? .12f : 1.38f;
         Lens->PostProcessSettings.VignetteIntensity=Room && Police ? .48f : .79f;
-        Lens->PostProcessSettings.SceneFringeIntensity=Room ? 0.f : .42f;
         const auto Tone=Police ? FLinearColor(.31f,.56f,.99f) : FLinearColor(1,.625f,.31f);
         Walls->SetVectorParameterValue(TEXT("Tone"),Tone);
     }

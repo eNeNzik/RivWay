@@ -64,6 +64,21 @@ space=u.MaterialPositionTransformSource
 local=node('TransformPosition',-801,294,transform_source_type=space.TRANSFORMPOSSOURCE_WORLD,
            transform_type=space.TRANSFORMPOSSOURCE_LOCAL)
 assert lib.connect_material_expressions(loc,'',local,'')
+def vehicle_tile(name,norm,y):
+    tex=u.load_asset('/Game/World/Surfaces/T_'+name)
+    assert tex,name
+    uv=node('TextureCoordinate',-1420,y,coordinate_index=0,u_tiling=6.25,v_tiling=6.25)
+    sample=node('TextureSample',-1110,y,texture=tex,sampler_type=u.MaterialSamplerType.SAMPLERTYPE_NORMAL
+                if norm else u.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    assert lib.connect_material_expressions(uv,'',sample,'UVs')
+    return sample
+
+grain=vehicle_tile('Trim_ORM',False,1034)
+orange=vehicle_tile('Lacquer_N',True,1360)
+metal=scalar('Metallic',.42,335)
+output(custom('Lacquer peel under a clear top coat',"""
+return normalize(float3(Grain.xy*.18*smoothstep(.27,.4,Metal),1.));
+""",1353,Grain=orange,Metal=metal),prop.MP_NORMAL)
 base=custom('Road livery',"""
 float2 pt=(Livery-.5)*600;
 float x=pt.x, y=abs(pt.y);
@@ -159,17 +174,17 @@ return saturate(load*deposit*(.81+.34*breakup));
 """,647,1,-531,Deposit=film,Body=local)
 pigment=custom('Dark loam through to dry sand',"""
 float3 clay=lerp(float3(.098,.052,.024),float3(.42,.294,.167),Deposit.y);
-return lerp(Paint,clay*(.76+.27*Patina),Patina);
-""",-813,Paint=base,Deposit=film,Patina=cover)
+float fleck=(Tile.b-.337)*smoothstep(.84,.91,Style.x);
+return lerp(Paint*(1.+.28*fleck),clay*(.76+.27*Patina),Patina);
+""",-813,Paint=base,Deposit=film,Patina=cover,Tile=grain,Style=finish)
 output(pigment,prop.MP_BASE_COLOR)
-metal=scalar('Metallic',.42,335)
 exposed=custom('Metal under the film','return Metal*(1.-Patina);',328,1,Metal=metal,Patina=cover)
 output(exposed,prop.MP_METALLIC)
 output(custom('Metallic paint and alloys','return .5*step(.29,Metal)*(1.-Patina);',
               471,1,Metal=metal,Patina=cover),prop.MP_SPECULAR)
 rough=scalar('Roughness',.26,448)
-output(custom('Mineral roughness','return lerp(BaseRoughness,.914,Patina);',
-              903,1,BaseRoughness=rough,Patina=cover),prop.MP_ROUGHNESS)
+output(custom('Flake and mineral roughness','return lerp(max(.12,BaseRoughness-.106*(Tile.b-.337)),.914,Patina);',
+              903,1,BaseRoughness=rough,Patina=cover,Tile=grain),prop.MP_ROUGHNESS)
 glow=custom('Reflected strip lights',"""
 float3 r=reflect(-Eye,Norm);
 float rim=pow(1-saturate(dot(Eye,Norm)),4);
@@ -184,7 +199,8 @@ if(Params.z < .5) {
   float canopy=smoothstep(-.05,.074,r.z+ridge)*(1.-smoothstep(.097,.284,r.z+ridge));
   float bank=pow(1.-saturate(abs(r.z-.157)),9.);
   float3 spec=sky*(1.-.526*canopy)+float3(.35,.372,.405)*(.189*bank+.113*rim);
-  return light+spec*shine+ColorIn*.043;
+  float skyLine=1.-smoothstep(.012,.056,abs(r.z+ridge-.154));
+  return light+(spec+skyLine*float3(.054,.059,.071))*shine+ColorIn*.043;
 }
 // Long industrial windows and two banks of overhead soft boxes.
 float3 p=Pos*0.01-float3(0,0,1500);

@@ -34,6 +34,10 @@ def surface_texture(t,verify=False):
                   mip_gen_settings=u.TextureMipGenSettings.TMGS_SIMPLE_AVERAGE,
                   lod_group=u.TextureGroup.TEXTUREGROUP_WORLD_NORMAL_MAP if plan.sampler=='NORMAL'
                             else u.TextureGroup.TEXTUREGROUP_WORLD)
+    if short in ('Trim_ORM','Hide_N','Lacquer_N'):
+        settings.update(never_stream=True,
+            lod_group=u.TextureGroup.TEXTUREGROUP_VEHICLE_NORMAL_MAP if plan.sampler=='NORMAL'
+                else u.TextureGroup.TEXTUREGROUP_VEHICLE)
     if short in ('Botany','Crowns','Meadow'):
         clip=.372 if short=='Botany' else .296
         settings.update(do_scale_mips_for_alpha_coverage=True,
@@ -1201,11 +1205,11 @@ def coach():
     st=uv(0,-710)
     props=uv(1,-338)
     ao=uv(2,68)
-    micro=sample('Grain_N',st,557)
+    micro=sample('Hide_N',st,557)
+    trim=sample('Trim_ORM',st,731)
     normal=node('PixelNormalWS',-1426,244)
     to_eye=node('CameraVectorWS',-1413,387)
     position=node('WorldPosition',-1541,854)
-    granules=sample('Grain_ORM',st,-922)
     axis=custom('Diagonal carbon courses','return float2(ST.x+ST.y,ST.x-ST.y)*17.25;',
                 -1543,2,x=-1402,ST=st)
     weave=sample('Twill',axis,-1399)
@@ -1225,30 +1229,45 @@ def coach():
         if(Select.x<-.5) {
             return .5+Carbon.r;
         }
-        return 1.+(Grain.b-.48)*saturate(P.x*1.4-.31)*.48;
-    """,-1022,1,x=-691,Select=ao,ST=st,P=props,Grain=granules,Carbon=weave)
+        // UV1 stores roughness and metal. UV2 separates the dark recess,
+        // tyre rubber and seat inlay finishes despite similar roughness.
+        float seat=step(.80,P.x)*step(.69,Select.y)*step(Select.y,.73);
+        float hide=smoothstep(.51,.565,P.x)*(1.-smoothstep(.64,.67,P.x))*(1.-step(.12,P.y));
+        float brush=smoothstep(.6,.8,P.y)*smoothstep(.16,.27,P.x);
+        float lines=sin(690.*ST.y)*(1.-smoothstep(.002,.009,fwidth(ST.y)));
+        float rubber=smoothstep(.57,.82,P.x)*(1.-seat);
+        return 1.+(Grain.r-.49)*(.85*hide+.36*rubber)
+                 +1.34*seat*(Grain.g-.57)+brush*lines*.085;
+    """,-1022,1,x=-691,Select=ao,ST=st,P=props,Grain=trim,Carbon=weave)
     base=custom('Body hardware and upholstery',"""
-        return pow(saturate(Pigment),2.2)*Pattern;
+        float3 rgb=pow(saturate(Pigment),2.2);
+        return rgb*max(.075,Pattern);
     """,-736,Pigment=node('VertexColor',-1530,-1307),Pattern=pattern)
     output('BASE_COLOR',base)
     output('AMBIENT_OCCLUSION',custom('Occluded slots','return AO.y;',-149,1,AO=ao))
+    output('SPECULAR',custom('Hide and polished edges',
+        'return lerp(.5,.225,smoothstep(.43,.79,P.x));',-205,1,P=props))
     output('METALLIC',custom('Finish','return P.y;',-526,1,P=props))
     output('ROUGHNESS',custom('Micro finish',"""
-        return clamp(P.x*(1.+.19*(Fibre.g-.49)+.216*(Weave-1.)),.066,.997);
-    """,-357,1,P=props,Fibre=granules,Weave=pattern))
+        return clamp(P.x+.065*(Fibre.r-.49)+.134*(1.-Weave),.066,.98);
+    """,-357,1,P=props,Fibre=trim,Weave=pattern))
     output('NORMAL',custom('Micro grain',"""
-        return normalize(float3(Fibre.xy*smoothstep(.26,.79,P.x)*.36,Fibre.z));
+        return normalize(float3(Fibre.xy*smoothstep(.32,.62,P.x)*.93,1.));
     """,442,Fibre=micro,P=props))
     output('EMISSIVE_COLOR',custom('Ambient bounce, instruments and metal edges',"""
         float3 r=reflect(-EyeVec,Nrm);
         float rim=pow(1.-saturate(abs(dot(Nrm,EyeVec))),4.);
         float3 light=Tint*max(0.,Aux.x);
+        // Diffuse bounce inside the roof shadow. Keep engine vents and
+        // the centres of gauges black while lifting stitched upholstery.
+        float fabric=smoothstep(.40,.58,P.x)*smoothstep(.65,.74,Aux.y);
+        float3 bounce=Tint*(.078+.245*fabric)*(.68+.32*Nrm.z);
         float3 sheen=lerp(.017,Tint,P.y);
         float polish=smoothstep(.29,.35,P.y)*pow(1.-P.x,2.);
         if(Pos.z<140000.) {
             float3 sky=float3(.51,.687,.897)*smoothstep(-.19,.28,r.z);
             float3 spec=sky*(sheen*.38+rim*.214)*polish;
-            return light+Aux.y*(spec+Tint*.023);
+            return light+Aux.y*(spec+bounce);
         }
         // The overhead softboxes are reflected by alloy rims, trim and
         // metal controls. Rubber and upholstery keep diffuse lighting.
@@ -1262,7 +1281,7 @@ def coach():
         float3 sky=float3(.75,.859,1.)*(.119+.214*r.z+.829*roof)+float3(.96,.779,.582)*strip;
         float diffuse=.236+.254*saturate(Nrm.z)+.32*saturate(dot(Nrm,normalize(float3(.419,-.731,1.))));
         float contact=.37+.63*smoothstep(.031,.65,q.z);
-        return light+contact*Aux.y*(diffuse*Tint+sky*polish*(sheen+.311*rim));
+        return light+contact*Aux.y*(diffuse*Tint+bounce+sky*polish*(sheen+.311*rim));
     """,136,Tint=base,Aux=ao,EyeVec=to_eye,Nrm=normal,Pos=position,P=props))
     finish()
 
@@ -1504,6 +1523,8 @@ if 'TreeVoxels' in TASK or 'VerifyTreeVoxels' in TASK:
         assert lib.has_material_usage(target,usage)
     u.log('RIVWAY TREE VOXELS PASS')
 
+if 'VehicleTiles' in TASK:
+    import_textures([SOURCE/('T_'+name+'.png') for name in ('Trim_ORM','Hide_N','Lacquer_N')])
 if 'Packing' in TASK or 'Twill' in TASK or 'Cars' in TASK and not assets.does_asset_exist(DEST+'/T_Twill'):
     import_textures([SOURCE/'T_Twill.png'])
 if 'Packing' in TASK or 'VerifyPacking' in TASK:
@@ -1563,21 +1584,47 @@ if 'CabinGlass' in TASK or 'Cars' in TASK:
     eye=node('CameraVectorWS',-1431,-123)
     layer=uv(2,275)
     film=scalar('WindowTint',.6,576)
-    flecks=sample('Grain_ORM',uv(0,412),455)
+    inside=scalar('DriverView',0.,700)
+    pos=node('WorldPosition',-1765,843)
+    space=u.MaterialPositionTransformSource
+    body=node('TransformPosition',-1434,859,transform_source_type=space.TRANSFORMPOSSOURCE_WORLD,
+              transform_type=space.TRANSFORMPOSSOURCE_LOCAL)
+    input_pin(pos,body,'')
     angle=custom('Optical path through the tinted pane',"""
         float c=saturate(abs(dot(Nrm,V)));
         return .081+.919*pow(1.-c,2.32);
     """,-345,1,x=-912,Nrm=normal,V=eye)
     output('OPACITY',custom('Tint and anti-glare coating',"""
         float glass=smoothstep(.2,.7,Kind.y);
-        float coating=lerp(.363*Kind.y,saturate(Tint)*.94,glass);
-        return min(.98,.044+coating+(1.-coating)*Fres*(.23+.32*Kind.y));
-    """,84,1,Fres=angle,Kind=layer,Tint=film))
-    output('EMISSIVE_COLOR',custom('Blue smoke dye and dust',"""
-        float dirt=saturate(.42+1.71*(Speck.b-.462));
-        float3 tint=lerp(float3(.037,.066,.094),float3(.009,.021,.033),Depth);
-        return tint*(.594+.279*Kind.y+.167*dirt);
-    """,-183,Depth=angle,Kind=layer,Speck=flecks))
+        float coating=lerp(.22*Kind.y,saturate(Tint)*.61,glass);
+        float opacity=.047+coating+(1.-coating)*Fres*(.28+.48*Kind.y);
+        return min(.96,opacity)*lerp(1.,.37,Inside);
+    """,84,1,Fres=angle,Kind=layer,Tint=film,Inside=inside))
+    output('EMISSIVE_COLOR',custom('Laminated glass and heated rear screen',"""
+        float3 r=reflect(-V,normalize(Nrm));
+        float3 sky=lerp(float3(.015,.022,.028),float3(.27,.425,.58),smoothstep(-.08,.39,r.z));
+        float3 windows=float3(.27,.38,.51);
+        if(World.z>140000.) {
+            float3 p=World*.01-float3(0,0,1500);
+            float3 t=(sign(r)*float3(14,12,9)-p)*sign(r)/max(.001,abs(r));
+            float3 hit=p+r*max(0.,min(t.x,min(t.y,t.z)));
+            float a=t.x<t.y ? hit.y : hit.x;
+            float grid=smoothstep(.015,.065,abs(frac(.94*a)-.5));
+            float bar=1.-smoothstep(.48,.74,abs(abs(hit.y)-3.5));
+            float pane=smoothstep(1.97,2.24,hit.z)*(1.-smoothstep(4.4,4.67,hit.z));
+            sky=.047*windows+grid*pane*float3(.54,.43,.32)+bar*smoothstep(8.6,9.,hit.z)*windows;
+        }
+        float3 dye=lerp(float3(.032,.061,.084),float3(.008,.016,.021),saturate(Tint));
+        // Rear heater filaments. Fade at sub-pixel spacing. Lamp covers
+        // use the same slot but carry a separate optical depth in UV2.
+        float rear=smoothstep(48.,88.,-Body.x)*smoothstep(61.,87.,Body.z);
+        float h=(Body.z-.31*Body.x)*.266;
+        float aa=max(.012,.55*fwidth(h));
+        float trace=1.-smoothstep(.009,.009+aa,abs(frac(h)-.5));
+        float wire=rear*trace*(1.-smoothstep(.12,.36,aa))*step(.65,Kind.y);
+        float3 reflectance=sky*(.18+.82*Depth)*lerp(.58,1.,Kind.y);
+        return dye+lerp(reflectance,.01*reflectance,Inside)+wire*float3(.21,.094,.045);
+    """,-183,Depth=angle,Kind=layer,World=pos,Body=body,Nrm=normal,V=eye,Tint=film,Inside=inside))
     finish()
 
 if 'Studio' in TASK:

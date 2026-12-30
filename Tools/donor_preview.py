@@ -92,6 +92,14 @@ def load_body(key):
         if mat.name == 'Liner':
             inputs['Base Color'].default_value = (.012, .014, .018, 1.)
             inputs['Roughness'].default_value = .81
+        elif mat.name == 'Glazing':
+            inputs['Base Color'].default_value = (.57, .74, .82, 1.)
+            inputs['Transmission Weight'].default_value = .91
+            inputs['Roughness'].default_value = .064
+            inputs['IOR'].default_value = 1.49
+        elif mat.name == 'Coach':
+            # wheels() binds the shared trim shader from the same Kit format.
+            inputs['Roughness'].default_value = .52
         elif mat.name == 'Donor':
             uv = tree.nodes.new('ShaderNodeUVMap')
             uv.uv_map = body.data.uv_layers[0].name
@@ -99,7 +107,9 @@ def load_body(key):
             tex.image = bpy.data.images.load(str(DONORS / ('T_Donor' + key + '.png')))
             tree.links.new(uv.outputs[0], tex.inputs['Vector'])
             tree.links.new(tex.outputs['Color'], inputs['Base Color'])
-            inputs['Roughness'].default_value = .34
+            inputs['Roughness'].default_value = .25
+            inputs['Coat Weight'].default_value = .48
+            inputs['Coat Roughness'].default_value = .12
             inputs['Metallic'].default_value = .24
         else:
             raise ValueError((path, mat.name))
