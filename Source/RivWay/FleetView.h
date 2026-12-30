@@ -42,7 +42,7 @@ private:
     FTransform Accident(APadCar& Player,const FRivGame& Game);
     TArray<TStrongObjectPtr<UStaticMesh>> Cars,Donors;
     TArray<TStrongObjectPtr<UTexture2D>> Thumbs,DonorThumbs;
-    bool bOriginalBodies=true;
+    bool bOriginalBodies=false;
     TStrongObjectPtr<UTexture2D> TerrainMap;
     TStrongObjectPtr<UMaterialInterface> Finish, CabinGlass, BayFocus;
     TStrongObjectPtr<UMaterialInterface> DentedEnamel, DentedCoach, DentedGlass, DentedDonor;

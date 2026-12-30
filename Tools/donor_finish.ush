@@ -1,0 +1,43 @@
+// Centimetres in local body space. Seams are antialiased in screen
+// space rather than being limited by the original packed texture.
+float3 bezel=p.x>0. ? float3(.013,.021,.034) : float3(.104,.001,.004);
+float aa=clamp(length(fwidth(Body.xyz))*.41,.055,.75);
+float x=Body.x, z=Body.z;
+float bottom=Size.z*.169;
+float top=Size.z*Doors.z;
+float height=saturate((z-bottom)/(top-bottom));
+float side=smoothstep(.74,.89,d);
+float forward=Doors.x*Size.x-3.1*height-1.85*sin(3.14*height);
+float back=Doors.y*Size.x+7.*pow(1.-height,3.);
+float post=Post.x*Size.x-2.*height;
+float width=(forward-back)*.5;
+float2 edge2=abs(float2(x-(forward+back)*.5,z-top))-float2(width,top-bottom)+6.;
+float shell=length(max(edge2,0.))+min(max(edge2.x,edge2.y),0.)-6.;
+float seam=abs(shell);
+if(Post.x<.75 && shell<0.) seam=min(seam,abs(x-post));
+float joint=side*(1.-smoothstep(top-1.,top+2.,z))*(1.-smoothstep(.19,.23+aa,seam));
+float lip=side*(1.-smoothstep(.12,.18+aa,abs(seam-.37)))*(1.-smoothstep(top-1.,top+2.,z));
+float handle=x-back-12.;
+if(Post.x<.75 && x>post) handle=x-post-12.;
+float2 q=float2(handle,z-top+8.);
+float latch=length(float2(max(0.,abs(q.x)-5.),q.y));
+float grip=side*(1.-smoothstep(1.2,1.35+aa,latch));
+float hood=(1.-smoothstep(.69,.80,d))*(smoothstep(.5,.59,p.x)-smoothstep(.90,.94,p.x));
+float gap=abs(abs(Body.y)-Size.y*(.69-.34*(p.x-.55)));
+joint=max(joint,hood*smoothstep(.37,.58,p.z)*(1.-smoothstep(.13,.19+aa,gap)));
+float3 paint=Coat.rgb*(1.+lip*.20)*(1.-joint*.86);
+paint=lerp(paint,float3(.037,.044,.051)+.33*smoothstep(-.3,1.1,q.y),grip);
+float thumb=(1.-smoothstep(.29,.45+aa,abs(q.y+.1)))*grip;
+paint=lerp(paint,.18*paint+.215,thumb);
+// Rolled surround and a filtered diamond lattice behind the front inlet.
+float2 front=float2(abs(p.y),abs(p.z-(Sweep.b>.5 ? .414 : .257)));
+float mouth=length(max(front-float2(.306,.035),0.)*float2(1.,1.4))-.047;
+float grille=smoothstep(.88,.955,p.x)*(1.-smoothstep(.0,.009,mouth));
+float2 grid=float2(Body.y+1.41*z,Body.y-1.41*z)*.37;
+float2 bars=abs(frac(grid)-.5);
+float lattice=smoothstep(.392,.456,max(bars.x,bars.y))*(1.-smoothstep(.19,.72,aa));
+paint=lerp(paint,float3(.005,.008,.012)+.044*lattice+.1*smoothstep(-.012,-.006,mouth),grille);
+float cell=abs(frac(along*8.)-.5);
+float optic=(1.-smoothstep(.30,.41,cell))*(1.-smoothstep(.005,.017,abs(h-.005)));
+bezel+=float3(.104,.113,.122)*optic;
+return lerp(paint,bezel,mask*.96);

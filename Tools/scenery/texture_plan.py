@@ -17,6 +17,10 @@ def plan(short,tiles=True):
     vt=tiles and (short in ('Furniture','Recess') or short.startswith('Haven_Clifftop_'))
     if short.endswith('_N'):
         return Texture('TC_NORMALMAP','NORMAL','BC5',virtual=vt)
+    if short=='Trim_ORM':
+        # Independent linear leather, fabric and flake data. Do not use
+        # a shared BC1 colour ramp for three unrelated height fields.
+        return Texture('TC_BC7','LINEAR_COLOR','BC7')
     if short.endswith('_ORM'):
         return Texture('TC_MASKS','MASKS','DXT1',virtual=vt)
     if short=='Twill':

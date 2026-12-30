@@ -33,6 +33,31 @@ def measure(name):
     faces=[tuple(t.vertices) for t in mesh.loop_triangles if t.material_index==0]
     tree=BVHTree.FromPolygons(pts.tolist(),faces,all_triangles=True)
     L,W,H=np.array((spec.half,spec.width,spec.roof))*100
+    # The colour of the source GLB can differ from the saved RivWay
+    # paint index. Sample exposed door panels in linear RGB so that the
+    # old painted-on windows can be replaced with matching pillar paint.
+    centres=pts[np.asarray(faces)].mean(axis=1)
+    flank=(abs(centres[:,0])<L*.28)&(centres[:,2]>H*.36)&(centres[:,2]<H*.57)
+    if name=='Revuelto':
+        # Most triangles at the rear of the door belong to the black intake.
+        flank&=centres[:,0]>.05*L
+    # Some supercars tuck in sharply behind the front arches.
+    shoulder=np.quantile(abs(centres[flank,1]),.95)
+    on_door=flank&(abs(centres[:,1])>shoulder*.87)
+    uv=np.asarray([tuple(corner.uv) for corner in mesh.uv_layers[0].data])
+    corners=np.asarray([tuple(t.loops) for t in mesh.loop_triangles if t.material_index==0])
+    samples=uv[corners[on_door]].mean(axis=1)
+    base=bpy.data.images.load(str(file.with_name('T_Donor'+name+'.png')),check_existing=False)
+    assert base.colorspace_settings.name=='sRGB' and len(samples)>12,(name,len(samples))
+    width,height=base.size
+    pixels=np.empty(width*height*4,dtype=np.float32)
+    base.pixels.foreach_get(pixels)
+    sx,sy=(samples*[width-1,height-1]).round().astype(int).T
+    colours=pixels.reshape(height,width,4)[sy,sx,:3]
+    # Blender's byte-backed Image exposes the original encoded channels.
+    linear=np.where(colours<.04045,colours/12.92,((colours+.055)/1.055)**2.4)
+    info['factory_colour']=np.median(linear,axis=0).astype(float).round(6).tolist()
+    bpy.data.images.remove(base)
     sockets={}
     def cast(direction,point):
         start=V(point)+V(direction)*400

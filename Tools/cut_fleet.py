@@ -15,6 +15,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from fit_donors import source,read,align,HUBS,Coach,FRAMES
 from kit import Kit,init,OUT,coat,V
 from coach import tyre_half
+import donor_glass
 
 DEST=OUT/'Donors'
 BODY=coat(0xffffff,.35,.22,slot='Donor')
@@ -269,6 +270,24 @@ def liner(m,c,axle,k,depth):
     m.poly([row[0] for row in rows],LINER,V((0,k,0)))
 
 
+class DonorKit(Kit):
+    def build(self,name):
+        obj=super().build(name)
+        # The CR-V has a tiny folded return at the scuttle. An averaged
+        # corner normal there lies in the plane of its triangle. Keep a
+        # separate face normal only on that return so MikkTSpace can form
+        # a complete frame without changing any UVs or adjoining panels.
+        if name=='SM_DonorCRV':
+            mesh=obj.data
+            folds=[f for f in mesh.polygons if f.material_index==0 and f.use_smooth and
+                   any(abs(mesh.loops[i].normal.dot(f.normal))<.001 for i in f.loop_indices)]
+            for f in folds:
+                f.use_smooth=False
+            mesh.update()
+            print('Split folded scuttle normals',len(folds))
+        return obj
+
+
 def body(key):
     src,path=source(key)
     pos,faces,_=read(path,src['sha256'])
@@ -289,11 +308,12 @@ def body(key):
     used,ids=np.unique(ids[keep],return_inverse=True)
     points=points[used]
     flare(points,c)
-    m=Kit()
+    m=DonorKit()
+    points,tris,coords=donor_glass.refine(c,points,ids.reshape(-1,3),polys[keep,:,3:],HUBS[key])
     m.vertices=[V(pt) for pt in points]
-    for tri,tex in zip(ids.reshape(-1,3),polys[keep,:,3:]):
-        if len(set(tri))==3:
-            m.face(tuple(map(int,tri)),BODY,smooth=True,uv=tex)
+    distance=donor_glass.windows(c,points,HUBS[key])
+    donor_glass.boundary(m,tris,coords,distance,BODY)
+    donor_glass.cabin(m,c,points,tris)
     for axle in (-c.a,c.a):
         for k in (-1,1):
             liner(m,c,axle,k,depth)
@@ -310,16 +330,29 @@ def check(key):
     bpy.ops.import_scene.fbx(filepath=str(path),use_anim=False,use_image_search=False)
     ob,=[q for q in bpy.context.selected_objects if q.type=='MESH']
     mesh=ob.data
-    assert [m.name for m in mesh.materials]==['Donor','Liner'],key
+    slots=[m.name for m in mesh.materials]
+    assert slots[0]=='Donor' and set(slots)=={'Donor','Liner','Coach','Glazing'},(key,slots)
     assert np.allclose(np.asarray(ob.matrix_world),np.identity(4),atol=1e-5),key
     xyz=np.array([v.co[:] for v in mesh.vertices])*(.01,-.01,.01)
     tri=np.array([f.vertices[:] for f in mesh.polygons])
-    liner=np.array([f.material_index==1 for f in mesh.polygons])
+    materials=np.array([slots[f.material_index] for f in mesh.polygons])
+    liner=materials=='Liner'
+    panes=xyz[tri[materials=='Glazing']]
+    a,b,d,e,_,_=donor_glass.layout(c,HUBS[key])
+    mid=panes.mean(axis=1)
+    assert len(panes)>80 and (materials=='Coach').sum()>350,key
+    for sign in (-1,1):
+        assert (mid[:,1]*sign>c.W*.64).sum()>12,(key,sign,'side')
+    # The pickup has a vertical pane behind the rear doors, between
+    # the roof and the bed. Check the actual glass, not the roof above.
+    rear=(e-.55,d-.18) if key=='Maverick' else (e,d)
+    for low,high in ((b,a),rear):
+        assert ((mid[:,0]>low)&(mid[:,0]<high)&(abs(mid[:,1])<.4)).sum()>3,(key,low,high)
     assert tri.shape[1]==3 and np.isfinite(xyz).all() and np.any(~liner),key
     uv=np.empty(2*len(mesh.loops),np.float32)
     assert mesh.uv_layers[0].name=='Surface',key
     mesh.uv_layers[0].data.foreach_get('uv',uv)
-    uv=uv.reshape(-1,3,2)[~liner]
+    uv=uv.reshape(-1,3,2)[materials=='Donor']
     assert np.isfinite(uv).all() and uv.min()>=-.001 and uv.max()<=1.001,key
     assert np.ptp(uv.reshape(-1,2),axis=0).min()>.5,key
     # Check whole triangles. At least one separating plane must leave all
@@ -330,11 +363,16 @@ def check(key):
     # The undertray is cut deeper to accommodate the tapered body flare.
     # Verify the actual wheel volume with 18 cm extra clearance inboard.
     inboard=c.frame.track-tyre_half(c.frame)-.18
+    outer=faces[materials!='Coach']
     for axle in (-c.a,c.a):
         for k in (-1,1):
             walls=planes(axle,k,c.r,c.arch,inboard)
-            separation=(faces@walls[:,:3].T+walls[:,3]).min(1).max(1)
+            separation=(outer@walls[:,:3].T+walls[:,3]).min(1).max(1)
             assert separation.min()>=-.00002,(key,axle,k,separation.min())
+            # Door cards sit between the liner and the physical tyre.
+            tyre=planes(axle,k,c.r,c.r,c.frame.track-tyre_half(c.frame))
+            separation=(faces@tyre[:,:3].T+tyre[:,3]).min(1).max(1)
+            assert separation.min()>=-.00002,(key,axle,k,'interior',separation.min())
             well=lining[(lining[:,0]*axle>0)&(lining[:,1]*k>0)]
             # Fit the centre of the exported semicircle to the axle
             # socket used by the moving wheel. Ignore straight legs.
