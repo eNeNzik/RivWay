@@ -1,21 +1,21 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "ProceduralMeshComponent.h"
 #include "TyreSurface.h"
 #include "ImpactSurface.h"
 #include "BoostPlume.h"
 
-class UProceduralMeshComponent;
 class UMaterialInterface;
 
-// One depth-tested draw for all 27 vehicles. The two circular pools have
-// independent budgets so an impact or a plume cannot erase tyre tracks.
+// Two shared, independent batches across the whole fleet. Actual tyre marks
+// receive surface lighting. Airborne sprites stay in the cheaper unlit pass.
 class FTyreEffects
 {
 public:
     void Clear(bool Clean);
     FString Summary() const;
-    bool HasTracks() const { return Drawing && LocalMarks; }
-    bool Create(AActor* Owner,UMaterialInterface* Material);
+    bool HasTracks() const { return Writing && LocalMarks; }
+    bool Create(AActor* Owner,UMaterialInterface* Material,UMaterialInterface* Print);
     void RearAxle(int Index,const FTransform& Body,const FVector& Left,const FVector& Right);
     void Exhaust(int Index,const FTransform& Body,const FVector* Ports,const RivWay::Car& Car,
                  double Clock,bool Boost);
@@ -35,8 +35,7 @@ private:
     FJet Jets[RivWay::BotCount+2]{};
     int Burning=0;
     void Flames(const FVector& Eye,const FVector& Right,const FVector& Up,double Dt);
-    // Separate U intervals on M_TyreFX. V is continuous in metres for a
-    // ribbon and in [0,1] for a billboard.
+    // U selects an airborne sprite on M_TyreFX. M_Tread has its own UVs.
     enum class EKind : uint8
     {
         Rubber=0, Smoke=2, Spark=4, Sand=6, Loam=8, Shingle=10,
@@ -46,6 +45,8 @@ private:
     {
         FVector A,B,C,D;
         double Alpha=0,Travel=0,Age=0;
+        double Water=0.;
+        bool Sand=false;
         EKind Kind=EKind::Rubber;
     };
     struct FEmission
@@ -82,7 +83,13 @@ private:
     FTread Marks[Segments]{};
     FEmission Puffs[Particles]{};
     int Start=0,Dust=0,Debris=Paths,Quads=0;
-    bool Drawing=false,LocalMarks=false;
+    bool Drawing=false,Writing=false,LocalMarks=false;
+    UProceduralMeshComponent* Ribbon=nullptr;
+    TArray<FVector> Footprint,Basis;
+    TArray<FProcMeshTangent> Ribs;
+    TArray<FVector2D> Pattern;
+    TArray<FColor> Pressure;
+    void PaintMarks(double Dt,const FVector& Eye);
     double Wet=0.,Light=1.;
     int LastMaterial=-1;
     RivWay::ImpactFX::Witnesses Events;
@@ -93,7 +100,7 @@ private:
     TArray<FColor> Tint;
     void Track(int Index,const RivWay::Car& State,int Model,double Dt,double Pedal=-1.,double Skid=0.);
     void Trail(FWheel& Wheel,const RivWay::WheelFX::Patch& Surface,EKind Kind,
-               RivWay::Point Across,double Alpha,bool Main);
+               RivWay::Point Across,double Alpha,bool Main,double Moisture);
     void Spray(const RivWay::WheelFX::Trace& Path,int Wheel,double Velocity,double Smoke,
                double Dirt,double Haze,double Water,bool Grit,const FVector& Step);
     void Burst(const RivWay::ImpactFX::Strike& Impact);

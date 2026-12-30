@@ -210,6 +210,8 @@ void FRivGame::OpenRendering()
     if(Storage && GConfig && !bCheck && !bCapture && !bDemo)
     {
         GConfig->GetInt(Section,TEXT("SceneSharpness"),SceneSharpness,GGameUserSettingsIni);
+        GConfig->GetInt(Section,TEXT("MotionStrength"),MotionStrength,GGameUserSettingsIni);
+        GConfig->GetInt(Section,TEXT("ColourLook"),ColourLook,GGameUserSettingsIni);
         GConfig->GetInt(Section,TEXT("TimeOfDay"),Atmosphere.period,GGameUserSettingsIni);
         GConfig->GetInt(Section,TEXT("Weather"),Atmosphere.forecast,GGameUserSettingsIni);
         GConfig->GetBool(Section,TEXT("Optimize"),bOptimizeRendering,GGameUserSettingsIni);
@@ -236,8 +238,12 @@ void FRivGame::OpenRendering()
     {
         RestoreReviewWeather();
         FParse::Value(Args,TEXT("RivWaySharpness="),SceneSharpness);
+        FParse::Value(Args,TEXT("RivWayMotion="),MotionStrength);
+        FParse::Value(Args,TEXT("RivWayGrade="),ColourLook);
     }
     SceneSharpness=RivWay::Graphics::ClampSharpness(SceneSharpness);
+    MotionStrength=RivWay::DriveLight::Shutter(MotionStrength);
+    ColourLook=RivWay::DriveLight::Profile(ColourLook);
     Atmosphere.Validate();
     Manual.Validate(Display.gpu);
     UE_LOG(LogTemp,Display,TEXT("RivWay GPU | %s RTX=%d optimized=%d supportsReflex=%d supportsDLSS=%d supportsFG=%d"),
@@ -299,6 +305,8 @@ void FRivGame::StoreRendering()
     using namespace RivRendering;
     if(!Storage || !GConfig || bDemo || bCheck || bCapture) return;
     GConfig->SetInt(Section,TEXT("SceneSharpness"),SceneSharpness,GGameUserSettingsIni);
+    GConfig->SetInt(Section,TEXT("MotionStrength"),MotionStrength,GGameUserSettingsIni);
+    GConfig->SetInt(Section,TEXT("ColourLook"),ColourLook,GGameUserSettingsIni);
     GConfig->SetInt(Section,TEXT("TimeOfDay"),Atmosphere.period,GGameUserSettingsIni);
     GConfig->SetInt(Section,TEXT("Weather"),Atmosphere.forecast,GGameUserSettingsIni);
     GConfig->SetBool(Section,TEXT("Optimize"),bOptimizeRendering,GGameUserSettingsIni);

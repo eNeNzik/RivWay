@@ -19,8 +19,16 @@ float into=saturate(dot(ray,Sun));
 float horizon=pow(1.-z,4.1);
 float dazzle=pow(into,41.);
 float sunUp=smoothstep(-.039,.031,Sun.z);
-float3 blue=lerp(float3(.046,.191,.472),float3(.624,.739,.864),horizon)
+// Match the illumination probes. Blur only their hard, stationary solar
+// peaks; the moving key below owns the disc and its surrounding aureole.
+float3 vaultRay=normalize(float3(ray.xy,max(.055,z)));
+float3 skyClear=TextureCubeSampleLevel(FairSky,FairSkySampler,vaultRay,1.15).rgb;
+float3 skyGrey=TextureCubeSampleLevel(GreySky,GreySkySampler,vaultRay,1.31).rgb;
+float3 measured=lerp(skyClear,skyGrey,smoothstep(.075,.945,storm));
+measured=measured/(.69+.72*max(measured.r,max(measured.g,measured.b)));
+float3 blue=lerp(float3(.037,.168,.453),float3(.478,.646,.84),horizon)
             +min(.79,SkyTint)*float3(.161,.297,.472);
+blue=lerp(blue,measured*float3(.83,1.02,1.28),.34*smoothstep(.016,.17,z));
 blue+=float3(1.,.733,.437)*(.193*pow(into,4.)+.63*dazzle);
 float3 amber=lerp(float3(1.,.354,.086),float3(1.,.553,.372),east);
 float glow=pow(into,4.);
@@ -61,7 +69,8 @@ dome=lerp(dome,float3(.79,.581,.376)*(day*.805+.023),dust*horizon*.475);
 float veil=Thin.b*(.066+.321*Thin.g)*smoothstep(.035,.31,z);
 float3 haze=lerp(float3(.037,.052,.085),float3(1.155,1.274,1.39),day);
 dome=lerp(dome,lerp(haze,amber*.569,gold),veil);
-float mask=saturate(Bank.r*.964+.092*Thin.r-.036+storm*.22)*smoothstep(.006,.166,z);
+float opening=.046*(Thin.b-.47)+.083*(Low.g-.46);
+float mask=saturate(Bank.r*.932+.108*Thin.r-.052+storm*.22+opening)*smoothstep(.01,.172,z);
 float3 shade=lerp(float3(.33,.409,.531),float3(2.12,2.09,2.03),pow(Bank.g,1.59));
 float edge=1.-smoothstep(.12,.81,Bank.r);
 shade+=float3(1.,.791,.642)*dazzle*(.62+1.64*edge);
@@ -70,7 +79,7 @@ shade=lerp(shade*float3(.026,.029,.041),shade,day);
 shade=lerp(shade,sunsetShade,gold);
 float3 sky=lerp(dome,shade,mask);
 float mass=saturate(Low.r+.164*Thin.r-.059*Thin.b);
-float heap=smoothstep(.281,.788,mass)*smoothstep(.013,.139,z);
+float heap=smoothstep(.327,.81,mass+opening*.71)*smoothstep(.013,.154,z);
 float through=smoothstep(.17,.91,Low.g-.179*mass+.108*Thin.g);
 float3 base=lerp(float3(.244,.297,.378),float3(1.79,1.781,1.75),through);
 float mild=saturate(1.4-.96*mass);
@@ -89,6 +98,7 @@ float thickness=saturate(.503*Bank.r+.332*Low.r+.34*Thin.b);
 float tint=saturate(.5+.42*Low.g-.77*thickness+.237*Bank.g);
 float3 cloud=lerp(float3(.038,.055,.083),float3(.478,.539,.62),tint*tint);
 cloud+=float3(.097,.116,.136)*glow*(1.-thickness);
+cloud=lerp(cloud,measured*float3(.384,.456,.572),.29);
 cloud=lerp(cloud,float3(.288,.333,.397),pow(1.-z,8.));
 cloud*=lerp(float3(.065,.084,.127),float3(1,1,1),day);
 cloud+=amber*.214*glow*gold;
@@ -146,7 +156,27 @@ return float4(soaked,pool,ripple);
 ROAD_REFLECTION = r"""
 // Screen-space reflections provide buildings, trunks and nearby moving
 // vehicles. Fill missing rays with a low-frequency vault and soft glint.
-[branch] if (Pool.y<.001) return float3(0.,0.,0.);
+// Road paint contains retroreflective glass beads. Return light in a narrow
+// lobe around the emitter. At a side view the lane markings are diffuse.
+float3 beads=0.;
+float level2=dot(Aim,Aim);
+[branch] if(level2>.0001)
+{
+    float3 delta=(P-Lamps)*.01;
+    float distance2=dot(delta,delta);
+    float reach=dot(delta,Aim)*rsqrt(level2);
+    float3 toward=-delta*rsqrt(max(.01,distance2));
+    float angle=saturate(dot(V,toward));
+    float radius=1.04+.19*max(0.,reach);
+    float side2=max(.0,distance2-reach*reach);
+    float beam=1.-smoothstep(.12,1.,side2/(radius*radius));
+    float facing=smoothstep(.944,.999,angle);
+    float range=smoothstep(0.,2.5,reach)*(1.-smoothstep(19.,83.,reach));
+    float3 pigment=Paint.r*float3(.88,.942,1.)+Paint.g*float3(.979,.621,.158)+Paint.b*float3(.254,.791,.658);
+    float3 chips=float3(.013,.016,.021)*(.49+.77*Grain.g);
+    beads=(pigment*(.317+.253*Grain.r)+chips)*facing*beam*range*sqrt(level2)*(1.-.612*Pool.y);
+}
+[branch] if (Pool.y<.001) return beads;
 float3 n=normalize(cross(ddx(P),ddy(P)));
 float3 r=reflect(-V,n);
 float horizon=pow(1.-saturate(r.z),3.1);
@@ -154,7 +184,7 @@ float fres=pow(1.-saturate(abs(dot(n,V))),3.7);
 float sun=saturate(dot(r,Solar));
 float3 vault=lerp(float3(.48,.62,.84),float3(.91,.88,.83),horizon);
 float3 glint=pow(sun,182.)*float3(1.,.673,.431);
-return (vault*(.061+.156*fres)+glint*.831)*Tint*Pool.y;
+return beads+(vault*(.062+.17*fres)+glint*.78)*Tint*Pool.y;
 """
 
 # The angle of the raindrop itself is determined in 3D (wind - camera
@@ -171,7 +201,10 @@ if(k<.5)
 {
     float streak=(1.-smoothstep(.06,.95,abs(d.x)))*(1.-smoothstep(.52,1.,abs(d.y)));
     cover=streak*(.77+.23*d.y);
-    grey=1.03+1.56*pow(saturate(d.y),4.);
+    // Soft tapered streak and a glint at the leading drop.
+    float head=1.-smoothstep(.04,.353,length(float2(.71*d.x,d.y-.596)));
+    grey=1.02+1.16*pow(saturate(d.y),4.)+.865*head;
+    cover*=.94+.06*head;
 }
 else if(k<1.5)
 {
@@ -185,8 +218,13 @@ else if(k<2.5)
     float2 p=d*float2(3.8,2.4);
     float clump=sin(p.x+1.1*cos(1.8*p.y)+Seconds*.51);
     float grit=sin(p.y*7.47+sin(3.7*p.x+Seconds))+sin(p.y*3.01-p.x*1.77);
-    cover=(1.-smoothstep(.05,1.,r))*saturate(.57+.224*clump+.081*grit);
-    grey=.927+.155*clump;
+    float billow=sin(p.x*1.83-Seconds*.93+sin(p.y*4.31+p.x*1.76+Seconds*.87));
+    float stream=sin(10.4*p.y+billow*2.+.76*sin(p.x*5.3-Seconds*1.47));
+    float keep=1.-smoothstep(.014,.098,w.y);
+    float low=smoothstep(-.89,.032,-d.y);
+    cover=(1.-smoothstep(.05,1.,r))*saturate(.532+.186*clump+.099*grit+
+            .153*billow+keep*stream*.113)*(.76+.39*low);
+    grey=.938+.124*clump+.091*billow;
 }
 else if(k<3.5)
 {
@@ -207,8 +245,13 @@ else if(k<6.5)
     float edge=k<5.5 ? .71+.167*cos(5.*atan2(d.y+.00001,d.x+.00001)) :
         .845-.38*abs(d.y+.183)+.13*sin(11.*d.y);
     cover=1.-smoothstep(edge-.035,edge+.073,r);
-    float vein=1.-smoothstep(.013,.103,abs(d.x));
-    grey=.694+.268*vein+.23*(.5-.5*d.x);
+    float fold=d.x-.11*(1.-d.y*d.y);
+    float feather=max(.027,min(.23,w.x*.68));
+    float vein=1.-smoothstep(.012,.064+feather,abs(fold));
+    float rib=pow(saturate(cos(29.*d.y-16.*abs(fold))),5.);
+    float edgeFade=1.-smoothstep(.06,.19,w.y);
+    grey=.711+.239*vein+.28*(.5-.5*d.x)+.163*edgeFade*rib;
+    cover*=1.-.24*edgeFade*smoothstep(.51,.73,r)*(1.-rib);
 }
 else
 {

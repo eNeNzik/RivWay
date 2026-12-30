@@ -1,4 +1,4 @@
-"""Build the unlit, depth-tested material for road marks, tyre smoke and dislodged debris."""
+"""Build the unlit, depth-tested material for tyre smoke and dislodged debris."""
 import unreal as u
 
 lib = u.MaterialEditingLibrary
@@ -37,15 +37,14 @@ def custom(label, code, y, dtype, sources):
 
 uv = node(u.MaterialExpressionTextureCoordinate, -820, -120)
 color = node(u.MaterialExpressionVertexColor, -820, 120)
-# The continuous V coordinate along each track avoids a repeat seam. U selects
-# the type of primitive, so even sparks and smoke share a single draw call.
+# U selects the type of airborne primitive. The lit prints are baked separately
+# by scenery/tread.py. Sparks, debris, water spray and smoke share one draw.
 contact = node(u.MaterialExpressionDepthFade, -820, 360)
 contact.set_editor_property("fade_distance_default", 31.)
 contact.set_editor_property("opacity_default", 1.)
-alpha = custom("Rubber, displaced soil, dust and debris", """
+alpha = custom("Water spray, dust and debris", """
 float u=frac(UV.x);
 float2 q=float2(u,UV.y)*2.-1.;
-float2 foot=fwidth(UV);
 float2 width=fwidth(q);
 if (UV.x>19.5 && UV.x<29.5) {
     float a=fwidth(q.x)+fwidth(q.y);
@@ -72,32 +71,6 @@ if (UV.x>29.5) {
     float mist=1.-dot(q,q);
     float curl=.623+.138*sin(3.31*q.x+11.14*q.y)+.092*cos(11.3*q.x-7.1*q.y);
     return OpacityIn*SurfaceFade*saturate(mist)*saturate(mist)*curl;
-}
-if (UV.x < 1.5 || UV.x > 17.5) {
-    // UV.y is in metres. The four patterns have different periods. Filter
-    // each by its own cycles/pixel and keep the average amount of rubber
-    // when the ribs and sipes become smaller than a pixel.
-    float w=abs(q.x);
-    float4 cycles=float4(4.*foot.x,5.4*foot.y+1.6552*foot.x,
-                         3.68*foot.y+.4775*foot.x,10.07*foot.y+.1592*foot.x);
-    float4 keep=1.-smoothstep(.19,.535,cycles);
-    // All longitudinal patterns fit the 100 m wrap in FTyreEffects::Trail.
-    float wear=keep.z*sin(23.122122*UV.y+3.*u)+.47*keep.w*sin(63.271676*UV.y-u);
-    float groove=smoothstep(.65,.97,cos(25.132741*(u-.5)));
-    float grooves=1.-.43*lerp(.19577,groove,keep.x);
-    float tread=sin(33.929201*UV.y+5.2*w);
-    float cuts=lerp(.16939,smoothstep(.72,.99,tread),keep.y);
-    float print=grooves*(.93+.046*wear)*(1.-.27*cuts*smoothstep(.23,.68,w));
-    float edge=1.-smoothstep(.71,1.,w+.036*wear);
-    if (UV.x > 17.5) {
-        print*=.73-.31*cuts+.21*smoothstep(.59,.84,w);
-        edge=1.-smoothstep(.66,.99,w+.068*wear);
-    } else {
-        // Front and rear wheel ribbons overlap during a lockup. Leave
-        // aggregate and the underlying painted lines visible through both.
-        print*=.60;
-    }
-    return OpacityIn*saturate(print*edge);
 }
 float fade=saturate(1.-dot(q,q));
 if (UV.x>3.5 && UV.x<5.5) return OpacityIn*fade;
@@ -128,7 +101,6 @@ if(UV.x>19.5) {
     if (UV.x<27.5) return Tint*(.49+.31*(1.-smoothstep(.01,.109,abs(p.y))));
     return Tint*(.394+.286*abs(p.y)+.23*p.x);
 }
-if(UV.x<1.5 || UV.x>17.5) return Tint*.24;
 if(UV.x>3.5 && UV.x<5.5) {
     float core=1.-smoothstep(.015,.312,abs(frac(UV.x)-.5));
     return Tint*(5.72+7.14*core);

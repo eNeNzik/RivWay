@@ -64,6 +64,7 @@ UInstancedStaticMeshComponent* RivScenery::Place(ARivPad& Pad,RivWay::Prefab Mod
     Group->SetCullDistances(Info.range*85,Info.range*100);
     Group->SetCastShadow(Info.shadow);
     Group->AddInstances(Batch,false,false,false);
+    Pad.RegisterCrowns(I,Batch);
     Group->RegisterComponent();
     return Group;
 }

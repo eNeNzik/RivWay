@@ -8,29 +8,81 @@
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
 
-bool FTyreEffects::Create(AActor* Owner,UMaterialInterface* Material)
+bool FTyreEffects::Create(AActor* Owner,UMaterialInterface* Material,UMaterialInterface* Print)
 {
-    if(!Owner || !Material) return false;
-    Mesh=NewObject<UProceduralMeshComponent>(Owner);
-    Owner->AddInstanceComponent(Mesh);
-    Mesh->SetupAttachment(Owner->GetRootComponent());
-    Mesh->SetMobility(EComponentMobility::Movable);
-    Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Mesh->SetGenerateOverlapEvents(false);
-    Mesh->SetCanEverAffectNavigation(false);
-    Mesh->SetCastShadow(false);
-    Mesh->SetMaterial(0,Material);
-    Mesh->SetVisibility(false);
-    Mesh->RegisterComponent();
-    constexpr int Count=Segments+Particles+(RivWay::BotCount+2)*JetQuads;
-    Points.Init(FVector::ZeroVector,Count*4);
-    UV.Init(FVector2D::ZeroVector,Count*4);
-    Tint.Init(FColor::Transparent,Count*4);
-    TArray<int32> Triangles;
-    Triangles.Reserve(Count*6);
-    for(int I=0;I<Count*4;I+=4) Triangles.Append({I,I+1,I+2,I,I+2,I+3});
-    Mesh->CreateMeshSection(0,Points,Triangles,{},UV,Tint,{},false);
+    if(!Owner || !Material || !Print) return false;
+    auto Batch=[&](UMaterialInterface* Surface,int Count,TArray<FVector>& Positions,
+                   TArray<FVector2D>& Coords,TArray<FColor>& Colors)
+    {
+        auto* Component=NewObject<UProceduralMeshComponent>(Owner);
+        Owner->AddInstanceComponent(Component);
+        Component->SetupAttachment(Owner->GetRootComponent());
+        Component->SetMobility(EComponentMobility::Movable);
+        Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Component->SetGenerateOverlapEvents(false);
+        Component->SetCanEverAffectNavigation(false);
+        Component->SetCastShadow(false);
+        Component->SetMaterial(0,Surface);
+        Component->SetVisibility(false);
+        Component->RegisterComponent();
+        Positions.Init(FVector::ZeroVector,Count*4);
+        Coords.Init(FVector2D::ZeroVector,Count*4);
+        Colors.Init(FColor::Transparent,Count*4);
+        TArray<int32> Triangles;
+        Triangles.Reserve(Count*6);
+        for(int I=0;I<Count*4;I+=4) Triangles.Append({I,I+1,I+2,I,I+2,I+3});
+        Component->CreateMeshSection(0,Positions,Triangles,{},Coords,Colors,{},false);
+        return Component;
+    };
+    Mesh=Batch(Material,Particles+(RivWay::BotCount+2)*JetQuads,Points,UV,Tint);
+    Ribbon=Batch(Print,Segments,Footprint,Pattern,Pressure);
+    Basis.Init(FVector::UpVector,Segments*4);
+    Ribs.Init(FProcMeshTangent(FVector::RightVector,true),Segments*4);
     return true;
+}
+
+void FTyreEffects::PaintMarks(double Dt,const FVector& Eye)
+{
+    int Count=0;
+    for(auto& M:Marks)
+    {
+        if(!M.Alpha) continue;
+        M.Age+=Dt;
+        const bool Rut=M.Kind==EKind::Rut;
+        const double Duration=Rut ? 5.4 : 9.;
+        if(M.Age>=Duration) { M.Alpha=0; continue; }
+        if(FVector::DistSquared(M.A,Eye)>20000.*20000.) continue;
+        // UV.y runs along the actual travelled distance, including when a
+        // car is backing up. Correct winding on reverse instead of lighting
+        // both faces. Collapse a degenerate strip during a sideways spin.
+        const FVector Along=(M.C+M.D-M.A-M.B)*.5;
+        FVector Across=M.B+M.C-M.A-M.D;
+        FVector Normal=(Along^Across).GetSafeNormal();
+        if(FMath::Abs(Normal.Z)<.42) continue;
+        const bool Reverse=Normal.Z<0.;
+        if(Reverse) { Normal=-Normal; Across=-Across; }
+        const FProcMeshTangent Tangent(Across.GetSafeNormal(),true);
+        const double End=M.Travel+(M.A-M.D).Size()*.01;
+        const double Opacity=M.Alpha*RivWay::Smooth((Duration-M.Age)*.55);
+        const FColor Control(Rut ? 255 : 0,uint8(255.*FMath::Clamp(M.Water,0.,1.)),
+                             M.Sand ? 255 : 0,uint8(255.*FMath::Clamp(Opacity,0.,1.)));
+        const int I=Count++*4;
+        Footprint[I]=Reverse ? M.B : M.A;
+        Footprint[I+1]=Reverse ? M.A : M.B;
+        Footprint[I+2]=Reverse ? M.D : M.C;
+        Footprint[I+3]=Reverse ? M.C : M.D;
+        Pattern[I]={0.,M.Travel}; Pattern[I+1]={1.,M.Travel};
+        Pattern[I+2]={1.,End}; Pattern[I+3]={0.,End};
+        for(int J=I;J<I+4;++J) { Basis[J]=Normal; Ribs[J]=Tangent; Pressure[J]=Control; }
+    }
+    if((Count>0)!=Writing)
+    {
+        Writing=Count>0;
+        Ribbon->SetVisibility(Writing);
+    }
+    if(!Writing) return;
+    for(int I=Count*4;I<Footprint.Num();++I) Footprint[I]=Footprint[0];
+    Ribbon->UpdateMeshSection(0,Footprint,Basis,Pattern,Pressure,Ribs);
 }
 
 void FTyreEffects::Quad(FVector A,FVector B,FVector C,FVector D,FColor Color,double X,double Y,double H)
@@ -42,7 +94,7 @@ void FTyreEffects::Quad(FVector A,FVector B,FVector C,FVector D,FColor Color,dou
 }
 
 void FTyreEffects::Trail(FWheel& Wheel,const RivWay::WheelFX::Patch& Surface,EKind Kind,
-                         RivWay::Point Across,double Alpha,bool Main)
+                         RivWay::Point Across,double Alpha,bool Main,double Moisture)
 {
     if(Alpha<.023) { Wheel.Writing=false; return; }
     auto Edge=[&](RivWay::Point P)
@@ -63,7 +115,8 @@ void FTyreEffects::Trail(FWheel& Wheel,const RivWay::WheelFX::Patch& Surface,EKi
         const bool Loose=Mid && Mid.surface->kind==RivWay::Pavement::Kind::Gravel;
         if(Mid && Loose==(Kind==EKind::Rut) && FMath::Abs(Mid.height-Middle.Z)<.083)
         {
-            Marks[Start]={Wheel.A,Wheel.B,B,A,Alpha,Wheel.Travel,0.,Kind};
+            Marks[Start]={Wheel.A,Wheel.B,B,A,Alpha,Wheel.Travel,0.,Moisture,
+                          Surface.bed==RivWay::WheelFX::Cover::Sand,Kind};
             Start=(Start+1)%Segments;
             Wheel.Travel=FMath::Fmod(Wheel.Travel+Length,100.);
         }
@@ -234,13 +287,13 @@ void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt,
 {
     auto& Slot=Axles[Index];
     auto Path=Slot.Observer.Read(State,Model,Dt,Pedal,Index==0);
-    double Wetness=0.;
+    double Wetness=0.,WaterFilm=0.;
     if(Wet>.006 && Path.speed>5.)
     {
         const auto At=RivWay::Point{State.x,State.y};
         const auto Sky=RivWay::Weather::RainShare(RivWay::Ecology::Climate(At).arid);
-        Wetness=Wet*Sky*(1.-RivWay::Weather::Cover(At,State.mainRoad).Shade(At))*
-                RivWay::Smooth((Path.speed-5.)/23.);
+        WaterFilm=Wet*Sky*(1.-RivWay::Weather::Cover(At,State.mainRoad).Shade(At));
+        Wetness=WaterFilm*RivWay::Smooth((Path.speed-5.)/23.);
         if(Wetness>.014 && Path.wheel[2].bed==RivWay::WheelFX::Cover::Void)
             for(int I=0;I<2;++I)
             {
@@ -277,7 +330,7 @@ void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt,
             const double A=State.heading+(I<2 ? State.steer : 0.);
             const auto Across=RivWay::Point{-std::sin(A),std::cos(A)}*RivWay::WheelFX::TreadHalfWidth(Model);
             const int Before=Start;
-            Trail(Tire,Patch,Patch.Loose() ? EKind::Rut : EKind::Rubber,Across,Alpha,State.mainRoad);
+            Trail(Tire,Patch,Patch.Loose() ? EKind::Rut : EKind::Rubber,Across,Alpha,State.mainRoad,WaterFilm);
             if(Index==0 && Streak>.023 && Start!=Before) LocalMarks=true;
         }
         else Tire.Writing=false;
@@ -438,7 +491,8 @@ void FTyreEffects::Burst(const RivWay::ImpactFX::Strike& Impact)
 void FTyreEffects::Clear(bool Clean)
 {
     if(Drawing) Mesh->SetVisibility(false);
-    Drawing=false; LocalMarks=false; Events={}; Debris=Paths; LastMaterial=-1;
+    if(Writing) Ribbon->SetVisibility(false);
+    Drawing=Writing=false; LocalMarks=false; Events={}; Debris=Paths; LastMaterial=-1;
     for(auto& Axle:Axles) Axle.Stop(Clean);
     for(auto& Jet:Jets) Jet={};
     Burning=0;
@@ -507,19 +561,7 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
     for(auto& Axle:Axles) Axle.Placed=false;
     const auto Old=Quads;
     Quads=0;
-    for(auto& M:Marks)
-    {
-        if(!M.Alpha) continue;
-        M.Age+=Dt;
-        const bool Rut=M.Kind==EKind::Rut;
-        const double Duration=Rut ? 5.4 : 9.;
-        if(M.Age>=Duration) { M.Alpha=0; continue; }
-        if(FVector::DistSquared(M.A,Eye)>20000.*20000.) continue;
-        const double Opacity=M.Alpha*RivWay::Smooth((Duration-M.Age)*.55);
-        auto Ink=Rut ? FColor(61,42,28) : FColor(8,10,12);
-        Ink.A=uint8(Opacity*255);
-        Quad(M.A,M.B,M.C,M.D,Ink,double(M.Kind),M.Travel,(M.A-M.D).Size()*.01);
-    }
+    PaintMarks(Dt,Eye);
     for(auto& P:Puffs)
     {
         if(P.Age>=P.Life) continue;

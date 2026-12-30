@@ -153,6 +153,7 @@ def install(api,verge_mesh=False):
         return float4(saturate(edge+.275*exposed),lowland*exposed,powder,dry);
     """,-913,4,x=-1452,N=normal,C=tints,Big=rock.colour,Slab=slabs.colour,Flow=erosion,P=position)
     import works_material
+    canopy=api['canopy'](world)
     common=dict(Mix=basin,N=normal,Yard=works_material.survey(api,position))
     output('BASE_COLOR',custom('Turf, dry banks, moraine, cliff bands and meltwater',"""
         float cliff=Mix.x;
@@ -199,8 +200,8 @@ def install(api,verge_mesh=False):
         aggregate*=1.-.124*Yard.y-.387*Yard.z;
         float edge=smoothstep(.038,.958,Yard.x+.366*(chips-1.)*Yard.x*(1.-Yard.x));
         material=lerp(material,aggregate,edge*.931);
-        return lerp(material,snow,snowy*(1.-.71*Yard.y))*lerp(.539,1.,Shade);
-    """,-1522,x=-537,**common,P=position,C=tints,Shade=(vertex,'A'),Flow=erosion,
+        return lerp(material,snow,snowy*(1.-.71*Yard.y))*lerp(.539,1.,Shade)*(1.-.23*Under);
+    """,-1522,x=-537,**common,P=position,C=tints,Shade=(vertex,'A'),Flow=erosion,Under=canopy,
         Big=rock.colour,Quartz=quartz.colour,Slabs=slabs.colour,Turf=pasture.colour,
         Grit=dry.colour,Weeds=cover.colour))
     output('NORMAL',custom('Oriented strata and rough deposits',"""
@@ -218,10 +219,10 @@ def install(api,verge_mesh=False):
         float2 base=lerp(.475*grass+.525*Turf.rg,Slabs.rg,Mix.y*.636);
         float2 cliff=.671*Cliff.rg+.329*Quartz.rg;
         float2 finalMix=lerp(base,cliff,Mix.x);
-        return float2(saturate((.516+.519*finalMix.x)*Shade),
+        return float2(saturate((.516+.519*finalMix.x)*Shade*(1.-.592*Under)),
                       clamp(finalMix.y-.121*Flow.x-Mix.z*.187,.429,.978));
     """,1735,2,x=-641,Mix=basin,Rock=dry.orm,Cliff=rock.orm,Weeds=cover.orm,Slabs=slabs.orm,
-                  Turf=pasture.orm,Quartz=quartz.orm,Shade=(vertex,'A'),Flow=erosion)
+                  Turf=pasture.orm,Quartz=quartz.orm,Shade=(vertex,'A'),Flow=erosion,Under=canopy)
     output('ROUGHNESS',custom('Rock and soil roughness','return S.y;',1441,1,S=packed))
     output('AMBIENT_OCCLUSION',custom('Sheltered cracks','return S.x;',1908,1,S=packed))
     if verge_mesh:

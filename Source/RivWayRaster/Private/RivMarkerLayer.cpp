@@ -167,6 +167,7 @@ class FRivLayer final : public FWorldSceneViewExtension,public IRivMarkerLayer
 {
     TSharedRef<FInk,ESPMode::ThreadSafe> Ink=MakeShared<FInk,ESPMode::ThreadSafe>();
     bool bWasEmpty=true;
+    bool bLightAudit=FParse::Param(FCommandLine::Get(),TEXT("RivWayLightAudit"));
     bool bAudit=FParse::Param(FCommandLine::Get(),TEXT("RivWayMarkerAudit"));
 
 public:
@@ -203,6 +204,17 @@ public:
     void SubscribeToPostProcessingPass(EPostProcessingPass Pass,const FSceneView& View,
                                       FPostProcessingPassDelegateArray& Callbacks,bool bEnabled) override
     {
+        // Inspect the renderer's resolved settings, including the camera and
+        // scalability overrides. Don't register an extra post-processing pass.
+        if(bLightAudit && Pass==EPostProcessingPass::MotionBlur && !View.bIsSceneCapture)
+        {
+            const auto& Image=View.FinalPostProcessSettings;
+            // The loading screen advances the render counter independently of
+            // the race. Match marker captures with the game tick on the cards.
+            UE_LOG(LogTemp,Display,TEXT("RivWay optics | frame=%u ink=%u blur=%d shutter=%.5f max=%.4f fps=%d ao=%.3f contrast=%.4f saturation=%.4f"),
+                GFrameNumberRenderThread,Ink->Cards.IsEmpty() ? 0u : Ink->Frame,int(bEnabled),Image.MotionBlurAmount,Image.MotionBlurMax,
+                int(Image.MotionBlurTargetFPS),Image.AmbientOcclusionIntensity,Image.ColorContrast.W,Image.ColorSaturation.W);
+        }
         if(Pass==EPostProcessingPass::Tonemap && bEnabled && !View.bIsSceneCapture &&
            !View.bIsReflectionCapture && !View.bIsPlanarReflection && !Ink->Cards.IsEmpty())
             Callbacks.Add(FPostProcessingPassDelegate::CreateRaw(this,&FRivLayer::Paint));

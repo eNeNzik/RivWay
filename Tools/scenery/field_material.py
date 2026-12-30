@@ -40,6 +40,7 @@ def plant(api):
     flecks=api['sample']('Haven_WildGrass_Base',ribs,-1870,x=-1240)
     veins=api['sample']('Haven_DarkRock_Base',surface,-1528,x=-1240)
     chips=api['sample']('Haven_DarkRock_ORM',surface,-968,x=-1240)
+    canopy=api['canopy'](world)
     tone=custom('Grass tips, deep shade at roots and natural stone',"""
         float3 c=pow(saturate(Pigment),2.09);
         float mineral=smoothstep(.77,.974,Shape.y);
@@ -56,21 +57,24 @@ def plant(api):
         float leaf=smoothstep(.04,.36,Pigment.g-Pigment.b);
         float3 light=lerp(v,grit,mineral)*variation;
         float3 pigment=lerp(1.,dye,lerp(leaf*.352,.44,mineral));
-        return c*light*pigment;
+        return c*light*pigment*(1.-Under*lerp(.261,.133,tip));
     """,-1454,Pigment=vertex,Shape=shape,Flex=flex,Fleck=flecks,Rock=veins,Earth=earth,
-           Variation=node('PerInstanceRandom',-1582,-1415))
+           Variation=node('PerInstanceRandom',-1582,-1415),Under=canopy)
     output('BASE_COLOR',tone)
     output('SUBSURFACE_COLOR',custom('Backlit grass',"""
-        return Pigment*float3(.546,.569,.274)*(1.-smoothstep(.55,.955,Follow.y));
-    """,-1073,Pigment=tone,Follow=shape))
+        float tip=smoothstep(.001,.53,Follow.x);
+        float membrane=lerp(.57,1.26,tip)*(.73+.37*Flex);
+        return saturate(Pigment*float3(.762,.853,.428)*membrane*
+                        (1.-smoothstep(.55,.955,Follow.y)));
+    """,-1073,Pigment=tone,Follow=shape,Flex=flex))
     output('ROUGHNESS',custom('Polished leaves and chipped stone',"""
         float leaf=lerp(.861,.581,smoothstep(.01,.532,Shape.x)*(.39+Flex*.61));
         return lerp(leaf,clamp(Chips.g,.522,.927),smoothstep(.77,.974,Shape.y));
     """,-756,1,Chips=chips,Shape=shape,Flex=flex))
     output('AMBIENT_OCCLUSION',custom('Darken the base',"""
         return lerp(.637,1.,smoothstep(-.014,.184,Shape.x))*
-               lerp(1.,Chips.r,smoothstep(.77,.974,Shape.y)*.56);
-    """,-218,1,Shape=shape,Chips=chips))
+               lerp(1.,Chips.r,smoothstep(.77,.974,Shape.y)*.56)*(1.-.52*Under);
+    """,-218,1,Shape=shape,Chips=chips,Under=canopy))
     # Four explicit loads use the integer lattice, without filtering across
     # unrelated cells. A 4096-wide atlas allows more than six million pegs
     # to share a single texture. It is rebuilt from the actual map at load.

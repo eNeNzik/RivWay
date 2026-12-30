@@ -139,7 +139,13 @@ void FRivGame::InspectScenery(APadCar& Car)
             Run=PilotBot.game;
             Run.profile.settings=GallerySettings;
             Car.State=PilotBot.player;
-            if(Sample.Stopped) Car.State.speed=0;
+            if(Sample.Stopped)
+            {
+                // A frozen replay can still have nitrous held on its last tick.
+                // A parked car must not light up the depth test with exhaust.
+                Car.State.speed=0;
+                Run.boosting=false;
+            }
             if(!Offset)
             {
                 UE_LOG(LogTemp,Display,TEXT("RivWay sign run %s step=%d race=%d passed=%d gates=%d kmh=%.2f phase=%d crashes=%d"),

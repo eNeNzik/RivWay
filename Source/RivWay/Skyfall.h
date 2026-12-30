@@ -47,6 +47,24 @@ struct FField
     RivFlight::FBatch Batch;
     TArray<FCell> Field;
     FVector Travel{},Last{},Speed{};
+    FVector Emitter{},Direction{};
+    double Power=0.;
+    void LowBeam(FVector From,FVector Aim)
+    {
+        Emitter=From*.01;
+        Power=Aim.Size();
+        Direction=Power>.001 ? Aim/Power : FVector::ZeroVector;
+    }
+    double ScatterLight(const FVector& P) const
+    {
+        if(Power<.012) return 0.;
+        const FVector D=P-Emitter;
+        const double Ahead=D.Dot(Direction);
+        if(Ahead<=.3 || Ahead>39.) return 0.;
+        const double Width=.918+.218*Ahead;
+        const double Edge=(D.SizeSquared()-Ahead*Ahead)/(Width*Width);
+        return Power*RivWay::Smooth(1.-Edge)*RivWay::Smooth((39.-Ahead)*.048);
+    }
     bool Ready=false;
     int Drops=0,Plumes=0,Chaff=0,Leaves=0,Motes=0,Rings=0;
 
@@ -100,7 +118,8 @@ struct FField
             const double W=FMath::Clamp(Distance*.001083,.0077,.034);
             const double Opacity=(.211+.189*Seed.X)*A*(Far ? .569 : 1.)*
                 FMath::Clamp(.173/FMath::Max(.023,Tail.Length()),.54,1.);
-            Piece(P,Aside*W,Tail,Tint({.631f,.752f,.882f},Bright,Opacity),0);
+            const double Beam=ScatterLight(P);
+            Piece(P,Aside*W,Tail,Tint({.631f,.752f,.882f},Bright+.713*Beam,Opacity*(1.+Beam*.32)),0);
             ++Drops;
         }
         for(int I=0;I<(Quality>=2 ? 296 : 159);++I)
@@ -120,9 +139,9 @@ struct FField
             const double Radius=.038+.342*Age;
             const auto Grade=RivWay::Gradient(XY,Upper);
             Piece(P,FVector(1.,0.,Grade.x)*Radius,FVector(0.,1.,Grade.y)*Radius,
-                  Tint({.62f,.74f,.88f},Bright,.487*Alpha),1);
+                  Tint({.62f,.74f,.88f},Bright+.52*ScatterLight(P),.487*Alpha),1);
             if(Seed.X<.61) Piece(P+FVector::UpVector*.039,View.Right*.023,View.Up*.052,
-                                 Tint({.71f,.812f,.936f},Bright,.641*Alpha),3);
+                                 Tint({.71f,.812f,.936f},Bright+.67*ScatterLight(P),.641*Alpha),3);
             ++Rings;
         }
     }
@@ -154,7 +173,7 @@ struct FField
             const double Width=(.236+.327*Seed.Y)*(.843+.15*std::sin(Phase));
             const FVector V=FVector(Along.Y*.83,-Along.X*.83,1.)*Width;
             const double Wind=.617+.344*std::sin(.72*Phase);
-            Piece(P,U,V,Tint({.845f,.542f,.291f},Bright,Alpha*Wind*.481),2);
+            Piece(P,U,V,Tint({.845f,.542f,.291f},Bright+.43*ScatterLight(P),Alpha*Wind*.481),2);
             ++Plumes;
         }
     }
@@ -184,7 +203,7 @@ struct FField
             {
                 const double Scale=.0069+.013*Seed.Speed;
                 Piece(P,View.Right*Scale*1.68,View.Up*Scale,
-                      Tint({.923f,.694f,.454f},Light,Seen*.57*Active),3);
+                      Tint({.923f,.694f,.454f},Light+.59*ScatterLight(P),Seen*.57*Active),3);
                 ++Motes;
             }
             else if(Zone.grain>Seed.Y || Upland>Seed.Y)
@@ -213,7 +232,9 @@ struct FField
                 const FLinearColor Dye=Prairie ? FLinearColor(.969f,.652f,.231f) :
                     Petal ? FLinearColor(.957f,.74f,.62f) :
                     Seed.X>.58 ? FLinearColor(.71f,.331f,.079f) : FLinearColor(.463f,.507f,.147f);
-                Piece(P,U,V*Size,Tint(Dye,Light,Seen*.812*Active),Prairie ? 4 : Petal ? 5 : 6);
+                const double Flutter=.78+.19*Turn*Turn+.12*B;
+                Piece(P,U,V*Size,Tint(Dye,Light*Flutter+.61*ScatterLight(P),Seen*.812*Active),
+                      Prairie ? 4 : Petal ? 5 : 6);
                 if(Prairie) ++Chaff;
                 else ++Leaves;
             }

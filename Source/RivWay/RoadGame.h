@@ -5,7 +5,7 @@
 #include "IslandPhoto.h"
 #include "RaceMarkers.h"
 #include "RenderSetup.h"
-#include "WeatherCycle.h"
+#include "DriveLight.h"
 #include "Instruments.h"
 #include "DriveLobby.h"
 #include "InputCoreTypes.h"
@@ -75,9 +75,11 @@ struct FRivGame
     bool bGraphicsPage=false;
     RivWay::Graphics::Setup Display;
     FDelegateHandle AdaptiveViewport;
-    static constexpr int SharpRow=RivWay::Graphics::OptionCount,SunRow=SharpRow+1,
+    static constexpr int SharpRow=RivWay::Graphics::OptionCount,ShutterRow=SharpRow+1,
+                         GradeRow=ShutterRow+1,SunRow=GradeRow+1,
                          FrontRow=SunRow+1,PictureRows=FrontRow+1;
     int SceneSharpness=RivWay::Graphics::DefaultSharpness;
+    int MotionStrength=RivWay::DriveLight::DefaultShutter,ColourLook=RivWay::DriveLight::Natural;
     RivWay::Weather::Choice Atmosphere;
     // Captures may request a fixed instant without changing saved preferences.
     double WeatherStamp=-1.;
@@ -125,6 +127,13 @@ struct FRivGame
     TSharedPtr<RivWay::ScenarioBot> ReviewDriver;
     bool bInspectDepth=false;
     FString Gallery;
+    // Fixed inspection cameras supply their own view before the camera
+    // manager ticks. Driving replays and cockpit tours use the live lens.
+    bool UsesShotCamera() const
+    {
+        return !Gallery.IsEmpty() && !Gallery.StartsWith(TEXT("Cabins")) &&
+            (bInspectDepth || !Gallery.StartsWith(TEXT("RouteSigns")));
+    }
     bool ShowsInstruments() const
     {
         return Gallery.IsEmpty() || Gallery.StartsWith(TEXT("Traverse")) || Gallery.StartsWith(TEXT("RouteSigns"));

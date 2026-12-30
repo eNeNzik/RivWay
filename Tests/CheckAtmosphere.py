@@ -75,11 +75,12 @@ def tread_image(folder):
     with Image.open(folder / 'Route3_26.png') as image:
         assert image.size == (1920, 1080), image.size
         light = np.asarray(image.convert('L'), dtype=np.float32)
-    # Projected centre of the passing car's left tread on the straight.
+    # Traverse@33x2, 244 ticks, 1080p. Left print centre at (562,722)
+    # and (354,880) with the current chase camera / road cross-section.
     # Pair each row with bare aggregate to its right, away from the stripe,
     # bumper, shadow and smoke. Ignore the two edges of the skid ribbon.
     y = np.arange(713, 884)
-    centre = np.rint(598 - 1.181 * (y - 722)).astype(int)
+    centre = np.rint(562 - 1.318 * (y - 722)).astype(int)
     mark = light[y[:, None], centre[:, None] + np.arange(-10, 11)]
     road = light[y[:, None], centre[:, None] + np.arange(39, 57)]
     assert np.median(road) > 45, ('dark control or wrong camera', np.median(road))
@@ -167,12 +168,21 @@ def climate(log):
     assert samples['VioletPass']['street'] > 0 and not samples['ClearValley']['street']
     assert samples['ClearValley']['alt'] > 30 and not samples['ClearValley']['lamp']
     assert 0 < samples['WestLight']['alt'] < 8
-    assert samples['Rye']['chaff'] and samples['Rye']['motes']
-    assert samples['HillWind']['leaves'] and not samples['HillWind']['sand']
+    # World detail controls the large tumbling blades and petals. Sand
+    # and pollen still use a reduced particle field on Low and Medium.
+    levels = set(map(int, re.findall(r'RivWay picture \| preset=\d+ world=(\d+)', log)))
+    assert len(levels) == 1 and levels <= {0, 1, 2, 3}, ('world detail', levels)
+    detailed = next(iter(levels)) >= 2
+    assert samples['Rye']['motes'] and not samples['HillWind']['sand']
+    if detailed:
+        assert samples['Rye']['chaff'] and samples['HillWind']['leaves']
+    else:
+        assert all(s['chaff'] == s['leaves'] == 0 for s in samples.values())
     assert samples['BayRain']['roof'] == 1 and samples['BayRain']['rain'] > .8
     tunnel = samples['InsideBore']
     assert tunnel['roof'] == tunnel['lamp'] == 1 and tunnel['drops'] == tunnel['spray'] == 0
-    print('Climate PASS | dry desert, alpine seeds, straw, shelters, headlights and wet pavement')
+    print('Climate PASS | dry desert, pollen, shelters, headlights, wet pavement,',
+          'leaves and straw' if detailed else 'reduced particle field')
 
 
 def strikes(log):

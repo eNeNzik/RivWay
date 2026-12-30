@@ -468,7 +468,7 @@ class FRivMesh
     UStaticMeshComponent* Needles[2]{};
     FVector Hubs[4]{};
     double BrakeOffset=0.;
-    FVector Ports[2]{};
+    FVector Ports[2]{},Projectors[2]{};
     UMaterialInstanceDynamic *Enamel=nullptr,*Spokes=nullptr;
     int DirtLevel=0,SandLevel=0;
     UMaterialInstanceDynamic* Rear=nullptr;
@@ -651,6 +651,15 @@ public:
     {
         if(Actor && !Actor->IsHidden()) Actor->SetActorHiddenInGame(true);
     }
+    bool Headlamps(FVector& Left,FVector& Right,FQuat& Rotation) const
+    {
+        if(!Actor || Actor->IsHidden() || !Shell) return false;
+        const auto& Pose=Shell->GetComponentTransform();
+        Rotation=Pose.GetRotation();
+        Left=Pose.TransformPosition(Projectors[0]);
+        Right=Pose.TransformPosition(Projectors[1]);
+        return Right!=Left;
+    }
     FVector DriverEye() const
     {
         // The eye sits inside the visor, relative to each model's neck
@@ -710,6 +719,8 @@ public:
         Shell->SetMaterialByName(TEXT("Paint"),Enamel);
         Ports[0]=Socket(TEXT("ExhaustL"));
         Ports[1]=Socket(TEXT("ExhaustR"));
+        Projectors[0]=Socket(TEXT("HeadL"));
+        Projectors[1]=Socket(TEXT("HeadR"));
         const bool SealedBeam=Id==RivWay::CarCount+9;
         Shell->SetMaterialByName(TEXT("Ice"),Material(SealedBeam ? 0xffeab9 : 0xbde7ff,.86f,
             !Room ? 3.11f : Law ? .28f : Id==9 ? 68.f : 22.f));
@@ -1076,7 +1087,8 @@ void FFleetView::Create(APadCar& Player)
     auto* W=Player.GetWorld();
     Rubber=Rig(W);
     Tyres=MakeShared<FTyreEffects>();
-    if(!Tyres->Create(Rubber,LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_TyreFX"))))) Tyres.Reset();
+    if(!Tyres->Create(Rubber,LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_TyreFX"))),
+                     LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_Tread"))))) Tyres.Reset();
     Showroom.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Game/World/Studio/SM_Showroom.SM_Showroom")));
     CommandPost.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Game/World/Studio/SM_CommandPost.SM_CommandPost")));
     Hangar=Rig(W);
@@ -1151,6 +1163,11 @@ void FFleetView::Create(APadCar& Player)
     for(int I=0;I<RivWay::BotCount+2;++I)
         Models.Add(MakeShared<FRivMesh>(*this,I==0 ? 0 : I==RivWay::BotCount+1 ? 1 : I+1));
 }
+bool FFleetView::Headlamps(int Index,FVector& Left,FVector& Right,FQuat& Rotation) const
+{
+    return Models.IsValidIndex(Index) && Models[Index]->Headlamps(Left,Right,Rotation);
+}
+
 void FFleetView::ResetTrails() { if(Tyres) Tyres->Clear(true); }
 FString FFleetView::TrailSummary() const { return Tyres ? Tyres->Summary() : TEXT("missing"); }
 bool FFleetView::Skidding() const { return Tyres && Tyres->HasTracks(); }
@@ -1500,7 +1517,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     Models[0]->Pose(Room ? RivWay::Car{} : Player.State,Body,
                     Time,!Room && (Emergency || Game.bLights),!Room && S.boosting,true,S.crash.Sliding(),Cockpit,
                     CabinReview ? 4250. : Game.Dials.rpm);
-    if(!Game.Gallery.IsEmpty() && !CabinReview && (Game.bInspectDepth || !Game.Gallery.StartsWith(TEXT("RouteSigns"))))
+    if(Game.UsesShotCamera())
     {
         FrameScene(Player,Game.ShotEye,Game.ShotTarget,Game.ShotFov);
         // Measure both garages through the menu lens. Reels can switch

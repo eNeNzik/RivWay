@@ -637,7 +637,7 @@ void ARivPad::AnimateAir(const APadCar& Car,const APlayerController& Controller,
     }
     if(!Air) Air=MakeShared<FRivWindScene>(*this);
     auto& W=*Air;
-    const bool Survey=!Game.Gallery.IsEmpty();
+    const bool Survey=Game.UsesShotCamera();
     const int Photo=Survey ? Game.WindPlate : -1;
     const FVector Eye=(Survey ? Game.ShotEye : Controller.PlayerCameraManager->GetCameraLocation())*.01;
     const FVector Forward=Survey ? (Game.ShotTarget-Game.ShotEye).GetSafeNormal() :

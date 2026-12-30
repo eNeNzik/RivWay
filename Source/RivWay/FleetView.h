@@ -25,6 +25,7 @@ public:
     bool Ready() const;
     bool NativeMarkers() const { return Layer.IsValid(); }
     bool GatePanel(int Index,FVector& Centre,double& Height,double& Aspect) const;
+    bool Headlamps(int Index,FVector& Left,FVector& Right,FQuat& Rotation) const;
     bool Skidding() const;
     void ResetTrails();
     FString TrailSummary() const;

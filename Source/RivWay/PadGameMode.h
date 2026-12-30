@@ -34,10 +34,13 @@ public:
     void BindWater();
     void BindFoliageWind(class UMaterialInstanceDynamic* Material);
     void BindYards(class UMaterialInstanceDynamic* Material);
+    void RegisterCrowns(int32 Model,const TArray<FTransform>& Instances);
     void ReflectScene(float DeltaSeconds,const class APlayerController& Player);
 
 private:
     TWeakObjectPtr<class UTexture2D> YardAtlas;
+    TSharedPtr<struct FRivCanopy> CanopyField;
+    void UpdateCanopy(const FVector& Eye);
     bool bOptimizeRendering=false;
     int32 ReflectionQuality=2;
     TSharedPtr<struct FRivPlanarViews> Planar;
@@ -46,6 +49,9 @@ private:
     double ClimateTime=0;
     TSharedPtr<struct FRivAtmosphere> WeatherScene;
     TWeakObjectPtr<class UMaterialInstanceDynamic> SkyMaterial;
+    TWeakObjectPtr<class UTextureCube> ClearSky,CloudSky;
+    UPROPERTY()
+    TObjectPtr<class UPostProcessComponent> SceneFilm;
     TArray<TWeakObjectPtr<class UMaterialInstanceDynamic>> RoadMaterials,SeaMaterials,WindMaterials;
     void UpdateWeather(const class APadCar& Car,const class APlayerController& Controller,double Dt,int Quality);
     float FogMultiplier=1.f,AirFlow=1.f;

@@ -343,6 +343,22 @@ if(attr.x==0)
 return float4(renew,fill,drip,seam);
 """
 
+# Smooth value noise on a rotated world grid. The irregular course size
+# breaks the repeat of the base tile without a new texture or UV seam.
+COURSE=r"""
+float2 p=World.xy*float2(.00163,.00134);
+float2 q=float2(.83*p.x-.557*p.y,.557*p.x+.83*p.y);
+float2 a=floor(q),t=frac(q);
+t=t*t*(3.-2.*t);
+float4 n=dot(a,float2(1.,127.))+float4(0.,1.,127.,128.);
+float4 f=frac(n*.1031);
+f*=f+33.33;
+float4 h=frac(f*(f+f));
+float low=lerp(lerp(h.x,h.y,t.x),lerp(h.z,h.w,t.x),t.y);
+float2 dx=fwidth(q);
+return (low*2.-1.)*(1.-smoothstep(.168,.62,max(dx.x,dx.y)));
+"""
+
 BUMPS=r"""
 // Convert the height of the rebates to a tangent-space slope via the
 // inverse local Jacobian, preserving the gradient through every bend.
@@ -368,7 +384,9 @@ STONE=r"""
 float fine=Grit.b-.461;
 float low=Tar.b-.464;
 float broken=Chip.b-.501;
-float aggregate=1.046+fine*1.569+broken*1.993+low*.471+(Wash.b-.51)*.407;
+float spread=max(fwidth(RoadUV.x),fwidth(RoadUV.y));
+float contrast=1.-.29*smoothstep(.045,.283,spread);
+float aggregate=1.065+contrast*(fine*1.569+broken*1.993)+low*.471+(Wash.b-.51)*.407+.092*Course;
 float milling=(frac((RoadUV.x+.23)/3.79+.5)-.5)*3.79;
 float joint=1.-smoothstep(.005,.037+abs(broken)*.09,abs(milling)+.075*broken);
 float brake=smoothstep(3.,11.,-Local.y)*(1.-smoothstep(14.,20.,-Local.y));
@@ -405,6 +423,6 @@ beads+=broken*.816;
 float3 stripe=(float3(.792,.759,.683)*Ink.r+float3(.899,.467,.063)*Ink.g+float3(.184,.791,.613)*Ink.b);
 float strength=(1.-Hardware.a);
 // Wet asphalt absorbs more diffuse light. Painted markings retain contrast.
-float3 solid=slab*(1.-.425*Pool.x)*(1.-.346*Pool.y);
+float3 solid=slab*(1.-.363*Pool.x)*(1.-.281*Pool.y);
 return (solid*(1.-Ink.a*strength)+stripe*beads*strength*(1.-.164*Pool.x))*Hardware.r;
 """

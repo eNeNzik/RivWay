@@ -1,6 +1,8 @@
 #include "PadGameMode.h"
 #include "RoadGame.h"
 #include "Skyfall.h"
+#include "FleetView.h"
+#include "Engine/TextureCube.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -20,6 +22,26 @@ static FLinearColor Mix(FLinearColor A,FLinearColor B,double Ratio)
 static FLinearColor Channel(FVector Direction)
 {
     return FLinearColor(float(Direction.X),float(Direction.Y),float(Direction.Z));
+}
+
+// Keep the studio lighting and the Neutral mode free of artistic overrides.
+// The lift is small and in scene-linear values, before SDR/HDR output mapping.
+static void Colour(FPostProcessSettings& Image,const RivWay::Weather::Conditions& W,int Look)
+{
+    using namespace RivWay::DriveLight;
+    const bool Active=Look!=Neutral;
+    Image.bOverride_ColorContrast=Active;
+    Image.bOverride_ColorSaturation=Active;
+    Image.bOverride_ColorGainShadows=Active;
+    Image.bOverride_ColorGainHighlights=Active;
+    Image.bOverride_ColorOffsetShadows=Active;
+    if(!Active) return;
+    const Grade G(W,Look);
+    Image.ColorContrast=FVector4(1.,1.,1.,G.contrast);
+    Image.ColorSaturation=FVector4(1.,1.,1.,G.saturation);
+    Image.ColorGainShadows=FVector4(1.-.55*G.shade,1.,1.+G.shade,1.);
+    Image.ColorGainHighlights=FVector4(1.+G.warm,1.+.19*G.warm,1.-G.warm,G.high);
+    Image.ColorOffsetShadows=FVector4(.81*G.toe,G.toe,1.15*G.toe,0.);
 }
 
 // The main light follows the sun. During civil twilight the diffuse dome
@@ -49,7 +71,7 @@ struct FPalette
         const double Sun=RivWay::Weather::Rise(S.elevation,-5.,.04)*(1.723+3.617*Height);
         Direct=float((Sun+.471*S.moon)*(1.-.919*Cloud));
         Key=Mix(Mix(Mix(Ice,Noon,Day),Dusk,Gold),{.702f,.815f,.942f},Cloud*.718);
-        Ambient=float((.264+.516*Day)*(1.-.19*Gold)*(1.-.287*Cloud));
+        Ambient=float((.371+.927*Day)*(1.-.16*Gold)*(1.-.148*Cloud));
         Fill=Mix(Mix(Mix({.448f,.586f,.962f},FLinearColor::White,Day),
                      {.893f,.631f,.601f},Gold),{.636f,.707f,.83f},Cloud*.418);
         Haze=Mix({.027f,.044f,.093f},{.328f,.48f,.593f},Day);
@@ -124,13 +146,13 @@ struct FStreetLights
         Lamp->SetSourceRadius(27.f);
         Lamp->SetSpecularScale(.723f);
         Lamp->SetCastShadows(false);
-        Lamp->SetVolumetricScatteringIntensity(.0f);
+        Lamp->SetVolumetricScatteringIntensity(.086f);
         Lamp->SetRelativeRotation(FRotator(-90.,0.,0.));
         Lamp->SetVisibility(false);
         Lamp->RegisterComponent();
         return Lamp;
     }
-    void Update(ARivPad& Pad,FVector Eye,float Glow,int Quality,double Dt,bool Cut)
+    void Update(ARivPad& Pad,FVector Eye,float Glow,float Scattering,int Quality,double Dt,bool Cut)
     {
         UpdateIn-=Dt;
         if(Last<=.002f && Glow<=.002f) return;
@@ -168,6 +190,7 @@ struct FStreetLights
                 Slot->Lens->SetVisibility(true);
             }
             const double Fade=RivWay::Smooth((Radius-FVector::Distance(Eye,S.Bulb))/(.319*Radius));
+            Slot->Lens->SetVolumetricScatteringIntensity(Scattering);
             Slot->Lens->SetIntensity(float(Fade*Glow*.000431*S.Height*S.Height));
         }
     }
@@ -176,46 +199,107 @@ struct FStreetLights
 struct FHeadlights
 {
     USpotLightComponent* Lamps[2]{};
-    bool On=false;
+    USpotLightComponent* Passing[4]{};
+    FVector Source=FVector::ZeroVector,Axis=FVector::ZeroVector;
+    bool On=false,Anchored=false;
+    int Nearby=0;
+
+    static USpotLightComponent* Projector(ARivPad& Owner,bool Close)
+    {
+        auto* Lamp=NewObject<USpotLightComponent>(&Owner);
+        Owner.AddInstanceComponent(Lamp);
+        Lamp->SetupAttachment(Owner.GetRootComponent());
+        Lamp->SetMobility(EComponentMobility::Movable);
+        Lamp->SetUseInverseSquaredFalloff(false);
+        Lamp->SetLightFalloffExponent(Close ? 3.14f : 2.63f);
+        Lamp->SetIntensityUnits(ELightUnits::Unitless);
+        Lamp->SetOuterConeAngle(Close ? 14.6f : 18.5f);
+        Lamp->SetInnerConeAngle(Close ? 5.85f : 7.31f);
+        Lamp->SetAttenuationRadius(Close ? 9880.f : 4750.f);
+        Lamp->SetSourceRadius(Close ? 9.1f : 22.f);
+        Lamp->SetCastShadows(false);
+        Lamp->SetLightColor(FLinearColor(.875f,.943f,1.f));
+        Lamp->SetSpecularScale(Close ? .45f : .33f);
+        Lamp->SetVisibility(false);
+        Lamp->RegisterComponent();
+        return Lamp;
+    }
     void Build(ARivPad& Owner)
     {
-        for(auto*& Lamp:Lamps)
-        {
-            Lamp=NewObject<USpotLightComponent>(&Owner);
-            Owner.AddInstanceComponent(Lamp);
-            Lamp->SetupAttachment(Owner.GetRootComponent());
-            Lamp->SetMobility(EComponentMobility::Movable);
-            Lamp->SetUseInverseSquaredFalloff(false);
-            Lamp->SetLightFalloffExponent(2.15f);
-            Lamp->SetIntensityUnits(ELightUnits::Unitless);
-            Lamp->SetOuterConeAngle(15.2f);
-            Lamp->SetInnerConeAngle(4.76f);
-            Lamp->SetAttenuationRadius(9370.f);
-            Lamp->SetSourceRadius(8.3f);
-            Lamp->SetCastShadows(false);
-            Lamp->SetLightColor(FLinearColor(.862f,.933f,1.f));
-            Lamp->SetSpecularScale(.51f);
-            Lamp->SetVolumetricScatteringIntensity(.011f);
-            Lamp->SetVisibility(false);
-            Lamp->RegisterComponent();
-        }
+        for(auto*& Lamp:Lamps) Lamp=Projector(Owner,true);
     }
-    void Aim(const APadCar& Car,double Amount)
+    void Aim(const APadCar& Car,double Amount,const RivWay::DriveLight::Scatter& Air,double Rain)
     {
         const bool Active=Amount>.012;
         if(Active!=On) for(auto* Lamp:Lamps) Lamp->SetVisibility(Active);
         On=Active;
+        Anchored=false;
         if(!On) return;
-        const auto Pose=Car.GetActorTransform();
+        FVector Origin[2];
+        FQuat Rotation;
+        const auto& Fleet=Car.Game->Visuals;
+        Anchored=Fleet && Fleet->Headlamps(0,Origin[0],Origin[1],Rotation);
+        if(!Anchored)
+        {
+            const auto Pose=Car.GetActorTransform();
+            Rotation=Pose.GetRotation();
+            for(int I=0;I<2;++I)
+                Origin[I]=Pose.TransformPosition(FVector(198.,I ? 64. : -64.,74.));
+        }
+        Source=(Origin[0]+Origin[1])*.5;
+        Axis=Rotation.GetForwardVector()*Amount;
+        // Start in front of the lens. The two optical axes overlap at distance
+        // with a little extra throw on the shoulder, independent of the camera.
         for(int I=0;I<2;++I)
         {
             const double Side=I==0 ? -1. : 1.;
-            // Broad overlapping low beams. Follow the sloped vehicle pose,
-            // independent of where a spectator or the rear camera looks.
-            const FVector Start=Pose.TransformPosition(FVector(198.,Side*64.,74.));
-            const FQuat Beam=Pose.TransformRotation(FRotator(-3.62,Side*2.76+.73,0.).Quaternion());
+            const FVector Start=Origin[I]+Rotation.GetForwardVector()*9.;
+            const FQuat Beam=Rotation*FRotator(-4.15+.46*Side,Side*2.35+.59,0.).Quaternion();
             Lamps[I]->SetWorldLocationAndRotation(Start,Beam);
-            Lamps[I]->SetIntensity(float(Amount*19.3));
+            Lamps[I]->SetIntensity(float(Amount*(33.8+8.2*Rain)));
+            Lamps[I]->SetVolumetricScatteringIntensity(float(Air.beam));
+        }
+    }
+    void Traffic(ARivPad& Pad,const FRivGame& Game,const FVector& Eye,double Amount,
+                 const RivWay::DriveLight::Scatter& Air,int Quality)
+    {
+        // A shorter shared cone per visible vehicle. Work from the live poses
+        // of bots and the online peer, without spawning one light per car.
+        const int Budget=Amount<.012 || !Game.Visuals ? 0 : Quality==3 ? 4 : Quality==2 ? 3 : Quality==1 ? 2 : 0;
+        struct FPair { FVector Position; FQuat Basis; double Weight; };
+        FPair Picks[4]{};
+        Nearby=0;
+        if(Budget>0) for(int I=1;I<=RivWay::BotCount+1;++I)
+        {
+            if(I<=RivWay::BotCount && Game.Run.bots[I-1].Wreck()) continue;
+            FVector L,R;
+            FQuat Basis;
+            if(!Game.Visuals->Headlamps(I,L,R,Basis)) continue;
+            const FVector Position=.5*(L+R)+Basis.GetForwardVector()*26.;
+            const double Distance=FVector::DistSquared(Position,Eye);
+            if(Distance>=6810.*6810.) continue;
+            const double Weight=1.-RivWay::Weather::Rise(FMath::Sqrt(Distance),2150.,6810.);
+            int Slot=Nearby;
+            while(Slot>0 && Picks[Slot-1].Weight<Weight) --Slot;
+            if(Slot>=Budget) continue;
+            Nearby=FMath::Min(Budget,Nearby+1);
+            for(int J=Nearby-1;J>Slot;--J) Picks[J]=Picks[J-1];
+            Picks[Slot]={Position,Basis,Weight};
+        }
+        for(int I=0;I<4;++I)
+        {
+            auto*& Light=Passing[I];
+            if(I>=Nearby)
+            {
+                if(Light && Light->IsVisible()) Light->SetVisibility(false);
+                continue;
+            }
+            if(!Light) Light=Projector(Pad,false);
+            const auto& Pair=Picks[I];
+            Light->SetWorldLocationAndRotation(Pair.Position,Pair.Basis*FRotator(-4.2,.76,0.).Quaternion());
+            Light->SetIntensity(float(Amount*Pair.Weight*27.));
+            Light->SetVolumetricScatteringIntensity(float(Air.beam*.36));
+            if(!Light->IsVisible()) Light->SetVisibility(true);
         }
     }
 };
@@ -245,12 +329,17 @@ struct FRivAtmosphere
         Street.Read(Pad);
         ensureAlwaysMsgf(Particles.Batch.Mesh && Post && Sun && Fill && Fog,TEXT("Missing RivWay sky component"));
     }
-    void Illuminate(const RivSky::FPalette& Light,bool Wet)
+    void Illuminate(const RivSky::FPalette& Light,const RivWay::DriveLight::Scatter& Scatter,bool Wet)
     {
         Sun->SetWorldRotation(Light.Rotation);
         Sun->SetLightColor(Light.Key);
         Sun->SetIntensity(Light.Direct);
-        Fill->SetIntensity(Light.Ambient);
+        Sun->ContactShadowCastingIntensity=float(Scatter.contact);
+        Sun->SetLightSourceAngle(float(Scatter.angle));
+        Sun->SetLightSourceSoftAngle(float(Scatter.penumbra));
+        Fog->SetVolumetricFogExtinctionScale(float(Scatter.fog));
+        Fog->SetVolumetricFogScatteringDistribution(float(Scatter.phase));
+        Fill->SetIntensity(Light.Ambient*(Fill->SourceType==SLS_CapturedScene ? .63f : 1.f));
         Fill->SetLightColor(Light.Fill);
         Fog->SetFogInscatteringColor(Light.Haze);
         Fog->SetDirectionalInscatteringColor(Light.Forward);
@@ -277,7 +366,12 @@ void ARivPad::UpdateWeather(const APadCar& Car,const APlayerController& Controll
     // Stable daytime reference for galleries that measure unrelated assets.
     const bool Fixed=(Game.bDemo || Game.bCheck || Game.bCapture) && !Game.bWeatherReview;
     const bool Outside=!Game.InGarage() && !Fixed;
-    if(!Outside && (!WeatherScene || !WeatherScene->Outdoors)) return;
+    const int Look=Game.InGarage() ? int(RivWay::DriveLight::Neutral) : Game.ColourLook;
+    if(!Outside && (!WeatherScene || !WeatherScene->Outdoors))
+    {
+        RivSky::Colour(SceneFilm->Settings,{},Look);
+        return;
+    }
     if(!WeatherScene)
     {
         WeatherScene=MakeShared<FRivAtmosphere>(*this);
@@ -285,9 +379,9 @@ void ARivPad::UpdateWeather(const APadCar& Car,const APlayerController& Controll
             int(SkyMaterial.IsValid()),RoadMaterials.Num(),SeaMaterials.Num(),WindMaterials.Num());
     }
     auto& Scene=*WeatherScene;
-    const bool Survey=!Game.Gallery.IsEmpty();
-    const FVector Eye=(Survey ? Game.ShotEye : Controller.PlayerCameraManager->GetCameraLocation())*.01;
-    const FVector Front=Survey ? (Game.ShotTarget-Game.ShotEye).GetSafeNormal() :
+    const bool Shot=Game.UsesShotCamera();
+    const FVector Eye=(Shot ? Game.ShotEye : Controller.PlayerCameraManager->GetCameraLocation())*.01;
+    const FVector Front=Shot ? (Game.ShotTarget-Game.ShotEye).GetSafeNormal() :
         Controller.PlayerCameraManager->GetCameraRotation().Vector();
     const RivWay::Point Driver{Car.State.x,Car.State.y};
     const RivWay::Point Camera{Eye.X,Eye.Y};
@@ -298,7 +392,7 @@ void ARivPad::UpdateWeather(const APadCar& Car,const APlayerController& Controll
     const RivWay::Weather::Cover Roof(Here,Upper);
     auto& Climate=Scene.Model;
     Dt=Game.bWorldPaused || !Outside ? 0. : Game.bDemo ? 1./60. : FMath::Clamp(Dt,0.,.16);
-    const bool Cut=Survey && (Scene.Stamp!=Game.WeatherStamp || Climate.choice!=Game.Atmosphere);
+    const bool Cut=!Game.Gallery.IsEmpty() && (Scene.Stamp!=Game.WeatherStamp || Climate.choice!=Game.Atmosphere);
     const bool Changed=Outside!=Scene.Outdoors || Cut || Climate.choice!=Game.Atmosphere;
     if(Outside)
     {
@@ -312,6 +406,8 @@ void ARivPad::UpdateWeather(const APadCar& Car,const APlayerController& Controll
     }
     const auto W=Outside ? Climate.Sample(Zone.arid) : RivWay::Weather::Conditions{};
     const RivSky::FPalette Palette(W,Zone.grain);
+    const RivWay::DriveLight::Scatter Scatter(W);
+    RivSky::Colour(SceneFilm->Settings,W,Look);
     FogMultiplier=Palette.Density;
     Game.WorldLight=float((.161+.839*W.sun.daylight)*(1.-.371*W.cloud));
     // Let each vehicle test its own canopy and rain shadow. Residual
@@ -326,7 +422,9 @@ void ARivPad::UpdateWeather(const APadCar& Car,const APlayerController& Controll
         // Recapturing the sky light here would stall streaming on a long drive.
         Scene.Next=.061;
         if(Changed) ClimateTime=0.;
-        Scene.Illuminate(Palette,W.pools>.17);
+        Scene.Illuminate(Palette,Scatter,W.pools>.17);
+        if(ClearSky.IsValid() && CloudSky.IsValid())
+            Scene.Fill->SetCubemapBlend(ClearSky.Get(),CloudSky.Get(),float(Scatter.skyMix));
         if(auto* Sky=SkyMaterial.Get())
         {
             Sky->SetVectorParameterValue(TEXT("Solar"),Palette.Solar);
@@ -357,14 +455,30 @@ void ARivPad::UpdateWeather(const APadCar& Car,const APlayerController& Controll
             Mat->SetScalarParameterValue(TEXT("StormClock"),float(Climate.seconds));
     const double Lighting=FMath::Max3(1.-RivWay::Weather::Rise(W.sun.elevation,-1.6,9.2),W.rain*.44,
                                        Roof.tunnel ? .84 : 0.);
-    Scene.Beams.Aim(Car,Outside && !Game.Run.crash.Active() ? Lighting : 0.);
+    const bool WasOn=Scene.Beams.On;
+    Scene.Beams.Aim(Car,Outside && !Game.Run.crash.Active() ? Lighting : 0.,Scatter,W.rain);
+    if(WasOn || Scene.Beams.On)
+        for(auto& Surface:RoadMaterials) if(auto* Mat=Surface.Get())
+        {
+            // Retroreflection depends on the distance between the light and
+            // the eye. Send the actual emitter, not a camera-centred decal.
+            Mat->SetVectorParameterValue(TEXT("ProjectorSource"),RivSky::Channel(Scene.Beams.Source));
+            Mat->SetVectorParameterValue(TEXT("ProjectorAxis"),
+                RivSky::Channel(Scene.Beams.On ? Scene.Beams.Axis : FVector::ZeroVector));
+        }
+    Scene.Beams.Traffic(*this,Game,Eye*100.,Outside ? Lighting : 0.,Scatter,Quality);
     const double Lamps=1.-RivWay::Weather::Rise(W.sun.elevation,.1,9.3);
-    Scene.Street.Update(*this,Eye*100.,float(Lamps),Quality,Dt,Changed);
+    Scene.Street.Update(*this,Eye*100.,float(Lamps),float(Scatter.street),Quality,Dt,Changed);
     auto& Field=Scene.Particles;
+    Field.LowBeam(Scene.Beams.Source,Scene.Beams.On ? Scene.Beams.Axis : FVector::ZeroVector);
     if(!Outside) Field.Reset();
     else Field.Paint(RivSky::FLens(Eye,Front),Roof,Zone,W,Dt,Climate.seconds,WindScale,Quality,Upper);
     if(Game.bWeatherSample)
     {
+        UE_LOG(LogTemp,Display,TEXT("RivWay lighting | blend=%.3f sun=%.2f soft=%.2f fog=%.3f sockets=%d intensity=%.2f beam=%.3f traffic=%d grade=%d"),
+            Scatter.skyMix,Scatter.angle,Scatter.penumbra,Scatter.fog,int(Scene.Beams.Anchored),
+            Scene.Beams.On ? Scene.Beams.Lamps[0]->Intensity : 0.f,Scene.Beams.On ? Scatter.beam : 0.,
+            Scene.Beams.Nearby,Look);
         UE_LOG(LogTemp,Display,TEXT("RivWay weather | hour=%.2f alt=%.2f wind=%.3f rain=%.3f pools=%.3f arid=%.3f roof=%.2f lamp=%d street=%d drops=%d spray=%d sand=%d chaff=%d leaves=%d motes=%d"),
             RivWay::Weather::Hour(Climate.seconds,Climate.choice.period),W.sun.elevation,W.gust,W.rain,W.pools,
             Zone.arid,Roof.Shade(Here),int(Scene.Beams.On),Scene.Street.Nearby,Field.Drops,Field.Rings,Field.Plumes,

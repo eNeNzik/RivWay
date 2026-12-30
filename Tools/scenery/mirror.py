@@ -28,7 +28,11 @@ def projected(material,position,perturbation,x,y):
     float2 frame=min(at,1.-at);
     float opacity=Live*smoothstep(1.,8.,z)*smoothstep(.012,.071,min(frame.x,frame.y));
     float2 q=clamp(at+Ripple.xy,.001,.999);
-    float3 rgb=Texture2DSampleLevel(Planar,PlanarSampler,q,0.).rgb;
+    // Avoid sparkling at grazing angles. Reprojection stays sharp on a
+    // calm lake; steep crests pick progressively wider footprints.
+    float scatter=saturate(dot(abs(Ripple.xy),float2(108.,76.)));
+    float lod=.064+1.18*scatter+.41*smoothstep(17300.,68200.,z);
+    float3 rgb=Texture2DSampleLevel(Planar,PlanarSampler,q,lod).rgb;
     return float4(max(0.,rgb),opacity);
     """
     params=[]

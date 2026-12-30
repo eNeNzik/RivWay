@@ -1,5 +1,18 @@
 # Карти матеріалів RivWay
 
+## Небо
+
+Для світла й фону використано дві HDR-панорами з [ліцензією CC0](https://polyhaven.com/license).
+
+| Карта | Джерело | Автори |
+| --- | --- | --- |
+| `Env_Clear` | [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | Greg Zaal, обробка неба Jarod Guest |
+| `Env_Cloud` | [Kloofendal Overcast (Pure Sky)](https://polyhaven.com/a/kloofendal_overcast_puresky) | Greg Zaal |
+
+Підготовлені кубічні карти BC6H входять до проєкту. Для звичайної збірки доступ до мережі не потрібен. Для повторного імпорту запусти `python -I Tools/scenery/sky_light.py --download` й виконай `Tools/scenery/sky_light.py` у командлеті Unreal. Скрипт перевіряє SHA-256 вихідних панорам і зменшує яскравість статичного сонячного диска. Для локальної перевірки без імпорту використай `RIVWAY_TASK=Verify`.
+
+## Поверхні
+
 Зразки поверхонь походять із [бібліотеки Poly Haven за ліцензією CC0](https://polyhaven.com/license). У таблиці наведено розмір ділянки з оригінального знімання у метрах. Під час проєкції великих пластів і окремих включень масштаб змінюється незалежно від розміру моделі.
 
 | Назва в грі | Знімання | Автори | Роздільність | Ширина, м |

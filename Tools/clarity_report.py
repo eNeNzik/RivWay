@@ -146,6 +146,12 @@ class Run:
             metrics['scales'] = [round(x*100/self.size[0], 1) for x, y in sizes]
             limits = [min(metrics['scales']), max(metrics['scales'])]
             metrics['aa'] = 'TSR · Авто '+('–'.join(f'{x:g}' for x in sorted(set(limits))))+'%'
+        if '-RivWayTimeOfDay=4' in self.log and '-RivWayWeather=3' in self.log:
+            if not re.search(r'RivWay weather \| .*?alt=-[\d.]+ .*?rain=(?:0\.9\d+|1\.0+) .*?lamp=1', self.log):
+                raise ValueError(self.name+' has no confirmed rainy night at the finish')
+            metrics['weather'] = 'Нічна злива'
+        elif '-RivWayTimeOfDay=2' in self.log and '-RivWayWeather=1' in self.log:
+            metrics['weather'] = 'Ясний день'
         metrics['optimize'] = self.optimized
         metrics['race'] = [int(finish[i]) for i in (1,2,3)]
         pace = re.findall(r'RivWay pace LinePassed index=(\d+) tick=(\d+) passed=(\d+) kmh=([\d.]+)', self.log)
@@ -194,16 +200,30 @@ class Run:
             vram=round(max(values('peakMiB'))) if values('peakMiB') else None,
             frameCount=len(samples), scenes=len(labels))
 
-def pair(a, b, scene, name, focus, speed=None):
-    pa, pb = a.path(scene), b.path(scene)
+def pair(a, b, scene, name, focus, speed=None, *, other=None):
+    other = other or scene
+    pa, pb = a.path(scene), b.path(other)
     if png(ROOT / pa) != b.size or png(ROOT / pb) != b.size or a.size != b.size:
         raise ValueError('Output resolutions do not match for '+scene)
-    if a.hold != b.hold or a.rows[scene]['frames'] != b.rows[scene]['frames']:
+    if a.hold != b.hold or a.rows[scene]['frames'] != b.rows[other]['frames']:
         raise ValueError('Mismatched hold times for '+scene)
-    if a.pose.get(scene) != b.pose.get(scene) or a.drive.get(scene) != b.drive.get(scene):
+    if a.pose.get(scene) != b.pose.get(other) or a.drive.get(scene) != b.drive.get(other):
         raise ValueError('Mismatched route for '+scene)
     return dict(left=pa, right=pb, title=name, focus=focus, speed=speed,
                 key=scene, size=b.size)
+
+def marker_shots(a, b):
+    group = []
+    for scene, (title, style) in RACES.items():
+        if scene not in b.rows:
+            continue
+        frame, speed = b.race[scene]
+        if a.race[scene][1] != speed:
+            raise ValueError('Mismatched replay for '+scene)
+        focus = b.cards[frame, style] if style is not None else [b.size[0]*.5, b.size[1]*.4]
+        group.append(pair(a, b, scene, title, focus, round(speed)))
+    return group
+
 
 def build(args):
     data, measured = [], []
@@ -213,15 +233,7 @@ def build(args):
     end = all_runs[1]
     for i in range(len(all_runs)-1):
         a, b = all_runs[i:i+2]
-        group = []
-        for scene, (title, style) in RACES.items():
-            if scene not in b.rows:
-                continue
-            frame, speed = b.race[scene]
-            if a.race[scene][1] != speed:
-                raise ValueError('Mismatched replay for '+scene)
-            focus = b.cards[frame, style] if style is not None else [b.size[0]*.5, b.size[1]*.4]
-            group.append(pair(a, b, scene, title, focus, round(speed)))
+        group = marker_shots(a, b)
         if not i:
             text = 'Той самий заїзд із водієм-ботом. Ліворуч напис рендериться зі світом. Праворуч гра додає його після згладжування та враховує глибину сцени.'
             tabs = ('Написи', 'До · '+a.method(a.rows), 'Після · '+b.method(b.rows))
@@ -302,8 +314,6 @@ def build(args):
                              caption='Ті самі позиції камери й напрямки. Частоту кадрів виміряно окремо від серійної зйомки написів.'))
     if not data:
         raise ValueError('No matched shots')
-    if not re.fullmatch(r'[\w-]+\.html', args.out):
-        raise ValueError(args.out)
     display = None
     if args.desktop:
         old, new = [Run(value) for value in args.desktop]
@@ -319,20 +329,215 @@ def build(args):
             raise ValueError('The startup shots need the same route and hold')
         display = dict(dpi=round(int(message[3])*100/96), before=old.size, after=new.size,
                        a=old.path(name), b=new.path(name))
-    runs = [Run(key).full_race(end.gpu) for key in args.race]
+    report = dict(tabs=data, metrics=measured, gpu=end.gpu, display=display)
+    write_report(args.out or 'Clarity.html', report, 'Чіткість у русі', args.race)
+
+
+def races(names, gpu):
+    runs = [Run(key).full_race(gpu) for key in names]
     if any((run['race'],run.get('marks'),run.get('speed')) !=
            (runs[0]['race'],runs[0].get('marks'),runs[0].get('speed')) for run in runs):
         raise ValueError('Complete replays must follow the same race')
-    report = dict(tabs=data, metrics=measured, gpu=end.gpu, display=display, runs=runs)
-    result = ROOT / args.out
-    result.write_text(PAGE.replace('__CAPTURES__',json.dumps(report, ensure_ascii=False).replace('<','\\u003c')),encoding='utf-8')
-    print(result, len(data), 'groups', sum(len(s['shots']) for s in data), 'pairs')
+    return runs
+
+
+def route_scale(fixed, auto):
+    """Compare the same Ultra scene at 100% and with a 60 FPS scene budget."""
+    profile = 'world=3 shadows=3 filter=16 water=2 aa=1 percent=100.00 reflex=1 DLSS=0 FG=0 adaptive='
+    for r, mode in ((fixed, '0'), (auto, '1')):
+        if (not r.optimized or r.gpu != fixed.gpu or profile+mode not in r.log or
+                '-RivWayTimeOfDay=2' not in r.log or '-RivWayWeather=1' not in r.log):
+            raise ValueError('Different graphics, daylight or weather for '+r.name)
+    # Custom uses quality ID 4 in the filename even when the only change
+    # since Ultra is enabling dynamic resolution. Pair by route and camera.
+    other = {k: re.sub(r'3_', '4_', k, count=1) for k in fixed.rows}
+    if list(other.values()) != list(auto.rows) or set(auto.pose) != set(auto.rows):
+        raise ValueError('Different routes for '+auto.name)
+    counts = {key: int(float(row['frames'])) for key, row in auto.rows.items()}
+    minimum = 60 if auto.size[0]*auto.size[1] > 2560*1080 else 75
+    frames = primary_views(auto.log, auto.size, counts, floor=minimum)
+    shots = []
+    titles = {'Rolling': 'Рух', 'View': 'Зупинка', 'Traffic': 'Рух з HUD', 'Route': 'Ділянка'}
+    for left in sorted(fixed.rows, key=lambda k: float(fixed.rows[k]['fps'])):
+        right = other[left]
+        group, place = left.split('3_', 1)
+        title = titles[group]+' · '+PLACES.get(place, place)
+        shot = pair(fixed, auto, left, title, [x*.5 for x in fixed.size], other=right)
+        shot['times'] = [fixed.summary([left]), auto.statistics([right])]
+        shot['scale'] = round(100*mean(w for w, _ in frames[right])/auto.size[0], 1)
+        shots.append(shot)
+    # Use unrounded per-scene times to count passes at the 60 FPS boundary.
+    def passing(run):
+        return sum(mean(run.times[k]) <= 1000/60 for k in run.rows)
+    overview = auto.statistics(auto.rows)
+    overview.update(base=passing(fixed), passed=passing(auto))
+    return dict(title='Автомасштаб', left='100%', right='Авто · 60 FPS', shots=shots, overview=overview,
+                caption='Спочатку показано найважчі ділянки при 100%. Обидва режими залишають HUD у рідній роздільності.')
+
+
+def night_tab(day, night, scale_tab):
+    """Change time and forecast, leaving the automatic scene budget intact."""
+    signature = re.search(r'RivWay picture \| (.*)', day.log)[1]
+    if (night.gpu != day.gpu or not night.optimized or signature not in night.log
+            or '-RivWayTimeOfDay=4' not in night.log or '-RivWayWeather=3' not in night.log
+            or list(day.rows) != list(night.rows)):
+        raise ValueError('Unexpected night setup for '+night.name)
+    conditions = re.findall(r'RivWay weather \| .*?alt=-[.\d]+ .*?rain=([.\d]+) .*?arid=([.\d]+) .*?lamp=1', night.log)
+    if (len(conditions) != len(night.rows) or not any(float(rain) > .9 for rain, _ in conditions)
+            or any(float(rain) > 0 and float(dry) > .42 for rain, dry in conditions)):
+        raise ValueError('Missing headlamps, storm or desert rain exclusion in '+night.name)
+    counts = {k: int(float(r['frames'])) for k, r in night.rows.items()}
+    minimum = 60 if night.size[0]*night.size[1] > 2560*1080 else 75
+    primary_views(night.log, night.size, counts, floor=minimum)
+    shots = []
+    for item in scale_tab['shots']:
+        key = item['key'].replace('3_', '4_', 1)
+        shot = pair(day, night, key, item['title'], item['focus'])
+        shot['times'] = [day.statistics([key]), night.statistics([key])]
+        shots.append(shot)
+    scale_tab['overview']['night'] = night.statistics(night.rows)
+    return dict(title='День і ніч', left='День', right='Ніч', shots=shots,
+                caption='Той самий маршрут у режимі «Авто». Уночі ввімкнено дощ. У пустелі вітер піднімає пісок, асфальт сухий.')
+
+
+def canopy_tab(gpu, off, on):
+    flags = ('-benchmark ', '-fps=60', '-RivWayNoWind', '-RivWayTimeOfDay=2', '-RivWayWeather=1')
+    for run in (off, on):
+        if (run.gpu != gpu or run.quality[1] != '3' or not all(f in run.log for f in flags)
+                or ('-RivWayNoCanopyShade' in run.log) != (run is off)
+                or ('RivWay canopy |' in run.log) != (run is on)):
+            raise ValueError('Expected an isolated canopy comparison for '+run.name)
+    plots = [('Scree', 'Кам’янистий схил', .92, .42), ('Forest', 'Під деревами', .14, .47),
+             ('Verge', 'Лісове узбіччя', .73, .36), ('Alpine', 'Гірський схил', .92, .36),
+             ('Meadow', 'Луки', .92, .15), ('Sand', 'Відкритий пісок', .5, .5)]
+    shots = [pair(off, on, 'Plot3_'+name, caption, [on.size[0]*u, on.size[1]*v])
+             for name, caption, u, v in plots]
+    return dict(title='Крони', left='Без затінення від крон', right='Із затіненням', shots=shots,
+                caption='Зверніть увагу на траву біля стовбурів. Прямі тіні від сонця є на обох знімках. Вітер зупинено.')
+
+
+def lighting(before, after, optics=None, scaling=None, markers=None, canopy=None, night=None):
+    """Compare shipped builds at a fixed step for images and uncapped for timing."""
+    tabs, metrics = [], []
+    gpu = None
+    for reel in ('Light', 'Air', 'Tread', 'Run', 'Ink'):
+        a, b = (Run(prefix + reel) for prefix in (before, after))
+        gpu = gpu or a.gpu
+        extras = [Run(n) for n in optics] if optics and reel == 'Tread' else []
+        for run in (a, b, *extras):
+            if (not gpu or run.gpu != gpu or not run.optimized or run.method(run.rows) != 'TSR'
+                    or run.quality[1] != '3' or 'FG=0 adaptive=0' not in run.log
+                    or any(float(row['screen']) != 100 for row in run.rows.values())):
+                raise ValueError('Mismatch in hardware or graphics profile for '+run.name)
+            if reel != 'Run' and not ('-benchmark ' in run.log and '-fps=60' in run.log):
+                raise ValueError(run.name+' needs a fixed 60 Hz step')
+        if any(list(r.rows) != list(b.rows) or r.hold != b.hold for r in (a, *extras)):
+            raise ValueError('Different capture sequences for '+reel)
+
+        def group(title, note, views, timing=None, left='До', right='Після', sources=None):
+            first, second = sources or (a, b)
+            shots = []
+            for item in views:
+                key, label, *focus = item
+                px = [v*extent for v, extent in zip(focus or (.50, .48), b.size, strict=True)]
+                speed = None
+                if reel == 'Ink':
+                    speed = b.race[key][1]
+                    if a.race[key][1] != speed:
+                        raise ValueError('Different race speed for '+key)
+                shot = pair(first, second, key, label, px, round(speed) if speed is not None else None)
+                if timing:
+                    shot['times'] = [r.summary([key]) for r in (first, second)]
+                shots.append(shot)
+            tabs.append(dict(title=title, caption=note, shots=shots, left=left, right=right, timing=timing))
+
+        if reel == 'Light':
+            group('Освітлення', 'Зіставте світло фар, півтіні, колір неба та дрібні відблиски на асфальті.',
+                  [('WetNight', 'Фари під дощем'), ('HarvestMoon', 'Поля в сутінках'), ('ClearValley', 'Ясне небо'),
+                   ('Downpour', 'Злива'), ('RedDusk', 'Захід сонця'), ('Grove', 'У затінку дерев'),
+                   ('LampRain', 'Світло ліхтарів'), ('InsideBore', 'Тунель'), ('VioletPass', 'Гірський перевал'),
+                   ('WestLight', 'Контрове світло'), ('CrossSand', 'Пісок над дорогою'),
+                   ('HillWind', 'Листя біля заправки')])
+            group('Вода', 'Оцініть лінію берега у відбитті та зміну блиску хвиль на відстані.',
+                  [('Lagoon','Лагуна'), ('Shoals','Мілина'), ('Upstream','Річка'), ('Tide','Приплив'),
+                   ('RainPool','Калюжі на дорозі'), ('Causeway','Підвісний міст')])
+        elif reel == 'Air':
+            group('Частинки', 'Рух листя, насіння й пилу відтворено з однаковим кроком симуляції 1/60 с.',
+                  [('OrchardFall','Листя'), ('ConiferSeeds','Насіння'), ('DuneDust','Пісок'),
+                   ('ConvoyDust','Пил за колоною'), ('Lockup','Гальмування'), ('PatrolSlide','Занос')])
+        elif reel == 'Tread':
+            group('Сліди шин', 'Увімкніть збільшення 2× для огляду доріжок протектора позаду машини.',
+                  [('Route3_26','Протектор на асфальті',.275,.70), ('Route3_25','Початок сліду',.44,.65)])
+            if extras:
+                raw, film, dark = extras
+                for run, flags in ((raw, ('Grade=0', 'Motion=0')), (film, ('Grade=2', 'Motion=10')),
+                                   (dark, ('Weather=3', 'TimeOfDay=4'))):
+                    if any('-RivWay'+flag not in run.log for flag in flags):
+                        raise ValueError('Unexpected lighting controls for '+run.name)
+                group('Ефекти', 'Одна швидкість, крайні значення розмиття й кольорокорекції. Простежте за узбіччям і цифрами спідометра.',
+                      [('Route3_25','Узбіччя',.81,.25), ('Route3_26','Відбійник',.22,.59),
+                       ('Route3_26','Спідометр',.85,.90)], left='0% · Без корекції', right='100% · Кіно', sources=(raw, film))
+                group('Фари', 'Той самий поворот удень та вночі під дощем. Фари машин освітлюють зливу й скелі.',
+                      [('Route3_25','Серпантин'), ('Route3_26','Пряма')],
+                      left='День', right='Нічна злива', sources=(b, dark))
+        elif reel == 'Run':
+            def measure(title, keys):
+                row = dict(title=title, size='×'.join(map(str,b.size)), times=[r.summary(keys) for r in (a,b)])
+                metrics.append(row)
+                return row
+            measure('Усі ділянки', list(b.rows))
+            for prefix, title in [('Rolling', 'Рух'), ('View', 'Зупинка'), ('Traffic', 'Рух з HUD'), ('Route', 'Трафік')]:
+                keys = [n for n in b.rows if n.startswith(prefix)]
+                if not keys:
+                    raise ValueError('Missing route group '+prefix)
+                labels = [(n, PLACES.get(n.split('_')[1], 'Ділянка '+n.split('_')[1])) for n in keys]
+                group(title, 'Виміри без обмеження FPS. Час запису знімків виключено з вибірки.',
+                      labels, measure(title, keys))
+            if scaling:
+                day = Run(scaling)
+                scale_tab = route_scale(b, day)
+                tabs.append(scale_tab)
+        else:
+            group('Маркери', 'У масштабі 1:1 літери видно в рідній роздільності.',
+                  [(k, RACES[k][0], .5, .34) for k in ('LastRush', 'GateRush', 'FastBend', 'GateFar', 'GateHold')])
+    if markers:
+        full, small = [Run(n) for n in markers]
+        percent = round(float(next(iter(small.rows.values()))['primary']))
+        if not 0 < percent < 100 or not set(RACES).issubset(full.rows) or full.rows.keys() != small.rows.keys():
+            raise ValueError('Capture RouteSigns at 100% and at a reduced scene scale')
+        for run, scale in ((full, 100), (small, percent)):
+            if run.gpu != gpu or run.method(run.rows) != 'TSR':
+                raise ValueError('Different display backend for '+run.name)
+            counts = {k: int(float(r['frames'])) for k, r in run.rows.items()}
+            primary_views(run.log, run.size, counts, fixed=scale)
+        tabs.append(dict(title='Чіткість HUD', left='Сцена 100%', right=f'Сцена {percent}%',
+                         shots=marker_shots(full, small), local=True,
+                         caption='Перевірте контури літер на швидкості. Масштаб 1:1 показує кожен піксель у вихідній роздільності.'))
+    if canopy:
+        tabs.append(canopy_tab(gpu, *(Run(key) for key in canopy)))
+    if night:
+        if not scaling:
+            raise ValueError('Night roads need a matching daytime --scaling capture')
+        tabs.append(night_tab(day, Run(night), scale_tab))
+    return dict(tabs=tabs, metrics=metrics, gpu=gpu, display=None)
+
+
+def write_report(name, report, title, race_names):
+    if not re.fullmatch(r'[\w-]+\.html', name):
+        raise ValueError(name)
+    report['runs'] = races(race_names, report['gpu'])
+    result = ROOT / name
+    data = json.dumps(report, ensure_ascii=False, allow_nan=False).replace('<', '\\u003c')
+    result.write_text(PAGE.replace('__TITLE__', title).replace('__CAPTURES__', data), encoding='utf-8')
+    tabs = report['tabs']
+    print(result, len(tabs), 'groups', sum(len(s['shots']) for s in tabs), 'pairs')
+
 
 PAGE = r"""<!doctype html>
 <html lang="uk">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RivWay • Чіткість у русі</title>
+<title>RivWay • __TITLE__</title>
 <style>
 *{box-sizing:border-box}html{background:#0b1013;color:#f2f7f8;color-scheme:dark;font:15px/1.4 "Segoe UI",sans-serif;
 --ink:#a2b4bc;--edge:#304048;--hi:#94f2da}
@@ -350,6 +555,8 @@ nav button{position:relative;background:transparent;border:0;white-space:nowrap;
 nav [aria-pressed=true]{background:#122320;color:var(--hi);box-shadow:inset 0 -2px var(--hi)}
 button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--hi);outline-offset:-2px}
 .bar{justify-content:space-between;padding:14px 0}
+#automatic[hidden]{display:none}#automatic{font-variant-numeric:tabular-nums;padding:4px 0 14px}
+#performance{max-width:950px;flex:1 1 360px}#viewAuto{color:var(--hi)}
 .tools{gap:6px}#status{color:var(--hi);font-variant-numeric:tabular-nums}
 select{max-width:53vw}a{background:transparent;color:var(--hi);font-size:14px}
 #stage{position:relative;overflow:hidden;width:100%;height:min(64vh,52.87vw);background:#121b20;isolation:isolate;
@@ -388,7 +595,7 @@ td span{color:#82979f}tr.active td{background:#172927}
 .trace:focus-within{outline:1px solid var(--hi)}#readout{font-variant-numeric:tabular-nums;padding:10px 3px;color:#d8efed}
 #race h2{margin:0 0 9px}#lap{max-width:calc(100vw - 150px)}#laps tr{cursor:pointer}#laps tr:hover td{background:#20323a}
 </style>
-<header><div class="tools"><span class="brand">RIVWAY</span>　<h1>Чіткість у русі</h1></div><div class="subtitle" id="machine"></div></header>
+<header><div class="tools"><span class="brand">RIVWAY</span>　<h1>__TITLE__</h1></div><div class="subtitle" id="machine"></div></header>
 <nav id="tabs" aria-label="Серія знімків"></nav>
 <div class="bar">
  <div class="tools"><button id="prev" aria-label="Попередній кадр">←</button><select id="shot" aria-label="Місце зйомки"></select><button id="next" aria-label="Наступний кадр">→</button></div>
@@ -413,6 +620,7 @@ td span{color:#82979f}tr.active td{background:#172927}
 <p class="subtitle">Ліве число показує результат до оновлення, праве — після. Ultra, оптимізацію ввімкнено, генерацію кадрів вимкнено.</p>
 <div class="scroll"><table><thead><tr><th>Режим</th><th>Розмір</th><th>Кадрів</th><th>FPS</th><th>P95, мс</th><th>P99, мс</th>
 <th>&gt; 16,67 мс, %</th><th>GPU, %</th><th>Відеопам’ять, МіБ</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="bar" id="automatic" hidden><p id="performance"></p><button id="viewAuto">Порівняти масштаб</button></div>
 <div id="foot">FPS обчислено за сумарним часом кадрів. P95 та P99 показують час, у який вклалися 95% і 99% кадрів. Для 60 FPS на кадр є 16,67 мс. Завантаження GPU виміряне на всьому адаптері. Відеопам’ять показана за піковим значенням процесу гри. Серія «Трафік» охоплює вибрані складні ділянки.</div>
 </section>
 <section id="race" hidden>
@@ -456,11 +664,12 @@ function draw(){
     get("back").disabled=step===0;get("ahead").disabled=step===last;
  }
  for(const [id,side,file,img] of [["l","left","left",a],["r","right","right",b]]){
-    get(id).textContent=page[side];
+    const time=f.times?.[id==="l"?0:1];
+    get(id).textContent=page[side]+(time?"　·　"+fmt(time.fps)+" FPS　·　P95 "+fmt(time.p95)+" мс":"");
     img.alt=f.title+" · "+page[side];img.src=f[file];get(id==="l"?"sourceA":"sourceB").href=f[file];
  }
  get("status").textContent=f.size.join(" × ")+(f.speed===null?"":"　·　"+f.speed+" км/год");
- get("note").textContent=page.caption;
+ get("note").textContent=page.caption+(f.scale?" У режимі «Авто» середній масштаб сцени на цій ділянці становив "+fmt(f.scale)+"%.":"");
  history.replaceState(null,"","#"+tab+"-"+index+"-"+zoom+(f.frames?"-"+step:""));
  size();
 }
@@ -501,12 +710,23 @@ for(const m of data.metrics){
  }
 }
 get("metrics").hidden=!data.metrics.length;
+const autoTab=data.tabs.findIndex(t=>t.overview);
+if(autoTab!==-1){
+ const o=data.tabs[autoTab].overview;
+ get("automatic").hidden=false;
+ get("performance").textContent="Після оновлення середніх 60 FPS досягнуто на "+o.base+" з "+o.scenes+
+    " ділянок при масштабі 100% і на "+o.passed+" з "+o.scenes+" у режимі «Авто». Удень в «Авто» отримано "+
+    fmt(o.fps)+" FPS. Час "+fmt(o.miss)+"% кадрів перевищив 16,67 мс.";
+ if(o.night) get("performance").textContent+=" Уночі на тих самих ділянках отримано "+fmt(o.night.fps)+
+    " FPS, за межі 16,67 мс вийшло "+fmt(o.night.miss)+"% кадрів.";
+ get("viewAuto").onclick=()=>{choose(autoTab);get("tabs").scrollIntoView();get("shot").focus({preventScroll:true})};
+}
 if (data.runs.length){
  const laps=data.runs, graph=get("graph"), cursor=get("cursor"), combo=get("lap");
  const info=laps[0];
  get("race").hidden=false;
  get("course").textContent=fmt(info.frameCount)+" кадрів у кожному заїзді. Пройдено "+info.race[2]+" з "+info.race[2]+" точок. До вимірювання гра прогрівається на стартовій решітці.";
- const level=m=>m.level+(m.optimize?"":" без оптимізації");
+ const level=m=>m.level+(m.optimize?"":" без оптимізації")+(m.weather?" · "+m.weather:"");
  for (const [i,m] of laps.entries()){
     const tr=get("laps").insertRow();
     for (const v of [m.resolution,level(m),m.aa,m.fps,m.p95,m.p99,m.miss,m.over33,m.load,m.vram]){
@@ -576,10 +796,26 @@ if(data.tabs[t]?.shots[n]&&[0,1,2].includes(z))choose(t,n,z,p);else choose(0);
 if __name__ == '__main__':
     p = ArgumentParser(description=__doc__)
     p.add_argument('--pair', nargs=2, action='append', default=[])
-    p.add_argument('--signs', nargs=2, required=True)
+    mode = p.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--signs', nargs=2)
+    mode.add_argument('--lighting', nargs=2, metavar=('BEFORE_PREFIX','AFTER_PREFIX'))
+    p.add_argument('--optics', nargs=3, metavar=('OFF', 'FILM', 'WET_NIGHT'))
+    p.add_argument('--scaling', metavar='AUTO_RUN', help='Adaptive TSR replay of the 64 native Ultra views')
+    p.add_argument('--marker-scale', nargs=2, metavar=('NATIVE', 'SCALED'), help='RouteSigns pair at two fixed scene scales')
+    p.add_argument('--canopy', nargs=2, metavar=('OFF', 'ON'), help='Calm Plots with and without canopy occlusion')
+    p.add_argument('--night', help='Night replay of the daytime --scaling route')
     p.add_argument('--small')
     p.add_argument('--desktop', nargs=2, metavar=('BEFORE', 'AFTER'))
     p.add_argument('--motion', nargs=2, metavar=('LOW','HIGH'))
     p.add_argument('--race', action='append', default=[], help='Full RouteSigns@6x1 timed drive with --frames 10353')
-    p.add_argument('--out', default='Clarity.html')
-    build(p.parse_args())
+    p.add_argument('--out')
+    args = p.parse_args()
+    if args.night and not args.scaling:
+        p.error('--night requires --scaling')
+    if (args.optics or args.scaling or args.marker_scale or args.canopy) and not args.lighting:
+        p.error('--optics, --scaling, --marker-scale and --canopy require --lighting')
+    if args.lighting:
+        report = lighting(*args.lighting, args.optics, args.scaling, args.marker_scale, args.canopy, args.night)
+        write_report(args.out or 'Lighting.html', report, 'Світло й матеріали', args.race)
+    else:
+        build(args)

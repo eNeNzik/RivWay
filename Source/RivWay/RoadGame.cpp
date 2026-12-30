@@ -237,6 +237,12 @@ void FRivGame::ChangeOption(APadCar& Car,int Direction)
             ApplySharpness();
             StoreRendering();
         }
+        else if(Row==ShutterRow || Row==GradeRow)
+        {
+            if(Row==ShutterRow) MotionStrength=RivWay::DriveLight::Shutter(MotionStrength+Direction);
+            else ColourLook=Cycle(ColourLook,Direction,RivWay::DriveLight::Looks);
+            StoreRendering();
+        }
         else if(Row==SunRow || Row==FrontRow)
         {
             if(Row==SunRow) Atmosphere.period=Cycle(Atmosphere.period,Direction,RivWay::Weather::PeriodCount);
@@ -952,6 +958,8 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
                 Navigate(PageId::Settings);
                 bGraphicsPage=true;
             }
+            else if(bGraphicsPage && (Row==SharpRow || Row==ShutterRow))
+                ChangeOption(Car,(Row==SharpRow ? SceneSharpness : MotionStrength)==10 ? -10 : 1);
             else ChangeOption(Car,!bGraphicsPage && ((Row==5 && Run.profile.settings.effects==10) ||
                  (Row==10 && ShakeStrength==100)) ? -10 : 1);
             break;
@@ -2044,6 +2052,23 @@ void FRivGame::CheckGame(APadCar& Car)
         ChangeOption(Car,SavedSharpness-10);
         Check(Atmosphere==SavedWeather && SceneSharpness==SavedSharpness && Picture().scale==1,
               TEXT("independent-sharpness"));
+        Move(0,1);
+        const int SavedShutter=MotionStrength, SavedLook=ColourLook;
+        ChangeOption(Car,-12);
+        Check(Row==ShutterRow && MotionStrength==0,TEXT("motion-off"));
+        ChangeOption(Car,11);
+        Check(MotionStrength==10,TEXT("motion-clamp"));
+        Enter(Car);
+        Check(MotionStrength==0,TEXT("motion-wrap"));
+        ChangeOption(Car,SavedShutter);
+        Move(0,1);
+        for(int I=1;I<=RivWay::DriveLight::Looks;++I)
+        {
+            ChangeOption(Car,1);
+            Check(Row==GradeRow && ColourLook==(SavedLook+I)%RivWay::DriveLight::Looks,TEXT("scene-grade"));
+        }
+        Check(SceneSharpness==SavedSharpness && MotionStrength==SavedShutter && Atmosphere==SavedWeather &&
+              Picture().scale==1,TEXT("independent-optics"));
         Move(0,1);
         Check(Row==SunRow,TEXT("sun-row"));
         for(int I=1;I<=RivWay::Weather::PeriodCount;++I)
