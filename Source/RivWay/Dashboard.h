@@ -137,6 +137,7 @@ struct Dash
     const RivWay::Career& D;
     const float K,L,T;
     const Color Accent;
+    RivWay::RaceTags RaceLabels;
     Dash(FRivGame& Game,APadCar& Car,APadHud& Hud,UCanvas& Canvas);
     Vec Screen(double X,double Y) const { return Vec(L+X*K,T+Y*K); }
     void Rect(double X,double Y,double W,double Height,Color Tint);
@@ -155,7 +156,7 @@ struct Dash
     void Halo(double X,double Y,double R,Color Tint);
     void Glow(double X,double Y,double Radius,double Height,Color Tint);
     void Text(FString Value,double X,double Y,double Size=18,Color Tint=White,double Anchor=0,double Max=0,
-              bool Heavy=false,double Stretch=.87);
+              bool Heavy=false,double Stretch=.87,bool Outline=false);
     void Button(FString Key,FString Label,double X,double Y,bool Right=false);
     void Soft(double X,double Y,double W,double Height,double R,Color Start,Color End,bool Vertical=false);
     void Keycap(const FString& Key,double X,double Y,double W);

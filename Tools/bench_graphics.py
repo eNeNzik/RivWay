@@ -130,8 +130,8 @@ def main():
     parser.add_argument('--option',action='append',default=[])
     parser.add_argument('--report',action='store_true')
     args=parser.parse_args()
-    if not re.fullmatch('[a-zA-Z0-9_-]+',args.name) or not 24<=args.frames<=7200:
-        parser.error('Choose an alphanumeric label and 24 to 7200 frames per view.')
+    if not re.fullmatch('[a-zA-Z0-9_-]+',args.name) or not 24<=args.frames<=12000:
+        parser.error('Choose an alphanumeric label and 24 to 12000 frames per view.')
     if args.size!='desktop' and not re.fullmatch('[1-9][0-9]{2,4}x[1-9][0-9]{2,4}',args.size):
         parser.error('Use a resolution like 1920x1080, or desktop.')
     root=args.project.resolve()

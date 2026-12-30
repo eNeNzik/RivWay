@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "IslandGuide.h"
 #include "IslandPhoto.h"
+#include "RaceMarkers.h"
 #include "RenderSetup.h"
 #include "WeatherCycle.h"
 #include "Instruments.h"
@@ -53,8 +54,9 @@ namespace RivGarage
 
 struct FRivGame
 {
-    static constexpr int OptionCount=10;
+    static constexpr int OptionCount=11;
     int CameraMode=0;
+    int ShakeStrength=70;
     double OrbitYaw=0,OrbitPitch=0,OrbitZoom=8;
     bool bWorldPaused=false,bLights=false;
     TArray<FKey> Bindings;
@@ -139,7 +141,11 @@ struct FRivGame
     RivWay::IslandGuide Atlas;
     RivWay::IslandPhoto Photo;
     FKey PhotoKey() const { return Bound(EKeys::Tab)==EKeys::V ? EKeys::J : EKeys::V; }
-    RivWay::Guidance GPS;
+    RivWay::Guidance GPS,DuelGPS;
+    RivWay::RaceMarkers CourseMarkers; // Same fade for the projected type and 3D pillars.
+    const RivWay::Guidance& Navigation() const { return Run.duel.Active() && !Run.duel.Spectating(Solo.IsValid()) ? DuelGPS : GPS; }
+    void FollowFinish(const RivWay::Car& State,double Dt);
+    void Challenge(APadCar& Car);
     RivWay::Instruments Dials;
     RivWay::Car LastPose;
     bool bPanning=false,bPickSpawn=false;

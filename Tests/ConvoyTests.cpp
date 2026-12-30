@@ -42,11 +42,15 @@ static void Stream(int n)
     assert(peer.ReadWorld(initial) && peer.waiting && !peer.ReadWorld(initial));
     peer.GuestStep(mirror,car,{},.016);
     assert(mirror.event==s.event && mirror.phase==s.phase && mirror.cleared==s.cleared);
+    for(int i=0;i<BotCount;++i) assert(mirror.bots[i].upgradeFloor==s.bots[i].upgradeFloor);
     assert(std::hypot(car.x-host.player.x,car.y-host.player.y)>5);
     assert(std::hypot(car.x-host.player.x,car.y-host.player.y)<60);
     assert(mirror.route.spans.size()==s.route.spans.size());
     assert(Snapshot(host)==before);
     auto bad=owner.SendWorld(s,host.player,false);
+    bad.upgrades[CivilCount]=MaxLevel+1;
+    assert(!peer.ReadWorld(bad));
+    bad=owner.SendWorld(s,host.player,false);
     bad.traffic[1].x=std::numeric_limits<float>::quiet_NaN();
     assert(!peer.ReadWorld(bad));
     bad=owner.SendWorld(s,host.player,false);
@@ -76,6 +80,10 @@ static void Stream(int n)
         {
             std::fprintf(stderr,"Invalid pose: %d, frame %d, AI %d host %d guest %d\n",n,i,
                 int(update.Valid()),int(update.driver.link.host.Valid()),int(update.driver.link.guest.Valid()));
+            std::fprintf(stderr,"lift %.2f roll %.2f time %.3f\n",update.lift,update.roll,update.crashTime);
+            for(int j=0;j<BotCount;++j) if(!update.traffic[j].Valid(j))
+                std::fprintf(stderr,"Invalid traffic %d: speed %.2f progress %.2f hp %.1f\n",
+                    j,update.traffic[j].speed,update.traffic[j].progress,update.traffic[j].hp);
             assert(false);
         }
         peer.GuestStep(mirror,car,{},0);

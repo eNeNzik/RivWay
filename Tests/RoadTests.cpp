@@ -80,7 +80,7 @@ void Course(int id)
     int repairs=0,zones=0;
     while(s.phase==Phase::Running && s0<e.metres+110)
     {
-        assert(frames<70000);
+        assert(frames<70000*Destination::DistanceFactor);
         if(s.crash.Active())
         {
             const int passed=s.cleared;
@@ -129,7 +129,7 @@ void Course(int id)
         s.Bank(); s.Bank();
         assert(s.profile.bank==cash && !s.unbanked);
     }
-    if(id==6) assert(zones>0 && repairs==0 && s.grid==5 && s.cleared==54);
+    if(id==6) assert(zones>0 && repairs==0 && s.grid==5 && s.cleared==162 && s.route.length==133500);
 }
 
 void PhysicsRun(int id,int slot)
@@ -142,7 +142,7 @@ void PhysicsRun(int id,int slot)
     const double step=1./60;
     int laneChanges=0;
     double farthest=0;
-    for(int frame=0;frame<60*180 && s.phase==Phase::Running;++frame)
+    for(int frame=0;frame<60*180*Destination::DistanceFactor && s.phase==Phase::Running;++frame)
     {
         const double look=std::max(12.,car.speed*.65);
         const Point goal=s.route.At(s.progress+look).At(.1);

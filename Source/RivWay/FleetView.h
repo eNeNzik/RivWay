@@ -44,8 +44,8 @@ private:
     bool bOriginalBodies=true;
     TStrongObjectPtr<UTexture2D> TerrainMap;
     TStrongObjectPtr<UMaterialInterface> Finish, CabinGlass, BayFocus;
+    TStrongObjectPtr<UMaterialInterface> DentedEnamel, DentedCoach, DentedGlass, DentedDonor;
     TStrongObjectPtr<UStaticMesh> Box;
-    TStrongObjectPtr<UStaticMesh> Jet;
     TStrongObjectPtr<UStaticMesh> Showroom,CommandPost;
     TArray<TSharedPtr<FRivMesh>> Models;
     ACameraActor* Camera=nullptr;
@@ -56,11 +56,13 @@ private:
     void DrawMarkers(APadCar& Player,FRivGame& Game);
     TSharedPtr<class IRivMarkerLayer> Layer;
     TSharedPtr<struct FRivLabelCache> Captions;
-    bool bGateCovered=false;
-    AActor* Gate=nullptr;
-    class UStaticMeshComponent* Beam=nullptr;
-    class UWidgetComponent* Legend=nullptr;
-    int LastGate=-1,LastLanguage=-1;
+    AActor* Gate[2]{};
+    class UStaticMeshComponent* Beam[2]{};
+    class UMaterialInstanceDynamic* BeamLight[2]{};
+    class UWidgetComponent* Legend[2]{};
+    int LastGate[2]{-1,-1},LastLanguage[2]{-1,-1};
+    bool bGateCovered[2]{};
+    float GateAlpha[2]{};
     TArray<TSharedPtr<struct FRivEventGate>> Entrances;
     bool bFramed=false;
     AActor* Rubber=nullptr;

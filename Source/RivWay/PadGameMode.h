@@ -57,7 +57,7 @@ private:
     double WindTime=0;
     float WindScale=1;
     void BindWind();
-    void UpdateWind(float DeltaSeconds);
+    void UpdateWind();
     TSharedPtr<struct FRivWindScene> Air;
     void AnimateAir(const class APadCar& Car,const class APlayerController& Controller,double Dt,int Quality);
 public:
@@ -97,6 +97,7 @@ public:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float DeltaSeconds) override;
     RivWay::Car State;
+    RivWay::CameraRig::Vibration Vibration;
     TSharedPtr<struct FRivGame> Game;
 private:
     friend struct FRivGame;

@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=14;
+    static constexpr uint32_t Version=18;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -174,6 +174,7 @@ struct SaveBlob
         return SaveChoice::Conflict;
     }
 private:
+    friend struct SaveHistoryFixture;
     template<class A> static void CarData(A& f,Car& c)
     {
         f(c.x,c.y,c.heading,c.speed,c.steer,c.wheelAngle,c.contact,c.slip,c.yawRate,
@@ -259,7 +260,7 @@ private:
             CarData(f,b.body);
             f(b.model,b.paint,b.quarry,b.active,b.competitor,b.chasing,b.finished,b.passed,
               b.progress,b.lateral,b.preferred,b.goal,b.cruise,b.health,b.impact,b.stun,
-              b.tech,b.lock,b.decision,b.held,b.retired);
+              b.upgradeFloor,b.lock,b.decision,b.held,b.retired);
         }
     }
 
@@ -308,11 +309,27 @@ private:
         f(car.spinOut);
         for(auto& b:run.bots) f(b.body.driftSide,b.intervening);
     }
+    template<class A> void ImpactData(A& f)
+    {
+        f(run.crash.pitch,run.crash.pitchRate,car.clearance);
+        auto wheel=[&](Car& c) { f(c.dents,c.impactTime,c.looseLoad); };
+        wheel(car);
+        for(auto& b:run.bots) wheel(b.body);
+    }
+    template<class A> void DuelData(A& f)
+    {
+        auto& match=run.duel;
+        f(match.rival,match.offer,match.seconds,match.cooldown);
+        if(match.Active())
+            f(match.course.metres,match.lost,run.partner.previous.x,run.partner.previous.y);
+    }
     static bool ValidCar(const Car& c)
     {
         return std::abs(c.x)<25000 && std::abs(c.y)<25000 && std::abs(c.speed)<155 &&
             std::abs(c.heading)<6.4 && std::abs(c.steer)<2 && std::abs(c.wheelAngle)<6.4 &&
             std::abs(c.spinOut)<=4.25 && std::abs(c.slip)<4 && std::abs(c.yawRate)<30 && std::abs(c.driftSide)<=1 &&
+            c.dents<4096 && c.impactTime>=0 && c.impactTime<=1 && c.looseLoad>=0 && c.looseLoad<=1 &&
+            c.clearance>=0 && c.clearance<=100 &&
             c.brakeWindow>=0 && c.brakeWindow<=.26 && c.coastWindow>=0 && c.coastWindow<=.22;
     }
     static bool ValidLane(const Lane& lane)
@@ -361,8 +378,9 @@ private:
         const auto& shot=s.crash;
         if(camera<0 || camera>3 || s.chaseBanner<0 || s.chaseBanner>1 ||
            std::abs(shot.origin.x)>25000 || std::abs(shot.origin.y)>25000 ||
-           shot.incoming.length()>155 || shot.velocity.length()>155 || shot.lift<0 || shot.lift>15 ||
-           std::abs(shot.roll)>25 || std::abs(shot.spin)>20 || std::abs(shot.vertical)>20 || std::abs(shot.tumble)>20)
+           shot.incoming.length()>155 || shot.velocity.length()>155 || std::abs(shot.lift)>100 ||
+           std::abs(shot.pitch)>.72 || std::abs(shot.pitchRate)>20 || (car.clearance>0 && !shot.Sliding()) ||
+           std::abs(shot.roll)>25 || std::abs(shot.spin)>20 || std::abs(shot.vertical)>42 || std::abs(shot.tumble)>20)
             return false;
         if(s.cleanMetres<0 || s.cleanMetres>1.e7) return false;
         if(gps>=EventCount || gps< -StationCount-1) return false;
@@ -372,6 +390,15 @@ private:
         if(s.crash.remaining<0 || s.crash.remaining>CrashShot::Duration || s.crash.force<0 ||
            s.crash.force>108 || std::abs(s.crash.side)!=1 || s.crash.immunity<0 || s.crash.immunity>2.4) return false;
         if(!ValidProfile(s.profile) || !ValidCar(car) || !ValidLane(start)) return false;
+        const auto& match=s.duel;
+        const auto racer=[](int i) { return i>=CivilCount && i<CivilCount+RivalCount; };
+        if(match.cooldown<0. || match.cooldown>360. || match.seconds<0. || match.seconds>DuelState::Window ||
+           (match.offer!=-1 && (!racer(match.offer) || match.seconds==0. || s.phase!=Phase::Drive)) ||
+           match.rival< -1) return false;
+        if(match.Active() && (s.event!=0 || !racer(match.rival) || s.grid!=1 || !driving ||
+           s.profile.police || (s.phase!=Phase::Running && s.phase!=Phase::Results) ||
+           !s.bots[match.rival].competitor || match.course.metres<DuelState::MinLength || match.course.metres>16000. ||
+           s.partner.previous.length()>35000.)) return false;
         if(garage<0 || garage>=EventCount || Events[garage].kind!=Event::Cruise ||
            s.event<0 || s.event>=EventCount || !s.Mission().Available(s.profile.police)) return false;
         if(int(s.phase)<0 || s.phase>Phase::Results || int(s.notice)<0 || s.notice>Notice::NitroSide ||
@@ -382,7 +409,7 @@ private:
            s.heat<0 || s.heat>10 || s.unbanked<0 || s.unbanked>99999999 ||
            s.clock<0 || s.elapsed<0 || s.countdown<0 || s.countdown>RoadSession::IntroDuration || s.penalty<0 || s.busts<0 ||
            s.health<0 || s.health>475 || s.nitro<0 || s.nitro>10.01 ||
-           s.result.medal<0 || s.result.medal>3 || s.result.place<0 || s.result.place>RivalCount+1)
+           s.result.medal<0 || s.result.medal>3 || s.result.place<0 || s.result.place>RivalCount+2)
             return false;
         if(s.phase==Phase::Running && s.Kind()==Event::Cruise) return false;
         for(int item:s.ammo) if(item<0 || item>TechLimit+2) return false;
@@ -390,11 +417,13 @@ private:
         for(int i=0;i<BotCount;++i)
         {
             const auto& b=s.bots[i];
+            // Reuse the reserved AI tech double. Older drivers stored zero.
+            if(b.upgradeFloor!=0 && b.upgradeFloor!=1 && b.upgradeFloor!=3) return false;
             if(b.memory>60 || b.caution>60 || b.seen.length()>35000 || b.seenVelocity.length()>155) return false;
             if(!ValidLane(b.lane) || !ValidCar(b.body) || int(b.role)<0 || b.role>Role::Enforcer ||
                 b.paint<0 || b.paint>=PaintCount || b.model<0 ||
-                b.model>=CarCount+(b.role==Role::Civilian ? CivilModels : 0) || std::abs(b.lateral)>24 ||
-                b.progress<0 || b.progress>s.Mission().metres+300 ||
+                b.model>=CarCount+(b.role==Role::Civilian ? CivilModels : 0) || std::abs(b.lateral)>RecoveryDistance ||
+                b.progress<(b.competitor ? -300. : 0.) || b.progress>s.Mission().metres+300 ||
                 (b.quarry!=-1 && (!b.Cop() || b.quarry<CivilCount || b.quarry>=CivilCount+RivalCount))) return false;
             if(b.active && ((i<CivilCount)!=(b.role==Role::Civilian) ||
                 (i>=CivilCount+RivalCount)!=b.Cop() || b.body.speed< -TrafficReverse-.001 ||
@@ -406,11 +435,11 @@ private:
         return true;
     }
     struct Masks { uint32_t vehicles=0; uint64_t completed[2]{}; };
-    Archive::Bytes Write(Masks* masks)
+    Archive::Bytes Write(Masks* masks,uint32_t version)
     {
         Archive::Writer f;
         f.bytes.reserve(11264);
-        auto tag=masks ? CompactMagic : Magic,version=Version;
+        auto tag=masks ? CompactMagic : Magic;
         f(tag,version);
         f.packed=masks!=nullptr;
         Lane start=run.route.spans.empty() ? Lane{} : run.route.spans.front().lane;
@@ -429,6 +458,11 @@ private:
         DrivingData(f);
         HandlingData(f);
         PostData(f);
+        for(auto& career:run.profile.careers)
+            for(auto& word:career.shortCourse) f(word);
+        if(version>=16) ImpactData(f);
+        if(version>=17) DuelData(f);
+        if(version>=18 && run.duel.Active()) f(run.duel.survey);
         if(masks)
         {
             f(masks->vehicles,masks->completed[0],masks->completed[1]);
@@ -438,12 +472,10 @@ private:
         f(crc);
         return std::move(f.bytes);
     }
-public:
-    Archive::Bytes Encode() { return Write(nullptr); }
     // Steam's shared development AppID has a small per-user quota. Remove
     // deterministic duplicate values before DEFLATE. Never quantize a timer,
     // abandon a goal, or drop even a single bot to fit the slot.
-    Archive::Bytes ForCloud() const
+    Archive::Bytes Cloud(uint32_t version) const
     {
         SaveBlob copy=*this;
         static_assert(BotCount<=32 && Speedlist::Count<=64);
@@ -467,8 +499,11 @@ public:
                     lists.counts[i]={};
                 }
         }
-        return copy.Write(&masks);
+        return copy.Write(&masks,version);
     }
+public:
+    Archive::Bytes Encode() { return Write(nullptr,Version); }
+    Archive::Bytes ForCloud() const { return Cloud(Version); }
     bool Decode(const unsigned char* data,size_t length,uint64_t user)
     {
         if(!data || length<16 || length>MaxBytes) return false;
@@ -527,7 +562,47 @@ public:
         if(version>=14 || handlingOnly) temp.HandlingData(f);
         if(version>=13 && !handlingOnly) temp.PostData(f);
         else if(!f.good || !temp.MigrateFleet(version)) return false;
-        if(version<5 && temp.run.event==5 && temp.run.cleared>=0 && temp.run.cleared<=6)
+        for(auto& career:temp.run.profile.careers)
+        {
+            if(version>=15)
+            {
+                for(auto& word:career.shortCourse) f(word);
+                if(!f.good || (career.shortCourse.back()>>(RecordCount%32))) return false;
+                for(int i=0;i<RecordCount;++i)
+                    if(career.PreviousTime(i) && (!Events[i].gates || !career.bestMs[i])) return false;
+            }
+            else for(int i=0;i<RecordCount;++i)
+                if(Events[i].gates && career.bestMs[i]) career.shortCourse[i/32]|=1u<<(i%32);
+        }
+        if(version>=16) temp.ImpactData(f);
+        if(version>=17)
+        {
+            temp.DuelData(f);
+            if(version>=18 && temp.run.duel.Active()) f(temp.run.duel.survey);
+            if(!f.good || !ValidLane(start)) return false;
+            if(temp.run.duel.Active())
+            {
+                temp.run.duel.course.start=start.Centre();
+                temp.run.duel.course.heading=start.Dir().heading();
+            }
+        }
+        // An old one-on-one in progress must not acquire several dozen
+        // missing gates and four extra cars when the pin becomes a race.
+        if(version<17 && temp.run.grid==1 &&
+           (temp.run.event==5 || (temp.run.event>=79 && temp.run.event<=84)))
+        {
+            if(!ValidLane(start)) return false;
+            const double distance=Events[temp.run.event].metres;
+            temp.run.duel.Set(CivilCount,start,distance);
+            temp.run.event=0;
+            temp.run.partner.previous=temp.run.bots[CivilCount].Pos();
+            if(temp.run.phase==Phase::Intro)
+            {
+                temp.run.phase=Phase::Running;
+                temp.run.countdown=0.;
+            }
+        }
+        if(version<5 && temp.run.duel.Active() && temp.run.cleared>=0 && temp.run.cleared<=6)
             temp.run.cleared=temp.run.cleared==6 ? 1 : 0;
         if(compact)
         {
@@ -539,7 +614,7 @@ public:
             {
                 if(!(vehicles&(1u<<i))) continue;
                 auto& b=temp.run.bots[i];
-                if(!b.active || !ValidLane(b.lane) || std::abs(b.lateral)>24) return false;
+                if(!b.active || !ValidLane(b.lane) || std::abs(b.lateral)>RecoveryDistance) return false;
                 const auto pos=b.lane.At(b.lateral);
                 b.body.x=pos.x; b.body.y=pos.y;
             }
@@ -580,7 +655,11 @@ public:
             }
         }
         const auto& e=temp.run.Mission();
-        if(e.gates) temp.run.route.Build(start,e.metres,e.gates);
+        if(temp.run.duel.Active())
+        {
+            if(!temp.run.duel.RestorePath(temp.run.route,start)) return false;
+        }
+        else if(e.gates) temp.run.route.Build(start,e.metres,e.gates);
         temp.run.dirty=false;
         *this=std::move(temp);
         return true;

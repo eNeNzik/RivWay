@@ -31,7 +31,7 @@ void FRivGame::InspectScenery(APadCar& Car)
 #endif
     int Hold=48;
     FParse::Value(FCommandLine::Get(),TEXT("RivWayGalleryHold="),Hold);
-    Hold=FMath::Clamp(Hold,18,FParse::Param(FCommandLine::Get(),TEXT("RivWayMeter")) ? 7200 : 120);
+    Hold=FMath::Clamp(Hold,18,FParse::Param(FCommandLine::Get(),TEXT("RivWayMeter")) ? 12000 : 120);
     int First=0,LimitViews=0;
     FParse::Value(FCommandLine::Get(),TEXT("RivWayFirstView="),First);
     FParse::Value(FCommandLine::Get(),TEXT("RivWayViewCount="),LimitViews);
@@ -88,10 +88,10 @@ void FRivGame::InspectScenery(APadCar& Car)
         // starting grid. Never force a gate count or a finish result.
         struct FPass { const TCHAR* Name; int Pilot; int Tick; bool Stopped=false; };
         const FPass Shots[]={
-            {TEXT("GateRush"),1,834}, {TEXT("LastRush"),1,2436},
+            {TEXT("GateRush"),1,834}, {TEXT("LastRush"),76,8325},
             {TEXT("GateFar"),1,1584}, {TEXT("FastBend"),24,942},
-            {TEXT("GateHold"),1,834,true}, {TEXT("LastHold"),1,2436,true},
-            {TEXT("LinePassed"),1,2476}, {TEXT("GateClose"),1,2052},
+            {TEXT("GateHold"),1,834,true}, {TEXT("LastHold"),76,8325,true},
+            {TEXT("LinePassed"),1,6896}, {TEXT("GateClose"),1,2052},
             {TEXT("StartBoard"),-1,0}, {TEXT("RepairTag"),-2,0}, {TEXT("HomeTag"),-3,0},
             {TEXT("DepthHide"),1,834,true}, {TEXT("DepthEdge"),1,834,true}, {TEXT("DepthOpen"),1,834,true}
         };
@@ -105,6 +105,17 @@ void FRivGame::InspectScenery(APadCar& Car)
             {
                 ReviewDriver=MakeShared<ScenarioBot>(Sample.Pilot);
                 ReviewDriver->frequency=60;
+                // The extended first race now ends on a slow bend. Use the
+                // straight finish of the time trial for both 300+ km/h samples.
+                if(Sample.Pilot==76)
+                {
+                    auto& TrialBot=*ReviewDriver;
+                    auto& TrialProfile=TrialBot.game.profile;
+                    TrialProfile.selected=FirstCar(false)+8;
+                    TrialProfile.Current().owned=true;
+                    TrialProfile.Current().levels.fill(5);
+                    TrialBot.game.Begin(TrialBot.game.event,TrialBot.player);
+                }
             }
             else
             {

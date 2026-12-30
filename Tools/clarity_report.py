@@ -109,10 +109,11 @@ class Run:
         return self.statistics(labels)
 
     def full_race(self, expected_gpu):
-        # RouteSigns@6x1 ends two ticks past the line. 3723 ticks reserve
-        # 1241 pre-roll frames followed by every driving tick and 6 for I/O.
+        # Retain archived nine-gate captures alongside the extended circuit.
+        # One third of each recording warms the renderer, six frames go to I/O.
+        route = {3723: (9, 2474), 10353: (27, 6894)}.get(self.hold)
         scene = 'LinePassed'
-        if self.hold != 3723 or list(self.rows) != [scene] or self.gpu != expected_gpu:
+        if not route or list(self.rows) != [scene] or self.gpu != expected_gpu:
             raise ValueError(self.name+' needs the full race on the same GPU')
         if ('RivWay gallery RouteSigns PASS' not in self.log
                 or ' FG=0' not in self.log or '-RivWayBurst=' in self.log
@@ -120,10 +121,10 @@ class Run:
             raise ValueError(self.name+' has debug captures or an invalid timing mode')
         finish = re.search(r'RivWay sign run LinePassed step=(\d+) race=(\d+) passed=(\d+) '
                            r'gates=(\d+) kmh=([\d.]+) phase=3 crashes=0\b', self.log)
-        if not finish or finish[3] != finish[4] or not 2473 <= int(finish[1]) <= 2476:
+        if not finish or finish[3] != finish[4] or int(finish[2]) != 1 or int(finish[3]) != route[0] or not route[1]-1 <= int(finish[1]) <= route[1]+2:
             raise ValueError(self.name+' did not finish the expected race')
         indices = [int(i) for i in re.findall(r'RivWay frame LinePassed index=(\d+)', self.log)]
-        if indices != list(range(1242, 3718)):
+        if indices != list(range(self.hold//3+1, self.hold-5)):
             raise ValueError(self.name+' has a missing, reordered or repeated frame')
         row = self.rows[scene]
         if int(float(row['overBudget'])) or not self.quality:
@@ -424,7 +425,7 @@ td span{color:#82979f}tr.active td{background:#172927}
  <span class="subtitle"><span style="color:#fcc887">┄ 16,67 мс</span>　·　<span style="color:var(--hi)">━ Середнє за 60 кадрів</span></span>
 </div>
 <div class="trace"><canvas id="graph" aria-label="Час кожного кадру вздовж маршруту і середнє за 60 кадрів"></canvas>
-<input id="cursor" type="range" min="0" max="2475" aria-label="Кадр у заїзді"></div>
+<input id="cursor" type="range" min="0" max="6895" aria-label="Кадр у заїзді"></div>
 <div id="readout" role="status"></div>
 <p id="speed"></p>
 <p class="subtitle">Перетягніть курсор над графіком або скористайтеся стрілками. Сірі піки показують окремі кадри. Для порівняння в усіх прогонах бот робить один крок симуляції на кадр. Час рендерингу виміряно без обмеження до 60 FPS, генерації кадрів і серійного запису зображень.</p>
@@ -516,7 +517,9 @@ if (data.runs.length){
  }
  const scale=Math.ceil(Math.max(26,...laps.map(m=>m.worst))/5)*5;
  function chart(){
-   const which=+combo.value,m=laps[which],items=m.trace,where=+cursor.value;
+   const which=+combo.value,m=laps[which],items=m.trace;
+   cursor.max=items.length-1;
+   const where=+cursor.value;
    for(const [i,row] of [...get("laps").children].entries())row.classList.toggle("active",i===which);
    const ctx=graph.getContext("2d"),box=graph.getBoundingClientRect(),w=box.width,h=box.height,dpr=devicePixelRatio||1;
    graph.width=Math.round(w*dpr);graph.height=Math.round(h*dpr);ctx.scale(dpr,dpr);
@@ -577,6 +580,6 @@ if __name__ == '__main__':
     p.add_argument('--small')
     p.add_argument('--desktop', nargs=2, metavar=('BEFORE', 'AFTER'))
     p.add_argument('--motion', nargs=2, metavar=('LOW','HIGH'))
-    p.add_argument('--race', action='append', default=[], help='Full RouteSigns@6x1 timed drive with --frames 3723')
+    p.add_argument('--race', action='append', default=[], help='Full RouteSigns@6x1 timed drive with --frames 10353')
     p.add_argument('--out', default='Clarity.html')
     build(p.parse_args())

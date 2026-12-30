@@ -241,12 +241,18 @@ void ARivPad::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     const auto* Controller=GetWorld()->GetFirstPlayerController();
     if(!Controller || !Controller->GetViewTarget()) return;
+    WindTime+=DeltaSeconds;
     if(const auto* Driver=Cast<APadCar>(Controller->GetPawn()); Driver && Driver->Game)
     {
+        if(Driver->Lobby) WindTime=Driver->Lobby->SceneTime(WindTime);
         const auto Picture=Driver->Game->Picture();
         ReflectionQuality=Picture.water;
         SetGraphics(Picture.distance,Driver->Game->bOptimizeRendering);
         UpdateWeather(*Driver,*Controller,DeltaSeconds,Picture.distance);
+        // Use the common phase online. Locally integrate gusts without
+        // snapping the blades to a new angle each time the wind changes.
+        if(Driver->Lobby && Driver->Lobby->Other()) RotorTime=WindTime;
+        else if(WindScale>0.f) RotorTime+=DeltaSeconds*std::sqrt(AirFlow);
         AnimateAir(*Driver,*Controller,DeltaSeconds,Picture.distance);
         auto Sample=Driver->State;
         const RivWay::Point Here{Sample.x,Sample.y};
@@ -279,7 +285,7 @@ void ARivPad::Tick(float DeltaSeconds)
             }
         }
     }
-    UpdateWind(DeltaSeconds);
+    UpdateWind();
     ReflectScene(DeltaSeconds,*Controller);
     ClimateTime-=DeltaSeconds;
     if(ClimateTime>0.) return;
@@ -385,6 +391,15 @@ void ARivPad::BeginPlay()
     BindWater();
     BindWind();
     FindComponentByClass<USkyLightComponent>()->RecaptureSky();
+    // Both the island and the driver's saved graphics settings are ready here.
+    // Build ground cover under the loading screen instead of on the first frame.
+    GetWorld()->OnWorldBeginPlay.AddWeakLambda(this,[this]()
+    {
+        const auto* Controller=GetWorld()->GetFirstPlayerController();
+        const auto* Driver=Controller ? Cast<APadCar>(Controller->GetPawn()) : nullptr;
+        if(Driver && Driver->Game)
+            SetGraphics(Driver->Game->Picture().distance,Driver->Game->bOptimizeRendering);
+    });
     // Only the initial loading screen joins the outstanding transfers.
     // Driving, camera cuts and future departures from the garage never wait.
     if(Initial.Num() && !IsAssetStreamingSuspended())
@@ -640,16 +655,18 @@ void APadCar::SyncPose()
         FollowZoom=Reset ? Game->OrbitZoom : FollowZoom+(Game->OrbitZoom-FollowZoom)*(1-std::exp(-9.*Dt));
         FollowMode=Game->CameraMode;
         bRearView=Reverse;
-        // A single gentle compression replaces the oscillating impact kick.
-        const double Hit=Above || Orbit ? 0. : RivWay::Smooth(Game->Run.hitFlash/.46);
+        const bool Driving=Game->OnRoad() && !Game->Run.crash.Active() &&
+            Game->Run.phase!=RivWay::Phase::Intro && Game->Run.phase!=RivWay::Phase::Results &&
+            Game->Gallery.IsEmpty() && !Game->bWorldPaused;
+        Vibration.Update(Dt,Driving,Game->ShakeStrength*.01,Game->Run.boosting,Game->Run.impactShake);
         Arm->bDoCollisionTest=true;
         Arm->SetRelativeLocation(FVector::ZeroVector);
         Arm->TargetOffset=FVector(0,0,Above ? 115. : 98.);
-        double Distance=Above ? 1830. : Orbit ? 100.*FollowZoom : 616+48*Chase.pace+(Chase.fov-74)*3.-4.*Hit;
+        double Distance=Above ? 1830. : Orbit ? 100.*FollowZoom : 616+48*Chase.pace+(Chase.fov-74)*3.;
         if((Above || Orbit) && RivWay::DrivingRoad(P,State.mainRoad).segment->tunnel())
             Distance=FMath::Min(Distance,594.);
         Arm->TargetArmLength=float(Distance);
-        Arm->SetWorldRotation(FRotator(Chase.pitch,Chase.yaw,Chase.roll));
+        Arm->SetWorldRotation(FRotator(Chase.pitch+Vibration.pitch,Chase.yaw+Vibration.yaw,Chase.roll+Vibration.roll));
         View->SetFieldOfView(float(Chase.fov));
         return;
     }

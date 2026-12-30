@@ -2,6 +2,7 @@
 #include "DrivePair.h"
 #include "RoadSession.h"
 #include "VehicleContact.h"
+#include "ConvoyState.h"
 #include <type_traits>
 
 namespace RivWay
@@ -52,6 +53,8 @@ struct Commands
     Packet link{};
     DriverStyle style;
     uint8_t boost=0, pedal=255;
+    ChallengeKey request;
+    uint8_t lights=0,garage=0;
 };
 struct TrafficPose
 {
@@ -70,15 +73,22 @@ struct TrafficPose
             model>=CarCount+(role==0 ? CivilModels : 0)) return false;
         if((flags&1) && ((slot<CivilCount)!=(role==0) || (slot>=CivilCount+RivalCount)!=(role>=2))) return false;
         return std::abs(x)<25000 && std::abs(y)<25000 && std::abs(heading)<6.4 && speed>=-TrafficReverse-.001 &&
-            speed<=145 && progress>=0 && progress<50000 && std::abs(hp)<1500;
+            speed<=145 && progress>=((flags&2) ? -300. : 0.) && progress<50000*Destination::DistanceFactor && std::abs(hp)<1500;
     }
     void Apply(Motorist& b,double dt,bool snap) const
     {
-        const bool newCar=!b.active || b.model!=model || std::hypot(x-b.body.x,y-b.body.y)>15;
+        const bool newCar=(!b.active && !b.Wreck()) || b.model!=model || b.paint!=paint ||
+            int(b.role)!=role || std::hypot(x-b.body.x,y-b.body.y)>15;
         const double a=(snap || newCar) ? 1. : 1-std::exp(-24*dt);
         // Derive front wheel lock from the interpolated arc, without adding
         // a second stream of steering data to every network frame.
-        if(newCar) b.body.steer=0;
+        if(newCar)
+        {
+            // Clear the old occupant even while the companion datagram
+            // carrying this car's panels and wheels is still in transit.
+            b.body={}; b.nitro=0.;
+            b.intervening=b.emergency=false;
+        }
         else if(dt>0)
         {
             const double yaw=std::remainder(heading-b.body.heading,2*Pi)*a;
@@ -104,40 +114,49 @@ struct TrafficPose
 struct SharedFrame
 {
     Commands driver;
-    double time=0;
+    double time=0,islandClock=0;
     std::array<TrafficPose,BotCount> traffic{};
+    // Separate bytes avoid padding each pose. Guests see the same armour and body damage.
+    std::array<uint8_t,BotCount> upgrades{};
     int32_t edge=0,event=0,phase=0,cleared=0,grid=0,busts=0,heat=0,score=0,multiplier=1;
-    float origin=0,elapsed=0,countdown=0,progress=0,penalty=0,escape=0,arrest=0;
+    double origin=0.;
+    float elapsed=0,countdown=0,progress=0,penalty=0,escape=0,arrest=0;
     float nitro=0,health=0,cooldown[2]{},pulse=0,turbo=0,shield=0,jammer=0;
     uint8_t ammo[2]{},flags=0,message=0,suspects=0;
     float noticeTime=0,chaseBanner=0;
     float crashTime=0,crashForce=0,crashSide=1;
     float roll=0,lift=0,originX=0,originY=0,incomingX=0,incomingY=0;
     uint8_t tracking=0,condition=255;
+    AirPose hostBody;
+    float pitch=0,sessionClock=0,shock=0;
+    MatchState match;
     bool Valid() const
     {
-        if(!(std::abs(chaseBanner)<=1)) return false;
+        if(!(std::abs(chaseBanner)<=1) || !hostBody.Valid() || !(std::abs(pitch)<=1.) ||
+           !(sessionClock>=0 && sessionClock<1e9 && shock>=0 && shock<=1) || driver.lights>1) return false;
         if(!(crashTime>=0 && crashTime<=3.06 && crashForce>=0 && crashForce<=108 && std::abs(crashSide)==1)) return false;
-        if(!(std::abs(roll)<25 && lift>=0 && lift<=15 && std::abs(originX)<25000 && std::abs(originY)<25000 &&
+        if(!(std::abs(roll)<25 && std::abs(lift)<=100 && std::abs(originX)<25000 && std::abs(originY)<25000 &&
             std::abs(incomingX)<155 && std::abs(incomingY)<155 && tracking<2)) return false;
-        if(!(time>=0 && time<1.e9) || !driver.style.Valid() || !InGarage((flags&1)!=0,driver.style.model) ||
+        if(!(time>=0 && time<1.e9 && islandClock>=0 && islandClock<1.e9) ||
+           !driver.style.Valid() || !InGarage((flags&1)!=0,driver.style.model) ||
            event<0 || event>=EventCount || phase<0 || phase>int(Phase::Results) ||
            edge<0 || edge>=int(Roads().size())*2 || !(origin>=0 && origin<=Lane{edge}.Road().length+.001) ||
            !Events[event].Available((flags&1)!=0) || flags>=32 || driver.boost>1 ||
-           cleared<0 || cleared>Events[event].gates || grid<0 || grid>RivalCount ||
+           !match.Valid(event,phase,grid,(flags&1)!=0) ||
+           cleared<0 || cleared>(match.rival>=0 ? 1 : Events[event].gates) || grid<0 || grid>RivalCount ||
            heat<0 || heat>10 || score<0 || score>99999999 || multiplier<1 || multiplier>10 ||
            busts<0 || busts>100000 || message>uint8_t(Notice::NitroSide) || suspects>=(1<<RivalCount)) return false;
-        if(!(progress>=0 && progress<=Events[event].metres+.01 && elapsed>=0 && elapsed<1e8 &&
+        if(!(progress>=0 && progress<=(match.rival>=0 ? match.distance : Events[event].metres)+.01 && elapsed>=0 && elapsed<1e8 &&
              penalty>=0 && penalty<1e8 && health>=0 && health<=475 && nitro>=0 && nitro<=10.01 &&
              countdown>=0 && countdown<=RoadSession::IntroDuration+.001 && ammo[0]<=TechLimit+2 && ammo[1]<=TechLimit+2)) return false;
         for(float n:{cooldown[0],cooldown[1],escape,arrest,pulse,turbo,shield,jammer,noticeTime})
             if(!(n>=0 && n<100)) return false;
-        for(int i=0;i<BotCount;++i) if(!traffic[i].Valid(i)) return false;
+        for(int i=0;i<BotCount;++i) if(!traffic[i].Valid(i) || upgrades[i]>MaxLevel) return false;
         return true;
     }
 };
 static_assert(sizeof(SharedFrame)<1150 && std::is_trivially_copyable_v<SharedFrame>);
-static_assert(sizeof(Commands)<160 && std::is_trivially_copyable_v<Commands>);
+static_assert(sizeof(Commands)<=160 && std::is_trivially_copyable_v<Commands>);
 
 // Interpolate at a point just behind the host's monotonic simulation clock.
 // Wall clocks are never compared between devices. Keep two or three frames
@@ -153,7 +172,8 @@ struct MotionBuffer
         if(size)
         {
             const auto& last=ring[size-1];
-            if(last.event!=frame.event || frame.time<last.time || frame.time-last.time>.4) size=0;
+            if(last.event!=frame.event || last.match.rival!=frame.match.rival ||
+               last.match.distance!=frame.match.distance || frame.time<last.time || frame.time-last.time>.4) size=0;
             else if(frame.time==last.time) { ring[size-1]=frame; return; }
         }
         if(!size) play=frame.time-Delay;
@@ -207,9 +227,37 @@ struct MotionBuffer
             const auto& latest=ring[size-1].traffic[k];
             // A changing siren or boost is not a teleport. Keep the buffered
             // position and apply only the newest presentation flags.
-            if(latest.model!=q.model || ((latest.flags^q.flags)&1)) q=latest;
-            else q.flags=latest.flags;
+            if(latest.model!=q.model || latest.paint!=q.paint || latest.role!=q.role ||
+               ((latest.flags^q.flags)&1) || std::hypot(latest.x-q.x,latest.y-q.y)>34.) q=latest;
+            else
+            {
+                q.flags=latest.flags;
+                // Rank and health refer to the same tick as the humans.
+                q.progress=latest.progress;
+                q.hp=latest.hp;
+            }
             q.Apply(scene.bots[k],(b.flags&4) ? 0. : dt,true);
+            scene.bots[k].upgradeFloor=ring[size-1].upgrades[k];
+        }
+    }
+    void Details(const RoadObjects& details,RoadSession& scene) const
+    {
+        // A late packet is useful while it still describes this car.
+        // Join on the original snapshot, not just on a reusable slot.
+        for(int i=size-1;i>=0;--i)
+        {
+            const auto& frame=ring[i];
+            if(frame.driver.link.sequence!=details.sequence) continue;
+            for(int k=0;k<BotCount;++k)
+            {
+                auto& b=scene.bots[k];
+                const auto& pose=frame.traffic[k];
+                if(b.model!=pose.model || b.paint!=pose.paint || int(b.role)!=pose.role ||
+                   std::hypot(b.body.x-pose.x,b.body.y-pose.y)>34.) continue;
+                details.cars[k].Apply(b);
+            }
+            details.ApplyTraps(scene);
+            return;
         }
     }
 };
@@ -220,17 +268,163 @@ struct Convoy
     DriverStyle friendStyle;
     RoadSession support;
     SharedFrame frame;
+    RaceRoute alternate;
     MotionBuffer motion;
     double time=0;
     bool waiting=true,peerBoost=false,first=true,awaitingCareer=false;
     explicit Convoy(uint64_t id=0,bool owner=false):pair(id,owner) {}
 
+    // Only the owner chooses endpoints, advances the invitation timer and
+    // awards places. A client can name a nearby car but never a position.
+    ChallengeKey key;
+    bool pending=false,lights=false,peerLights=false,settled=false,reported=false;
+    bool parked=false,wantGarage=false;
+    int garage=-1;
+    uint8_t inviting=0;
+    uint16_t delivered=0;
+    double remaining=0.,receiptLife=0.;
+    MatchState receipt;
+    RoadObjects objects,queued;
+    double islandClock=0.;
+    double SceneTime(double local)
+    {
+        // Preserve the existing phase on the host as people join and leave.
+        if(pair.host || !pair.received) return islandClock=local;
+        return std::max(0.,frame.islandClock-Limit(frame.time-motion.play,0.,.16));
+    }
+    AirPose FriendBody() const { return pair.host ? AirPose::Pack(support.crash) : frame.hostBody; }
+    bool Ready() const { return pair.received && pair.silence<=.5 && !parked && (pair.host || !waiting); }
+    int Prompt(const RoadSession& s,const Car& car) const
+    {
+        if(!Ready() || !s.FreeToDuel()) return -1;
+        const bool near=RoadSession::Alongside(car,pair.other);
+        if(inviting) return near ? DuelState::Peer : -1;
+        if(s.duel.seconds>0 && s.duel.offer>=0 && s.DuelOpponent(car)==s.duel.offer) return s.duel.offer;
+        return near ? DuelState::Peer : s.DuelOpponent(car);
+    }
+    bool Sent() const { return inviting==(pair.host ? 1 : 2); }
+    bool Action(RoadSession& s,Car& host,bool visitor,int rival,bool accept)
+    {
+        if(!Ready() || !s.FreeToDuel() || support.health<=0 || support.crash.Active()) return false;
+        if(rival==DuelState::Peer)
+        {
+            if(!RoadSession::Alongside(host,pair.other)) return false;
+            if(inviting)
+            {
+                // Both pressing H on the same network tick is also consent.
+                if(inviting==(visitor ? 2 : 1) || remaining<=0.) return false;
+                inviting=0; remaining=0.;
+                return s.StartDuel(host,rival,&pair.other);
+            }
+            if(accept) return false; // The original invitation expired.
+            inviting=visitor ? 2 : 1;
+            remaining=DuelState::Window;
+            s.duel.offer=support.duel.offer=-1;
+            s.duel.seconds=support.duel.seconds=0.;
+            return true;
+        }
+        if(inviting || !ChallengeKey::Racer(rival)) return false;
+        const auto& choice=visitor ? support.duel : s.duel;
+        if(accept && (choice.offer!=rival || choice.seconds<=0.)) return false;
+        return s.StartDuel(host,rival,&pair.other,visitor);
+    }
+    bool Challenge(RoadSession& s,Car& car)
+    {
+        const int rival=Prompt(s,car);
+        if(rival<0 || Sent()) return false;
+        const bool accept=inviting!=0 || s.duel.offer==rival;
+        if(pair.host) return Action(s,car,false,rival,accept);
+        key.target=int8_t(rival);
+        key.accept=uint8_t(accept);
+        ++key.serial;
+        return true;
+    }
+    void Offers(RoadSession& s,Car& host,double dt,bool paused)
+    {
+        if(inviting) remaining=std::max(0.,remaining-dt);
+        if(paused || !Ready() || !s.FreeToDuel() || support.health<=0 || support.crash.Active() ||
+           (inviting && (remaining<=0. || !RoadSession::Alongside(host,pair.other))))
+        {
+            inviting=0; remaining=0.; pending=false;
+            support.duel.offer=-1; support.duel.seconds=0.;
+            return;
+        }
+        if(pending)
+        {
+            pending=false;
+            Action(s,host,true,key.target,key.accept!=0);
+        }
+        if(!inviting && s.FreeToDuel())
+        {
+            // Share the live traffic, with separate invitation cooldowns.
+            std::swap(s.duel,support.duel);
+            s.Invitations(dt,pair.other);
+            std::swap(s.duel,support.duel);
+        }
+    }
+    void Results(const RoadSession& s,double dt)
+    {
+        receiptLife=std::max(0.,receiptLife-dt);
+        if(s.phase!=Phase::Results) settled=false;
+        if(s.phase!=Phase::Running && s.phase!=Phase::Results) reported=false;
+        if(s.phase==Phase::Running && s.elapsed<=dt*1.01) reported=false;
+        if(s.phase==Phase::Results && settled) return;
+        const bool duel=s.duel.Active() && (s.duel.Human() || s.duel.guestDriver);
+        const bool race=!s.duel.Active() && s.partner.active && s.Racing();
+        if(!duel && !race) return;
+        if(s.phase!=Phase::Results && !(race && s.partner.finished)) return;
+        settled=s.phase==Phase::Results;
+        if(reported || (s.result.busted && !s.duel.Human())) return;
+        reported=true;
+        const int place=duel ? (s.duel.Human() ? (s.result.busted ? 1 : 3-s.result.place) : s.result.place) :
+                               s.Position(RoadSession::Friend);
+        ++receipt.serial;
+        receipt.finishTime=float(s.elapsed+s.penalty);
+        receipt.resultPlace=uint8_t(place);
+        receipt.resultMedal=uint8_t((race && !s.partner.finished) ? 0 : duel ? (place==1 ? 3 : 0) : std::max(0,4-place));
+        receiptLife=6.;
+    }
+    bool TakeResult(Reward& out)
+    {
+        const auto& m=frame.match;
+        if(pair.host || !m.resultPlace || delivered==m.serial) return false;
+        delivered=m.serial;
+        out={};
+        out.place=m.resultPlace;
+        out.medal=m.resultMedal;
+        out.seconds=m.finishTime;
+        return true;
+    }
+    RoadObjects SendObjects(const RoadSession& s) const
+    {
+        RoadObjects out;
+        out.lobby=pair.lobby; out.sequence=pair.sent;
+        out.wind=objects.wind;
+        out.Capture(s);
+        return out;
+    }
+    bool ReadObjects(const RoadObjects& in)
+    {
+        if(pair.host || !pair.lobby || in.lobby!=pair.lobby || in.signature!=Pair::version ||
+           in.sequence<=objects.sequence || in.sequence==queued.sequence || !in.Valid()) return false;
+        // Either datagram can arrive first. Do not apply future damage
+        // to an older car occupying the same traffic slot.
+        if(in.sequence>pair.received)
+        {
+            if(in.sequence<queued.sequence) return false;
+            queued=in;
+        }
+        else objects=in;
+        return true;
+    }
+
     static Car Behind(const RoadSession& run,const Car& leader)
     {
         Car c;
+        const auto lane=Lane::Aligned(leader);
         for(int i=0;i<12;++i)
         {
-            Lane::Under(leader).Ahead(-10.-(i/2)*7.).Place(c,(i%2 ? -1. : 1.)*2.25);
+            lane.Ahead(-10.-(i/2)*7.).Place(c,(i%2 ? -1. : 1.)*2.25);
             c.speed=std::max(0.,leader.speed);
             const Point p{c.x,c.y};
             bool free=(p-Point{leader.x,leader.y}).length()>6;
@@ -244,6 +438,9 @@ struct Convoy
         Commands out{};
         out.link=pair.Send(car,keys);
         out.style=DriverStyle::Pack(local.profile);
+        if(!pair.host) out.request=key;
+        out.lights=uint8_t(lights);
+        out.garage=uint8_t(!pair.host && wantGarage);
         out.boost=uint8_t(keys.nitro);
         out.pedal=uint8_t(std::lround(255.*Limit(keys.pedal,0.,1.)));
         return out;
@@ -251,10 +448,18 @@ struct Convoy
     bool ReadKeys(const Commands& in)
     {
         const bool initial=pair.received==0;
-        if(!pair.host || !in.style.Valid() || in.boost>1 || !pair.Read(in.link,false)) return false;
+        if(!pair.host || !in.style.Valid() || in.boost>1 || in.lights>1 || in.garage>1 || !in.request.Valid() ||
+           !pair.Read(in.link,false)) return false;
+        wantGarage=in.garage!=0;
+        peerLights=in.lights!=0;
+        if(in.request.serial!=key.serial)
+        {
+            key=in.request;
+            pending=true;
+        }
         // A role switch permits exactly one new loadout for that role.
         // Never apply a racer's owned car or upgrades to the police post.
-        if(initial || (awaitingCareer && InGarage(support.profile.police,in.style.model)))
+        if(initial || ((awaitingCareer || (parked && !wantGarage)) && InGarage(support.profile.police,in.style.model)))
         {
             awaitingCareer=false;
             support.profile.ChangeCareer(InGarage(true,in.style.model));
@@ -272,7 +477,34 @@ struct Convoy
     {
         SharedFrame out{};
         out.time=time;
+        out.islandClock=islandClock;
+        out.hostBody=AirPose::Pack(s.crash);
+        out.pitch=float(support.crash.pitch);
+        out.shock=float(Limit(support.impactShake,0.,1.));
+        out.sessionClock=float(s.clock);
+        auto& m=out.match;
+        if(receiptLife>0.) m=receipt;
+        m.parked=uint8_t(parked);
+        if(s.duel.Active())
+        {
+            m.rival=int8_t(s.duel.rival);
+            m.distance=s.route.length;
+            m.survey=s.duel.survey;
+            m.visiting=uint8_t(s.duel.guestDriver);
+        }
+        else if(!paused && s.FreeToDuel())
+        {
+            m.initiator=int8_t(inviting);
+            m.offer=int8_t(inviting ? DuelState::Peer : support.duel.offer);
+            m.offerTime=float(inviting ? remaining : support.duel.seconds);
+        }
+        m.entered=uint8_t(s.partner.active);
+        m.finished=uint8_t(s.partner.finished);
+        m.gates=uint16_t(s.partner.cleared);
+        m.guestProgress=float(s.partner.progress);
         out.driver=SendKeys(s,host,{});
+        if(s.crash.Sliding()) out.driver.link.host.edge|=8;
+        if(support.crash.Sliding()) out.driver.link.guest.edge|=8;
         out.crashTime=float(support.crash.remaining);
         out.crashForce=float(support.crash.force);
         out.crashSide=float(support.crash.side);
@@ -282,11 +514,15 @@ struct Convoy
         out.tracking=uint8_t(support.crash.tracking);
         out.driver.boost=uint8_t(s.boosting);
         out.condition=uint8_t(255.*Limit(s.health/s.profile.Specs().armour,0.,1.));
-        for(int i=0;i<BotCount;++i) out.traffic[i]=TrafficPose::Pack(s.bots[i]);
+        for(int i=0;i<BotCount;++i)
+        {
+            out.traffic[i]=TrafficPose::Pack(s.bots[i]);
+            out.upgrades[i]=uint8_t(s.bots[i].upgradeFloor);
+        }
         if(!s.route.spans.empty())
         {
             const auto start=s.route.spans.front().lane;
-            out.edge=start.edge; out.origin=float(start.offset);
+            out.edge=start.edge; out.origin=start.offset;
         }
         out.event=s.event; out.phase=int(s.phase); out.cleared=s.cleared; out.grid=s.grid; out.busts=s.busts;
         out.suspects=uint8_t(s.suspects);
@@ -306,8 +542,26 @@ struct Convoy
     }
     bool ReadWorld(const SharedFrame& in)
     {
-        if(pair.host || !in.Valid() || !pair.Read(in.driver.link)) return false;
+        if(pair.host || !in.Valid()) return false;
+        const bool reroute=in.match.survey && (in.match.survey!=frame.match.survey ||
+            in.edge!=frame.edge || in.origin!=frame.origin || in.match.distance!=frame.match.distance);
+        RaceRoute next;
+        if(reroute)
+        {
+            DuelState duel;
+            duel.survey=in.match.survey;
+            duel.course.metres=in.match.distance;
+            if(!duel.RestorePath(next,Lane{in.edge,in.origin})) return false;
+        }
+        if(!pair.Read(in.driver.link)) return false;
+        if(reroute) alternate=std::move(next);
+        if(parked!=bool(in.match.parked)) motion.size=0;
+        parked=in.match.parked!=0;
         frame=in;
+        if(queued.sequence && queued.sequence<=pair.received) { objects=queued; queued={}; }
+        peerLights=frame.driver.lights!=0;
+        inviting=uint8_t(frame.match.initiator);
+        remaining=inviting ? frame.match.offerTime : 0.;
         motion.Push(in);
         friendStyle=in.driver.style;
         waiting=(frame.flags&4)!=0;
@@ -323,6 +577,7 @@ struct Convoy
         swap(s.health,support.health); swap(s.nitro,support.nitro); swap(s.rail,support.rail);
         swap(s.serviceDelay,support.serviceDelay);
         swap(s.impact,support.impact); swap(s.hitFlash,support.hitFlash);
+        swap(s.impactShake,support.impactShake);
         swap(s.ammo,support.ammo); swap(s.cooldown,support.cooldown);
         swap(s.pulse,support.pulse); swap(s.turbo,support.turbo); swap(s.shield,support.shield);
         swap(s.jammer,support.jammer); swap(s.disabled,support.disabled);
@@ -347,17 +602,44 @@ struct Convoy
             support.Refill();
             awaitingCareer=true;
         }
+        // An independent pit stop removes the visitor from contact tests.
+        // Only a nearby, same-deck garage can approve it on the host.
+        if(!parked && wantGarage && !paused && support.health>0 && !support.crash.Active() &&
+           s.phase!=Phase::Results)
+        {
+            garage=NearbyGarage(pair.other,42.+std::min(14.,std::abs(pair.other.speed)*.15),s.profile.police);
+            if(garage>=0)
+            {
+                parked=true;
+                if(s.duel.Human() || s.duel.guestDriver) s.Cruise(host);
+                s.partner={};
+                support.boosting=peerBoost=false;
+                pair.other.speed=0.;
+            }
+        }
+        if(parked && !wantGarage && !paused)
+        {
+            parked=false;
+            support.Refill();
+            support.crash={};
+            pair.other={};
+            StartLine(garage,s.profile.police).Place(pair.other,2.1);
+        }
+        Offers(s,host,dt,paused);
+        Results(s,dt);
+        if(parked) return;
         if(support.health<=0)
         {
             support.EndCrash(pair.other);
             peerBoost=false;
             return;
         }
-        if(paused || s.phase==Phase::Intro || s.phase==Phase::Results) return;
+        if(paused || s.phase==Phase::Results) return;
         Input keys=pair.remote;
         if(pair.silence>.35) { keys={}; keys.brake=true; }
         auto& visitor=pair.other;
         support.crash.immunity=std::max(0.,support.crash.immunity-dt);
+        support.impactShake=std::max(0.,support.impactShake-dt/.46);
         const auto tune=support.profile.Specs().tune;
         const int count=std::max(1,int(std::ceil(dt*60)));
         const double step=dt/count;
@@ -388,24 +670,39 @@ struct Convoy
             if(!Contact::PairImpact(host,s.profile.selected,visitor,support.profile.selected,step,&contact,
                                     s.profile.police,support.profile.police) || contact.closing<=1.5) continue;
             const int ram=contact.Rammer(one,two);
+            const double impulse=contact.Impulse(one,two).length()/(one.mass+two.mass);
+            s.impactShake=std::max(s.impactShake,Contact::Shake(impulse*two.mass));
+            support.impactShake=std::max(support.impactShake,Contact::Shake(impulse*one.mass));
             if(s.impact<=0 && support.impact<=0 && s.Mission().ImpactPenalty()>0)
             {
                 s.penalty+=s.Mission().ImpactPenalty();
                 s.Say(Notice::Penalty,int(s.Mission().ImpactPenalty()*10));
             }
-            auto apply=[&](RoadSession& session,Car& car,const ContactBody& self,const ContactBody& other)
+            auto apply=[&](RoadSession& session,Car& car,const ContactBody& self,const ContactBody& other,Point normal)
             {
                 if(session.impact>0) return;
                 const double hp=session.health;
                 session.Damage(Contact::VehicleDamage(contact.closing,other.mass/(self.mass+other.mass),ram));
+                const double armour=session.profile.Specs().armour;
+                car.Dent(normal,(hp-session.health)/armour);
                 session.impact=.45;
                 if(session.health<=0) session.EndCrash(car);
-                else if((ram && contact.closing>24) || hp-session.health>=session.profile.Specs().armour*.25)
+                else if(session.crash.immunity<=0 && Contact::Major(hp-session.health,armour))
                     session.BeginCrash(car,contact.closing,self.velocity);
             };
-            if(ram!=1) apply(s,host,one,two);
-            if(ram!=-1) apply(support,visitor,two,one);
+            if(ram!=1) apply(s,host,one,two,contact.normal);
+            if(ram!=-1) apply(support,visitor,two,one,contact.normal*(-1.));
             if(s.health<=0 || support.health<=0) break;
+        }
+        if(s.phase==Phase::Running && (s.duel.Human() || s.duel.guestDriver))
+        {
+            if(support.health<=0)
+            {
+                s.duel.lost=s.duel.guestDriver;
+                s.Finish(false,s.duel.lost);
+            }
+            else s.UpdateDuel(host,&visitor);
+            if(s.phase==Phase::Results) Results(s,0.);
         }
         peerBoost=support.boosting;
     }
@@ -413,10 +710,30 @@ struct Convoy
     {
         pair.silence+=dt;
         if(!pair.received) return;
-        const bool change=first || local.event!=frame.event;
+        const auto& m=frame.match;
+        if(parked)
+        {
+            local.profile.ChangeCareer((frame.flags&1)!=0);
+            first=true;
+            return;
+        }
+        const bool change=first || local.event!=frame.event || local.duel.rival!=m.rival ||
+            (m.rival>=0 && (local.duel.survey!=m.survey || std::abs(local.route.length-m.distance)>.02));
         first=false;
         local.event=frame.event; local.phase=Phase(frame.phase); local.profile.ChangeCareer((frame.flags&1)!=0);
         local.pursuit=(frame.flags&2)!=0; local.boosting=(frame.flags&8)!=0;
+        local.duel={};
+        if(m.rival>=0)
+        {
+            local.duel.Set(m.rival,Lane{frame.edge,frame.origin},m.distance);
+            local.duel.guestDriver=m.visiting!=0;
+            local.duel.survey=m.survey;
+        }
+        else if(!inviting)
+        {
+            local.duel.offer=m.offer;
+            local.duel.seconds=m.offerTime;
+        }
         const auto& e=local.Mission();
         if(!e.gates) local.route={};
         else if(change || local.route.spans.empty() || local.route.spans.front().lane.edge!=frame.edge ||
@@ -424,25 +741,42 @@ struct Convoy
         {
             Lane start{frame.edge,frame.origin};
             start.offset=std::min(start.offset,start.Road().length);
-            local.route.Build(start,e.metres,e.gates);
+            if(m.survey) local.route=alternate;
+            else local.route.Build(start,e.metres,e.gates);
         }
         local.cleared=frame.cleared; local.grid=frame.grid; local.busts=frame.busts;
         local.suspects=frame.suspects;
         local.heat=frame.heat; local.unbanked=frame.score; local.multiplier=frame.multiplier;
         local.countdown=frame.countdown; local.elapsed=frame.elapsed; local.progress=frame.progress;
+        local.partner={};
+        if(m.entered)
+        {
+            // Local HUD always treats Driver as this device's car and
+            // Friend as the other human, regardless of lobby ownership.
+            local.partner.active=true;
+            local.partner.progress=frame.progress;
+            local.partner.cleared=frame.cleared;
+            local.partner.finished=frame.cleared==e.gates;
+            local.cleared=m.gates;
+            local.progress=m.guestProgress;
+        }
         local.penalty=frame.penalty; local.arrest=frame.arrest;
         local.lostContact=local.profile.police ? frame.escape : 0.;
         local.escape=local.profile.police ? 0. : frame.escape;
         local.chaseBanner=std::abs(frame.chaseBanner); local.reacquired=frame.chaseBanner<0;
+        if(change) local.impactShake=0;
+        else if(!waiting) local.impactShake=std::max(
+            std::max(0.,local.impactShake-dt/.46),Limit((local.health-frame.health)/78.,0.,1.));
         local.health=frame.health; local.nitro=frame.nitro;
-        if(!waiting) local.clock+=dt;
+        local.clock=frame.sessionClock+(waiting ? 0. : std::min(.16,pair.silence));
+        if(!waiting) local.impactShake=std::max(local.impactShake,double(frame.shock));
         // A visitor's view can lose sight of their own vehicle independently
         // of the host. Only a physical impact may interrupt that local shot.
         if(local.health<=0) local.crash={};
         else if(frame.crashTime>0)
         {
             local.crash.remaining=frame.crashTime; local.crash.force=frame.crashForce; local.crash.side=frame.crashSide;
-            local.crash.roll=frame.roll; local.crash.lift=frame.lift;
+            local.crash.roll=frame.roll; local.crash.lift=frame.lift; local.crash.pitch=frame.pitch;
             local.crash.origin={frame.originX,frame.originY};
             local.crash.incoming={frame.incomingX,frame.incomingY};
             local.crash.tracking=frame.tracking!=0;
@@ -461,6 +795,7 @@ struct Convoy
         local.pulse=frame.pulse; local.turbo=frame.turbo; local.shield=frame.shield; local.jammer=frame.jammer;
         local.notice=Notice(frame.message); local.noticeTime=frame.noticeTime;
         motion.Sample(dt,pair.other,guest,local);
+        if(objects.sequence && pair.received-objects.sequence<4) motion.Details(objects,local);
         local.crash.velocity=guest.Direction()*guest.speed;
         local.crash.spin=guest.yawRate;
     }

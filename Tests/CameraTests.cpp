@@ -1,10 +1,70 @@
 #include "../Source/RivWay/CameraRig.h"
+#include "../Source/RivWay/RaceMarkers.h"
+#include "../Source/RivWay/BoostPlume.h"
 #include <cassert>
 #include <cstdio>
 
 using namespace RivWay;
 int main()
 {
+    RaceTags layout;
+    assert(layout.Place(533.,280.,45.,36.)==280.);
+    assert(layout.Place(540.,268.,32.,36.)==241.);
+    assert(layout.Place(690.,255.,35.,36.)==255.);
+    assert(layout.Lift(600.,254.,214.,30.)<=202.);
+    assert(layout.Lift(822.,304.,105.,30.)==304.);
+    RaceTags crest;
+    crest.Place(640.,245.,38.,36.);
+    crest.Place(640.,289.,38.,36.);
+    assert(crest.Lift(640.,293.,40.,36.)==206.);
+    for(int hz:{30,60,120})
+    {
+        const double dt=1./hz;
+        RoadSession run;
+        run.event=1;
+        run.phase=Phase::Running;
+        run.route.Build(StartLine(1),run.Mission().metres,run.Mission().gates);
+        RaceMarkers marks;
+        for(int gate=1;gate<=run.Mission().gates;++gate)
+        {
+            run.cleared=gate-1;
+            for(int frame=0;frame<hz/4;++frame)
+            {
+                marks.Update(run,dt,true,false);
+                assert(marks.current.number==gate && marks.current.Visible());
+                assert(marks.current.last==(gate==run.Mission().gates));
+                if(frame==0 && gate>1)
+                {
+                    assert(marks.departing.number==gate-1 && marks.departing.opacity>.8);
+                    assert(marks.current.opacity>0 && marks.current.opacity<.1);
+                }
+            }
+            assert(!marks.departing.Visible() && marks.current.opacity==1.);
+        }
+        run.phase=Phase::Drive;
+        run.route={};
+        marks.Update(run,dt,true,false);
+        assert(!marks.current.Visible() && marks.departing.Visible() && marks.departing.last);
+        marks.Update(run,.17,true,false);
+        assert(!marks.departing.Visible());
+        BoostPlume exhaust;
+        for(int frame=0;frame<hz;++frame)
+        {
+            exhaust.Update(true,dt);
+            for(bool spark:{true,false})
+                for(int i=0;i<(spark ? BoostPlume::Sparks : BoostPlume::Parcels);++i)
+                {
+                    const auto p=exhaust.Gas(frame*dt,5.,95.,.42,i,spark);
+                    assert(p.axial>0 && p.axial<150. && std::abs(p.lateral)<48.);
+                    assert(p.radius>0 && p.opacity>=0 && p.opacity<=1.);
+                }
+        }
+        assert(exhaust.intensity>.99);
+        exhaust.Update(false,.04);
+        assert(exhaust.intensity>.3 && exhaust.intensity<.4);
+        exhaust.Update(false,.19);
+        assert(!exhaust.intensity);
+    }
     for(int hz:{30,60,120})
     {
         Car car;
@@ -115,5 +175,31 @@ int main()
             previous=apparent;
         }
     }
-    std::puts("Camera PASS: intro pan and handoff, solo, crash tracking and checkpoint perspective");
+    for(int hz:{30,60,120})
+    {
+        CameraRig::Vibration calm,boost,small,big,disabled;
+        for(int frame=0;frame<hz;++frame)
+        {
+            const double dt=1./hz;
+            calm.Update(dt,true,1.,false,0.);
+            boost.Update(dt,true,1.,true,0.);
+            small.Update(dt,true,1.,false,.25);
+            big.Update(dt,true,1.,false,.75);
+            disabled.Update(dt,true,0.,true,1.);
+            assert(!disabled.pitch && !disabled.yaw && !disabled.roll && !calm.road);
+            assert(boost.road>0 && !calm.pitch && !calm.yaw && !calm.roll);
+            assert(std::abs(big.pitch-3.*small.pitch)<1e-9);
+        }
+        big.Update(.01,false,1.,true,1.);
+        assert(!big.pitch && !big.yaw && !big.roll);
+    }
+    RoadSession start;
+    start.phase=Phase::Intro;
+    start.countdown=RoadSession::IntroDuration;
+    assert(start.StartMarkAlpha()==1.);
+    start.countdown-=.24;
+    assert(std::abs(start.StartMarkAlpha()-.5)<1e-6);
+    start.countdown-=.25;
+    assert(!start.StartMarkAlpha());
+    std::puts("Camera PASS: intro, markers, tracking, perspective, shake only on boost and collision");
 }

@@ -349,7 +349,7 @@ void ARivPad::BindWind()
     Rotunda=MakeShared<FRivShaftSet>();
     Commuters=MakeShared<FRivCityMovement>();
     const bool StopFans=FParse::Param(FCommandLine::Get(),TEXT("RivWayStillFans"));
-    WindTime=0.;
+    WindTime=RotorTime=0.;
     WindScale=FParse::Param(FCommandLine::Get(),TEXT("RivWayNoWind")) ? 0.f :
         FMath::Clamp(WindStrength,0.f,1.65f);
     RivScenery::FBreeze Breeze;
@@ -377,9 +377,8 @@ void ARivPad::BindWind()
         WindRotors->Hubs.Num(),WindScale,JetFans->Hubs.Num(),Beacons->Hubs.Num(),FarmRotors->Hubs.Num());
 }
 
-void ARivPad::UpdateWind(float DeltaSeconds)
+void ARivPad::UpdateWind()
 {
-    WindTime+=DeltaSeconds;
     using Motor=FRivShaftSet::Motor;
     if(JetFans) JetFans->Spin(WindTime,1.,Motor::Jet);
     if(Beacons) Beacons->Spin(WindTime,1.,Motor::Optic);
@@ -387,7 +386,6 @@ void ARivPad::UpdateWind(float DeltaSeconds)
     if(Commuters) Commuters->Update(WindTime);
     if(WindScale<=0.f) return;
     if(Moorings) Moorings->Update(WindTime,WindScale);
-    RotorTime+=DeltaSeconds*std::sqrt(AirFlow);
     if(WindRotors) WindRotors->Spin(RotorTime,WindScale,Motor::Wind);
     if(FarmRotors) FarmRotors->Spin(RotorTime*1.73,WindScale,Motor::Wind);
 }

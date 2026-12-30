@@ -13,6 +13,7 @@
     ],
     "Modules": [
         { "Name": "RivWayRaster", "Type": "Runtime", "LoadingPhase": "PostConfigInit" },
+        { "Name": "RivWayStartup", "Type": "Runtime", "LoadingPhase": "PreLoadingScreen", "TargetAllowList": ["Game"] },
         { "Name": "RivWay", "Type": "Runtime", "LoadingPhase": "Default" }
     ]
 }

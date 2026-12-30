@@ -38,13 +38,17 @@ struct Pose
     {
         return {float(c.x),float(c.y),float(c.heading),float(c.speed),float(c.steer),float(c.wheelAngle),
             float(c.slip),float(c.yawRate),float(c.driftSide),float(c.rearOffset),
-            unsigned(c.contact) | (unsigned(c.mainRoad)<<1) | (unsigned(c.Burnout())<<2)};
+            unsigned(c.contact) | (unsigned(c.mainRoad)<<1) | (unsigned(c.Burnout())<<2) |
+            (unsigned(c.dents)<<4)};
     }
     bool Valid() const
     {
-        return std::abs(x)<=9000 && std::abs(y)<=17000 && Nearest({x,y}).distance<=RecoveryDistance && std::abs(heading)<=3.15f &&
+        // A host-simulated crash can carry the chassis well past a fence.
+        // Ordinary positions still have to lie in the driving corridor.
+        const double reach=(edge&8) ? 480. : RecoveryDistance;
+        return std::abs(x)<=9500 && std::abs(y)<=17000 && Nearest({x,y}).distance<=reach && std::abs(heading)<=3.15f &&
             speed>=-17 && speed<=145 && std::abs(steer)<=1.f && std::abs(angle)<=3.15f &&
-            std::abs(slip)<=3.15f && std::abs(yaw)<30 && std::abs(slide)<=1 && std::abs(rear)<=3.15f && edge<=7;
+            std::abs(slip)<=3.15f && std::abs(yaw)<30 && std::abs(slide)<=1 && std::abs(rear)<=3.15f && edge<=65535;
     }
     Car Unpack() const
     {
@@ -55,6 +59,7 @@ struct Pose
         car.mainRoad=(edge&2)!=0;
         car.burnout=(edge&4)!=0;
         car.rearOffset=rear;
+        car.dents=uint16_t(edge>>4);
         return car;
     }
 };
@@ -70,7 +75,7 @@ struct Packet
 static_assert(sizeof(Packet)==128);
 struct Pair
 {
-    static constexpr uint32_t version=0x52570009;
+    static constexpr uint32_t version=0x5257000C;
     uint64_t lobby;
     bool host;
     Car other, localTarget, otherTarget;
@@ -123,6 +128,7 @@ struct Pair
         c.wheelAngle+=a*std::remainder(goal.wheelAngle-c.wheelAngle,2*Pi);
         c.rearOffset=std::remainder(c.rearOffset+a*std::remainder(goal.rearOffset-c.rearOffset,2*Pi),2*Pi);
         c.burnout=goal.burnout;
+        c.dents=goal.dents;
         c.speed=goal.speed; c.steer=goal.steer; c.contact=goal.contact; c.mainRoad=goal.mainRoad;
         c.slip=goal.slip; c.yawRate=goal.yawRate; c.driftSide=goal.driftSide;
     }

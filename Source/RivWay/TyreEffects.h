@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "TyreSurface.h"
 #include "ImpactSurface.h"
+#include "BoostPlume.h"
 
 class UProceduralMeshComponent;
 class UMaterialInterface;
@@ -16,11 +17,24 @@ public:
     bool HasTracks() const { return Drawing && LocalMarks; }
     bool Create(AActor* Owner,UMaterialInterface* Material);
     void RearAxle(int Index,const FTransform& Body,const FVector& Left,const FVector& Right);
+    void Exhaust(int Index,const FTransform& Body,const FVector* Ports,const RivWay::Car& Car,
+                 double Clock,bool Boost);
     void Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
                 const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight);
     const RivWay::WheelFX::Film& BodyFilm(int Index) const { return Axles[Index].Observer.film; }
 private:
     static constexpr int Segments=1024,Paths=336,Shards=256,Particles=Paths+Shards;
+    static constexpr int JetQuads=2*(RivWay::BoostPlume::Parcels+RivWay::BoostPlume::Sparks+2);
+    struct FJet
+    {
+        RivWay::BoostPlume Burn;
+        FVector Exit[2]{},Axis{},Side{},Up{};
+        double Time=0.,Speed=0.,Slip=0.;
+        bool Seen=false,Boost=false;
+    };
+    FJet Jets[RivWay::BotCount+2]{};
+    int Burning=0;
+    void Flames(const FVector& Eye,const FVector& Right,const FVector& Up,double Dt);
     // Separate U intervals on M_TyreFX. V is continuous in metres for a
     // ribbon and in [0,1] for a billboard.
     enum class EKind : uint8

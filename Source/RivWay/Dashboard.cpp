@@ -272,11 +272,12 @@ void Dash::Halo(double X,double Y,double R,Color Tint)
     }
     Shapes(C,Faces);
 }
-void Dash::Text(FString Value,double X,double Y,double Size,Color Tint,double Anchor,double Max,bool Heavy,double Stretch)
+void Dash::Text(FString Value,double X,double Y,double Size,Color Tint,double Anchor,double Max,bool Heavy,double Stretch,bool Outline)
 {
     if(Value.IsEmpty() || Tint.A<=0) return;
     const float Pt=FMath::Max(6.f,float(FMath::RoundToInt(Size*K*.75)));
-    const auto Font=FCoreStyle::GetDefaultFontStyle(Heavy ? TEXT("Black") : TEXT("BoldCondensed"),Pt);
+    auto Font=FCoreStyle::GetDefaultFontStyle(Heavy ? TEXT("Black") : TEXT("BoldCondensed"),Pt);
+    if(Outline) Font.OutlineSettings=FFontOutlineSettings(FMath::Max(1,FMath::RoundToInt(K*1.1f)),Color(0,0,0,Tint.A));
     LabelItem Item(Screen(X,Y),FText::FromString(Value),Font,Tint);
     Item.Font=H.CanvasFont;
     Item.Scale=Vec(Stretch,1);
@@ -801,7 +802,7 @@ void Dash::Records()
         Line(515,Y-19,1137,Y-19,Fade(Chrome,.28f));
         Text(Events[I],517,Y,17,D.contract==I ? Accent : White,0,293);
         Text(D.stars[I] ? Medals[D.stars[I]] : TEXT("—"),937,Y,17,Medal(D.stars[I]),1);
-        Text(D.bestMs[I] ? Time(D.bestMs[I]*.001) : TEXT("—"),1139,Y,18,White,1);
+        Text(D.bestMs[I] ? Time(D.bestMs[I]*.001)+(D.PreviousTime(I) ? TEXT("*") : TEXT("")) : TEXT("—"),1139,Y,18,White,1);
     }
     Text(FString::Printf(TEXT("◀    %d   /   %d    ▶"),G.Row+1,RivWay::RecordPages(P.police)),835,559,16,White,.5);
     Button(TEXT("Esc"),RIV_TEXT("Назад"),123,640);
@@ -897,9 +898,9 @@ void Dash::Settings()
     const int Mode=G.GraphicsMode();
     ChromeFrame(Advanced ? RIV_TEXT("ГРАФІКА") : RIV_TEXT("НАЛАШТУВАННЯ"));
     const auto& Prefs=P.settings;
-    const TCHAR* General[]={RIV_TEXT("Мова інтерфейсу"),RIV_TEXT("Спідометр"),RIV_TEXT("Глітч у меню й на карті"),
+    const TCHAR* General[]={RIV_TEXT("Мова інтерфейсу"),RIV_TEXT("Спідометр"),RIV_TEXT("Глітч у меню"),
         RIV_TEXT("Лічильник FPS"),RIV_TEXT("Камера"),RIV_TEXT("Гучність ефектів"),RIV_TEXT("Графіка"),
-        RIV_TEXT("Оптимізація графіки"),RIV_TEXT("Тонування скла"),RIV_TEXT("Призначення клавіш")};
+        RIV_TEXT("Оптимізація графіки"),RIV_TEXT("Тонування скла"),RIV_TEXT("Призначення клавіш"),RIV_TEXT("Сила тряски камери")};
     const TCHAR* Rendering[]={RIV_TEXT("Деталізація світу"),RIV_TEXT("Якість тіней"),RIV_TEXT("Фільтрація текстур"),
         RIV_TEXT("Якість відбиттів на воді"),RIV_TEXT("Масштаб рендерингу"),RIV_TEXT("Згладжування"),
         TEXT("NVIDIA Reflex"),TEXT("DLSS Frame Generation"),RIV_TEXT("Різкість зображення"),RIV_TEXT("Час доби"),RIV_TEXT("Погода")};
@@ -928,14 +929,14 @@ void Dash::Settings()
     const FString Values[]={Languages[Prefs.language],Prefs.miles ? TEXT("mph") : RIV_TEXT("км/год"),
         Toggle(Prefs.glitch),Toggle(Player.bShowFPS),Views[G.CameraMode],
         FString::Printf(TEXT("%d%%"),Prefs.effects*10),Presets[Mode],Toggle(G.bOptimizeRendering),
-        FString::Printf(TEXT("%d%%"),Prefs.tint),RIV_TEXT("Відкрити")};
+        FString::Printf(TEXT("%d%%"),Prefs.tint),RIV_TEXT("Відкрити"),FString::Printf(TEXT("%d%%"),G.ShakeStrength)};
     const FString Numbers[]={Presets[Image.distance],Presets[Image.shadows],
         FString::Printf(TEXT("×%d"),Quality::FilterSamples[Image.filter]),Reflections[Image.water],
         Image.Adaptive(Gpu) ? FString(RIV_TEXT("Авто · 60 FPS")) : FString::Printf(TEXT("%.0f%%"),Image.Percent(Gpu)),
         Smoothing[Image.aa],
         Gpu.reflex ? Latency[Image.reflex] : Unavailable,Gpu.frames ? Toggle(Image.frames!=0) : Unavailable,
         FString::Printf(TEXT("%d%%"),G.SceneSharpness*10),Periods[G.Atmosphere.period],Forecasts[G.Atmosphere.forecast]};
-    constexpr int Icons[]={Person,Speed,Signal,Grid,Auto,Speaker,DisplayIcon,Tune,Auto,ControlsIcon};
+    constexpr int Icons[]={Person,Speed,Signal,Grid,Auto,Speaker,DisplayIcon,Tune,Auto,ControlsIcon,Tune};
     constexpr int VideoIcons[]={DisplayIcon,SunShadow,TexelGrid,ReflectIcon,ScaleFrame,SampleIcon,LatencyIcon,FramesIcon,Tune,SunShadow,Signal};
     static_assert(UE_ARRAY_COUNT(Presets)==Quality::ProfileCount && UE_ARRAY_COUNT(Details)==Quality::ProfileCount);
     static_assert(UE_ARRAY_COUNT(General)==FRivGame::OptionCount && UE_ARRAY_COUNT(Values)==FRivGame::OptionCount &&
@@ -953,9 +954,9 @@ void Dash::Settings()
         const bool Active=I==G.Row;
         const bool Adjustable=Editable(I);
         const double Ease=RivWay::Smooth((G.PageAge-.038*I)/.203);
-        const double Pitch=Advanced ? 30. : 33.;
+        const double Pitch=30.;
         const double Y=205+Pitch*I,X=205-32*(1-Ease);
-        const double Mid=Y+(Advanced ? 16.5 : 20.);
+        const double Mid=Y+15.;
         Hot(I,X,Y,864,Pitch-1);
         Selection(X,Y,855,Pitch-1,Active,G.Cursor==I);
         const Color Light=Fade(White,float(Ease*(Active ? 1 : Adjustable ? .72 : .48)));
@@ -1115,11 +1116,11 @@ void Dash::Finish()
     Gradient(156,174,484,1.25,Fade(White,0),Fade(White,.65f*A));
     Gradient(640,174,484,1.25,Fade(White,.65f*A),Fade(White,0));
     Badge(Result.busted ? (S.health<=0 ? Auto : Law) : Result.medal ? AwardMedal : Flag,640,152+Offset,41,Fade(Tone,A));
-    Text(Events[S.event],640,216+Offset,24,Light,.5);
+    Text(S.duel.Active() ? Kinds[int(RivWay::Event::Duel)] : Events[S.event],640,216+Offset,24,Light,.5);
     Text(Result.medal ? Medals[Result.medal] : RIV_TEXT("ЗАЇЗД ЗАВЕРШЕНО"),640,280+Offset,59,Fade(Tone,A),.5,935,false,.85);
     Line(640-307*Reveal,331,640+307*Reveal,331,Fade(White,.45f*Reveal));
     Text(Time(Result.seconds),640,372,35,Fade(White,Reveal),.5);
-    if(Result.place) Text(RivText::Format(TEXT("%d / %d   МІСЦЕ"),Result.place,S.grid+1),390,372,21,Fade(White,Reveal),.5);
+    if(Result.place) Text(RivText::Format(TEXT("%d / %d   МІСЦЕ"),Result.place,S.Entrants()),390,372,21,Fade(White,Reveal),.5);
     if(Result.record) Text(RIV_TEXT("ОСОБИСТИЙ РЕКОРД"),885,372,18,Fade(Mint,Reveal),.5);
     const int Value=FMath::RoundToInt((Result.busted ? Result.lost : Result.payout)*RivWay::Smooth((Age-.26)/.68));
     Text(FString(Result.busted ? TEXT("– ") : TEXT("+ "))+Money(Value),640,439,37,Fade(Result.busted ? Red : Gold,Reveal),.5);

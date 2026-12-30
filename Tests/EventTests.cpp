@@ -23,9 +23,11 @@ static void Start(RoadSession& game,Car& car,int id,double inset=3.)
     car.x-=lane.Dir().x*inset;
     car.y-=lane.Dir().y*inset;
     car.speed=11;
+    car.heading+=.075;
     game.health=124;
     const auto before=car;
     assert(game.StartEvent(id,car));
+    assert(car.x==before.x && car.y==before.y && car.heading==before.heading && car.speed==before.speed);
     assert(game.phase==Phase::Intro && game.health==124);
     int arriving=0;
     const Point at{before.x,before.y};
@@ -68,9 +70,16 @@ static void Start(RoadSession& game,Car& car,int id,double inset=3.)
     assert((current-at).dot(lane.Dir())>10. && (current-at).length()<22.);
     for(const auto& b:game.bots)
     {
-        if(b.competitor) assert((b.Pos()-current).dot(lane.Dir())>5 && b.body.speed>16);
+        if(b.competitor)
+        {
+            const auto d=b.Pos()-current;
+            // The first row reaches the rolling player at handoff. Further
+            // rows follow under their own power instead of gaining a head start.
+            assert(d.length()<35. && d.dot(lane.Dir())<8. && b.body.speed>=35.);
+            if(&b==&game.bots[CivilCount]) assert(d.length()<12.);
+        }
         if(b.active && b.Cop() && (game.RacePolice() || b.chasing))
-            assert((b.Pos()-current).dot(lane.Dir())< -15 && b.body.speed>0);
+            assert((b.Pos()-current).dot(lane.Dir())< -6 && b.body.speed>0);
     }
 }
 
@@ -128,10 +137,40 @@ static void ContestedStart()
         else assert(session.phase==Phase::Results && session.result.busted);
     }
 }
+
+static void BlockedArrival()
+{
+    for(bool driver:{false,true})
+    {
+        RoadSession s;
+        Car car;
+        s.Begin(1,car);
+        auto& rival=s.bots[CivilCount];
+        auto& traffic=s.bots[0];
+        for(auto& b:s.bots) if(&b!=&rival) b.active=false;
+        s.Tick(5.,car);
+        assert(s.Arriving(rival));
+        auto& blocker=driver ? car : traffic.body;
+        traffic.active=!driver;
+        traffic.lane=rival.lane.Ahead(11.);
+        traffic.lateral=traffic.goal=rival.lateral;
+        traffic.lane.Place(blocker,traffic.lateral);
+        blocker.speed=0;
+        const auto hp=driver ? s.health : traffic.health;
+        for(int i=0;i<45 && !rival.intervening;++i) s.Tick(1./60,car);
+        assert(s.phase==Phase::Intro && rival.intervening && !s.Arriving(rival));
+        assert((driver ? s.health : traffic.health)<hp);
+        const auto at=rival.Pos();
+        assert((Point{blocker.x,blocker.y}-at).dot(rival.lane.Dir())>0.);
+        s.Tick(1./60,car);
+        assert((rival.Pos()-at).length()<1.5);
+    }
+}
 int main()
 {
     CoastingStart();
     ContestedStart();
+    BlockedArrival();
     RoadSession s;
     Car c;
     for(int id=0;id<EventCount;++id)
@@ -140,11 +179,12 @@ int main()
         if(e.kind==Event::Cruise) continue;
         Start(s,c,id);
         assert(s.Kind()==e.kind);
+        if(e.kind==Event::Race || e.kind==Event::Pursuit || e.kind==Event::Sweep) assert(s.grid>=4);
         if(e.kind==Event::Trial || e.kind==Event::Response) assert(!s.grid);
         if(e.kind==Event::Escape) assert(s.pursuit && s.ActivePolice()==e.tier);
         if(e.kind==Event::Pursuit) assert(s.pursuit && s.ActivePolice()>=2 && s.grid==5);
         if(s.RacePolice())
-            for(auto& b:s.bots) if(b.competitor) assert(b.progress>40);
+            for(auto& b:s.bots) if(b.competitor) assert(b.progress<25 && b.body.speed>=35.);
         if(e.gold)
         {
             s.elapsed=e.TimeLimit();

@@ -51,7 +51,11 @@ int main()
         }
         g.ChangeFilter(p,1);
         g.Update(2.);
+        const auto origin=g.displayed;
         g.Aim(1,0,.04);
+        assert((g.displayed-origin).length()<1e-8);
+        g.Update(.016);
+        assert(g.displayed.x>origin.x && g.displayed.x<g.cursor.x);
         assert(g.freeAim && !g.atPlayer);
         const auto markers=g.Arrange(p,{});
         assert(markers.count>0);
@@ -65,7 +69,14 @@ int main()
         g.Aim(.5,0,.01);
         g.cursor=before;
         assert(!g.Snap(p,.08) && g.freeAim);
+        const auto release=g.displayed;
         assert(g.Snap(p,.05) && !g.freeAim && g.pin==markers.pins[0].id);
+        assert((g.displayed-release).length()<1e-8);
+        const double gap=(g.displayed-g.target).length();
+        g.Update(.016);
+        assert((g.displayed-g.target).length()<gap && (g.displayed-g.target).length()>.5*gap);
+        g.Update(1.);
+        assert((g.displayed-g.target).length()<.02);
         g.Aim(1,1,.04);
         g.cursor={0,0};
         assert(!g.Snap(p,.2) && g.freeAim);
@@ -120,6 +131,27 @@ int main()
     assert((route.Ahead(65)-Point{45,25}).length()<.001);
     assert((route.Ahead(160)-Point{15,90}).length()<.001);
     assert((route.Ahead(200)-Point{5,90}).length()==0);
+    for(int id:{1,3,9,17,42,83})
+    {
+        const auto departure=StartLine(id);
+        const auto finish=departure.Ahead(1920.125);
+        assert(route.ToFinish(departure,finish) && route.direct && route.goal==-1);
+        const auto destination=finish.Centre();
+        assert((route.path.back()-destination).length()<.001);
+        assert(route.length>50. && route.length<1921.);
+        // Take a different arm. Both clients must still reach precisely
+        // the same place, including when approaching it in reverse.
+        StartLine(id+1).Place(car,1.8);
+        route.Update(car,.75);
+        assert(route.Active() && (route.path.front()-Point{car.x,car.y}).length()<3.);
+        assert((route.path.back()-destination).length()<.001);
+        auto returnLane=finish.Ahead(9.);
+        returnLane.Reverse();
+        returnLane.Place(car,0.);
+        route.Update(car,.75);
+        assert(route.Active() && route.length<11.);
+        assert((route.Ahead(18.)-destination).length()<.001);
+    }
     for(bool police:{false,true}) for(int id=0;id<EventCount;++id)
     {
         if(Events[id].kind!=Event::Cruise) continue;
@@ -133,7 +165,7 @@ int main()
             assert((at.Centre()-other.Centre()).length()>410);
         for(int to=0;to<IslandGuide::Count;++to)
         {
-            assert(route.Build(at,to,police) && route.goal==to && route.Active());
+            assert(route.Build(at,to,police) && route.goal==to && route.Active() && !route.direct);
             const auto end=IslandGuide::At(to,police);
             assert((route.path.front()-at.Centre()).length()<.01);
             assert((route.path.back()-IslandGuide::Location(to,police)).length()<.01);
