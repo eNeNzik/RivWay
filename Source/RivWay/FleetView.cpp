@@ -387,6 +387,18 @@ struct FRivLabelCache
     }
 };
 
+bool FFleetView::GatePanel(int Index,FVector& Centre,double& Height,double& Aspect) const
+{
+    if(Index<0 || Index>=2 || !Gate[Index] || Gate[Index]->IsHidden() || GateAlpha[Index]<.05f) return false;
+    const auto* Panel=Legend[Index];
+    Centre=Panel->GetComponentLocation();
+    const auto Canvas=Panel->GetDrawSize();
+    Height=Canvas.Y*Panel->GetComponentScale().X;
+    const double Span=LabelSpan(Panel);
+    Aspect=Canvas.X/Canvas.Y*(Span>0. ? Span : 1.);
+    return true;
+}
+
 void FFleetView::DrawMarkers(APadCar& Player,FRivGame& Game)
 {
     if(!Layer) return;

@@ -14,6 +14,12 @@ source.loader.exec_module(policy)
 garage=(root/'Source/RivWay/Garage.h').read_text(encoding='utf-8')
 portraits=set(re.findall(r'^\s*\{"[^"]+","[^"]+","(\w+)",\d{4},',garage,re.M))
 assert len(portraits)==20,portraits
+civil=(root/'Source/RivWay/CivilFleet.h').read_text(encoding='utf-8')
+models=portraits | set(re.findall(r'^\s*\{"[^"]+","[^"]+","(\w+)",\d{4},',civil,re.M))
+assert len(models)==30,models
+portraits=portraits | {'Preview'+model for model in portraits}
+body_maps={prefix+model:fmt for model in models
+           for prefix,fmt in [('ORM','DXT1'),('Donor','DXT1'),('Normal','BC5')]}
 texture=re.compile(r'RivWay texture (\S+) T_(\w+) size=(\d+)x(\d+) fmt=(\S+) resident=(\d+) total=(\d+) fixed=(\d) virtual=(\d)')
 pools=re.compile(r'RivWay pool (\S+) enabled=(\d) streamingMiB=([\d.]+) fixedMiB=([\d.]+) poolMiB=([\d.]+) pending=(-?\d+) screen=([\d.]+)')
 
@@ -30,6 +36,9 @@ def audit(log):
         if key=='IslandAtlas' or key in portraits:
             assert pinned=='1' and tiles=='0' and fmt=='B8G8R8A8' and res==mips,where
             assert (w,h)==((4096,4096) if key=='IslandAtlas' else (1440,688)),where
+        elif key in body_maps:
+            assert (w,h)==(2048,2048) and mips==12,where
+            assert pinned=='0' and tiles=='0' and fmt==body_maps[key],where
         else:
             rule=policy.plan(key)
             assert fmt==rule.format and pinned=='0' and int(tiles)==int(rule.virtual),where
@@ -42,7 +51,8 @@ def audit(log):
         assert enabled=='1' and float(size)>0 and float(used)>0,(label,enabled,size)
         images=entries[label]
         assert not art-images.keys(),(label,art-images.keys())
-        assert len(images)>len(art)+95,(label,len(images))
+        assert not body_maps.keys()-images.keys(),(label,body_maps.keys()-images.keys())
+        assert len(images)>len(art)+len(body_maps)+95,(label,len(images))
         if label.startswith(('View','Rolling','Traffic','Route')):
             for key in ('Haven_Asphalt_Base','Haven_Asphalt_N','Haven_Asphalt_ORM',
                         'Haven_Racing_Base','Haven_Racing_N','Haven_Racing_ORM',

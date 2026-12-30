@@ -400,6 +400,27 @@ void Dash::Markers()
     };
     if(Ranking && Controller)
     {
+        // Native captions are composited separately. Keep both of their
+        // projected bounds clear before stacking the numbered HUD badges.
+        if(Controller->PlayerCameraManager)
+        {
+            const FVector Up=Controller->PlayerCameraManager->GetCameraRotation().RotateVector(FVector::UpVector);
+            for(int I=0;I<2;++I)
+            {
+                FVector Centre;
+                double Height,Aspect;
+                Vec Mid,Top;
+                if(!G.Visuals->GatePanel(I,Centre,Height,Aspect) ||
+                   !Controller->ProjectWorldLocationToScreen(Centre,Mid,true) ||
+                   !Controller->ProjectWorldLocationToScreen(Centre+Up*Height,Top,true)) continue;
+                const auto& Mark=I ? G.CourseMarkers.departing : G.CourseMarkers.current;
+                double Size=FMath::Abs(Top.Y-Mid.Y)/K;
+                if(G.Visuals->NativeMarkers()) Size=FMath::Clamp(Size,Mark.Visible() && Mark.Covered() ? 0. : 23.,61.);
+                Mid=(Mid-Vec(L,T))/K;
+                RaceLabels.Reserve(Mid.X,Mid.Y,Size*(Aspect+1.),Size*1.3);
+            }
+        }
+        const auto Panels=RaceLabels;
         struct FPlaced { int Slot; double Range; Vec Pixel; bool Friend; };
         TArray<FPlaced,TInlineAllocator<RivWay::RivalCount+1>> Places;
         auto AddPlace=[&](int Id,const RivWay::Car& Vehicle,double Z,bool Friend)
@@ -428,7 +449,8 @@ void Dash::Markers()
             const double Base=Spot.Y-(Tag.Friend ? 34. : 20.);
             Spot.Y=RaceLabels.Place(Spot.X,Base,28.,28.);
             const float FadeIn=float(RivWay::Smooth(((Tag.Friend ? 260. : 155.)-Tag.Range)/56.));
-            if(Base-Spot.Y>7.) Line(Spot,Vec(Spot.X,Base),Fade(White,.37f*FadeIn),.9);
+            if(Base-Spot.Y>7. && Panels.Lift(Spot.X,Base,1.,Base-Spot.Y)==Base)
+                Line(Spot,Vec(Spot.X,Base),Fade(White,.37f*FadeIn),.9);
             Position(Spot-Vec(0,13),Tag.Slot,FadeIn);
         }
     }

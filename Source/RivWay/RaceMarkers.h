@@ -9,8 +9,13 @@ namespace RivWay
 struct RaceTags
 {
     struct Box { double x,top,bottom,half; };
-    std::array<Box,RivalCount+1> cars{};
+    // Both fading gates have fixed positions. Leave space for every driver too.
+    std::array<Box,RivalCount+3> cars{};
     int used=0;
+    void Reserve(double x,double y,double width,double height)
+    {
+        if(used<int(cars.size())) cars[used++]={x,y-height*.5,y+height*.5,width*.5};
+    }
     double Lift(double x,double bottom,double width,double height) const
     {
         // A car farther up a hill can project below an earlier tag. A
@@ -31,7 +36,7 @@ struct RaceTags
     double Place(double x,double bottom,double width,double height)
     {
         bottom=Lift(x,bottom,width,height);
-        if(used<int(cars.size())) cars[used++]={x,bottom-height,bottom,width*.5};
+        Reserve(x,bottom-height*.5,width,height);
         return bottom;
     }
 };

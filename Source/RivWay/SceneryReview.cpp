@@ -88,9 +88,9 @@ void FRivGame::InspectScenery(APadCar& Car)
         // starting grid. Never force a gate count or a finish result.
         struct FPass { const TCHAR* Name; int Pilot; int Tick; bool Stopped=false; };
         const FPass Shots[]={
-            {TEXT("GateRush"),1,834}, {TEXT("LastRush"),76,8325},
+            {TEXT("GateRush"),1,834}, {TEXT("LastRush"),76,8346},
             {TEXT("GateFar"),1,1584}, {TEXT("FastBend"),24,942},
-            {TEXT("GateHold"),1,834,true}, {TEXT("LastHold"),76,8325,true},
+            {TEXT("GateHold"),1,834,true}, {TEXT("LastHold"),76,8346,true},
             {TEXT("LinePassed"),1,6896}, {TEXT("GateClose"),1,2052},
             {TEXT("StartBoard"),-1,0}, {TEXT("RepairTag"),-2,0}, {TEXT("HomeTag"),-3,0},
             {TEXT("DepthHide"),1,834,true}, {TEXT("DepthEdge"),1,834,true}, {TEXT("DepthOpen"),1,834,true}
@@ -172,7 +172,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             const auto Lane=Run.route.At(Run.route.Gate(Run.cleared+1));
             const auto Gate=Lane.Centre();
             const auto Axis=Car.State.Direction();
-            const double Side=Step==11 ? 0. : Step==12 ? 1.22 : 2.9;
+            const double Side=Step==11 ? 0. : Step==12 ? 1.00 : 2.9;
             const Point At{Car.State.x,Car.State.y};
             const auto Behind=At-Axis*4.+Axis.normal()*Side;
             ShotEye=FVector(Behind.x,Behind.y,Surface(Behind,Car.State.mainRoad)+.39)*100.;

@@ -24,6 +24,7 @@ public:
     UTexture2D* IslandAtlas() const { return TerrainMap.Get(); }
     bool Ready() const;
     bool NativeMarkers() const { return Layer.IsValid(); }
+    bool GatePanel(int Index,FVector& Centre,double& Height,double& Aspect) const;
     bool Skidding() const;
     void ResetTrails();
     FString TrailSummary() const;

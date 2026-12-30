@@ -13,6 +13,13 @@ int main()
     assert(layout.Place(690.,255.,35.,36.)==255.);
     assert(layout.Lift(600.,254.,214.,30.)<=202.);
     assert(layout.Lift(822.,304.,105.,30.)==304.);
+    RaceTags ranked;
+    ranked.Reserve(640.,251.,174.,30.);
+    ranked.Reserve(682.,215.,105.,24.);
+    assert(ranked.Place(640.,263.,28.,28.)==200.);
+    assert(ranked.Place(669.,263.,28.,28.)==169.);
+    assert(ranked.Place(800.,263.,28.,28.)==263.);
+    assert(ranked.Lift(640.,295.,1.,95.)<200.);
     RaceTags crest;
     crest.Place(640.,245.,38.,36.);
     crest.Place(640.,289.,38.,36.);
