@@ -283,12 +283,8 @@ def headlamp(c,side):
                 projector(p,x-.031,u+.055,.031,.029,False,True,z=.02)
                 strip(p,[(x-.141,u-.087),(x-.062,u-.098),(x+.047,u-.078),(x+.168,u-.011)],.006,.036)
             else:
-                housing(p,oval(x,u,.152,.132,30,.019),0.)
-                projector(p,x+.049,u+.029,.076,.072,True,z=.016)
-                projector(p,x-.067,u-.05,.047,.043,z=.017)
-                if c.middle:
-                    p.line(oval(x,u,.148,.131,32,.019),.0053,metal,.024,True,cuts=1)
-                bulbs(p,(x-.108,u+.025),(x-.046,u+.094),6,.004,.033)
+                from utopia import twin_projectors
+                twin_projectors(p)
         elif n in ('M750','Senna'):
             shell=[(.081,.417),(.176,.488),(.428,.629),(.493,.83),(.426,.918),
                    (.212,.906),(.078,.823),(.042,.659)]
@@ -357,7 +353,7 @@ def headlamp(c,side):
                 bulbs(p,(x+.021,u+.059),(x+.117,u+.132),8,.0068,.041)
                 if n=='F8':
                     strip(p,[(.069,.48),(.116,.649),(.26,.783)],.006,.043)
-        if c.middle:
+        if c.middle and n!='Utopia':
             # The opening below the outer lens continues down the bumper.
             strip(face,[(.773,.252),(.824,.254),(.889,.271)],.005,.036,indicator)
     if c.middle:
@@ -404,8 +400,10 @@ def taillamp(c,side):
         else:
             h-=.03
             if n=='Utopia':
-                round_tail(p,.742,h+.054,.079)
-                round_tail(p,.742,h-.109,.079,False)
+                from utopia import turbine_pair
+                turbine_pair(p)
+                c.m.socket('TailR' if side>0 else 'TailL',p.emitter)
+                return
             else:
                 for j,(u,y) in enumerate(((.628,-.034),(.763,.035),(.825,-.081))):
                     round_tail(p,u,h+y,.052,j!=2)
@@ -472,6 +470,11 @@ def lighting(c):
             m.tube([c.screen_at(u,.061,False)+Z*.006 for u in seq(14,-.327,.327)],.0075,lamp,6)
         elif c.civil:
             m.tube([c.screen_at(u,.924,False)+Z*.006 for u in seq(14,-.266,.266)],.0081,lamp,6)
+        elif c.name=='Utopia':
+            # The centre of the tail is occupied by the four exhausts.
+            # Mount the stop lamp high, at the edge of the engine glass.
+            for r,h,mat in ((.011,.007,piano),(.005,.016,lamp)):
+                m.tube([c.screen_at(u,.056,False)+Z*h for u in seq(18,-.297,.297)],r,mat,7)
         elif c.name!='GT3':
             p.line([(-.286,c.style.deck-.038),(.286,c.style.deck-.038)],.0093,piano,.011)
             p.line([(-.262,c.style.deck-.038),(.262,c.style.deck-.038)],.0057,lamp,.019)

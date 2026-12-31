@@ -159,7 +159,9 @@ def front(c):
         if c.middle and n=='F812':
             for i in range(-8,9):
                 p.line([(i*.075,.224),(i*.068,.432)],.0056,steel,.027)
-    elif n in ('Utopia','Huayra'):
+    elif n=='Utopia':
+        port(balance([(.195,.383),(.28,.227),(.155,.189)]),.23,5,True,satin)
+    elif n=='Huayra':
         port(balance([(.301,.398),(.462,.236),(.284,.191)]),.196,6,True,satin)
     else:
         port(balance([(.361,h-.061),(.419,h-.122),(.361,h-.235)]),.219,3,False,chrome)
@@ -202,7 +204,10 @@ def front(c):
                 else:
                     for z in (.287,.363,.424):
                         p.line([(.339,z),(.889,z+.011)],.011,piano,.036)
-            elif n in ('Utopia','Huayra'):
+            elif n=='Utopia':
+                from utopia import intake
+                intake(p)
+            elif n=='Huayra':
                 path=[(.308,.429),(.67,.477),(.923,.404),(.868,.245),(.513,.211)]
                 port(path,.183,4,True)
                 p.line([(.321,.473),(.546,.258),(.829,.216)],.016,c.paint,.049)

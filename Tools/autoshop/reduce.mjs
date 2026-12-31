@@ -27,13 +27,13 @@ function lampPair(indices,sign) {
 for (const [lod,budget] of [124000,45000,14000,4200].entries()) {
     const blocks=[];
     let first=0;
-    for (const [id,size] of sizes) {
+    for (const [id,size,optical] of sizes) {
         const group=ix.subarray(first,first+size);
         first+=size;
         const proportion=Math.min(1,budget*3/ix.length);
         const target=3*Math.max(6,Math.ceil(proportion*size/3));
         let out=group;
-        if(target<size) {
+        if(target<size && !(optical && lod<2)) {
             [out]=opt.simplify(group,p,3,target,[.002,.006,.018,.04][lod],['Prune']);
             if (lod>0 && out.length>target*1.6 && out.length>600) {
                 const [reduced]=opt.simplifySloppy(group,p,3,null,target,.04);

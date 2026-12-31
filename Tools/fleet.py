@@ -22,7 +22,11 @@ from rims import wheel,brake,police_light,police_guard
 from resurface import wrap
 
 def body(m,name,enhanced=False):
-    c=Coach(m,name)
+    if enhanced and name=='F8':
+        from f8_tributo import Tributo
+        c=Tributo(m,name)
+    else:
+        c=Coach(m,name)
     hull(c)
     canopy(c)
     interior(c)
@@ -36,13 +40,16 @@ def body(m,name,enhanced=False):
             civil_upgrade.enhance(c,wrapped=False)
         wrap(c)
         return
-    lighting(c)
-    fascia(c)
-    vents(c)
+    if enhanced and name=='F8':
+        c.fittings()
+    else:
+        lighting(c)
+        fascia(c)
+        vents(c)
     aero(c)
     if name in DESIGNS and name!='GT3':
         DESIGNS[name].detail(c)
-    if enhanced:
+    if enhanced and name!='F8':
         import trim_upgrade
         trim_upgrade.enhance(c)
     fit_ends(c)
@@ -52,11 +59,13 @@ def wheel_id(name):
     return 'Wheel'+name
 
 def models():
+    sys.path.insert(0,str(toolkit))
+    from parking_boot import boot
     recipes={n:(partial(body,name=n),4) for n in FRAMES}
     recipes.update({wheel_id(n):(partial(wheel,name=n),4) for n in FRAMES})
     recipes.update({'Caliper':(brake,2),'Yoke':(partial(steering,race=True),2),
                     'Steering':(partial(steering,race=False),2),'Pointer':(pointer,2),
-                    'Patrol':(police_light,2),'NudgeBar':(police_guard,2)})
+                    'Patrol':(police_light,2),'NudgeBar':(police_guard,2),'ParkingBoot':(boot,2)})
     recipes.update({'Pilot':(partial(torso,race=True),2),'Commuter':(partial(torso,race=False),2),
                     'RaceLid':(full_face,2),'Cap':(town_head,2),'Glove':(glove,2),
                     'UpperArm':(partial(arm,lower=False),2),'Forearm':(partial(arm,lower=True),2)})

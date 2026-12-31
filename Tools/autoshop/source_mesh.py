@@ -250,6 +250,38 @@ def raw(key):
     def center(a): return (a.min()+a.max())*.5
     return p,t,attrs,(center(wheels[wheels[:,0]<mid[0],0]),center(wheels[wheels[:,0]>mid[0],0]),mid[1],lo[2])
 
+def senna_lights(p,t,a):
+    # The artist used a single emissive material for the entire headlamp.
+    # Separate the six optical cups on each side from their common bezel.
+    front=np.flatnonzero((a==4)&(p[t,0].mean(1)>1.6))
+    tri=t[front]
+    pts=p[tri]
+    x,y,z=pts.mean(1).T
+    hi=z>.5
+    _,local=np.unique(tri[hi],return_inverse=True)
+    local=local.reshape(-1,3)
+    labels=np.arange(local.max()+1)
+    while True:
+        before=labels.copy()
+        first=labels[local].min(1)
+        for j in range(3):
+            np.minimum.at(labels,local[:,j],first)
+        labels=labels[labels]
+        if np.array_equal(labels,before):
+            break
+    islands=labels[local[:,0]]
+    count=np.bincount(islands)[islands]
+    assert (count==200).sum()==2*6*200
+    u,v,w=pts.transpose(1,0,2)
+    normals=np.cross(v-u,w-u)
+    normals/=np.maximum(np.linalg.norm(normals,axis=1)[:,None],1.e-10)
+    a[front[hi]]=np.where(count>200,FINISH_NAMES.index('piano'),FINISH_NAMES.index('smoke'))
+    a[front[hi][(count==200)&(normals[hi,0]>.52)]]=FINISH_NAMES.index('ice')
+    # The lower unit combines a continuous guide and five reflector
+    # segments above a dark separator. Follow its rising outer edge.
+    reflector=(~hi)&(z>.43+.082*(np.abs(y)-.62))
+    a[front[reflector]]=FINISH_NAMES.index('metal')
+
 def fit(key):
     f=FRAMES[key]
     p,t,a,(rear,front,axis,ground)=raw(key)
@@ -330,6 +362,8 @@ def fit(key):
     _,unique,remap=np.unique(np.rint(p[used]*1e5).astype('i4'),axis=0,return_index=True,return_inverse=True)
     p=p[used[unique]]
     t=remap[inv].reshape(-1,3).astype('u4')
+    if key=='Senna':
+        senna_lights(p,t,a)
     return p,t,a
 
 def prepare(key):
@@ -339,7 +373,10 @@ def prepare(key):
     p.astype('f4').tofile(folder/'xyz.bin')
     order=np.argsort(a)
     t[order].tofile(folder/'indices.bin')
-    groups=[(i,int(n)*3) for i,n in enumerate(np.bincount(a)) if n]
+    # Keep the narrow guides and clear covers at full precision up close.
+    # Independent simplification can push dark backing through a lens.
+    optical={'ice','lens','smoke'} if key in ('Divo','Senna') else set()
+    groups=[(i,int(n)*3,FINISH_NAMES[i] in optical) for i,n in enumerate(np.bincount(a)) if n]
     (folder/'groups.json').write_text(json.dumps(groups))
     print('GROUPS',key,groups,flush=True)
     subprocess.run(['node',str(HERE/'reduce.mjs'),str(folder),

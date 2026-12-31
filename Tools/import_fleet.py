@@ -24,7 +24,7 @@ civil=(root/'Source/RivWay/CivilFleet.h').read_text(encoding='utf-8')
 traffic=re.findall(r'^\s*\{"[^"]+","[^"]+","(\w+)",\d{4},',civil,re.M)
 assert len(set(traffic))==len(traffic)==10 and set(playable).isdisjoint(traffic)
 roster=playable+traffic
-components='Caliper Yoke Steering Pointer Patrol NudgeBar Pilot Commuter RaceLid Cap Glove UpperArm Forearm'.split()
+components='Caliper Yoke Steering Pointer ParkingBoot Patrol NudgeBar Pilot Commuter RaceLid Cap Glove UpperArm Forearm'.split()
 fleet=roster+['Wheel'+model for model in roster]+components
 task=os.environ.get('RIVWAY_TASK','')
 revuelto=task=='RevueltoAM'

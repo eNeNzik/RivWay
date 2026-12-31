@@ -111,6 +111,16 @@ def coachwork(c):
     top=[0.,.19,.355,.471,.584,.68,.74,p.end,c.belt,.892,.947,.98,.995,1.]
     side=[0.,.093,.226,.376,.55,.711,.845,.948,1.]
     skirt=[0.,.152,.498,.771]
+    if c.name=='F8' and c.middle and hasattr(c,'controls'):
+        gx,top,side,skirt=c.controls(gx,top,side,skirt)
+    if c.name=='Utopia' and c.middle:
+        # Close control loops around the recessed optics and the bumper ducts.
+        gx=sorted(set(gx+[c.L-u for u in (.122,.153,.207,.236,.279,.315,.375,.422,.453,.476)
+                          if min(abs(c.L-u-x) for x in gx)>.014]))
+        top.extend((.27,.42,.526,.62,.78,.82,.85,.918))
+        side.extend((.047,.157,.294,.454,.63,.784))
+        side.sort()
+        skirt=[0.,.09,.19,.3,.42,.54,.66,.79,.9]
     if not c.middle:
         top=[0.,.36,.61,c.belt,.933,.983,1.] if c.lod==2 else [0.,.48,c.belt,.952,1.]
         side=[0.,.30,.638,.902,1.] if c.lod==2 else [0.,.544,1.]

@@ -51,10 +51,17 @@ def scoops(c,side):
             port=[(front-.017,.345),(front-.045,.641),(front-.227,.662),
                   (front-.568,.555),(front-.287,.349),(front-.094,.304)]
             s.well(port,.32,vent,piano,h=.01,depth=.019)
-            vane(s,(front-.042,.458),(front-.511,.55),.023,metal)
+            vane(s,(front-.042,.458),(front-.511,.55),.047,metal)
             port=oval(rear+.229,.343,.19,.208,c.steps(24,16,10),-.036)
             s.well(port,0.,mesh,carbon,metal,h=.01,depth=.018)
-            vane(s,(rear+.067,.371),(rear+.423,.307),.03,metal)
+            vane(s,(rear+.067,.371),(rear+.405,.312),.067,metal)
+            if c.middle:
+                for row in (-1,1):
+                    for i in range(3):
+                        t=.343+row*(.056+.042*i)
+                        d=.154-.023*i
+                        s.line([(rear+.229-d,t+.024),(rear+.229,t),
+                                (rear+.229+d,t-.024)],.0044,piano,.016)
         else:
             port=[(rear+.029,.133),(rear+.08,.758),(rear+.219,.839),
                   (rear+.419,.716),(rear+.253,.253)]

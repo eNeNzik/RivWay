@@ -411,6 +411,9 @@ class Coach:
             radius=p.turn*.001+roll*smooth(abs(abs(x)-self.a)/.515)*smooth((u-p.end)/(1-p.end))
             roll=clamp((u-p.end)/(1-p.end))
             z-=radius*(1-sqrt(max(0.,1-roll*roll)))
+            if self.name=='Utopia' and self.middle and x>self.L-.52:
+                from utopia import bowl
+                z-=bowl(self.L-x,u)
             return z
         centre=curve(x,self.chord)
         crest=curve(x,self.ridge)
@@ -444,6 +447,9 @@ class Coach:
             direction=1 if x>0 else -1
             px=self.nose(x,1.)+direction*self.apron(direction,q)*end
             py=w*mix(1.,self.tuck(direction,q),end)-self.flank(q)*(1-end)
+            if self.name=='Utopia' and self.middle and abs(x)<1.:
+                from utopia import side_inset
+                py-=side_inset(x,t)
             return V((px,(py+extra)*k,z))
         z=mix(floor,top,t)
         ratio=(z-self.ground)/(top-self.ground)
@@ -470,6 +476,9 @@ class Coach:
         t=y/self.width(k*self.L)
         high=self.height(k*self.L,t)
         height=clamp((z-self.ground)/(high-self.ground))
+        if self.name=='Utopia' and self.middle:
+            from utopia import recess
+            out-=recess(k,abs(t),z)
         return V((self.nose(k*self.L,t)+k*(out+self.apron(k,height)),y*self.tuck(k,height),z))
 
     def glass_foot(self,x,k):

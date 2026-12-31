@@ -164,7 +164,7 @@ def _utopia(c):
     def profile(t):
         taper=(2*t-1)**2
         w=.186+.532*t
-        p=deck(.248+.064*t-.036*taper,w,.044+.034*sin(pi*t))
+        p=deck(.248+.064*t-.036*taper,w,.026+.027*sin(pi*t))
         return p,.202-.111*taper,.034-.018*taper,.024-.009*taper
     rows=[]
     for t in seq(c.steps(21,12,7)):

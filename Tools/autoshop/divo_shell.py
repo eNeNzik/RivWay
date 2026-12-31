@@ -74,6 +74,41 @@ def panel(path, digest):
     return p, t[~marker], a[~marker]
 
 
+def headlamps(p, t, a, slots, finishes):
+    # Panel 08 has a dark, coincident reverse skin under the chrome.
+    # Its triangles must not be simplified independently of the fronts.
+    y,z,x=p[t].mean(1).T
+    front=(x>100)&(np.abs(y)>40)&(z>40)
+    sel=np.flatnonzero(front&(a==9))
+    u,v,w=p[t[sel]].transpose(1,0,2)
+    normals=np.cross(v-u,w-u)
+    normals/=np.maximum(np.linalg.norm(normals,axis=1)[:,None],1.e-10)
+    outside=normals[:,0]*np.sign(y[sel])
+    up=normals[:,1]
+    forward=normals[:,2]
+    height=z[sel]
+    width=np.abs(y[sel])
+    # The outer edge of the guide sweeps up along the top of the wing.
+    # Keep its recessed floor dark and the projector fins non-emissive.
+    edge=(outside>.35)&(up>.25)&(forward>.25)&((width>66.8)|(height<45.52)|(x[sel]>140))
+    # At the shoulder this same island widens to form the dark cap.
+    # Only its thin outer lip is part of the light guide.
+    cap=height>55.8
+    edge &= ~cap | (width>69.7)
+    projector=(forward>.66)&(x[sel]>129)&(x[sel]<131)&(width>59)&(width<62.7)&(height>45.6)&(height<49.6)
+    slots[sel]=finishes.index('smoke')
+    slots[sel[edge|projector]]=finishes.index('ice')
+    # Two copies of the transparent lens share the same space with
+    # opposite winding. Keep only the outward one for two-sided glazing.
+    keep=~(front&(a==5))
+    lens=np.flatnonzero(front&(a==11))
+    u,v,w=p[t[lens]].transpose(1,0,2)
+    side,up,forward=np.cross(v-u,w-u).T
+    keep[lens]=(up+.8*side*np.sign(y[lens])+.72*forward)>0
+    assert 2*keep[lens].sum()==len(lens)
+    return keep
+
+
 def body(folder, records, finishes):
     vertices, triangles, pigments = [], [], []
     offset = 0
@@ -83,7 +118,7 @@ def body(folder, records, finishes):
         # These are physical light elements below clear outer lenses.
         if key == 'Divo08':
             _, height, x = p[t].mean(1).T
-            slots[(a == 9) & (x > 115) & (height < 53)] = finishes.index('ice')
+            keep = headlamps(p,t,a,slots,finishes)
             # Light only the tips of the individual fins. The grille backing
             # and fins' reverse faces share the shape but are not emitters.
             slots[(a == 6) & (height > 39)] = finishes.index('piano')
@@ -93,6 +128,7 @@ def body(folder, records, finishes):
             slots[red] = np.where(normal[:,2] < -.74*np.linalg.norm(normal, axis=1),
                                   finishes.index('lamp'), finishes.index('ruby'))
             slots[(a == 11) & (x < 0)] = finishes.index('ruby')
+            t, slots = t[keep], slots[keep]
         if key in ('Divo09','Divo10','Divo13','Divo16'):
             # Discard the isolated locator triangle below the right door.
             keep = np.linalg.norm(p[t].mean(1)-[65.35, 16.9, 56.2], axis=1) > .45
