@@ -23,7 +23,7 @@ Reading Turn(int fps,int dir,bool catchIt,int model)
         const int steer=t<1.2 ? dir : catchIt && t<1.4 ? -dir : 0;
         const double course=c.Course(),heading=c.heading;
         c.Update(1./fps,1,steer,braking,tune,braking);
-        assert(!c.contact && std::abs(std::remainder(c.Course()-course,2*Pi))<1./fps);
+        assert(!c.contact && std::abs(std::remainder(c.Course()-course,2*Pi))<1.24/fps);
         // The course can stay smooth while the displayed chassis snaps
         // back on grip recovery. Measure both the rate and its change.
         const double rate=std::remainder(c.heading-heading,2*Pi)*fps;
@@ -37,13 +37,13 @@ Reading Turn(int fps,int dir,bool catchIt,int model)
     }
     // The 1.21 g Senna takes a tighter line even with the earlier drift entry.
     if(Fleet[model].handling>1.20)
-        assert(dir*r.bearing>.92 && r.angle>47. && r.angle<49.5);
+        assert(dir*r.bearing>1.03 && r.angle>47. && r.angle<49.5);
     else
-        assert(dir*r.bearing>.69 && r.angle>=46 && r.angle<=62);
+        assert(dir*r.bearing>.83 && r.angle>=46 && r.angle<=62);
     // Chiron and Divo retain more thrust at 200 km/h. All models must
     // scrub speed despite full throttle throughout the slide.
-    if(Fleet[model].top>=380) assert(r.speed>52. && r.speed<53.5);
-    else assert(r.speed>49. && r.speed<52.);
+    if(Fleet[model].top>=380) assert(r.speed>42.5 && r.speed<44.5);
+    else assert(r.speed>39. && r.speed<44.5);
     return r;
 }
 void TapAndHold(int hz,int model,bool hand)
@@ -95,6 +95,16 @@ int main()
             a.angle,58.1*3.6,a.speed*3.6,a.bearing*180/Pi);
     }
     const auto tune=BuildPerformance(9,{}).tune;
+    assert(Tuning::SideLoss(50.,.18)==0.);
+    assert(Tuning::SideLoss(50.,Pi*.5)>2.*Tuning::SideLoss(50.,.61));
+    assert(Tuning::SideLoss(50.,Pi*.5)==Tuning::SideLoss(-50.,-Pi*.5));
+    for(int direction:{-1,1})
+    {
+        Car broadside{start.x,start.y,0,50.};
+        broadside.slip=direction*1.45;
+        broadside.Update(.10,1,0,false,tune);
+        assert(!broadside.contact && broadside.speed<48.5);
+    }
     Car slow{start.x,start.y,0,8};
     slow.Update(.1,1,1,true,tune,true);
     assert(!slow.Drifting() && slow.driftSide==0);
@@ -149,7 +159,9 @@ int main()
     referenceTune.top=(355.+6.*5.)*balance.speed;
     referenceTune.acceleration=(100./3.6)/(2.8*.80)*balance.accel;
     Car launch{start.x,start.y};
-    s.nitro=8;
+    // Use a capacity upgrade for the historic 2.82 s boost window.
+    s.profile.Current().levels[5]=MaxLevel;
+    s.nitro=s.profile.Specs().nitro;
     // Approximate speedometer readings every 0.2 s from the supplied capture
     // at 04:25.55. Isolate launch and boost on a flat bridge.
     constexpr int reference[]={6,13,20,26,37,48,62,73,85,95,104,114,121,128,135,140,144,145,147,150,154,157,158,159,163};

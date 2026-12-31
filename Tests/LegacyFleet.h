@@ -21,6 +21,12 @@ inline void ClassicTraffic(SaveBlob& snapshot)
     for(auto& b:snapshot.run.bots)
         if(b.role==Role::Civilian && b.model>=CarCount)
             b.model=CarCount+(b.model-CarCount)%3;
+        else if(b.Cop() && b.model<ModelsPerCareer)
+        {
+            // Old formats implicitly mapped each patrol to its service variant.
+            b.model+=ModelsPerCareer;
+            b.nitro=std::min(b.nitro,b.Specs(snapshot.run.profile).nitro);
+        }
 }
 
 enum class Layout { Shared12, Handling13, Garage13, Original14 };

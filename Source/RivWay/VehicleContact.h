@@ -156,13 +156,14 @@ struct Contact
         const double delta=std::max(0.,closing*share);
         return .048*delta*delta;
     }
+    static constexpr double RamStrength=3.;
     static double VehicleDamage(double closing,double share,int ram,bool civilian=false)
     {
         const double delta=std::max(0.,closing*share);
         // Civilian contact spends energy on both bodies. No ram bonus,
         // invulnerability or takedown credit for hitting traffic.
         if(civilian) return Damage(closing,share)+.17*delta;
-        if(ram) return .146*delta*delta+.95*delta;
+        if(ram) return RamStrength*(.146*delta*delta+.95*delta);
         return Damage(closing,share)+.32*delta;
     }
     // +1 is A's front hitting B's side or rear, -1 the reverse. Use the
@@ -194,6 +195,31 @@ struct Contact
     // nose-to-nose touch should not take control away from either driver.
     static bool Major(double loss,double armour) { return loss>=.20*armour && loss>0.; }
     static double Shake(double change) { return Limit((change-1.5)/27.,0.,1.); }
+
+    // Intersect the opposing support features on the contact tangent.
+    // A corner produces a point, flat panels give an interval. Measuring
+    // the common interval keeps a T-bone centred on the striking bumper.
+    static Point Patch(const ContactBody& car,const ContactBody& other,Point toward)
+    {
+        const auto tangent=toward.normal();
+        auto span=[&](const ContactBody& object,Point face) {
+            const auto n=object.Local(face),t=object.Local(tangent);
+            const double edge=object.shell.Ahead(n)-.024;
+            double low=100.,high=-100.;
+            for(const auto& v:object.shell.outline) for(double flank:{-1.,1.})
+            {
+                const Point corner{v.x,v.y*flank};
+                if(corner.dot(n)<edge) continue;
+                const double at=corner.dot(t);
+                low=std::min(low,at); high=std::max(high,at);
+            }
+            return Point{low,high};
+        };
+        const auto a=span(car,toward),b=span(other,toward*(-1.));
+        const double offset=(other.centre-car.centre).dot(tangent);
+        const double mid=.5*(Limit(offset+b.x,a.x,a.y)+Limit(offset+b.y,a.x,a.y));
+        return car.Local(toward*car.Project(toward)+tangent*mid);
+    }
 
     // Approximate the centre of pressure by the midpoint of the common
     // contact patch. The travel impulse and rotation are independent. A
@@ -232,14 +258,14 @@ struct Contact
     }
     Point Impulse(const ContactBody& a,const ContactBody& b) const
     {
-        // Crush consumes most normal energy. A clean ram opens a small
-        // gap, never a rebound proportional to motorway closing speed.
+        // Scale only the extra kick of a ram. Multiplying the underlying
+        // closing speed would create energy in every two-body collision.
         if(mirror || closing<=0.) return normal*closing;
         const double separation=std::min(.72,closing*.065)+
-            (Rammer(a,b) ? 1.55*Smooth((closing-3.2)/15.) : 0.);
+            (Rammer(a,b) ? RamStrength*1.55*Smooth((closing-3.2)/15.) : 0.);
         const auto tangent=normal.normal();
         const double slip=(a.velocity-b.velocity).dot(tangent);
-        const double friction=std::min(.17*closing,3.8);
+        const double friction=std::min((.17+.28*Smooth(std::abs(slip)/14.))*closing,4.6);
         return normal*(closing+separation)+tangent*Limit(.52*slip,-friction,friction);
     }
     static bool PairImpact(Car& a,int first,Car& b,int second,double dt,Contact* impact=nullptr,

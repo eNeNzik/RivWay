@@ -11,7 +11,7 @@ tools = u.AssetToolsHelpers.get_asset_tools()
 fleet = '/Game/Models/Vehicles/Fleet'
 surfaces = '/Game/World/Surfaces'
 prop = u.MaterialProperty
-indices = ('Port', 'Starboard', 'Door', 'Nose', 'Tail')
+indices = ('HitA', 'HitB', 'HitC', 'HitD', 'HitE', 'HitF', 'AnglesA', 'AnglesB', 'Burn')
 
 
 def connect(source, target, pin='', output=''):
@@ -44,18 +44,30 @@ def clone_finish(source, name):
     return result
 
 
-# The six ellipsoids never intersect. Evaluate just one per vertex. The
-# nonnegative Y coordinates of the centres are mirrored by the struck side.
-# Dimensions and primitive slots are shared with CoachWear.h.
+# Six independent, continuous contact patches, in component centimetres.
+# Each stores x, y and peak displacement. The angle of the impact plane
+# sets the inward motion even at a bumper corner or during an oblique hit.
 dent = """
-bool door = abs(P.x) < 110.;
-float3 depths = P.y < 0. ? Port : Starboard;
-float depth = door ? depths.x : P.x > 0. ? depths.y : depths.z;
-float3 centre = door ? Door : P.x > 0. ? Nose : Tail;
-centre.y *= P.y < 0. ? -1. : 1.;
-float3 inv = 1. / (door ? float3(40., 21., 26.) : float3(22., 32., 26.));
-float3 d = (P - centre) * inv;
-float falloff = saturate(1. - dot(d, d));
+float3 patches[6] = {HitA, HitB, HitC, HitD, HitE, HitF};
+float directions[6] = {AnglesA.x, AnglesA.y, AnglesA.z, AnglesB.x, AnglesB.y, AnglesB.z};
+float3 bend=0., gradient=0.;
+float stress=0.;
+[unroll] for(int i=0;i<6;i++)
+{
+    float depth=patches[i].z;
+    if(depth<=0.) continue;
+    float2 n=float2(cos(directions[i]),sin(directions[i]));
+    float2 t=float2(-n.y,n.x);
+    float2 delta=P.xy-patches[i].xy;
+    float3 inv=rcp(float3(29.+depth*2.0,32.+depth*3.2,23.+depth*1.9));
+    float3 d=float3(dot(delta,n),dot(delta,t),P.z-(46.+depth*.74))*inv;
+    float q=saturate(1.-dot(d,d));
+    float f=depth*q*q;
+    bend.xy-=n*f;
+    stress+=f;
+    float3 g=-4.*depth*q*d*inv;
+    gradient+=float3(n*g.x+t*g.y,g.z);
+}
 """
 
 
@@ -120,17 +132,53 @@ def build(folder, key):
         inputs[param] = node('VectorParameter', -1370, 1360 + index * 190, parameter_name='Dent' + param,
                              use_custom_primitive_data=True, primitive_data_index=index * 4)
     moved = custom('Local crush', dent + """
-        float3 outward = door ? float3(0., sign(P.y), 0.) : float3(sign(P.x), 0., 0.);
-        return -outward * (depth * falloff * falloff);
+        return bend*min(1.,11./max(.01,length(bend)));
     """, -920, 1340, **inputs)
     space = u.MaterialVectorCoordTransform
     world = transform(moved, space.TRANSFORM_WORLD, 1340)
     assert lib.connect_material_property(world, '', prop.MP_WORLD_POSITION_OFFSET)
+    if key != 'CabinGlass':
+        # Blend exposed primer into the bent metal. Cold wrecks lose the
+        # factory paint and lamp emission gradually as the fire dies out.
+        for slot in (prop.MP_BASE_COLOR, prop.MP_EMISSIVE_COLOR):
+            original = lib.get_material_property_input_node(mat, slot)
+            if not original:
+                continue
+            output = lib.get_material_property_input_node_output_name(mat, slot)
+            base = slot == prop.MP_BASE_COLOR
+            code = (dent + '''
+                float2 p=float2(P.x+P.y,P.z);
+                float grain=frac(52.982*frac(dot(floor(p*2.11),float2(.06711,.005837))));
+                float stripe=abs(sin(p.y*1.37+.112*p.x+.32*sin(.551*p.x)));
+                float chips=smoothstep(.82,4.7,stress)*smoothstep(.87,.999,stripe)*grain;
+                float3 coat=lerp((float3)Original,float3(.16,.139,.115),chips*.89);
+                float soot=sin(P.z*.181+cos(P.y*.14))*sin(.085*p.x+.75*sin(.46*P.z));
+                float ash=.013+.024*grain+.016*soot;
+                return lerp(coat,float3(ash,ash*.87,ash*.74),saturate(Burn.x*(1.45+.35*soot)));
+            ''' if base else 'return (float3)Original*(1.-saturate(Burn.x));')
+            # Reconnect a named RGB pin when the original expression is
+            # multi-output, such as a texture or a material function.
+            links = dict(inputs) if base else dict(Burn=inputs['Burn'])
+            blend = custom('Pressed paint' if base else 'Burnt lamp', code, -220, 2210 if base else 2430,
+                           Original=original, **links)
+            if output:
+                connect(original, blend, 'Original', output)
+            assert lib.connect_material_property(blend, '', slot)
+        for slot, target in ((prop.MP_ROUGHNESS, .93), (prop.MP_METALLIC, .033), (prop.MP_SPECULAR, .14)):
+            original = lib.get_material_property_input_node(mat, slot)
+            if not original:
+                continue
+            pin = lib.get_material_property_input_node_output_name(mat, slot)
+            blend = custom('Heat damage', 'return lerp(Original.x, ' + str(target) + ', saturate(Burn.x)).xxx;',
+                           40, 2560, Original=original, Burn=inputs['Burn'])
+            if pin:
+                connect(original, blend, 'Original', pin)
+            assert lib.connect_material_property(blend, '', slot)
     if key == 'Enamel':
         # WPO does not bend the original normals. Differentiate the same
         # surface so clearcoat reflections follow the indentation too.
         slope = custom('Paint slope', dent + """
-            return -4. * depth * falloff * d * inv;
+            return gradient*min(1.,11./max(.01,stress));
         """, -920, 1760, **inputs)
         normal = custom('Bent clearcoat', 'return normalize(float3(Slope.xy, 1.));', -310, 1760,
                         Slope=transform(slope, space.TRANSFORM_TANGENT, 1760))

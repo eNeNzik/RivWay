@@ -52,7 +52,7 @@ struct Tuning
         // The assisted drift has its own lateral budget. On ordinary
         // tyres, downforce builds with speed and eventually saturates.
         const double base=.76+.32*aero;
-        return road*(base+Smooth(slide/.33)*(1.+.59*aero-base))*(1.+.35*slide);
+        return road*(base+Smooth(slide/.33)*(1.+.59*aero-base))*(1.+.52*slide);
     }
     double LoadedGrip(double v,double slide,double g,double surfaceLoad) const
     {
@@ -62,6 +62,15 @@ struct Tuning
         return CornerGrip(v,slide)*reserve*(1.-.39*surfaceLoad);
     }
     double SlideLoss(double v,double throttle) const { return 1.+.063*v+.32*throttle*Thrust(v); }
+    // Energy spent dragging the tyres across their rolling direction.
+    // Use measured slip, even after the driver countersteers or releases
+    // the handbrake. Ordinary cornering below 12 degrees is unaffected.
+    static double SideLoss(double speed,double slip)
+    {
+        const double across=std::abs(std::sin(slip));
+        return Smooth((across-.21)/.79)*Smooth(std::abs(speed)/9.)*
+               (12.+.24*std::min(65.,std::abs(speed)));
+    }
 
     // Both human and AI inputs use the same torque, braking, drag, grade
     // and speed limiter. A driver chooses a pedal position, never a speed.
@@ -153,11 +162,53 @@ struct Car
     // Lowest point of the tilted chassis above the local driving surface.
     double clearance=0,impactTime=0,looseLoad=0;
     uint16_t dents=0;
-    void Dent(Point toward,double severity)
+    // Transient contact data, reset each simulation tick. Wear is an
+    // integral of rubbing work, not a second impact at every rail joint.
+    double scrapeWear=0;
+    Point railNormal{},railLocal{};
+    // Continuous local contacts for the rendered skin. The old compact mask
+    // below remains the save/convoy fallback when a historic contact is unknown.
+    struct Impression
+    {
+        float x=0,y=0,depth=0,angle=0;
+    };
+    std::array<Impression,6> impressions{};
+    unsigned wearRevision=0;
+    void Repair() { dents=0; impressions={}; wearRevision=0; }
+    void Dent(Point toward,double severity,Point patch={})
     {
         if(severity<=.002) return;
         const Point front{std::cos(heading),std::sin(heading)};
         const double along=toward.dot(front),side=toward.dot(front.normal());
+        if(patch.dot(patch)>.1)
+        {
+            // Merge overlapping blows; preserve the six strongest separate
+            // impressions. Even a severe first blow cannot crush an entire end.
+            Impression* slot=&impressions.front();
+            const auto depth=float(Limit(.65+8.1*std::sqrt(severity),.7,6.3));
+            double shortest=.33*.33;
+            bool merge=false;
+            for(auto& stamp:impressions)
+            {
+                const auto delta=Point{stamp.x,stamp.y}-patch;
+                if(stamp.depth>0. && delta.dot(delta)<shortest)
+                {
+                    slot=&stamp; shortest=delta.dot(delta); merge=true;
+                }
+                else if(!merge && stamp.depth<slot->depth) slot=&stamp;
+            }
+            if(merge || depth>slot->depth)
+            {
+                const double old=merge ? slot->depth : 0.;
+                const auto w=depth/(old+depth);
+                const auto dir=std::atan2(side,along);
+                slot->x+=float((patch.x-slot->x)*w);
+                slot->y+=float((patch.y-slot->y)*w);
+                slot->angle=float(std::remainder(slot->angle+std::remainder(dir-slot->angle,2.*Pi)*w,2.*Pi));
+                slot->depth=float(std::min(10.5,std::hypot(old,double(depth))));
+                ++wearRevision;
+            }
+        }
         const int panel=std::abs(side)>std::abs(along) ? 0 : along>0. ? 1 : 2;
         auto press=[&](int flank,double load) {
             const int shift=4*panel+2*flank;
@@ -219,8 +270,12 @@ struct Car
     {
         const double facing=hit.facing(heading);
         const auto wear=dents;
+        const auto marks=impressions;
+        const auto revision=wearRevision;
         *this=Car{};
         dents=wear;
+        impressions=marks;
+        wearRevision=revision;
         mainRoad=hit.main();
         x=hit.centre.x; y=hit.centre.y; heading=facing;
     }
@@ -260,11 +315,17 @@ struct Car
             movement={};
             const double push=hit.depth+.00035;
             x-=hit.normal.x*push; y-=hit.normal.y*push;
-            Scrape(hit.normal,dt);
+            const auto material=hit.surface->kind;
+            using Kind=RoadsideContact::PartKind;
+            const bool edge=material==Kind::Rail || material==Kind::End || material==Kind::Wall ||
+                            material==Kind::Divider || material==Kind::Bank;
+            // Multiple separating axes may be needed at a joint. Count
+            // the time against the surface just once per physics step.
+            Scrape(hit.normal,pass ? 0. : dt,edge,hit.ContactPoint({x,y},axis,shape));
         }
     }
 
-    void Scrape(Point normal,double dt)
+    void Scrape(Point normal,double dt,bool edge=true,Point local={})
     {
         // Measure closing speed against the face, not speed along it.
         // Steering into a rail at grazing incidence loads the sidewall
@@ -274,6 +335,11 @@ struct Car
         const double into=velocity.dot(normal);
         if(into<=0) return;
         const bool impact=into>4. && into>std::abs(speed)*.21;
+        if(railSpeed==0. || (impact && into>railSpeed))
+        {
+            railNormal=normal;
+            railLocal=local;
+        }
         if(impact && into>railSpeed)
         {
             railSpeed=into;
@@ -292,7 +358,14 @@ struct Car
         const double sign=speed<0 ? -1. : 1.;
         if(!impact)
         {
-            speed=sign*along;
+            // A grazing blow rubs off momentum along the face. Keep
+            // manoeuvring torque at walking pace, then add sustained
+            // resistance even when the inward angle is very shallow.
+            const double load=Smooth((along-1.)/8.);
+            const double friction=(edge ? 1. : .62)*load;
+            const double drag=friction*((6.+.29*along)*dt+.23*into);
+            speed=sign*std::max(0.,along-drag);
+            scrapeWear+=.19*std::min(along,drag);
             slip=std::remainder((tangent*sign).heading()-heading,2*Pi);
             // The rail resists inward yaw; it never steers us away.
             if(yawRate*tangent.normal().dot(normal)>0) yawRate=0;
@@ -363,7 +436,8 @@ struct Car
             const bool catchSlide=turn*spinOut<-.4;
             heading=std::remainder(heading+spinOut*h,2*Pi);
             slip=std::remainder(course-heading,2*Pi);
-            speed=Approach(speed,0.,(5.5+13.5*std::abs(std::sin(slip)))*h);
+            const double scrub=std::max(13.5*std::abs(std::sin(slip)),Tuning::SideLoss(speed,slip));
+            speed=Approach(speed,0.,(5.5+scrub)*h);
             spinOut=Approach(spinOut,0.,h*(catchSlide ? 10. : 4.4));
             yawRate=spinOut;
             brakeWindow=driftSide=coastWindow=0;
@@ -428,7 +502,7 @@ struct Car
         const int steps=int(std::ceil(dt*120));
         const double h=dt/steps;
         contact=false;
-        railSpeed=0;
+        railSpeed=scrapeWear=0;
         for(int i=0;i<steps;i++)
         {
             const Point start{x,y};
@@ -454,10 +528,10 @@ struct Car
             if(tune.production)
             {
                 const double loss=std::abs(driftSide);
-                if(speed>0 && loss>0)
+                if(!spinOut && impactTime<=0)
                 {
-                    const double scrub=tune.SlideLoss(v,!stopping && gas>0 ? pedal : 0.);
-                    speed=std::max(0.,speed-h*loss*scrub);
+                    const double scrub=loss>0 && speed>0 ? loss*tune.SlideLoss(v,!stopping && gas>0 ? pedal : 0.) : 0.;
+                    speed=Approach(speed,0.,h*(scrub+Tuning::SideLoss(v,slip)));
                 }
                 // Track signed travel along the road before the contact solver
                 // changes speed. Only the horizontal displacement uses incline.

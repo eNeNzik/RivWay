@@ -76,7 +76,7 @@ struct WheelPose
         auto axis=[](double v) { return int8_t(std::lround(127.*Limit(v,-1.,1.))); };
         return {c.dents,phase(c.wheelAngle),phase(c.rearOffset),axis(c.steer),axis(c.slip/Pi),
             axis(c.driftSide),int8_t(b.quarry),uint8_t(int(b.intervening) | b.arrested<<1 |
-            b.emergency<<2 | c.Burnout()<<3),uint8_t(std::lround(25.*Limit(b.nitro,0.,10.)))};
+            b.emergency<<2 | c.Burnout()<<3),uint8_t(std::lround(b.Wreck() ? 16.*b.FireLeft() : 25.*Limit(b.nitro,0.,10.)))};
     }
     bool Valid() const
     {
@@ -88,7 +88,9 @@ struct WheelPose
         c.dents=dents; c.wheelAngle=angle*.0001; c.rearOffset=rear*.0001;
         c.steer=steer/127.; c.slip=slip*(Pi/127.); c.driftSide=slide/127.; b.quarry=quarry;
         b.intervening=(flags&1)!=0; b.arrested=(flags&2)!=0; b.emergency=(flags&4)!=0;
-        c.burnout=(flags&8)!=0; b.nitro=charge*.04;
+        c.burnout=(flags&8)!=0;
+        if(b.Wreck()) b.retired=1.+charge/16.;
+        else b.nitro=charge*.04;
     }
 };
 struct SharedTrap

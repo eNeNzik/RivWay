@@ -155,7 +155,7 @@ float basin=hollows+.036*Track+.063*Cuts.r-.023*Ink.a-.081*(Coarse.b-.5)
 // The damp perimeter stays wider than the sparkly aggregate at all
 // distances. Grow both the wet shore and its smooth core as rain collects.
 float edge=.098+min(.121,footprint*.105);
-float threshold=.95-.32*live;
+float threshold=.95-.376*live;
 float pool=smoothstep(threshold-edge,threshold+edge,basin)*smoothstep(.048,.695,live);
 pool*=1.-smoothstep(.05,.3,Metal.b);
 float2 ripple=0.;
@@ -211,7 +211,7 @@ float fres=pow(1.-saturate(abs(dot(n,V))),3.7);
 float sun=saturate(dot(r,Solar));
 float3 vault=lerp(float3(.48,.62,.84),float3(.91,.88,.83),horizon);
 float3 glint=pow(sun,182.)*float3(1.,.673,.431);
-return beads+(vault*(.008+.024*fres)+glint*.068)*Tint*Pool.y;
+return beads+(vault*(.012+.038*fres)+glint*.079)*Tint*Pool.y;
 """
 
 # The angle of the raindrop itself is determined in 3D (wind - camera

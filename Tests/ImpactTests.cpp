@@ -8,6 +8,7 @@ int main()
     namespace FX=RivWay::ImpactFX;
     constexpr int types=int(FX::Material::None);
     std::array<int,types> fitted{},verified{};
+    int scars=0;
     constexpr double dt=1./60.;
     for(const auto& s:RoadsideContact::World().blocks)
     {
@@ -32,6 +33,27 @@ int main()
         assert(hit.speed>29. && std::abs(hit.normal.length()-1.)<.000001);
         assert((hit.origin-Point{car.x,car.y}).length()<2.94);
         assert(hit.upper==s.upper && hit.height>0.);
+        if(hit.rail)
+        {
+            assert(material==FX::Material::Steel && hit.rail->kind==RoadsideContact::PartKind::Rail);
+            FX::RailScar crease,scuff;
+            assert(crease.Fit(hit));
+            auto grazing=hit;
+            grazing.scrape=true;
+            grazing.travel=hit.rail->axis*34.;
+            assert(scuff.Fit(grazing));
+            assert(scuff.depth<crease.depth && crease.depth<.04);
+            for(double t:{0.,.3,.5,.8,1.})
+            {
+                const auto lo=crease.At(0,t,0.);
+                const auto hi=crease.At(1,t,0.);
+                const auto delta=lo.p-hit.rail->middle;
+                assert(std::abs(delta.dot(hit.rail->axis))<=hit.rail->length+.005);
+                assert(std::abs(delta.dot(hit.rail->axis.normal())+hit.rail->width)<.046);
+                assert(hi.z-lo.z>.18 && hi.z-lo.z<.25);
+            }
+            ++scars;
+        }
         ++verified[k];
     }
     int staticTypes=0;
@@ -41,6 +63,8 @@ int main()
         if(fitted[i]>0) { ++staticTypes; assert(verified[i]>0); }
     }
     assert(staticTypes==7);
+    assert(scars>0);
+    std::printf("Guardrail contact marks PASS | %d fitted metal faces\n",scars);
     int replaced=0;
     for(const auto& road:Roads()) for(int side:{-1,1})
     {

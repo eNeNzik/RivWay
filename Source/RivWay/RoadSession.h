@@ -308,7 +308,12 @@ struct Motorist
     Point seen{},seenVelocity{};
     double memory=0,caution=0;
     bool arrested=false,intervening=false;
-    bool Wreck() const { return !active && !arrested && retired>0 && health<=0; }
+    // One second of reserved time keeps the cold chassis in the traffic pool.
+    static constexpr double FireSeconds=15.;
+    bool Wreck() const { return !active && retired>0 && health<=0; }
+    double FireLeft() const { return Wreck() ? Limit(retired-1.,0.,FireSeconds) : 0.; }
+    // Signed escape line in the lane and remaining reverse time.
+    double backOut=0,exitLine=0;
     bool active=false, competitor=false, chasing=false, finished=false, passed=false;
     double progress=0,lateral=0,preferred=0,goal=0,cruise=0,health=100;
     double impact=0,stun=0,upgradeFloor=0,lock=0,decision=0,held=0,retired=0;
@@ -468,6 +473,7 @@ public:
     CrashShot crash;
     int suspects=0;
     double lostContact=0;
+    int arrestTarget=-1;
     int event=0,cleared=0,grid=0,busts=0;
     double clock=0,elapsed=0,countdown=0,penalty=0,progress=0;
     double health=0,nitro=0,hitFlash=0,pulse=0,turbo=0,shield=0,jammer=0,disabled=0;
@@ -531,6 +537,7 @@ public:
     bool StartDuel(Car& player,int rival,const Car* guest=nullptr,bool visitor=false);
     void Offscreen(Car& player);
     bool Siren(const Car& player);
+    void ScanPatrol(const Car& player);
     bool Suspect(int id) const
     {
         return id>=CivilCount && id<CivilCount+RivalCount && (suspects&(1<<(id-CivilCount)));

@@ -319,6 +319,7 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
     countdown=Kind()==Event::Cruise || rolling ? 0 : IntroDuration;
     phase=countdown>0 ? Phase::Intro : Kind()==Event::Cruise ? Phase::Drive : Phase::Running;
     cleared=busts=grid=suspects=0;
+    arrestTarget=-1;
     lostContact=0;
     notice=bonus=Notice::None;
     noticeTime=awardTime=impactShake=hitFlash=pulse=shield=jammer=disabled=turbo=0;
@@ -509,11 +510,13 @@ void RoadSession::Hit(int i,double amount,double seconds,bool credit)
     }
     b.stun=std::max(seconds,b.stun);
     b.health=std::max(0.,b.health-amount*(seconds>0 ? balance.damage : 1.));
-    b.lock=0;
+    if(b.Cop()) b.lock=0;
     if(b.health>0) return;
     b.active=false;
     b.body.speed=0;
-    b.retired=8;
+    b.retired=1.+Motorist::FireSeconds;
+    b.boosting=false;
+    b.body.longitudinalG=b.body.lateralG=0.;
     if(Suspect(i)) suspects&=~(1<<(i-CivilCount));
     if(!credit) return;
     if(profile.police && b.role==Role::Racer)
@@ -632,7 +635,7 @@ void CrashShot::Advance(Car& player,Chassis chassis,double dt)
     if(Sliding())
     {
         player.contact=false;
-        player.railSpeed=0;
+        player.railSpeed=player.scrapeWear=0;
         const int steps=std::max(1,int(std::ceil(std::min(remaining,dt)*120)));
         const double h=std::min(remaining,dt)/steps;
         for(int i=0;i<steps;++i)
@@ -751,11 +754,11 @@ void RoadSession::Collision(double dt,Car& player)
         const double seconds=Mission().ImpactPenalty();
         if(seconds>0) { penalty+=seconds; Say(Notice::Penalty,int(seconds*10)); }
     };
-    auto hurt=[&](double amount,double energy,Point incoming,Point toward) {
+    auto hurt=[&](double amount,double energy,Point incoming,Point toward,Point patch) {
         const double before=health;
         Damage(amount);
         const double armour=profile.Specs().armour;
-        player.Dent(toward,(before-health)/armour);
+        player.Dent(toward,(before-health)/armour,patch);
         if(health>0 && crash.immunity<=0. && Contact::Major(before-health,armour))
             BeginCrash(player,energy,incoming);
     };
@@ -764,9 +767,17 @@ void RoadSession::Collision(double dt,Car& player)
         penalize();
         impactShake=std::max(impactShake,Contact::Shake(player.railSpeed));
         hurt(Contact::Damage(player.railSpeed),player.railSpeed,player.railIncoming,
-             player.railIncoming-player.Direction()*player.speed);
+             player.railNormal.dot(player.railNormal)>.5 ? player.railNormal : player.railIncoming-player.Direction()*player.speed,player.railLocal);
         impact=.45;
     }
+    else if(player.contact && player.scrapeWear>0.)
+    {
+        // Minor abrasion must not keep restarting the impact flash or
+        // stun the driver every frame while the car slides along a rail.
+        health=std::max(0.,health-player.scrapeWear*balance.damage);
+        cleanMetres=0;
+    }
+    player.scrapeWear=0.;
     rail=player.contact;
     for(int i=0;i<BotCount;++i)
     {
@@ -817,7 +828,7 @@ void RoadSession::Collision(double dt,Car& player)
         if(ram!=1)
         {
             const double loss=Contact::VehicleDamage(closing,split,ram,civilian);
-            hurt(loss,closing,driver.velocity,hit.normal);
+            hurt(loss,closing,driver.velocity,hit.normal,Contact::Patch(driver,object,hit.normal));
         }
         if(debris) { impact=.45; continue; }
         if(ram==1 && !profile.police && b.Cop() && !pursuit && grace<=0)
@@ -836,7 +847,7 @@ void RoadSession::Collision(double dt,Car& player)
         {
             const double old=b.health;
             Hit(i,Contact::VehicleDamage(closing,1-split,ram,civilian),attack ? .7 : .22,!civilian);
-            b.body.Dent(hit.normal*(-1.),(old-b.health)/b.Specs(profile).armour);
+            b.body.Dent(hit.normal*(-1.),(old-b.health)/b.Specs(profile).armour,Contact::Patch(object,driver,hit.normal*(-1.)));
         }
         if(b.Wreck()) impact=.45;
         b.impact=.55;
@@ -851,22 +862,25 @@ bool RoadSession::Siren(const Car& player)
         suspects=0;
         chaseBanner=0;
         lostContact=0;
+        arrest=0; arrestTarget=-1;
         Say(Notice::TargetLost);
         dirty=true;
         return true;
     }
-    int id=-1;
-    double best=125;
+    ScanPatrol(player);
+    return suspects!=0;
+}
+
+void RoadSession::ScanPatrol(const Car& player)
+{
+    if(!profile.police || phase!=Phase::Drive || crash.Active()) return;
     for(int i=CivilCount;i<CivilCount+RivalCount;++i)
     {
         const auto& b=bots[i];
-        if(!b.active || b.finished || !Traffic::Visible(player,b.body,true) || !Traffic::Violation(b.body)) continue;
-        const double range=(b.Pos()-Point{player.x,player.y}).length();
-        if(range<best) { id=i; best=range; }
+        if(b.active && !b.finished && !Suspect(i) && Traffic::WithinReach(player,b.body,125.) &&
+            (Traffic::Visible(player,b.body,true) || Traffic::WithinReach(player,b.body,45.)))
+            Mark(i);
     }
-    if(id<0) return false;
-    Mark(id);
-    return Suspect(id);
 }
 
 void RoadSession::Mark(int id)
@@ -876,7 +890,7 @@ void RoadSession::Mark(int id)
     if(!suspects) { chaseBanner=1; reacquired=false; }
     suspects|=1<<(id-CivilCount);
     lostContact=0;
-    bots[id].decision=0;
+    bots[id].decision=bots[id].lock=0;
     // Share a sighting by radio. A local support unit can approach the
     // reported position, but cannot track subsequent turns until it sees
     // the suspect itself.
@@ -910,41 +924,42 @@ int RoadSession::Suspects() const
 
 void RoadSession::TrackTargets(double dt,const Car& player)
 {
-    if(!profile.police || (!suspects && !RacePolice())) return;
-    bool inSight=false;
-    const Point p{player.x,player.y};
+    if(!profile.police || RacePolice()) return;
+    if(!suspects) { lostContact=0; return; }
+    ScanPatrol(player);
+    const double old=lostContact;
+    double closest=LostTime;
+    bool escaped=false;
     for(int i=CivilCount;i<CivilCount+RivalCount;++i)
     {
-        const auto& b=bots[i];
+        if(!Suspect(i)) continue;
+        auto& b=bots[i];
         if(!b.active || b.finished)
         {
             suspects&=~(1<<(i-CivilCount));
             continue;
         }
-        if(!Traffic::Visible(player,b.body,true) && !(Suspect(i) && Traffic::WithinReach(player,b.body,76.)))
+        auto sees=[&](const Car& observer) {
+            return Traffic::Visible(observer,b.body,true) || Traffic::WithinReach(observer,b.body,76.);
+        };
+        bool seen=sees(player);
+        if(!seen)
+            for(const auto& squad:bots)
+                if(squad.active && squad.quarry==i && sees(squad.body)) { seen=true; break; }
+        // The lock timer on a racer stores its own time out of sight.
+        // A different suspect staying in view cannot keep this one marked.
+        b.lock=seen ? 0. : b.lock+dt;
+        if(b.lock>=LostTime)
         {
-            if(Suspect(i))
-                for(const auto& squad:bots)
-                    if(squad.active && squad.quarry==i &&
-                       (Traffic::Visible(squad.body,b.body,true) || Traffic::WithinReach(squad.body,b.body,76.))) inSight=true;
-            continue;
+            b.lock=0;
+            suspects&=~(1<<(i-CivilCount));
+            dirty=escaped=true;
         }
-        if(suspects && (b.Pos()-p).length()<97) Mark(i);
-        if(Suspect(i) || (RacePolice() && b.competitor)) inSight=true;
+        else closest=std::min(closest,b.lock);
     }
-    if(inSight && lostContact>.15) { chaseBanner=1; reacquired=true; }
-    if(inSight || !Pursuing()) lostContact=0;
-    else lostContact=std::min(LostTime,lostContact+dt);
-    // Interception events use the finish line, deadline and distance.
-    // A shortcut or blind bend alone cannot end an interception.
-    if(RacePolice()) lostContact=0;
-    else if(lostContact>=LostTime)
-    {
-        suspects=0;
-        lostContact=0;
-        Say(Notice::TargetLost);
-        dirty=true;
-    }
+    lostContact=suspects ? closest : 0.;
+    if(suspects && old>.15 && !closest) { chaseBanner=1; reacquired=true; }
+    if(!suspects && escaped) Say(Notice::TargetLost);
 }
 
 void RoadSession::CopAI(double dt,Car& player)
@@ -980,6 +995,7 @@ void RoadSession::CopAI(double dt,Car& player)
             const double d=(b.Pos()-p).length();
             if(d<nearest) { id=i; nearest=d; }
         }
+        if(id!=arrestTarget) { arrest=0; arrestTarget=id; }
         if(id>=0 && std::abs(player.speed)<6 && std::abs(bots[id].body.speed)<6)
         {
             arrest+=dt;
@@ -1049,7 +1065,7 @@ void RoadSession::Service(Car& player)
         if(stop.Entered(previous,player))
         {
             Refill();
-            player.dents=0;
+            player.Repair();
             serviceDelay=12;
             Say(Notice::Repaired);
             dirty=true;

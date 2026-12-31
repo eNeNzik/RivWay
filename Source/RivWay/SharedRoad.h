@@ -138,7 +138,7 @@ struct SharedFrame
         if(!(std::abs(roll)<25 && std::abs(lift)<=100 && std::abs(originX)<25000 && std::abs(originY)<25000 &&
             std::abs(incomingX)<155 && std::abs(incomingY)<155 && tracking<2)) return false;
         if(!(time>=0 && time<1.e9 && islandClock>=0 && islandClock<1.e9) ||
-           !driver.style.Valid() || !InGarage((flags&1)!=0,driver.style.model) ||
+           !driver.style.Valid() || !CanDrive((flags&1)!=0,driver.style.model) ||
            event<0 || event>=EventCount || phase<0 || phase>int(Phase::Results) ||
            edge<0 || edge>=int(Roads().size())*2 || !(origin>=0 && origin<=Lane{edge}.Road().length+.001) ||
            !Events[event].Available((flags&1)!=0) || flags>=32 || driver.boost>1 ||
@@ -440,7 +440,7 @@ struct Convoy
         out.style=DriverStyle::Pack(local.profile);
         if(!pair.host) out.request=key;
         out.lights=uint8_t(lights);
-        out.garage=uint8_t(!pair.host && wantGarage);
+        out.garage=uint8_t(int(!pair.host && wantGarage) | local.profile.police<<1);
         out.boost=uint8_t(keys.nitro);
         out.pedal=uint8_t(std::lround(255.*Limit(keys.pedal,0.,1.)));
         return out;
@@ -448,9 +448,10 @@ struct Convoy
     bool ReadKeys(const Commands& in)
     {
         const bool initial=pair.received==0;
-        if(!pair.host || !in.style.Valid() || in.boost>1 || in.lights>1 || in.garage>1 || !in.request.Valid() ||
+        if(!pair.host || !in.style.Valid() || in.boost>1 || in.lights>1 || in.garage>3 || !CanDrive((in.garage&2)!=0,in.style.model) || !in.request.Valid() ||
            !pair.Read(in.link,false)) return false;
-        wantGarage=in.garage!=0;
+        wantGarage=(in.garage&1)!=0;
+        const bool onDuty=(in.garage&2)!=0;
         peerLights=in.lights!=0;
         if(in.request.serial!=key.serial)
         {
@@ -459,10 +460,10 @@ struct Convoy
         }
         // A role switch permits exactly one new loadout for that role.
         // Never apply a racer's owned car or upgrades to the police post.
-        if(initial || ((awaitingCareer || (parked && !wantGarage)) && InGarage(support.profile.police,in.style.model)))
+        if(initial || ((awaitingCareer || (parked && !wantGarage)) && support.profile.police==onDuty))
         {
             awaitingCareer=false;
-            support.profile.ChangeCareer(InGarage(true,in.style.model));
+            support.profile.ChangeCareer(onDuty);
             friendStyle=in.style;
             support.profile.selected=friendStyle.model;
             support.profile.Current()=friendStyle.Look();
@@ -638,6 +639,7 @@ struct Convoy
         Input keys=pair.remote;
         if(pair.silence>.35) { keys={}; keys.brake=true; }
         auto& visitor=pair.other;
+        if(peerLights && pair.silence<=.35 && !support.crash.Active()) s.ScanPatrol(visitor);
         support.crash.immunity=std::max(0.,support.crash.immunity-dt);
         support.impactShake=std::max(0.,support.impactShake-dt/.46);
         const auto tune=support.profile.Specs().tune;
@@ -684,7 +686,7 @@ struct Convoy
                 const double hp=session.health;
                 session.Damage(Contact::VehicleDamage(contact.closing,other.mass/(self.mass+other.mass),ram));
                 const double armour=session.profile.Specs().armour;
-                car.Dent(normal,(hp-session.health)/armour);
+                car.Dent(normal,(hp-session.health)/armour,Contact::Patch(self,other,normal));
                 session.impact=.45;
                 if(session.health<=0) session.EndCrash(car);
                 else if(session.crash.immunity<=0 && Contact::Major(hp-session.health,armour))

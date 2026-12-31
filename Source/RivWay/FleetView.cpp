@@ -18,6 +18,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/RectLightComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Components/WidgetComponent.h"
 #include "Engine/StaticMesh.h"
@@ -460,7 +461,14 @@ class FRivMesh
     UStaticMeshComponent* Shell=nullptr;
     UStaticMeshComponent* Exterior=nullptr;
     UMaterialInstanceDynamic* BodyFinish=nullptr;
-    UProceduralMeshComponent* Scuffs=nullptr;
+    UPointLightComponent* Blaze=nullptr;
+    RivWay::CoachWear::Suspension Suspension;
+    double LastPoseTime=-1.;
+    // A recycled traffic slot can receive a different car with exactly
+    // the same dent count and health as the last occupant.
+    float LastSkin[36]{};
+    int CharLevel=0;
+    bool Wrecked=false;
     RivWay::CoachWear::History Wear;
     UStaticMeshComponent* Wheels[4]{};
     USceneComponent* Knuckles[4]{};
@@ -505,6 +513,10 @@ class FRivMesh
             Next->CopyMaterialUniformParameters(BodyFinish);
             Exterior->SetMaterial(Index,Next);
             BodyFinish=Next;
+            auto* Cover=Mat::Create(Damaged ? Library.DentedGlass.Get() : Library.CabinGlass.Get(),Actor);
+            Cover->CopyParameterOverrides(Glass);
+            Exterior->SetMaterialByName(TEXT("Glazing"),Cover);
+            Glass=Cover;
             return;
         }
         auto Replace=[&](FName Slot,UMaterialInterface* Parent)
@@ -622,7 +634,12 @@ public:
     {
         if(IsValid(Actor)) Actor->Destroy();
         Actor=nullptr;
-        Scuffs=nullptr;
+        Blaze=nullptr;
+        Suspension={};
+        LastPoseTime=-1.;
+        Wrecked=false;
+        CharLevel=0;
+        FMemory::Memzero(LastSkin,sizeof(LastSkin));
         Exterior=nullptr;
         BodyFinish=nullptr;
         Wear={};
@@ -651,6 +668,8 @@ public:
     void Hide()
     {
         if(Actor && !Actor->IsHidden()) Actor->SetActorHiddenInGame(true);
+        if(Blaze) Blaze->SetVisibility(false);
+        LastPoseTime=-1.;
     }
     bool Headlamps(FVector& Left,FVector& Right,FQuat& Rotation) const
     {
@@ -668,7 +687,7 @@ public:
         return Shell->GetComponentTransform().TransformPosition(
             Driver.Head->GetRelativeLocation()+FVector(11,0,15*Driver.Head->GetRelativeScale3D().Z));
     }
-    void Apply(UWorld* W,int Id,const RivWay::Setup& Options,bool Law,bool Room,int Quality,int Number=0,bool Cockpit=false)
+    void Apply(UWorld* W,int Id,const RivWay::Setup& Options,bool Law,bool Room,int Quality,int Number=0,bool Cockpit=false,bool Debris=false)
     {
         // Both sets have transparent glass. The cockpit always uses the
         // high-detail dashboard with calibrated gauge and pointer sockets.
@@ -677,7 +696,7 @@ public:
         const FString Tag=Number ? FString::Printf(TEXT("%s %03d"),Law ? TEXT("PD") : TEXT("RW"),
             (119+Number*183+Id*37)%1000) : FString(ANSI_TO_TCHAR(Options.plate.data()));
         if(Last==Id && Detail==Quality && Paint==Options.paint && Rims==Options.rims && Stripe==Options.stripe &&
-           Studio==Mode && Police==Law && Text==Tag && Direct==(Exterior!=nullptr))
+           Wrecked==Debris && Studio==Mode && Police==Law && Text==Tag && Direct==(Exterior!=nullptr))
         {
             if(Actor->IsHidden()) Actor->SetActorHiddenInGame(false);
             return;
@@ -765,7 +784,7 @@ public:
         }
         Yoke=Part(Actor,Library.Cars[Civil ? SteeringKit : YokeKit].Get(),Shell,Socket(TEXT("Column")));
         Yoke->SetCullDistance(2850.f);
-        if(Police) LawKit();
+        if(Police && !Debris) LawKit();
         if(!Text.IsEmpty())
         {
             if(Direct)
@@ -798,89 +817,43 @@ public:
                 Item->SetCullDistance(float(Range.Visible(FMath::RoundToInt(Item->LDMaxDrawDistance))));
         }
     }
-    void BodyWear(const RivWay::Car& State,double Fraction)
+    void BodyWear(const RivWay::Car& State,double Fraction,double Fire=-1.)
     {
         const bool WasIntact=Wear.condition>=1.;
-        if(!Wear.Update(State,Fraction)) return;
-        if(WasIntact || Fraction>=1.) DamageFinish(Fraction<1.);
-        const RivWay::CoachWear::Dents Shape(Last,Wear.depth,Exterior ? DonorPanels[Last] : nullptr);
+        const bool Changed=Wear.Update(State,Fraction);
+        const int Ash=Fire<0. ? 0 : FMath::RoundToInt(100.-70.*Fire/RivWay::Motorist::FireSeconds);
+        if(!Changed && !Ash && WasIntact && Fraction>=1.) return;
+        CharLevel=Ash;
+        if(WasIntact!=(Fraction>=1.)) DamageFinish(Fraction<1.);
+        const RivWay::CoachWear::Surface Shape(State,Wear,Last,Exterior ? DonorPanels[Last] : nullptr,Ash*.01f);
+        static_assert(sizeof(LastSkin)==sizeof(Shape.data));
+        if(!FMemory::Memcmp(LastSkin,Shape.data,sizeof(LastSkin))) return;
+        FMemory::Memcpy(LastSkin,Shape.data,sizeof(LastSkin));
         (Exterior ? Exterior : Shell)->SetCustomPrimitiveDataFloatArray(0,TConstArrayView<float>(Shape.data));
-        if(Fraction>=1.)
+    }
+    void Wreck(double Fire,double Range)
+    {
+        Wrecked=Fire>=0.;
+        if(!Wrecked || Fire<=0. || Range>45.)
         {
-            if(Scuffs) Scuffs->SetVisibility(false);
+            if(Blaze) Blaze->SetVisibility(false);
             return;
         }
-        // One component and two materials per damaged vehicle. Rebuild only
-        // when a new panel is hit or its existing scratches get deeper.
-        if(!Scuffs)
+        if(!Blaze)
         {
-            Scuffs=NewObject<UProceduralMeshComponent>(Actor);
-            Actor->AddInstanceComponent(Scuffs);
-            Scuffs->SetupAttachment(Shell);
-            Scuffs->SetMobility(EComponentMobility::Movable);
-            Scuffs->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            Scuffs->SetGenerateOverlapEvents(false);
-            Scuffs->SetCanEverAffectNavigation(false);
-            Scuffs->SetCastShadow(false);
-            Scuffs->SetCullDistance(8600.f);
-            Scuffs->SetMaterial(0,Material(0x22242a,.09f));
-            Scuffs->SetMaterial(1,Material(0xd3d1c8,.54f,0.f,.58f));
-            Scuffs->RegisterComponent();
+            Blaze=NewObject<UPointLightComponent>(Actor);
+            Actor->AddInstanceComponent(Blaze);
+            Blaze->SetupAttachment(Shell);
+            Blaze->SetMobility(EComponentMobility::Movable);
+            Blaze->SetRelativeLocation(FVector(110,0,128));
+            Blaze->SetCastShadows(false);
+            Blaze->SetLightColor(FLinearColor(1.f,.158f,.018f));
+            Blaze->SetAttenuationRadius(480.f);
+            Blaze->RegisterComponent();
         }
-        Scuffs->SetVisibility(true);
-        for(int Metal=0;Metal<2;++Metal)
-        {
-            TArray<FVector> Points,Normals;
-            TArray<int32> Indices;
-            for(int Panel=0;Panel<3;++Panel)
-            for(int Flank=0;Flank<2;++Flank)
-            {
-                const int Depth=int(Wear.depth[Panel][Flank]);
-                if(!Depth) continue;
-                const auto& Skin=Exterior ? DonorPanels[Last][Panel][Flank] : RivWay::CoachWear::Skin[Last][Panel];
-                const double Side=Flank ? 1. : -1.;
-                const double End=Panel==1 ? 1. : -1.;
-                const FVector Out=Panel ? FVector(End,0,0) : FVector(0,Side,0);
-                // A ragged exposed edge runs through a wider primer scrape.
-                // Vary the apparent bevel with the depth of the crease.
-                // Stable across owner and visitor even when their render
-                // slots differ. Small chips surround the deeper creases.
-                FRandomStream Seed(713*Last+31*Panel+17*Flank);
-                for(int Strip=0;Strip<=Depth*2;++Strip)
-                {
-                    const bool Chip=Strip>3;
-                    const double Slope=Seed.FRandRange(-2.8f,2.8f);
-                    const double Span=Chip ? Seed.FRandRange(.07f,.28f) :
-                        Strip ? Seed.FRandRange(.41f,.81f) : .76+.08*Depth;
-                    const double Centre=Chip ? Seed.FRandRange(-.66f,.66f) :
-                        Strip ? Seed.FRandRange(-.17f,.17f) : 0.;
-                    const double Width=Chip ? .56 : Strip ? .56+.16*Depth : 1.26+.48*Depth;
-                    const double Offset=Strip==0 ? 0. : (Strip%2 ? -1. : 1.)*(2.3+.97*Strip);
-                    for(int J=0;J<=12;++J)
-                    {
-                        const double U=J/6.-1.;
-                        const double T=Centre+Span*U;
-                        const double Ridge=Width*(1.-U*U)*Seed.FRandRange(.53f,1.17f);
-                        const double Height=Offset+Slope*T+Seed.FRandRange(-.27f,.27f);
-                        const int Base=Points.Num();
-                        for(double Edge:{-1.,1.})
-                        {
-                            const double Z=Height+Ridge*(Metal ? .31*Edge+.32 : Edge);
-                            const double Reach=Skin.Reach(T,Z)+.65+.13*Metal;
-                            const FVector P=Panel ? FVector(End*Reach,Side*Skin.width*(.53+.19*T),Skin.height+Z) :
-                                                   FVector(22.3+18.8*T,Side*Reach,Skin.height+Z);
-                            Points.Add(P-Out*Shape.Inset(P.X,P.Y,P.Z));
-                            Normals.Add((Out+FVector(0,0,Edge*(.23+.12*Depth)-Skin.dz)).GetSafeNormal());
-                        }
-                        if(J==0) continue;
-                        if((Panel ? End*Side : -Side)>0.)
-                            Indices.Append({Base-2,Base-1,Base,Base,Base-1,Base+1});
-                        else Indices.Append({Base-2,Base,Base-1,Base,Base+1,Base-1});
-                    }
-                }
-            }
-            Scuffs->CreateMeshSection(Metal,Points,Indices,Normals,{},{},{},false);
-        }
+        Blaze->SetVisibility(true);
+        Blaze->SetIntensity(float((2350.+270.*std::sin(19.*Fire)+330.*std::cos(32.*Fire))*
+            RivWay::Smooth(Fire/2.)*RivWay::Smooth((45.-Range)/12.)));
     }
     void Instruments(bool Visible,double RPM,double Speed)
     {
@@ -969,7 +942,11 @@ public:
     {
         Actor->SetActorTransform(Position);
         // Keep wheel contact patches on the road as the sprung body rolls.
-        const double Pitch=FMath::Clamp(State.longitudinalG*1.27,-1.05,1.16);
+        if(Studio || Airborne || Wrecked || LastPoseTime<0. || Clock<LastPoseTime || Clock-LastPoseTime>.45)
+            Suspension={};
+        const double Pitch=Studio || Airborne || Wrecked ? 0. :
+            Suspension.Step(State.longitudinalG,LastPoseTime<0. ? 0. : FMath::Clamp(Clock-LastPoseTime,0.,.10));
+        LastPoseTime=Clock;
         const double Roll=FMath::Clamp(-State.lateralG*1.63,-1.29,1.29);
         const FVector Up=Position.GetUnitAxis(EAxis::Z);
         if(!Studio && Library.Tyres)
@@ -981,7 +958,7 @@ public:
         if(Driver.Head) Driver.Head->SetVisibility(!Cockpit);
         if(Cockpit || Needles[0]) Instruments(Cockpit,RPM,State.speed);
         // Keep the road readable from inside even at maximum external tint.
-        const int Film=Cockpit ? Library.Tint/3 : Library.Tint;
+        const int Film=Wrecked ? 100 : Cockpit ? Library.Tint/3 : Library.Tint;
         if(Glass && (Film!=Tint || DriverView!=Cockpit))
         {
             DriverView=Cockpit;
@@ -1010,7 +987,9 @@ public:
             const FVector Offset=Knuckle.RotateVector(FVector(0,(I%2 ? 1 : -1)*BrakeOffset,0));
             Calipers[I]->SetRelativeLocationAndRotation(Hub+Offset,Knuckle);
         }
-        Shell->SetRelativeLocationAndRotation(FVector(0,0,Load),FRotator(Pitch,0,Roll));
+        const double Settlement=Wrecked ? RivWay::Smooth((CharLevel-30.)/70.) : 0.;
+        Shell->SetRelativeLocationAndRotation(FVector(0,0,Load-4.2*Settlement),
+            FRotator(Pitch-.73*Settlement,0,Roll+.49*Settlement));
         const bool Stop=State.longitudinalG<-.35;
         if(Stop!=Braking)
         {
@@ -1018,7 +997,7 @@ public:
             if(BodyFinish) BodyFinish->SetScalarParameterValue(TEXT("Brake"),Stop ? 1.f : 0.f);
             Rear->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.55f,Stop ? 4.8f : .77f,float(Studio)));
         }
-        if(Police)
+        if(Police && !Wrecked)
         {
             const int Step=Sirens ? int(Clock*12)%6 : 6;
             if(Step!=Flash)
@@ -1569,11 +1548,13 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         RivWay::Setup Look;
         Look.paint=B.paint;
         if(B.role==RivWay::Role::Racer) Look.rims=B.model%4;
-        Graphic.Apply(World,B.model,Look,B.Cop(),false,OtherDetail,I+1);
+        const bool Wreck=B.Wreck();
+        Graphic.Apply(World,B.model,Look,B.Cop(),false,OtherDetail,I+1,false,Wreck);
+        Graphic.Wreck(Wreck ? B.FireLeft() : -1.,Distance);
         const double Armour=B.model<RivWay::CarCount ? B.TunedSpecs(HostSetup).armour : B.Specs(S.profile).armour;
-        Graphic.BodyWear(B.body,B.health/Armour);
+        Graphic.BodyWear(B.body,B.health/Armour,Wreck ? B.FireLeft() : -1.);
         Graphic.Pose(B.body,RoadTransform(B.body),Time+.19*I,!B.Wreck() && (B.Responding() || (B.Cop() && Emergency)),B.active && B.boosting,
-                     Cabin.InRange(Distance,51.));
+                     !Wreck && Cabin.InRange(Distance,51.));
         if(I==0 && Game.ReplayFrame>0 && Game.Gallery.StartsWith(TEXT("WheelAudit")))
             Graphic.AuditWheels(B,FMath::RoundToInt(S.clock*60.));
     }

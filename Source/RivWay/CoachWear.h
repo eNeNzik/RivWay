@@ -52,7 +52,7 @@ constexpr Panel Skin[][3]={
 };
 static_assert(std::size(Skin)==BodyCount);
 
-// Custom primitive data for the damaged finishes (Tools/dent_materials.py).
+// Legacy panel locations are used when a save or network packet only has the mask.
 // Each float4 holds one RGB vector. Keep the fourth lane free. Positive Y
 // anchors are reflected for port. No deformation data is shared between cars.
 struct Dents
@@ -140,4 +140,55 @@ struct History
         return true;
     }
 };
+// Packed for Tools/dent_materials.py, in the nine float4s available on UE primitives.
+// All material sections and mesh LODs use the same positions in component space.
+struct Surface
+{
+    float data[36]{};
+    Surface(const Car& car,const History& wear,int model,const Panel (*panels)[2],float scorch)
+    {
+        auto put=[&](int i,float x,float y,float depth,float angle)
+        {
+            data[i*4]=x;
+            data[i*4+1]=y;
+            data[i*4+2]=depth;
+            data[24+i/3*4+i%3]=angle;
+        };
+        if(car.wearRevision)
+        {
+            int slot=0;
+            for(const auto& d:car.impressions)
+                put(slot++,d.x*100.f,d.y*100.f,d.depth,d.angle);
+        }
+        else if(car.dents)
+        {
+            const Dents legacy(model,wear.depth,panels);
+            for(int panel=0;panel<3;++panel) for(int flank=0;flank<2;++flank)
+            {
+                const float sign=flank ? 1.f : -1.f;
+                const float* centre=legacy.data+8+4*panel;
+                put(panel*2+flank,centre[0],centre[1]*sign,legacy.data[4*flank+panel]*.72f,
+                    panel==0 ? sign*float(.5*Pi) : panel==1 ? 0.f : float(Pi));
+            }
+        }
+        data[32]=scorch;
+    }
+};
+
+// Critically damped pitch in degrees. Exact solution for a constant load
+// over each frame keeps the response independent of render frame rate.
+struct Suspension
+{
+    double pitch=0.,rate=0.;
+    double Step(double g,double dt)
+    {
+        const double target=Limit(g*1.9,-1.95,1.7);
+        const double offset=pitch-target,slope=rate+14.*offset;
+        const double decay=std::exp(-14.*dt);
+        pitch=target+(offset+slope*dt)*decay;
+        rate=(rate-14.*slope*dt)*decay;
+        return pitch;
+    }
+};
+
 }

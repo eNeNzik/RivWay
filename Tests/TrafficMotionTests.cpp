@@ -80,14 +80,34 @@ void TurnAround(int hz,int sign)
     assert(std::cos(b.body.heading-initial.heading())<-.93);
     assert((Point{player.x,player.y}-b.Pos()).length()<37);
 }
+
+void Broadside(Role role,int hz)
+{
+    // Hold the same speed request, without a brake or a scripted drift.
+    // Actual side slip alone must scrub speed for each AI vehicle class.
+    for(double side:{-1.,1.})
+    {
+        RoadSession s;
+        Car player;
+        auto& b=Single(s,player,role,0.,15.);
+        b.body.slip=side*1.45;
+        s.Tick(1./hz,player);
+        assert(b.active && !b.body.contact);
+        assert(b.body.speed<15.-11./hz && b.body.speed>15.-21./hz);
+    }
+}
 }
 
 int main()
 {
     for(int hz:{30,60,120})
     {
-        for(Role role:{Role::Civilian,Role::Racer,Role::Patrol}) ChangeLane(role,hz);
+        for(Role role:{Role::Civilian,Role::Racer,Role::Patrol})
+        {
+            ChangeLane(role,hz);
+            Broadside(role,hz);
+        }
         for(int side:{-1,1}) TurnAround(hz,side);
     }
-    std::puts("Traffic motion PASS: standstill, steering rate, wheel-aligned lane changes and police U-turns at 30/60/120 Hz");
+    std::puts("Traffic motion PASS: standstill, steering rate, broadside scrub, lane changes and police U-turns at 30/60/120 Hz");
 }

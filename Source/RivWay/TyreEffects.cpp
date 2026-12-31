@@ -34,8 +34,21 @@ bool FTyreEffects::Create(AActor* Owner,UMaterialInterface* Material,UMaterialIn
         Component->CreateMeshSection(0,Positions,Triangles,{},Coords,Colors,{},false);
         return Component;
     };
-    Mesh=Batch(Material,Particles+(RivWay::BotCount+2)*JetQuads,Points,UV,Tint);
+    Mesh=Batch(Material,Particles+(RivWay::BotCount+2)*JetQuads+RivWay::BotCount*FireQuads,Points,UV,Tint);
     Ribbon=Batch(Print,Segments,Footprint,Pattern,Pressure);
+    if(auto* Metal=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Civil.M_Civil")))
+    {
+        Guardrail=NewObject<UProceduralMeshComponent>(Owner);
+        Owner->AddInstanceComponent(Guardrail);
+        Guardrail->SetupAttachment(Owner->GetRootComponent());
+        Guardrail->SetMobility(EComponentMobility::Movable);
+        Guardrail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Guardrail->SetGenerateOverlapEvents(false);
+        Guardrail->SetCanEverAffectNavigation(false);
+        Guardrail->SetCastShadow(false);
+        Guardrail->SetMaterial(0,Metal);
+        Guardrail->RegisterComponent();
+    }
     Basis.Init(FVector::UpVector,Segments*4);
     Ribs.Init(FProcMeshTangent(FVector::RightVector,true),Segments*4);
     return true;
@@ -239,6 +252,44 @@ void FTyreEffects::Exhaust(int Index,const FTransform& Body,const FVector* Ports
     for(int I=0;I<2;++I) Jet.Exit[I]=Body.TransformPosition(Ports[I]);
 }
 
+void FTyreEffects::WreckFire(const RivWay::Motorist& Bot,const FVector& Eye,const FVector& Right,const FVector& Up)
+{
+    // Deterministic parcels follow the same clock on both convoy clients.
+    // All smoke, embers and flame cores share the existing tyre-effects batch.
+    const auto P=Bot.Pos();
+    const double Ground=RivWay::Pavement::Height(P,Bot.body.mainRoad);
+    const FVector Base(P.x*100.,P.y*100.,Ground*100.);
+    const double Range=FVector::Distance(Eye,Base);
+    if(Range>24500.) return;
+    const double T=RivWay::Motorist::FireSeconds-Bot.FireLeft();
+    const double Fade=RivWay::Smooth((24500.-Range)/6700.)*RivWay::Smooth(Bot.FireLeft()/1.65);
+    const FVector Forward(std::cos(Bot.body.heading),std::sin(Bot.body.heading),0.);
+    const FVector Side(-Forward.Y,Forward.X,0.);
+    const auto Vertical=(Up*Up.Z+Right*Right.Z).GetSafeNormal();
+    const auto Horizontal=Right*Up.Z-Up*Right.Z;
+    const double Phase=Bot.model*.71+P.x*.015;
+    for(int I=0;I<FireQuads;++I)
+    {
+        const bool Smoke=I<16,Ember=I>=39;
+        const double Seed=I*2.39996+Phase;
+        const double Age=std::fmod(T*(Smoke ? .43 : Ember ? .88 : 1.56+.25*std::sin(Seed))+I*.618034,1.);
+        const double Rise=Smoke ? 462.*Age : Ember ? 243.*Age : 99.*Age;
+        const double Drift=std::sin(Seed*3.21)*55.+Age*std::sin(Seed+T*4.)*24.;
+        const auto C=Base+Forward*(107.+67.*std::cos(Seed))+Side*Drift+
+            FVector(Rise*Age*.28,12.*std::sin(Seed+T)*Age,76.+Rise+(Smoke ? 69. : 0.));
+        const double Size=Smoke ? 73.+Age*142. : Ember ? 1.3 : (1.-Age*.48)*(37.+9.*std::cos(Seed));
+        const double Alpha=Fade*RivWay::Smooth(Age*6.)*RivWay::Smooth((1.-Age)*1.7);
+        FColor Ink=Smoke ? FColor(12,11,10) : FColor(255,uint8(157.-117.*Age),uint8(29.-28.*Age));
+        Ink.A=uint8(255.*Alpha*(Smoke ? .92 : Ember ? .89 : .86));
+        if(!Ink.A) continue;
+        const double Roll=.37*std::sin(T*2.+Seed);
+        const auto X=(Smoke ? Right*std::cos(Roll)+Up*std::sin(Roll) : Horizontal)*Size;
+        const auto Y=Smoke ? (Up*std::cos(Roll)-Right*std::sin(Roll))*Size :
+            (Vertical+Horizontal*Roll)*(Size*(Ember ? 3.8 : 1.94));
+        Quad(C-X-Y,C+X-Y,C+X+Y,C-X+Y,Ink,Smoke ? double(EKind::Smoke) : Ember ? double(EKind::Spark) : 32.);
+    }
+}
+
 void FTyreEffects::Flames(const FVector& Eye,const FVector& Right,const FVector& Up,double Dt)
 {
     // Same soft emissive atlas and draw as the impact sparks. Each nozzle
@@ -360,8 +411,66 @@ void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt,
     }
 }
 
+void FTyreEffects::MarkRail(const RivWay::ImpactFX::Strike& Impact)
+{
+    RivWay::ImpactFX::RailScar Mark;
+    if(!Guardrail || !Mark.Fit(Impact)) return;
+    const auto Mid=Mark.At(0,.5,0.);
+    const FVector Location=FVector(Mid.p.x,Mid.p.y,Mid.z)*100.;
+    for(int I=0;I<ScarCount;++I)
+        if(FVector::DistSquared(Location,Scars[I])<30.*30.) return;
+
+    TArray<FVector> Vertices,Normals;
+    TArray<FVector2D> Coords,Finish,Lighting;
+    TArray<FProcMeshTangent> Tangents;
+    TArray<FColor> Colors;
+    TArray<int32> Indices;
+    // Road grime on the rolled edges, a dark groove and a bright
+    // ridge of exposed metal. UV channels match the civil steel atlas.
+    constexpr double Bands[]={-1.,-.69,-.45,-.17,.02,.31,.72,1.};
+    constexpr int Width=int(std::size(Bands)),Steps=12;
+    for(int Crown=0;Crown<2;++Crown) for(int X=0;X<=Steps;++X)
+    {
+        const double U=double(X)/Steps;
+        for(int Y=0;Y<Width;++Y)
+        {
+            const auto P=Mark.At(Crown,U,Bands[Y]);
+            const int32 K=Vertices.Add(FVector(P.p.x,P.p.y,P.z)*100.);
+            const bool Bright=Y==2 || Y==4;
+            const bool Edge=Y==0 || Y==Width-1;
+            const uint8 Tone=Edge ? 145 : Bright ? 217 : Y==3 ? 28 : 65;
+            Colors.Emplace(Tone,uint8(Tone+6),uint8(Tone+9),uint8(0));
+            Coords.Emplace(U*(Mark.end-Mark.start)/1.65,.5*Crown+.015*Bands[Y]);
+            Finish.Emplace(Bright ? .24 : .54,Bright ? .82 : .36);
+            Lighting.Emplace(0.,Y==3 ? .52 : 1.);
+            Normals.Add(FVector::ZeroVector);
+            if(X && Y) Indices.Append({K-Width-1,K-Width,K,K-Width-1,K,K-1});
+        }
+    }
+    for(int I=0;I<Indices.Num();I+=3)
+    {
+        const int A=Indices[I],B=Indices[I+1],C=Indices[I+2];
+        const auto N=(Vertices[C]-Vertices[A])^(Vertices[B]-Vertices[A]);
+        Normals[A]+=N;
+        Normals[B]+=N;
+        Normals[C]+=N;
+    }
+    const FVector Axis(Mark.axis.x,Mark.axis.y,Mark.grade);
+    for(auto& N:Normals)
+    {
+        N.Normalize();
+        Tangents.Emplace((Axis-N*(Axis|N)).GetSafeNormal(),false);
+    }
+    Guardrail->CreateMeshSection(NextScar,Vertices,Indices,Normals,Coords,Finish,Lighting,{},Colors,Tangents,false);
+    if(NextScar) Guardrail->SetMaterial(NextScar,Guardrail->GetMaterial(0));
+    Scars[NextScar]=Location;
+    NextScar=(NextScar+1)%ScarLimit;
+    ScarCount=FMath::Min(ScarCount+1,ScarLimit);
+}
+
 void FTyreEffects::Burst(const RivWay::ImpactFX::Strike& Impact)
 {
+    if(Impact.rail) MarkRail(Impact);
     using Material=RivWay::ImpactFX::Material;
     const auto Type=Impact.material;
     LastMaterial=int(Type);
@@ -490,6 +599,11 @@ void FTyreEffects::Burst(const RivWay::ImpactFX::Strike& Impact)
 
 void FTyreEffects::Clear(bool Clean)
 {
+    if(ScarCount && Clean)
+    {
+        Guardrail->ClearAllMeshSections();
+        ScarCount=NextScar=0;
+    }
     if(Drawing) Mesh->SetVisibility(false);
     if(Writing) Ribbon->SetVisibility(false);
     Drawing=Writing=false; LocalMarks=false; Events={}; Debris=Paths; LastMaterial=-1;
@@ -516,9 +630,9 @@ FString FTyreEffects::Summary() const
         DustCloud+=P.Kind==EKind::Sand || P.Kind==EKind::Loam || P.Kind==EKind::Shingle;
         Chips+=P.Kind==EKind::Chaff || P.Kind==EKind::Chip;
     }
-    return FString::Printf(TEXT("rubber=%d ruts=%d particles=%d dust=%d debris=%d film=%.3f sand=%.3f bot=%.3f sparks=%d shards=%d spray=%d material=%d jets=%d"),
+    return FString::Printf(TEXT("rubber=%d ruts=%d particles=%d dust=%d debris=%d film=%.3f sand=%.3f bot=%.3f sparks=%d shards=%d spray=%d material=%d jets=%d railmarks=%d"),
         Rubber,Ruts,Live,DustCloud,Chips,BodyFilm(0).amount,BodyFilm(0).sand,BodyFilm(2).amount,
-        Sparks,Fragments,SprayCount,LastMaterial,Burning);
+        Sparks,Fragments,SprayCount,LastMaterial,Burning,ScarCount);
 }
 
 void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
@@ -559,6 +673,11 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
             [&](const RivWay::ImpactFX::Strike& Impact){ Burst(Impact); });
     }
     for(auto& Axle:Axles) Axle.Placed=false;
+    for(int I=0;I<ScarCount;++I)
+    {
+        const bool Near=FVector::DistSquared(Eye,Scars[I])<16000.*16000.;
+        if(Guardrail->IsMeshSectionVisible(I)!=Near) Guardrail->SetMeshSectionVisible(I,Near);
+    }
     const auto Old=Quads;
     Quads=0;
     PaintMarks(Dt,Eye);
@@ -665,6 +784,8 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
         }
         Quad(C-X-Y,C+X-Y,C+X+Y,C-X+Y,Shade,double(P.Kind));
     }
+    for(const auto& Bot:Game.bots)
+        if(Bot.FireLeft()>0.) WreckFire(Bot,Eye,Right,Up);
     Flames(Eye,Right,Up,Dt);
     if((Quads>0)!=Drawing)
     {

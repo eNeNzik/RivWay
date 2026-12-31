@@ -13,6 +13,10 @@ struct Solid
     double length,width,height; // Half-extents in plan, full height above road.
     bool upper;
     PartKind kind;
+    // Placement of the pressed steel sheet. A fitted span can bridge
+    // changes of grade, so sampling the pavement under a scratch would
+    // make the mark float off the beam on the outside of a bend.
+    float beamDatum=0.f,beamGrade=0.f;
     bool Round() const { return kind==PartKind::Barrel || kind==PartKind::Post; }
     double Radius(Point n) const
     {
@@ -114,7 +118,7 @@ void Spans(const Segment& s,int side,Point a,Point b,Emit emit)
     // Project the ends of each sloping plank or coping into plan. They
     // rotate around 62.5 cm, at the height of a front bumper. Preserve the
     // exposed end profiles rather than extruding a barrier into a junction.
-    const double dz=BorderHeight(s,side,b)-BorderHeight(s,side,a);
+    const double za=BorderHeight(s,side,a),dz=BorderHeight(s,side,b)-za;
     const double tilt=std::abs(dz)/std::hypot(length,dz);
     if(const auto* gate=TownPlan::Settlements().Access(s,side); gate && gate->Split(a,b))
     {
@@ -152,7 +156,8 @@ void Spans(const Segment& s,int side,Point a,Point b,Emit emit)
         return;
     }
     emit(Solid{mid+n*((size.front+size.back)*.5),f,length*reach+range*tilt,
-               (size.back-size.front)*.5,size.height,s.main(),metal ? PartKind::Rail : PartKind::Wall});
+               (size.back-size.front)*.5,size.height,s.main(),metal ? PartKind::Rail : PartKind::Wall,
+               float(za+.5*dz),float(side*dz/length)});
     if(verge.kind==Margin::Kind::Coast && length>=FullPanelSpan)
         for(int j=-1;j<=1;++j)
             emit(Solid{mid+f*(length*.325*j),f,length*.02545,.316,.905,s.main(),PartKind::Wall});

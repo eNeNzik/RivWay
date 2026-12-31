@@ -125,6 +125,7 @@ static void DriveRace(ScenarioBot& race)
     const auto specs=game.profile.Specs();
     Motorist driver;
     driver.role=Role::Racer;
+    driver.competitor=true;
     driver.model=game.profile.selected;
     driver.preferred=driver.goal=2.6;
     while(!race.done)
@@ -132,10 +133,11 @@ static void DriveRace(ScenarioBot& race)
         if(game.phase==Phase::Running && race.think<=1./race.frequency)
         {
             driver.body=race.player;
-            driver.lane=game.route.At(game.progress);
+            driver.progress=game.progress;
+            driver.lane=game.route.At(driver.progress);
             driver.lateral=(driver.Pos()-driver.lane.Centre()).dot(driver.lane.Dir().normal());
-            Traffic::Preview road(driver,specs,specs.top/3.6+8.,nullptr,0,3);
-            Traffic::Survey scan(driver,road,specs,driver.preferred);
+            Traffic::Preview road(driver,specs,specs.top/3.6+8.,nullptr,0,3,&game.route);
+            Traffic::Survey scan(driver,road,specs,road.RacingLine(driver.preferred));
             for(const auto& other:game.bots)
                 if(other.active || other.Wreck()) scan.Observe(other.body,other.model,&other);
             const auto choice=scan.Choose();

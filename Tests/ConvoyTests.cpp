@@ -130,14 +130,17 @@ static void Interpolation()
 }
 static void PeerCollision()
 {
-    for(bool heavy:{false,true})
+    // A mild tap, a ram hard enough to spin the guest and a head-on
+    // crash. Only the target of the ram should lose armour or control.
+    for(int scenario:{0,1,2})
     {
+        const bool heavy=scenario==2,guestCrash=scenario!=0;
         RoadSession s,t;
         Car a,b;
         s.Begin(0,a);
         for(auto& bot:s.bots) bot.active=false;
         const Point pad=MapPosition(421,191);
-        a={pad.x,pad.y,0,heavy ? 72. : 39.};
+        a={pad.x,pad.y,0,heavy ? 72. : guestCrash ? 39. : 31.};
         b={pad.x+4.,pad.y,heavy ? Pi : 0.,18.};
         Convoy owner(55,true),peer(55,false);
         assert(owner.ReadKeys(peer.SendKeys(t,b,{})));
@@ -146,13 +149,13 @@ static void PeerCollision()
         const double hp=s.health,hp2=owner.support.health;
         owner.HostStep(s,a,.005,false);
         assert((s.health<hp)==heavy && owner.support.health<hp2 && !s.unbanked);
-        assert(s.crash.Active()==heavy && owner.support.crash.Active()==heavy);
+        assert(s.crash.Active()==heavy && owner.support.crash.Active()==guestCrash);
         auto packet=owner.SendWorld(s,a,false);
         assert(peer.ReadWorld(packet));
         peer.GuestStep(t,b,{},.005);
-        assert(t.crash.Active()==heavy && t.health<hp2);
+        assert(t.crash.Active()==guestCrash && t.health<hp2);
         assert(!Contact::Sweep(ContactBody(a,0),ContactBody(owner.pair.other,0),0));
-        if(!heavy)
+        if(!guestCrash)
         {
             t.Offscreen(b);
             const auto time=t.clock;

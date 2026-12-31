@@ -1328,6 +1328,47 @@ void FRivGame::InspectScenery(APadCar& Car)
             UE_LOG(LogTemp,Display,TEXT("RivWay %s %s %s"),Fast ? TEXT("wheelpass") : TEXT("tracks"),
                 *Label,*Visuals->TrailSummary());
     }
+    else if(Reel==TEXT("ContactReview"))
+    {
+        const TCHAR* Names[]={TEXT("DoorClean"),TEXT("DoorRear"),TEXT("DoorFront"),TEXT("WreckFire"),
+            TEXT("WreckCold"),TEXT("Squat"),TEXT("Dive"),TEXT("PatrolRevuelto"),TEXT("PatrolGT3")};
+        if(Step>=int(std::size(Names))) { End(); return; }
+        Label=Names[Step];
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            Run.profile.settings.tint=36;
+            const auto Line=Roadside(false)[0].lane.Ahead(108);
+            Line.Ahead(-24).Place(Car.State,1.75);
+            auto& Vehicle=Run.bots[CivilCount];
+            Vehicle.lane=Line;
+            Line.Place(Vehicle.body,1.6);
+            Vehicle.role=Step>=7 ? Role::Patrol : Role::Racer;
+            Vehicle.model=Step==7 ? 9 : Step==8 ? 2 : 1;
+            Vehicle.health=Vehicle.Specs(Run.profile).armour;
+            Vehicle.paint=3;
+            Vehicle.active=true;
+            if(Step>=1 && Step<=4)
+            {
+                Vehicle.body.Dent(Line.Dir().normal()*(-1.),.34,{Step==1 ? -.6 : .58,-.91});
+                Vehicle.health*=.66;
+            }
+            if(Step==3 || Step==4)
+            {
+                Vehicle.active=false;
+                Vehicle.retired=Step==3 ? 12. : 1.;
+                Vehicle.health=0.;
+            }
+            if(Step>=5 && Step<7) Vehicle.body.longitudinalG=Step==5 ? 1. : -1.15;
+            View(Vehicle.Pos(),Line.Dir(),Line.Road().main(),
+                Step<3 ? FVector(1.83,-3.21,.89) : Step<5 ? FVector(5.2,-6.1,2.2) :
+                Step<7 ? FVector(0.,-6.6,.9) : FVector(5.6,-4.9,1.95),
+                FVector(0.,0.,Step<3 ? .57 : Step<5 ? 1.17 : .71),Step<3 ? 38. : 48.);
+        }
+        Run.clock=Frame/60.;
+        if(Step==3) Run.bots[CivilCount].retired=12.-Run.clock;
+    }
     else if(Reel==TEXT("FleetFilm"))
     {
         // Matched camera pairs for the installed body, including traffic.

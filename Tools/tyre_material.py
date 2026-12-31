@@ -46,6 +46,14 @@ alpha = custom("Water spray, dust and debris", """
 float u=frac(UV.x);
 float2 q=float2(u,UV.y)*2.-1.;
 float2 width=fwidth(q);
+if(UV.x>31.5) {
+    // Shear the upper part of each flame and taper it into a wisp.
+    float y=saturate(UV.y);
+    float x=q.x+.15*sin(9.*y+q.x*2.)+.072*sin(y*19.-q.x*5.);
+    float edge=abs(x)/(1.-y*.73)+.127*sin(q.x*12.+q.y*6.)+.08*sin(q.y*21.);
+    float plume=(1.-smoothstep(.24,1.,edge))*smoothstep(0.,.22,y)*(1.-smoothstep(.46,1.,y));
+    return OpacityIn*plume;
+}
 if (UV.x>19.5 && UV.x<29.5) {
     float a=fwidth(q.x)+fwidth(q.y);
     float edge;
@@ -91,6 +99,11 @@ return OpacityIn*SurfaceFade*plume*noise;
 """, 170, u.CustomMaterialOutputType.CMOT_FLOAT1, {
     "UV": (uv, ""), "OpacityIn": (color, "A"), "SurfaceFade": (contact, "")})
 light = custom("Dust albedo and glowing sparks", """
+if(UV.x>31.5) {
+    float y=saturate(UV.y);
+    float hot=saturate(1.-2.*abs(frac(UV.x)-.5)-.67*y);
+    return float3(4.9+hot*3., .26+hot*1.84, .019+hot*hot*.37)*(.41+.59*Tint.g);
+}
 if(UV.x>19.5) {
     float2 p=float2(frac(UV.x),UV.y)*2.-1.;
     if (UV.x>29.5) return Tint*(.59+.157*p.y);

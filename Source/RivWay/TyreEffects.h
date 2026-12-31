@@ -34,6 +34,8 @@ private:
     };
     FJet Jets[RivWay::BotCount+2]{};
     int Burning=0;
+    static constexpr int FireQuads=46;
+    void WreckFire(const RivWay::Motorist& Bot,const FVector& Eye,const FVector& Right,const FVector& Up);
     void Flames(const FVector& Eye,const FVector& Right,const FVector& Up,double Dt);
     // U selects an airborne sprite on M_TyreFX. M_Tread has its own UVs.
     enum class EKind : uint8
@@ -90,6 +92,13 @@ private:
     TArray<FVector2D> Pattern;
     TArray<FColor> Pressure;
     void PaintMarks(double Dt,const FVector& Eye);
+    // A bounded, session-local set of guardrail marks. No edits to
+    // instanced scenery or collision geometry are needed on impact.
+    static constexpr int ScarLimit=16;
+    UProceduralMeshComponent* Guardrail=nullptr;
+    FVector Scars[ScarLimit]{};
+    int NextScar=0,ScarCount=0;
+    void MarkRail(const RivWay::ImpactFX::Strike& Impact);
     double Wet=0.,Light=1.;
     int LastMaterial=-1;
     RivWay::ImpactFX::Witnesses Events;

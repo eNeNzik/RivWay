@@ -215,7 +215,10 @@ static void CrashDynamics()
     c={pad.x,pad.y,0,70};
     c.Scrape({.04,std::sqrt(1-.04*.04)},.01);
     s.Tick(.01,c);
-    assert(!s.crash.Active() && s.profile.Specs().armour==s.health && c.speed>68);
+    const double abrasion=s.profile.Specs().armour-s.health;
+    assert(!s.crash.Active() && abrasion>0. && abrasion<1. && c.speed>68 && c.speed<69.5);
+    s.Tick(.01,c);
+    assert(s.profile.Specs().armour-s.health==abrasion);
     const auto before=c;
     s.Offscreen(c);
     assert(s.crash.tracking && s.crash.Active() && c.speed==before.speed && c.heading==before.heading);
@@ -258,7 +261,7 @@ static void ContactResponse()
             assert(!s.crash.Active() && s.impactShake>.2 && s.impactShake<=1.);
             if(!opposing) {
                 assert(s.health==s.profile.Specs().armour && rival.health<300.);
-                assert(rival.body.speed>driver.speed+1. && rival.body.speed<driver.speed+3. && driver.speed<39.);
+                assert(rival.body.speed>driver.speed+5. && rival.body.speed<driver.speed+5.6 && driver.speed<39.);
             }
         }
         // Diagonal impact on a parked car must carry the full lateral
@@ -294,16 +297,21 @@ static void RailPressure()
         const auto tune=BuildPerformance(model,setup).tune;
         assert(tune.top>=speed*3.6);
         int contacts=0;
+        double abrasion=0.;
         for(int i=0;i<hz*3/2;++i)
         {
             c.Update(1./hz,1,side,false,tune,false,1.,{model});
             contacts+=int(c.contact);
-            assert(c.railSpeed==0 && c.speed>speed*.94);
+            abrasion+=c.scrapeWear;
+            assert(c.railSpeed==0 && c.speed>speed*.55);
+            if(c.scrapeWear>0.)
+                assert(c.railNormal.y*side>.99 && c.railLocal.y*side>.5);
             assert(c.y*side>9.7 && c.y*side<HighwayHalf);
         }
-        assert(contacts>=3);
+        assert(contacts>=3 && abrasion>.1 && abrasion<9.);
+        if(speed>=80.) assert(c.speed<speed*.94);
     }
-    std::puts("Rail PASS: no rebound or impact damage at panel seams under sustained steering");
+    std::puts("Rail PASS: speed loss and minor abrasion without repeated impacts at panel seams");
 }
 
 static void Boundary()
@@ -441,7 +449,7 @@ static void Strikes()
         Car car;
         s.Begin(0,car); Empty(s);
         car=a;
-        if(side) { car.heading=Pi*.5; car.y-=2.93; }
+        if(side) { car.speed=35.; car.heading=Pi*.5; car.y-=2.93; }
         const int id=civilian ? 0 : CivilCount;
         Place(s,id,{pad.x+(side ? .62 : 3.95),pad.y,0,18});
         auto& rival=s.bots[id];
@@ -481,7 +489,12 @@ static void RamGeometry()
     assert(oblique.Rammer(front,ContactBody({-2.,2.6,0,10},0))==0);
     const Contact square{{1,0},.015,30};
     assert(square.Rammer(ContactBody({0,0,0,20},0),ContactBody({4,0,Pi,10},0))==0);
-    assert(Contact::VehicleDamage(26,.5,1)>3*Contact::Damage(26,.5));
+    const double oldRam=.146*13.*13.+.95*13.;
+    for(int direction:{-1,1})
+    {
+        assert(std::abs(Contact::VehicleDamage(26,.5,direction)-3.*oldRam)<1.e-9);
+        assert(Contact::VehicleDamage(26,.5,direction,true)==Contact::VehicleDamage(26,.5,0,true));
+    }
     RoadSession s;
     Car c;
     s.Begin(0,c);
@@ -491,7 +504,7 @@ static void RamGeometry()
     auto& rival=s.bots[CivilCount];
     rival.role=Role::Racer; rival.model=1;
     s.Tick(.005,c);
-    assert(!s.crash.Sliding() && s.health>0 && s.health<s.profile.Specs().armour && rival.health==100);
+    assert(s.crash.Sliding() && s.health>0 && s.health<s.profile.Specs().armour*.6 && rival.health==100);
     s.Begin(0,c); Empty(s);
     c={pad.x,pad.y,0,30};
     Place(s,0,{pad.x+4.,pad.y,0,0});
@@ -504,6 +517,44 @@ static void RamGeometry()
 }
 static void BodyWear()
 {
+    for(int hz:{30,60,120})
+    {
+        CoachWear::Suspension spring;
+        double previous=0.;
+        for(int i=0;i<hz;++i)
+        {
+            const double current=spring.Step(.85,1./hz);
+            assert(current>=previous && current<=1.62);
+            previous=current;
+        }
+        assert(previous>1.61);
+        for(int i=0;i<hz;++i)
+        {
+            const double current=spring.Step(-1.25,1./hz);
+            assert(current<=previous && current>=-1.96);
+            previous=current;
+        }
+        assert(previous< -1.94);
+    }
+    Car door{0,0},nose{0,0};
+    nose.heading=-Pi/2; nose.x=-.71; nose.y=3.25;
+    const Point towards{0,1};
+    auto patch=Contact::Patch({door,0},{nose,1},towards);
+    assert(std::abs(patch.x-nose.x)<.1 && patch.y>.8);
+    door.Dent(towards,.63,patch);
+    assert(door.impressions[0].depth>4. && door.impressions[0].depth<6.4);
+    nose.x=.77;
+    const auto other=Contact::Patch({door,0},{nose,1},towards);
+    door.Dent(towards,.04,other);
+    assert(door.impressions[1].x>.6 && door.impressions[0].x<-.6);
+    for(int k=0;k<50;++k) door.Dent(towards,.9,other);
+    assert(door.impressions[1].depth<=10.5);
+    CoachWear::History memory;
+    assert(memory.Update(door,.16));
+    const CoachWear::Surface field(door,memory,0,nullptr,.9f);
+    assert(field.data[0]<-60 && field.data[4]>60 && field.data[6]==10.5f && field.data[32]==.9f);
+    door.Repair();
+    assert(!door.impressions[0].depth && !door.wearRevision && !door.dents);
     for(int i=0;i<8;++i)
     {
         Car car;

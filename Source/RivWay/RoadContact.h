@@ -70,6 +70,29 @@ struct Touch
     const Solid* surface=nullptr;
     explicit operator bool() const { return depth>1.e-7; }
 
+    // Local centre of the patch where the fitted shell touched this
+    // obstacle. A post can strike either end of a long door; a flush
+    // rail instead covers the full width of its supporting face.
+    Point ContactPoint(Point centre,Point forward,Chassis chassis) const
+    {
+        if(!surface) return {};
+        const Point n{forward.dot(normal),forward.normal().dot(normal)},t=n.normal();
+        const auto& hull=Body::Outline(chassis,surface->height);
+        const double reach=hull.Ahead(n);
+        double low=1.e6,high=-1.e6;
+        for(const auto& node:hull.outline) for(double side:{-1.,1.})
+        {
+            const Point p{node.x,node.y*side};
+            if(p.dot(n)<reach-.012) continue;
+            low=std::min(low,p.dot(t));
+            high=std::max(high,p.dot(t));
+        }
+        const Point tangent=normal.normal();
+        const double span=surface->Radius(tangent);
+        const double at=(surface->middle-centre).dot(tangent);
+        return n*reach+t*(.5*(Limit(at-span,low,high)+Limit(at+span,low,high)));
+    }
+
     // At a joint the swept separating axis can be a bevel of the car
     // instead of the running face of the rail. When the flank only just
     // overlaps, resolve against the face so that a post or a panel seam

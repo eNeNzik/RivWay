@@ -26,8 +26,82 @@ static void StandingArrest()
     }
 }
 
+static void PatrolChanges()
+{
+    RoadSession s;
+    Car car;
+    s.profile.ChangeCareer(true);
+    s.Begin(0,car);
+    const Lane line=Lane::From(Nearest(MapPosition(360,191)),0);
+    line.Place(car,2.1);
+    for(auto& b:s.bots) { b={}; b.retired=100; }
+    auto racer=[&](int id,double metres) -> Motorist& {
+        auto& b=s.bots[id];
+        b={}; b.role=Role::Racer; b.active=true;
+        b.lane=line.Ahead(metres); b.lane.Place(b.body,2.1);
+        b.preferred=b.lateral=b.goal=2.1;
+        b.held=b.body.speed=45.; b.decision=30.; b.cruise=52.;
+        return b;
+    };
+    const int a=CivilCount,b=a+1;
+    s.ScanPatrol(car);
+    assert(!s.suspects);
+    auto& first=racer(a,43.);
+    auto& second=racer(b,89.);
+    s.ScanPatrol(car);
+    assert(s.Suspects()==2);
+    first.body.speed=first.held=second.body.speed=second.held=0.;
+    first.decision=second.decision=30.;
+    first.lane=line.Ahead(490.); first.lane.Place(first.body,2.1);
+    for(int i=0;i<625;++i) s.Tick(1./60,car);
+    assert(!s.Suspect(a) && s.Suspect(b) && s.lostContact==0.);
+    second.lane=line.Ahead(610.); second.lane.Place(second.body,2.1);
+    for(int i=0;i<610;++i) s.Tick(1./60,car);
+    assert(!s.Pursuing() && s.notice==Notice::TargetLost);
+    auto& boxed=racer(a,-6.2);
+    boxed.decision=boxed.held=boxed.body.speed=0.;
+    s.suspects=1;
+    const auto origin=boxed.Pos();
+    for(int i=0;i<85;++i) s.Tick(1./60,car);
+    assert(boxed.body.speed<-.5 && (boxed.Pos()-origin).dot(line.Dir())<-.6);
+    auto& trapped=racer(a,-6.2);
+    trapped.decision=trapped.held=trapped.body.speed=0.;
+    auto& behind=racer(b,-11.75);
+    behind.body.speed=behind.held=0.;
+    s.arrest=0.;
+    for(int i=0;i<70;++i) s.Tick(1./60,car);
+    assert(trapped.body.speed>=0.);
+    for(int i=0;i<140;++i) s.Tick(1./60,car);
+    assert(trapped.arrested && trapped.Wreck() && trapped.FireLeft()>14.);
+    // The wreck still occupies the lane. Its last queue and reverse
+    // commands must have no influence on traffic, even before reloading.
+    {
+        auto follower=behind;
+        follower.lane=line;
+        follower.lane.Place(follower.body,2.1);
+        follower.lateral=2.1;
+        auto debris=trapped;
+        debris.lane=line.Ahead(6.5);
+        debris.lane.Place(debris.body,2.1);
+        debris.queued=true; debris.waiting=8.f; debris.held=-1.;
+        const auto spec=follower.Specs(s.profile);
+        Traffic::Preview road(follower,spec,20.,nullptr,0);
+        Traffic::Survey scan(follower,road,spec,2.1);
+        scan.Observe(debris.body,debris.model,&debris);
+        assert(scan.frontRoom<4. && !scan.makeRoom && !scan.holdRight);
+    }
+    const auto at=trapped.Pos();
+    for(int i=0;i<930;++i) s.Tick(1./60,car);
+    assert(trapped.Wreck() && !trapped.FireLeft() && (trapped.Pos()-at).length()==0.);
+    line.Ahead(800.).Place(car,2.1);
+    s.Tick(1./60,car);
+    assert(!trapped.Wreck());
+    std::puts("Patrol PASS: simultaneous locks, individual escapes, reverse clearance and wreck lifetime");
+}
+
 int main()
 {
+    PatrolChanges();
     StandingArrest();
     RoadSession cop;
     Car player;

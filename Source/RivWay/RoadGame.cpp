@@ -614,7 +614,8 @@ void FRivGame::Move(int Direction,int Vertical)
 {
     int Step=Vertical ? Vertical : Direction;
     if(Page==PageId::Cars && Ask==AskId::Nothing)
-        Step=RivWay::BrowseCar(Run.profile.police,Choice,Step)-Choice;
+        Step=RivWay::GarageIndex(Run.profile.police,RivWay::BrowseCar(Run.profile.police,Choice,Step))-
+             RivWay::GarageIndex(Run.profile.police,Choice);
     if(!Step) return;
     SelectionAge=0;
     if(Ask!=AskId::Nothing) { bYes=!bYes; return; }
@@ -646,7 +647,7 @@ void FRivGame::Move(int Direction,int Vertical)
             if(Atlas.pin<RivWay::EventCount) SelectDestination(Atlas.pin);
             else PreviewRoute={};
             break;
-        case PageId::Cars: Choice+=Step; break;
+        case PageId::Cars: Choice=RivWay::BrowseCar(P.police,Choice,Step); break;
         case PageId::Equipment:
             if(Vertical)
             {
@@ -1392,6 +1393,7 @@ void FRivGame::Drive(APadCar& Car,APlayerController* PC,float Dt,bool InputEnabl
     const auto Keys=InputEnabled ? Controls(PC,*this) : RivWay::Input{};
     Visuals->Brakes(Keys.gas,Keys.pedal,Keys.brake,State.speed);
     bSharedStep=Car.Lobby && Car.Lobby->Hosting() && Car.Lobby->Other();
+    if(bLights) Run.ScanPatrol(State);
     if(bSharedStep) Car.Lobby->Lights(bLights);
     const int Steps=bSharedStep ? FMath::Max(1,FMath::CeilToInt(Dt*60.)) : 1;
     for(int I=0;I<Steps;++I)

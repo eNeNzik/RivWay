@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=18;
+    static constexpr uint32_t Version=19;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -323,8 +323,27 @@ private:
         if(match.Active())
             f(match.course.metres,match.lost,run.partner.previous.x,run.partner.previous.y);
     }
+    template<class A> void ContactData(A& f)
+    {
+        f(run.arrestTarget);
+        auto skin=[&](Car& c)
+        {
+            f(c.wearRevision);
+            if(c.wearRevision)
+                for(auto& d:c.impressions) f(d.x,d.y,d.depth,d.angle);
+        };
+        skin(car);
+        for(auto& b:run.bots)
+        {
+            skin(b.body);
+            f(b.backOut,b.exitLine);
+        }
+    }
     static bool ValidCar(const Car& c)
     {
+        for(const auto& d:c.impressions)
+            if(!(std::abs(d.x)<=4. && std::abs(d.y)<=2. && d.depth>=0. && d.depth<=10.5 &&
+                 std::abs(d.angle)<10.)) return false;
         return std::abs(c.x)<25000 && std::abs(c.y)<25000 && std::abs(c.speed)<155 &&
             std::abs(c.heading)<6.4 && std::abs(c.steer)<2 && std::abs(c.wheelAngle)<6.4 &&
             std::abs(c.spinOut)<=4.25 && std::abs(c.slip)<4 && std::abs(c.yawRate)<30 && std::abs(c.driftSide)<=1 &&
@@ -343,7 +362,7 @@ private:
         if(p.settings.language<0 || p.settings.language>2) return false;
         if(!Graphics::Valid(p.settings.graphics)) return false;
         if(p.settings.effects<0 || p.settings.effects>10) return false;
-        if(p.bank<0 || p.bank>999999999 || !InGarage(p.police,p.selected) || !InGarage(!p.police,p.standby) ||
+        if(p.bank<0 || p.bank>999999999 || !CanDrive(p.police,p.selected) || !CanDrive(!p.police,p.standby) ||
            !p.Current().owned || !p.cars[p.standby].owned || !p.cars[0].owned || !p.cars[FirstCar(true)].owned) return false;
         for(const auto& setup:p.cars)
         {
@@ -384,6 +403,7 @@ private:
             return false;
         if(s.cleanMetres<0 || s.cleanMetres>1.e7) return false;
         if(gps>=EventCount || gps< -StationCount-1) return false;
+        if(s.arrestTarget!=-1 && (s.arrestTarget<CivilCount || s.arrestTarget>=CivilCount+RivalCount)) return false;
         if(s.suspects<0 || s.suspects>=(1<<RivalCount) || s.lostContact<0 || s.lostContact>RoadSession::LostTime ||
            (s.suspects && (!s.profile.police || s.phase!=Phase::Drive))) return false;
         if(s.taskTime<0 || s.taskTime>5 || s.listPrize<0 || s.listPrize>25000) return false;
@@ -418,6 +438,7 @@ private:
         {
             const auto& b=s.bots[i];
             if(b.upgradeFloor!=0 && b.upgradeFloor!=1 && b.upgradeFloor!=3) return false;
+            if(!(std::abs(b.backOut)<=2.1 && std::abs(b.exitLine)<=4.)) return false;
             if(b.memory>60 || b.caution>60 || b.seen.length()>35000 || b.seenVelocity.length()>155) return false;
             if(!ValidLane(b.lane) || !ValidCar(b.body) || int(b.role)<0 || b.role>Role::Enforcer ||
                 b.paint<0 || b.paint>=PaintCount || b.model<0 ||
@@ -462,6 +483,7 @@ private:
         if(version>=16) ImpactData(f);
         if(version>=17) DuelData(f);
         if(version>=18 && run.duel.Active()) f(run.duel.survey);
+        if(version>=19) ContactData(f);
         if(masks)
         {
             f(masks->vehicles,masks->completed[0],masks->completed[1]);
@@ -587,6 +609,7 @@ public:
                 temp.run.duel.course.heading=start.Dir().heading();
             }
         }
+        if(version>=19) temp.ContactData(f);
         // An old one-on-one in progress must not acquire several dozen
         // missing gates and four extra cars when the pin becomes a race.
         if(version<17 && temp.run.grid==1 &&
@@ -655,6 +678,10 @@ public:
                 b.nitro=specs.nitro;
             }
         }
+        // Earlier builds could save twice the present reservoir.
+        temp.run.nitro=std::min(temp.run.nitro,temp.run.profile.Specs().nitro);
+        for(auto& b:temp.run.bots) if(b.active)
+            b.nitro=std::min(b.nitro,b.Specs(temp.run.profile).nitro);
         const auto& e=temp.run.Mission();
         if(temp.run.duel.Active())
         {

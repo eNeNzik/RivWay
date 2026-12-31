@@ -19,11 +19,26 @@ int main()
     }
     for(bool onDuty:{false,true})
     {
-        const int first=FirstCar(onDuty),last=first+ModelsPerCareer-1;
+        const int first=FirstCar(onDuty),last=GarageCar(onDuty,GarageSize(onDuty)-1);
+        int id=first;
+        for(int n=0;n<GarageSize(onDuty);++n)
+        {
+            assert(GarageIndex(onDuty,id)==n && CanDrive(onDuty,id));
+            id=BrowseCar(onDuty,id,1);
+        }
         assert(BrowseCar(onDuty,first,-1)==first && BrowseCar(onDuty,last,1)==last);
         assert(BrowseCar(onDuty,last,-75)==first && BrowseCar(onDuty,first,50)==last);
         assert(BrowseCar(onDuty,last-1,1)==last && BrowseCar(onDuty,first+1,-1)==first);
     }
+    Profile patrol;
+    patrol.ChangeCareer(true);
+    patrol.bank=1000000;
+    for(int slot=0;slot<CarCount;++slot)
+    {
+        const int model=GarageCar(true,slot);
+        assert(patrol.Select(model) && patrol.selected==model && patrol.Current().owned);
+    }
+    assert(!patrol.Select(CarCount) && !patrol.Select(-1));
     Profile p;
     assert(p.Current().owned && p.selected==0);
     for(int i=0;i<CarCount;++i) assert(p.cars[i].owned==(i%ModelsPerCareer==0));
@@ -39,7 +54,7 @@ int main()
     assert(p.Select(0) && p.Current().levels[1]==0 && p.Current().tech[2]==0);
     assert(p.Select(2) && !p.Select(FirstCar(true)));
     p.ChangeCareer(true);
-    assert(p.selected==FirstCar(true) && !p.Select(2) && !p.Select(12) && !p.cars[12].owned);
+    assert(p.selected==FirstCar(true) && p.Select(2) && !p.Select(12) && !p.cars[12].owned);
     p.bank=50000;
     assert(p.Select(12) && p.bank==32000 && p.Current().levels[1]==0);
     p.ChangeCareer(false);
@@ -53,6 +68,7 @@ int main()
         p.ChangeCareer(i>=ModelsPerCareer);
         assert(p.Select(i));
         const auto spec=p.Specs();
+        assert(spec.nitro==Fleet[i].nitro*.5);
         // Use the flat lake bridge to isolate the launch from the grade.
         const Point start=MapPosition(421,191);
         Car car{start.x,start.y};
@@ -82,6 +98,7 @@ int main()
                 const int cash=p.bank,price=p.Current().Price(part);
                 assert(p.Improve(part) && cash-p.bank==price && price>0);
                 const auto after=p.Specs();
+                if(part==5) assert(after.nitro==(Fleet[i].nitro+.8*level)*.5);
                 for(int j=0;j<StatCount;++j)
                 {
                     if(j!=part) assert(before.Stat(j)==after.Stat(j));

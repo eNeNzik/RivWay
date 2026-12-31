@@ -62,11 +62,17 @@ constexpr bool InGarage(bool police,int id)
 {
     return id>=FirstCar(police) && id<FirstCar(police)+ModelsPerCareer;
 }
+// Keep the two native model ranges for old saves and event grids.
+// Patrol equipment can also be fitted to every purchased racer chassis.
+constexpr int GarageSize(bool police) { return police ? CarCount : ModelsPerCareer; }
+constexpr bool CanDrive(bool police,int id) { return id>=0 && id<GarageSize(police); }
+constexpr int GarageIndex(bool police,int model) { return (model+FirstCar(police))%CarCount; }
+constexpr int GarageCar(bool police,int slot) { return (slot+FirstCar(police))%CarCount; }
 constexpr int BrowseCar(bool police,int id,int step)
 {
-    const int first=FirstCar(police),last=first+ModelsPerCareer-1;
-    if(id<first || id>last) return first;
-    return id+std::clamp(step,first-id,last-id);
+    if(!CanDrive(police,id)) return FirstCar(police);
+    const int slot=GarageIndex(police,id);
+    return GarageCar(police,slot+std::clamp(step,-slot,GarageSize(police)-1-slot));
 }
 constexpr uint32_t Paints[]={0xec2825,0xff640f,0xffc800,0x30a8e8,0x9c172b,0xf2f3f5,0x2656e2,
     0x9ad633,0xadb8c3,0x354155,0x17191f,0x05a298,0x7942ce,0xff477b};
@@ -118,7 +124,7 @@ struct Performance
     {
         // Leave room for the final level on the quickest-launching,
         // highest-grip and shortest-stopping production models.
-        const double values[]={(top-130)/340,1.90/sprint,(handling-.44)/.94,22.5/stop,armour/475,nitro/10};
+        const double values[]={(top-130)/340,1.90/sprint,(handling-.44)/.94,22.5/stop,armour/475,nitro/5};
         return Limit(values[i],0,1);
     }
 };
@@ -128,7 +134,7 @@ inline Performance BuildPerformance(int id,const Setup& car)
     const auto& level=car.levels;
     Performance p{spec.top+6*level[0],spec.sprint*(1-.04*level[1]),
         spec.handling+.03*level[2],spec.stop*(1-.045*level[3]),spec.armour+25*level[4],
-        spec.nitro+.8*level[5],{}};
+        (spec.nitro+.8*level[5])*.5,{}};
     p.top*=balance.speed;
     p.armour*=balance.armour;
     p.sprint/=balance.accel;
@@ -218,7 +224,7 @@ struct Profile
     }
     bool Select(int id)
     {
-        if(!InGarage(police,id)) return false;
+        if(!CanDrive(police,id)) return false;
         if(!cars[id].owned)
         {
             if(bank<Fleet[id].price) return false;

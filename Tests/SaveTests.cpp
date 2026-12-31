@@ -57,32 +57,9 @@ void RoundTrip(int scenario)
     assert(Read(loaded,Save(bot,300).Encode()));
     assert(loaded.run.phase==bot.game.phase);
 }
-int main()
+// Keep the many full fleet copies in separate stack frames on Win64.
+static void VerifySnapshot(SaveBlob& saved)
 {
-    ScenarioBot bot(5);
-    {
-        static_assert(CivilCount>=CivilModels);
-        auto traffic=Save(bot,76);
-        for(int i=0;i<CivilModels;++i)
-        {
-            auto& vehicle=traffic.run.bots[i];
-            vehicle.role=Role::Civilian;
-            vehicle.model=CarCount+i;
-            vehicle.paint=CivilFleet[i].paint;
-        }
-        SaveBlob copy;
-        assert(Read(copy,traffic.Encode()));
-        assert(Read(copy,traffic.ForCloud()) && copy.Encode()==traffic.Encode());
-        for(int i=0;i<CivilModels;++i)
-        {
-            assert(copy.run.bots[i].model==CarCount+i);
-            assert(copy.run.bots[i].paint==CivilFleet[i].paint);
-        }
-        traffic.run.bots[0].model=BodyCount;
-        assert(!Read(copy,traffic.Encode()));
-    }
-    auto saved=Save(bot,77);
-    Fixtures::ClassicTraffic(saved);
     auto bytes=saved.Encode();
     std::printf("Snapshot data %zu bytes\n",bytes.size());
     assert(bytes.size()<SaveBlob::MaxBytes);
@@ -94,6 +71,9 @@ int main()
         damaged.run.crash.pitch=.41;
         damaged.run.crash.pitchRate=-1.8;
         damaged.car.clearance=2.1;
+        damaged.car.Dent({0.,1.},.15,{.7,.93});
+        damaged.run.bots[CivilCount].backOut=1.2;
+        damaged.run.bots[CivilCount].exitLine=-2.;
         damaged.car.dents=0xC3F;
         damaged.car.looseLoad=.312;
         damaged.run.bots[0].body.impactTime=.23;
@@ -139,6 +119,12 @@ int main()
         reverse.body.speed=-TrafficReverse-1;
         assert(!Read(recovered,manoeuvre.Encode()));
     }
+}
+
+static void VerifyLegacy(SaveBlob& saved)
+{
+    SaveBlob recovered;
+    const auto bytes=saved.Encode();
     // Version 1 predates the drift controller. Upgrade it in memory while
     // keeping the earlier career, AI state and exact checkpoint.
     auto old=saved;
@@ -200,6 +186,11 @@ int main()
         std::memcpy(legacy.data()+legacy.size()-4,&check,4);
         assert(Read(recovered,legacy) && recovered.Encode()==empty.Encode());
     }
+}
+
+static void VerifyGarageMigration(SaveBlob& saved)
+{
+    SaveBlob recovered;
     // A v12 purchase survives on its original job, even for police players.
     for(bool onDuty:{false,true}) {
         auto single=saved;
@@ -256,6 +247,11 @@ int main()
         }
     }
     std::puts("Migration PASS: v12, handling v13, garage v13, both jobs, disk and cloud");
+}
+
+static void VerifyPreferences(SaveBlob& saved)
+{
+    SaveBlob recovered;
     for(int level=-1;level<=Graphics::Count;++level)
     {
         auto choice=saved;
@@ -319,6 +315,11 @@ int main()
         assert(recovered.run.profile.settings.effects==language*5);
         assert(!recovered.run.profile.settings.glitch && recovered.showFPS && recovered.gps==gps);
     }
+}
+
+static void VerifyMalformedData(SaveBlob& saved)
+{
+    SaveBlob recovered;
     // Compact v8 keeps numeric payloads and validity bits separate. Re-sign
     // malformed bodies to exercise length checks independently of the checksum.
     auto sparse=saved;
@@ -364,8 +365,13 @@ int main()
     assert(Read(recovered,sliding.Encode()) && recovered.car.driftSide==-.82 && recovered.car.coastWindow==.18);
     auto bad=saved; bad.run.profile.selected=CarCount;
     assert(!Read(recovered,bad.Encode()));
-    bad=saved; bad.run.profile.standby=bad.run.profile.selected;
+    bad=saved; bad.run.profile.standby=CarCount;
     assert(!Read(recovered,bad.ForCloud()));
+    auto shared=saved;
+    shared.run.profile.standby=shared.run.profile.selected=0;
+    shared.run.nitro=9.;
+    assert(Read(recovered,shared.ForCloud()) && recovered.run.profile.standby==0);
+    assert(recovered.run.nitro==recovered.run.profile.Specs().nitro);
     bad=saved; bad.run.profile.cars[FirstCar(true)].owned=false;
     assert(!Read(recovered,bad.Encode()));
     bad=saved; bad.run.bots[0].lane.edge=999999;
@@ -393,6 +399,10 @@ int main()
     assert(!Read(recovered,bad.Encode()));
     bad=saved; bad.run.profile.Current().slots[0]=Gadget(-1);
     assert(!Read(recovered,bad.Encode()));
+}
+
+static void VerifyConflicts(SaveBlob& saved)
+{
     auto a=saved,b=saved;
     assert(SaveBlob::Choose(nullptr,nullptr,0)==SaveChoice::Fresh);
     assert(SaveBlob::Choose(&a,nullptr,0)==SaveChoice::Local);
@@ -406,6 +416,40 @@ int main()
     b.parent=331;
     assert(SaveBlob::Choose(&a,&b,0)==SaveChoice::Conflict);
     assert(SaveBlob::Choose(&a,&b,a.token)==SaveChoice::Remote);
+}
+
+int main()
+{
+    ScenarioBot bot(5);
+    {
+        static_assert(CivilCount>=CivilModels);
+        auto traffic=Save(bot,76);
+        for(int i=0;i<CivilModels;++i)
+        {
+            auto& vehicle=traffic.run.bots[i];
+            vehicle.role=Role::Civilian;
+            vehicle.model=CarCount+i;
+            vehicle.paint=CivilFleet[i].paint;
+        }
+        SaveBlob copy;
+        assert(Read(copy,traffic.Encode()));
+        assert(Read(copy,traffic.ForCloud()) && copy.Encode()==traffic.Encode());
+        for(int i=0;i<CivilModels;++i)
+        {
+            assert(copy.run.bots[i].model==CarCount+i);
+            assert(copy.run.bots[i].paint==CivilFleet[i].paint);
+        }
+        traffic.run.bots[0].model=BodyCount;
+        assert(!Read(copy,traffic.Encode()));
+    }
+    auto saved=Save(bot,77);
+    Fixtures::ClassicTraffic(saved);
+    VerifySnapshot(saved);
+    VerifyLegacy(saved);
+    VerifyGarageMigration(saved);
+    VerifyPreferences(saved);
+    VerifyMalformedData(saved);
+    VerifyConflicts(saved);
     for(int n=0;n<ScenarioBot::Cases*2;++n) RoundTrip(n);
     std::printf("PASS: %d event replays, exact resumes, account isolation, bad data and conflicts\n",ScenarioBot::Cases*2);
 }

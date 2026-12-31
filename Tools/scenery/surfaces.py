@@ -1692,6 +1692,11 @@ if 'CabinGlass' in TASK or 'Cars' in TASK:
         float wire=rear*trace*(1.-smoothstep(.12,.36,aa))*step(.65,Kind.y);
         float3 reflectance=sky*(.18+.82*Depth)*lerp(.58,1.,Kind.y);
         reflectance*=1.-.62*film*(1.-Depth);
+        // Laminated skins can have two overlapping optical surfaces. At
+        // blackout their opposite normals must show the same sky response.
+        float laminate=(1.-step(.9,Kind.y))*smoothstep(.86,1.,film)*(1.-Inside);
+        float3 darkSky=float3(.024,.041,.067)*(.74+.38*saturate(V.z));
+        reflectance=lerp(reflectance,darkSky,laminate);
         return dye+lerp(reflectance,.01*reflectance,Inside*step(.7,Kind.y))+wire*float3(.21,.094,.045);
     """,-183,Depth=angle,Kind=layer,World=pos,Body=body,Nrm=normal,V=eye,Tint=film,Inside=inside))
     finish()
