@@ -167,9 +167,39 @@ struct Surface
             {
                 const float sign=flank ? 1.f : -1.f;
                 const float* centre=legacy.data+8+4*panel;
-                put(panel*2+flank,centre[0],centre[1]*sign,legacy.data[4*flank+panel]*.72f,
+                put(panel*2+flank,centre[0],centre[1]*sign,legacy.data[4*flank+panel]*.86f,
                     panel==0 ? sign*float(.5*Pi) : panel==1 ? 0.f : float(Pi));
             }
+        }
+        if(scorch>0.f)
+        {
+            // Keep the real contact centres. Buckle the adjacent front and
+            // rear quarters into unused slots as the shell burns and settles.
+            int strongest=0;
+            for(int i=0;i<6;++i)
+            {
+                auto& depth=data[4*i+2];
+                if(depth>0.f) depth=std::min(10.5f,depth*(1.20f+.35f*scorch));
+                if(depth>data[4*strongest+2]) strongest=i;
+            }
+            const float side=data[4*strongest+1]<0.f ? -1.f : 1.f;
+            const float end=data[4*strongest]<0.f ? -1.f : 1.f;
+            const float bend=.78f+.22f*scorch;
+            auto fold=[&](float fore,float flank,float load)
+            {
+                const int panel=fore>0.f ? 1 : 2;
+                const auto& skin=panels ? panels[panel][flank>0.f] : Skin[model][panel];
+                for(int i=0;i<6;++i)
+                    if(!data[4*i+2])
+                    {
+                        put(i,fore*float(skin.middle),flank*.57f*float(skin.width),
+                            load*bend,float(std::atan2(flank*.32f,fore)));
+                        return;
+                    }
+            };
+            fold(end,side,10.4f);
+            fold(end,-side,6.6f);
+            fold(-end,-side,8.2f);
         }
         data[32]=scorch;
     }

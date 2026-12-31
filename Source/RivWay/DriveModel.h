@@ -185,7 +185,7 @@ struct Car
             // Merge overlapping blows; preserve the six strongest separate
             // impressions. Even a severe first blow cannot crush an entire end.
             Impression* slot=&impressions.front();
-            const auto depth=float(Limit(.65+8.1*std::sqrt(severity),.7,6.3));
+            const auto depth=float(Limit(.78+9.75*std::sqrt(severity),.85,7.55));
             double shortest=.33*.33;
             bool merge=false;
             for(auto& stamp:impressions)
@@ -306,14 +306,28 @@ struct Car
             }
         }
         if(dt>0.) looseLoad+=(loose-looseLoad)*(1.-std::exp(-12.*dt));
+        // Always undo the entire swept motion into a wall. Only existing
+        // overlap (yaw, another driver pressing us into a corner, etc.)
+        // is eased out, with one shared budget across overlapping spans.
+        // A rotating shell sweeps more than the displacement of its
+        // centre. Allow for the outer bumper and for a bot unwinding a
+        // slide at up to 1.6 rad/s, even at zero forward speed.
+        const double turn=std::abs(yawRate)+1.6*Smooth(std::abs(slip)/.24);
+        double relief=Limit(dt*(1.5+.04*std::abs(speed)+2.8*turn),.0004,.12);
         for(int pass=0;pass<4;++pass)
         {
             const Point p{x,y};
             auto hit=RoadsideContact::Find(p-movement,p,axis,shape,mainRoad,RoadsideContact::World(),clearance);
             if(!hit) return;
-            hit.SlideAlong(p,axis,Direction(),shape);
+            const bool brush=hit.SlideAlong(p,axis,Direction()*(speed<0. ? -1. : 1.),shape);
+            const double inward=std::max(0.,movement.dot(hit.normal));
+            // At speed the bevel test above already limits a brush to
+            // a few centimetres. Resolve a high-energy hit and any
+            // secondary wall it reaches completely in the same tick.
+            const bool ease=dt>0. && impactTime<=0. && (std::abs(speed)<4. || brush);
             movement={};
-            const double push=hit.depth+.00035;
+            const double push=ease ? std::min(hit.depth+.00001,inward+relief) : hit.depth+.00001;
+            if(ease) relief-=std::max(0.,push-inward);
             x-=hit.normal.x*push; y-=hit.normal.y*push;
             const auto material=hit.surface->kind;
             using Kind=RoadsideContact::PartKind;
@@ -321,19 +335,20 @@ struct Car
                             material==Kind::Divider || material==Kind::Bank;
             // Multiple separating axes may be needed at a joint. Count
             // the time against the surface just once per physics step.
-            Scrape(hit.normal,pass ? 0. : dt,edge,hit.ContactPoint({x,y},axis,shape));
+            Scrape(hit.normal,pass ? 0. : dt,edge,hit.ContactPoint({x,y},axis,shape),brush);
+            if(relief<=1.e-7) return;
         }
     }
 
-    void Scrape(Point normal,double dt,bool edge=true,Point local={})
+    void Scrape(Point normal,double dt,bool edge=true,Point local={},bool brush=false)
     {
         // Measure closing speed against the face, not speed along it.
         // Steering into a rail at grazing incidence loads the sidewall
         // continuously. It must not register as a series of impacts.
         contact=true;
         const Point velocity=Direction()*speed;
-        const double into=velocity.dot(normal);
-        if(into<=0) return;
+        const double into=brush ? 0. : velocity.dot(normal);
+        if(!brush && into<=0.) return;
         const bool impact=into>4. && into>std::abs(speed)*.21;
         if(railSpeed==0. || (impact && into>railSpeed))
         {
@@ -366,7 +381,10 @@ struct Car
             const double drag=friction*((6.+.29*along)*dt+.23*into);
             speed=sign*std::max(0.,along-drag);
             scrapeWear+=.19*std::min(along,drag);
-            slip=std::remainder((tangent*sign).heading()-heading,2*Pi);
+            // At a crawl a few centimetres per second along a bumper
+            // should not feed a near-right-angle slip into grip recovery.
+            const double swivel=std::remainder((tangent*sign).heading()-Course(),2*Pi);
+            slip=std::remainder(slip+swivel*Smooth(along/3.),2*Pi);
             // The rail resists inward yaw; it never steers us away.
             if(yawRate*tangent.normal().dot(normal)>0) yawRate=0;
             return;

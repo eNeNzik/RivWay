@@ -100,6 +100,29 @@ int main()
         follow.Update(dt,false,false,true,false,prev+120.,-6.,0.,76.,.5);
         assert(follow.yaw-prev<=130.*dt+1.e-6);
     }
+    for(double speed:{-9.,4.,8.,32.,75.}) for(double side:{-1.,1.})
+    {
+        Car car;
+        // The same metre/second tap has a much larger angular effect in
+        // parking manoeuvres. It must not steer a hands-off chase camera.
+        car.SetVelocity({speed,side});
+        assert(std::abs(car.slip)>0. && CameraRig::CourseOffset(car)==0.);
+        car.SetVelocity({speed,0.});
+        const double normal=1./speed;
+        car.Scrape({normal,side*std::sqrt(1.-normal*normal)},1./60.);
+        assert(car.contact && CameraRig::CourseOffset(car)==0.);
+        // Don't reduce the familiar yaw lead on input or during a drift.
+        car.speed=35.;
+        car.slip=side*.03;
+        car.steer=-side*.04;
+        assert(std::abs(CameraRig::CourseOffset(car)-car.slip*.79*180./Pi)<1.e-9);
+        car.steer=0.;
+        car.driftSide=-side*.5;
+        assert(std::abs(CameraRig::CourseOffset(car)-car.slip*.79*180./Pi)<1.e-9);
+        car.driftSide=0.;
+        car.SetVelocity({35.,side*5.});
+        assert(side*CameraRig::CourseOffset(car)>6.);
+    }
     // An interceptor entering the zone at an angle should still see the
     // single suspect approaching the opposite side of the road.
     for(double side:{-1.,1.})
@@ -184,16 +207,18 @@ int main()
     }
     for(int hz:{30,60,120})
     {
-        CameraRig::Vibration calm,boost,small,big,disabled;
+        CameraRig::Vibration calm,brush,boost,small,big,disabled;
         for(int frame=0;frame<hz;++frame)
         {
             const double dt=1./hz;
             calm.Update(dt,true,1.,false,0.);
+            brush.Update(dt,true,1.,false,.05);
             boost.Update(dt,true,1.,true,0.);
             small.Update(dt,true,1.,false,.25);
             big.Update(dt,true,1.,false,.75);
             disabled.Update(dt,true,0.,true,1.);
             assert(!disabled.pitch && !disabled.yaw && !disabled.roll && !calm.road);
+            assert(!brush.pitch && !brush.yaw && !brush.roll);
             assert(boost.road>0 && !calm.pitch && !calm.yaw && !calm.roll);
             assert(std::abs(big.pitch-3.*small.pitch)<1e-9);
         }

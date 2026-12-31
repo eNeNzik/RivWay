@@ -694,7 +694,11 @@ void APadCar::SyncPose()
         if((Above || Orbit) && RivWay::DrivingRoad(P,State.mainRoad).segment->tunnel())
             Distance=FMath::Min(Distance,594.);
         Arm->TargetArmLength=float(Distance);
-        Arm->SetWorldRotation(FRotator(Chase.pitch+Vibration.pitch,Chase.yaw+Vibration.yaw,Chase.roll+Vibration.roll));
+        // The boom also defines the collision sweep. An angular kick on a
+        // six metre arm used to move the eye sideways and change what the
+        // sweep hit. Shake the lens in place after the boom is positioned.
+        Arm->SetWorldRotation(FRotator(Chase.pitch,Chase.yaw,Chase.roll));
+        View->SetRelativeRotation(FRotator(Vibration.pitch,Vibration.yaw,Vibration.roll));
         View->SetFieldOfView(float(Chase.fov));
         return;
     }

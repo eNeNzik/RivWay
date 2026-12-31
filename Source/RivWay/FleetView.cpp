@@ -467,8 +467,8 @@ class FRivMesh
     // A recycled traffic slot can receive a different car with exactly
     // the same dent count and health as the last occupant.
     float LastSkin[36]{};
-    int CharLevel=0;
-    bool Wrecked=false;
+    int CharLevel=0,LooseHub=0;
+    bool Wrecked=false,Deformed=false;
     RivWay::CoachWear::History Wear;
     UStaticMeshComponent* Wheels[4]{};
     USceneComponent* Knuckles[4]{};
@@ -516,6 +516,7 @@ class FRivMesh
             auto* Cover=Mat::Create(Damaged ? Library.DentedGlass.Get() : Library.CabinGlass.Get(),Actor);
             Cover->CopyParameterOverrides(Glass);
             Exterior->SetMaterialByName(TEXT("Glazing"),Cover);
+            Exterior->SetMaterialByName(TEXT("Coach"),Damaged ? Library.DentedCoach.Get() : nullptr);
             Glass=Cover;
             return;
         }
@@ -628,6 +629,60 @@ class FRivMesh
         }
         Part(Actor,Library.Cars[NudgeBarKit].Get(),Shell,Socket(TEXT("Pushbar")));
     }
+    // Retain the failed corner for the lifetime of this wreck, even if
+    // traffic pushes it again. Prefer a strong blow near the wheel well.
+    void BreakAxle(const float* Skin)
+    {
+        LooseHub=(Last*3+AxleIndex)%4;
+        double Best=0.;
+        for(int Hit=0;Hit<6;++Hit)
+        {
+            const float* Patch=Skin+4*Hit;
+            if(Patch[2]<=0.f) continue;
+            for(int I=0;I<4;++I)
+            {
+                const double X=Patch[0]-Hubs[I].X,Y=Patch[1]-Hubs[I].Y;
+                const double Load=Patch[2]/(1.+(X*X+Y*Y)/10000.);
+                if(Load>Best) { Best=Load; LooseHub=I; }
+            }
+        }
+        // Buckle the outer lip and the tyre shoulder together. This single
+        // contact is local to the standard 34 cm rim, not the car shell.
+        for(int I=0;I<4;++I)
+        {
+            Wheels[I]->SetCustomPrimitiveDataVector3(0,FVector(13.,9.,I==LooseHub ? 10. : 6.));
+            Wheels[I]->SetCustomPrimitiveDataFloat(24,I<2 ? 1.17f : 1.96f);
+        }
+    }
+    void BrokenWheel(int I,FVector Hub,double Settlement)
+    {
+        const double Side=I%2 ? 1. : -1.;
+        const double End=I<2 ? 1. : -1.;
+        const double Severity=I==LooseHub ? 1. : I==(LooseHub^1) ? .61 : I==(LooseHub^2) ? .48 : .29;
+        const double Collapse=Severity*(.83+.17*Settlement);
+        const double Radius=Hubs[I].Z,Scale=Radius/34.;
+        // Tip the upper bead back toward its strut. Expose the bent
+        // rim above the contact patch rather than turning it into the road.
+        const double Camber=-Side*(4.+45.*Collapse*Collapse);
+        const double Toe=-Side*End*(4.+16.*Collapse);
+        const double Flat=1.-.34*Collapse;
+        const double Bulge=1.+.07*Collapse;
+        // Keep the shoulder of the tilted tyre on the ground. BrakeOuter
+        // is 8.6 cm inboard of the bead on a standard 34 cm wheel.
+        const double Width=(BrakeOffset+8.6*Scale)*Bulge;
+        const double Angle=FMath::Abs(Camber)/Degrees;
+        Hub.Z+=2.5+(Radius*Flat-2.5)*std::cos(Angle)+(Width-2.5)*std::sin(Angle)-Radius;
+        Hub.X-=End*Radius*.40*Collapse;
+        Hub.Y+=Side*Radius*(.04+.73*Collapse*Collapse);
+        const FQuat Bent=FRotator(0.,Toe,Camber).Quaternion();
+        Knuckles[I]->SetRelativeLocationAndRotation(Hub,Bent*FRotator(0.,0.,90.).Quaternion());
+        // Stop in wheel space before compressing its vertical radius. The
+        // disc and carrier stay aligned with the same twisted half-shaft.
+        Wheels[I]->SetRelativeRotation(I%2 ? FRotator(0.,0.,-90.) : FRotator(0.,180.,90.));
+        Wheels[I]->SetRelativeScale3D(FVector(Scale,Scale*Bulge,Scale*Flat));
+        const FVector Offset=Bent.RotateVector(FVector(0.,Side*BrakeOffset*Bulge,0.));
+        Calipers[I]->SetRelativeLocationAndRotation(Hub+Offset,Bent*FRotator(I<2 ? 0. : 180.,0.,0.).Quaternion());
+    }
 public:
     FRivMesh(FFleetView& Assets,int Index):Library(Assets),AxleIndex(Index) {}
     void Destroy()
@@ -637,7 +692,7 @@ public:
         Blaze=nullptr;
         Suspension={};
         LastPoseTime=-1.;
-        Wrecked=false;
+        Wrecked=Deformed=false;
         CharLevel=0;
         FMemory::Memzero(LastSkin,sizeof(LastSkin));
         Exterior=nullptr;
@@ -651,7 +706,7 @@ public:
     }
     void Grime(const RivWay::WheelFX::Film& Coating)
     {
-        if(!Enamel || !Actor || Actor->IsHidden() || Studio) return;
+        if(!Enamel || !Actor || Actor->IsHidden() || Studio || Wrecked) return;
         // Avoid unnecessary render commands for 27 instances on every frame.
         const int Deposit=FMath::RoundToInt(Coating.amount*128.);
         const int Mineral=Deposit ? FMath::RoundToInt(Coating.sand*32.) : 0;
@@ -673,7 +728,7 @@ public:
     }
     bool Headlamps(FVector& Left,FVector& Right,FQuat& Rotation) const
     {
-        if(!Actor || Actor->IsHidden() || !Shell) return false;
+        if(!Actor || Actor->IsHidden() || !Shell || Wrecked) return false;
         const auto& Pose=Shell->GetComponentTransform();
         Rotation=Pose.GetRotation();
         Left=Pose.TransformPosition(Projectors[0]);
@@ -747,8 +802,14 @@ public:
         Shell->SetMaterialByName(TEXT("Lamp"),Rear);
         constexpr uint32 RimPaint[]={0x8994a1,0x242932,0xb7bec9,0xb98446,0xe7ebed,0xba2421};
         const bool Black=Id==1 || Id==7 || Id==9 || Id==13 || Id==16 || Id==17 || Id==19;
-        Spokes=Material(!Rims && Black ? 0x333840 : RimPaint[Rims%6],.81f,0,.79f);
-        Mat* Brake=Material(Civil ? 0x58585d : Id==7 ? 0xb4e936 : Id==5 ? 0xf4cf33 : 0xe72a16,.63f,0,.38f);
+        Spokes=Debris ? Mat::Create(Library.DentedEnamel.Get(),Actor)
+                      : Material(!Rims && Black ? 0x333840 : RimPaint[Rims%6],.81f,0,.79f);
+        if(Debris)
+        {
+            Spokes->SetVectorParameterValue(TEXT("Color"),RGB(0x90857a));
+            Spokes->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.35f,0.f,0.f));
+        }
+        Mat* Brake=Debris ? Spokes : Material(Civil ? 0x58585d : Id==7 ? 0xb4e936 : Id==5 ? 0xf4cf33 : 0xe72a16,.63f,0,.38f);
         // The four centres, track, rolling radius and column all come from
         // sockets on the specific body, also used for the menu portraits.
         const double WheelSize=Socket(TEXT("Axle0")).Z;
@@ -781,11 +842,18 @@ public:
                              FVector(CarrierScale,Outside,CarrierScale));
             Calipers[I]->SetMaterialByName(TEXT("Caliper"),Brake);
             Calipers[I]->SetCullDistance(3650.f);
+            if(Debris)
+            {
+                Wheels[I]->SetMaterialByName(TEXT("Coach"),Library.DentedCoach.Get());
+                Calipers[I]->SetMaterialByName(TEXT("Coach"),Library.DentedCoach.Get());
+                Wheels[I]->SetCustomPrimitiveDataFloat(32,.54f);
+                Calipers[I]->SetCustomPrimitiveDataFloat(32,.68f);
+            }
         }
         Yoke=Part(Actor,Library.Cars[Civil ? SteeringKit : YokeKit].Get(),Shell,Socket(TEXT("Column")));
         Yoke->SetCullDistance(2850.f);
         if(Police && !Debris) LawKit();
-        if(!Text.IsEmpty())
+        if(!Text.IsEmpty() && !Debris)
         {
             if(Direct)
             {
@@ -819,13 +887,23 @@ public:
     }
     void BodyWear(const RivWay::Car& State,double Fraction,double Fire=-1.)
     {
-        const bool WasIntact=Wear.condition>=1.;
-        const bool Changed=Wear.Update(State,Fraction);
+        const bool Damaged=!Studio && (Wrecked || Fraction<1. || State.wearRevision || State.dents);
+        // Legacy saves may contain a panel mask at rounded full health.
+        Wear.Update(State,Damaged && State.dents ? FMath::Min(Fraction,.99999) : Fraction);
+        if(!Damaged && !Deformed) return;
         const int Ash=Fire<0. ? 0 : FMath::RoundToInt(100.-70.*Fire/RivWay::Motorist::FireSeconds);
-        if(!Changed && !Ash && WasIntact && Fraction>=1.) return;
         CharLevel=Ash;
-        if(WasIntact!=(Fraction>=1.)) DamageFinish(Fraction<1.);
-        const RivWay::CoachWear::Surface Shape(State,Wear,Last,Exterior ? DonorPanels[Last] : nullptr,Ash*.01f);
+        if(Deformed!=Damaged)
+        {
+            DamageFinish(Damaged);
+            Deformed=Damaged;
+        }
+        RivWay::CoachWear::Surface Shape(State,Wear,Last,Exterior ? DonorPanels[Last] : nullptr,Ash*.01f);
+        if(Wrecked)
+        {
+            if(LastSkin[32]==0.f) BreakAxle(Shape.data);
+            Shape.data[33]=float(Last*.713+AxleIndex*1.181);
+        }
         static_assert(sizeof(LastSkin)==sizeof(Shape.data));
         if(!FMemory::Memcmp(LastSkin,Shape.data,sizeof(LastSkin))) return;
         FMemory::Memcpy(LastSkin,Shape.data,sizeof(LastSkin));
@@ -966,6 +1044,7 @@ public:
             Glass->SetScalarParameterValue(TEXT("WindowTint"),Tint*.01f);
             Glass->SetScalarParameterValue(TEXT("DriverView"),Cockpit ? 1.f : 0.f);
         }
+        const double Settlement=Wrecked ? RivWay::Smooth((CharLevel-30.)/70.) : 0.;
         for(int I=0;I<4;++I)
         {
             const double Rotation=Degrees*State.WheelAngle(I);
@@ -979,6 +1058,11 @@ public:
                 Hub.Z+=Lift*100.;
                 Load+=Lift*25.;
             }
+            if(Wrecked)
+            {
+                BrokenWheel(I,Hub,Settlement);
+                continue;
+            }
             Knuckles[I]->SetRelativeLocationAndRotation(Hub,FRotator(0.,Yaw,90.));
             // On the left, rotate the whole rim by a half turn to keep
             // lettering readable. Both rims still roll in world +X.
@@ -987,9 +1071,9 @@ public:
             const FVector Offset=Knuckle.RotateVector(FVector(0,(I%2 ? 1 : -1)*BrakeOffset,0));
             Calipers[I]->SetRelativeLocationAndRotation(Hub+Offset,Knuckle);
         }
-        const double Settlement=Wrecked ? RivWay::Smooth((CharLevel-30.)/70.) : 0.;
-        Shell->SetRelativeLocationAndRotation(FVector(0,0,Load-4.2*Settlement),
-            FRotator(Pitch-.73*Settlement,0,Roll+.49*Settlement));
+        const double Drop=Wrecked ? .64+.36*Settlement : 0.;
+        Shell->SetRelativeLocationAndRotation(FVector(0,0,Load-5.1*Drop),
+            FRotator(Pitch+(LooseHub<2 ? -.78 : .78)*Drop,0,Roll+(LooseHub%2 ? 1.21 : -1.21)*Drop));
         const bool Stop=State.longitudinalG<-.35;
         if(Stop!=Braking)
         {

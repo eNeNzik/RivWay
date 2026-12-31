@@ -33,10 +33,13 @@ int main()
     Profile patrol;
     patrol.ChangeCareer(true);
     patrol.bank=1000000;
-    for(int slot=0;slot<CarCount;++slot)
+    for(int slot=0;slot<ModelsPerCareer;++slot)
     {
         const int model=GarageCar(true,slot);
+        assert(model==FirstCar(true)+slot && !patrol.Select(slot));
+        const int before=patrol.bank;
         assert(patrol.Select(model) && patrol.selected==model && patrol.Current().owned);
+        assert(patrol.bank==before-Fleet[model].price && patrol.cars[slot].owned==(slot==0));
     }
     assert(!patrol.Select(CarCount) && !patrol.Select(-1));
     Profile p;
@@ -54,7 +57,7 @@ int main()
     assert(p.Select(0) && p.Current().levels[1]==0 && p.Current().tech[2]==0);
     assert(p.Select(2) && !p.Select(FirstCar(true)));
     p.ChangeCareer(true);
-    assert(p.selected==FirstCar(true) && p.Select(2) && !p.Select(12) && !p.cars[12].owned);
+    assert(p.selected==FirstCar(true) && !p.Select(2) && !p.Select(12) && !p.cars[12].owned);
     p.bank=50000;
     assert(p.Select(12) && p.bank==32000 && p.Current().levels[1]==0);
     p.ChangeCareer(false);

@@ -69,10 +69,10 @@ struct TrafficPose
     }
     bool Valid(int slot) const
     {
-        if(role>uint8_t(Role::Enforcer) || paint>=PaintCount || ((flags&128) && ((flags&1) || hp!=0 || speed!=0)) ||
+        if(role>uint8_t(Role::Enforcer) || paint>=PaintCount || ((flags&128) && ((flags&1) || hp!=0 || std::abs(speed)>8.1)) ||
             model>=CarCount+(role==0 ? CivilModels : 0)) return false;
         if((flags&1) && ((slot<CivilCount)!=(role==0) || (slot>=CivilCount+RivalCount)!=(role>=2))) return false;
-        return std::abs(x)<25000 && std::abs(y)<25000 && std::abs(heading)<6.4 && speed>=-TrafficReverse-.001 &&
+        return std::abs(x)<25000 && std::abs(y)<25000 && std::abs(heading)<6.4 && ((flags&128) || speed>=-TrafficReverse-.001) &&
             speed<=145 && progress>=((flags&2) ? -300. : 0.) && progress<50000*Destination::DistanceFactor && std::abs(hp)<1500;
     }
     void Apply(Motorist& b,double dt,bool snap) const
@@ -684,7 +684,7 @@ struct Convoy
             {
                 if(session.impact>0) return;
                 const double hp=session.health;
-                session.Damage(Contact::VehicleDamage(contact.closing,other.mass/(self.mass+other.mass),ram));
+                session.Damage(Contact::VehicleDamage(contact.closing,other.mass/(self.mass+other.mass),ram,false,contact.Broadside(one,two,ram)));
                 const double armour=session.profile.Specs().armour;
                 car.Dent(normal,(hp-session.health)/armour,Contact::Patch(self,other,normal));
                 session.impact=.45;

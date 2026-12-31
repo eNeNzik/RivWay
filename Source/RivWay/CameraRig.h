@@ -10,7 +10,14 @@ inline double CourseOffset(const Car& car)
 {
     const double slip=std::remainder(car.slip,2.*Pi);
     const double blend=Smooth(std::abs(car.speed)/7.)*(1.-Smooth((std::abs(slip)-.86)/.85));
-    return Limit(slip,-.72,.72)*(.79*180./Pi)*blend;
+    // At low speed a small sideways impulse can change the velocity
+    // bearing by ten degrees before the tyres catch it. Don't swing the
+    // boom into a passing door. Keep the usual follow through a steered
+    // bend or drift, and ease back to the course for a real slide.
+    const double lateral=std::abs(car.speed*std::sin(slip));
+    const double steering=std::max(std::abs(car.steer)/.019,std::abs(car.driftSide)/.12);
+    const double follow=Smooth(std::max(steering,(lateral-1.2)/2.));
+    return Limit(slip,-.72,.72)*(.79*180./Pi)*blend*follow;
 }
 
 // Presentation only. Sample continuous waves without consuming simulation RNG.
@@ -29,7 +36,9 @@ struct Vibration
         road+=(rumble-road)*(1.-std::exp(-12.*dt));
         phase=std::fmod(phase+dt,10.);
         const double wave=2.*Pi*phase;
-        const double kick=Limit(impact,0.,1.);
+        // Taper the end of the envelope, including tiny residual impulses
+        // from a remote driver's snapshot, without cutting off a firm hit.
+        const double kick=Limit(impact,0.,1.)*Smooth((impact-.055)/.15);
         pitch=amount*(road*(.67*std::sin(9.7*wave)+.33*std::sin(6.3*wave))+
                       kick*(1.24*std::sin(7.2*wave)+.47*std::sin(11.*wave)));
         yaw=amount*(road*.55*std::sin(8.1*wave)+kick*.91*std::cos(5.8*wave));

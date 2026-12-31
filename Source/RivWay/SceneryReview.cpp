@@ -1331,7 +1331,7 @@ void FRivGame::InspectScenery(APadCar& Car)
     else if(Reel==TEXT("ContactReview"))
     {
         const TCHAR* Names[]={TEXT("DoorClean"),TEXT("DoorRear"),TEXT("DoorFront"),TEXT("WreckFire"),
-            TEXT("WreckCold"),TEXT("Squat"),TEXT("Dive"),TEXT("PatrolRevuelto"),TEXT("PatrolGT3")};
+            TEXT("WreckCold"),TEXT("Squat"),TEXT("Dive"),TEXT("PatrolSTO"),TEXT("PatrolPanamera"),TEXT("WreckGlass"),TEXT("WreckWheels")};
         if(Step>=int(std::size(Names))) { End(); return; }
         Label=Names[Step];
         if(!Frame)
@@ -1344,17 +1344,17 @@ void FRivGame::InspectScenery(APadCar& Car)
             auto& Vehicle=Run.bots[CivilCount];
             Vehicle.lane=Line;
             Line.Place(Vehicle.body,1.6);
-            Vehicle.role=Step>=7 ? Role::Patrol : Role::Racer;
-            Vehicle.model=Step==7 ? 9 : Step==8 ? 2 : 1;
+            Vehicle.role=Step==7 || Step==8 ? Role::Patrol : Role::Racer;
+            Vehicle.model=Step==7 ? 19 : Step==8 ? 12 : 1;
             Vehicle.health=Vehicle.Specs(Run.profile).armour;
             Vehicle.paint=3;
             Vehicle.active=true;
-            if(Step>=1 && Step<=4)
+            if((Step>=1 && Step<=4) || Step>=9)
             {
                 Vehicle.body.Dent(Line.Dir().normal()*(-1.),.34,{Step==1 ? -.6 : .58,-.91});
                 Vehicle.health*=.66;
             }
-            if(Step==3 || Step==4)
+            if(Step==3 || Step==4 || Step>=9)
             {
                 Vehicle.active=false;
                 Vehicle.retired=Step==3 ? 12. : 1.;
@@ -1362,9 +1362,11 @@ void FRivGame::InspectScenery(APadCar& Car)
             }
             if(Step>=5 && Step<7) Vehicle.body.longitudinalG=Step==5 ? 1. : -1.15;
             View(Vehicle.Pos(),Line.Dir(),Line.Road().main(),
+                Step==9 ? FVector(2.4,-2.9,1.52) : Step==10 ? FVector(3.3,-3.1,.75) :
                 Step<3 ? FVector(1.83,-3.21,.89) : Step<5 ? FVector(5.2,-6.1,2.2) :
                 Step<7 ? FVector(0.,-6.6,.9) : FVector(5.6,-4.9,1.95),
-                FVector(0.,0.,Step<3 ? .57 : Step<5 ? 1.17 : .71),Step<3 ? 38. : 48.);
+                Step==9 ? FVector(.34,-.4,.96) : Step==10 ? FVector(1.35,-.82,.46) :
+                FVector(0.,0.,Step<3 ? .57 : Step<5 ? 1.17 : .71),Step>=9 ? 37. : Step<3 ? 38. : 48.);
         }
         Run.clock=Frame/60.;
         if(Step==3) Run.bots[CivilCount].retired=12.-Run.clock;

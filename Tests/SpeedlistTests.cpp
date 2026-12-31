@@ -133,6 +133,9 @@ static void DriveRace(ScenarioBot& race)
         if(game.phase==Phase::Running && race.think<=1./race.frequency)
         {
             driver.body=race.player;
+            // Use the same signed grade and expert decision interval as
+            // Traffic::Think. Braking distances change on downhill turns.
+            driver.grade=float(Limit(Gradient(driver.Pos(),driver.body.mainRoad).dot(driver.body.Direction()),-.6,.6));
             driver.progress=game.progress;
             driver.lane=game.route.At(driver.progress);
             driver.lateral=(driver.Pos()-driver.lane.Centre()).dot(driver.lane.Dir().normal());
@@ -143,7 +146,7 @@ static void DriveRace(ScenarioBot& race)
             const auto choice=scan.Choose();
             race.pace=choice.speed;
             driver.goal=race.aimLane=choice.offset;
-            race.think=.10;
+            race.think=.065;
         }
         race.Drive();
     }

@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=19;
+    static constexpr uint32_t Version=20;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -666,7 +666,22 @@ public:
                     if(d.contract==Speedlist::Get(i!=0,j).event) { d.Choose(i!=0,j); break; }
             }
         }
-        if(!f.Finished() || !temp.Valid(user,start)) return false;
+        if(!f.Finished()) return false;
+        if(version==19)
+        {
+            // Only v19 allowed choosing a racer as the patrol car. Its
+            // original purchase stays with the racer. Never unlock a twin.
+            auto& p=temp.run.profile;
+            auto& patrol=p.police ? p.selected : p.standby;
+            if(InGarage(false,patrol) && p.cars[patrol].owned)
+            {
+                const int paired=FirstCar(true)+patrol;
+                patrol=p.cars[paired].owned ? paired : FirstCar(true);
+            }
+            for(auto& b:temp.run.bots)
+                if(b.Cop() && InGarage(false,b.model)) b.model+=FirstCar(true);
+        }
+        if(!temp.Valid(user,start)) return false;
         if(version<10)
         {
             // Carry damage over as a fraction of the old durability pool.
@@ -678,6 +693,8 @@ public:
                 b.nitro=specs.nitro;
             }
         }
+        if(version==19 && temp.run.profile.police)
+            temp.run.health=std::min(temp.run.health,temp.run.profile.Specs().armour);
         // Earlier builds could save twice the present reservoir.
         temp.run.nitro=std::min(temp.run.nitro,temp.run.profile.Specs().nitro);
         for(auto& b:temp.run.bots) if(b.active)

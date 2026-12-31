@@ -62,12 +62,11 @@ constexpr bool InGarage(bool police,int id)
 {
     return id>=FirstCar(police) && id<FirstCar(police)+ModelsPerCareer;
 }
-// Keep the two native model ranges for old saves and event grids.
-// Patrol equipment can also be fitted to every purchased racer chassis.
-constexpr int GarageSize(bool police) { return police ? CarCount : ModelsPerCareer; }
-constexpr bool CanDrive(bool police,int id) { return id>=0 && id<GarageSize(police); }
-constexpr int GarageIndex(bool police,int model) { return (model+FirstCar(police))%CarCount; }
-constexpr int GarageCar(bool police,int slot) { return (slot+FirstCar(police))%CarCount; }
+// The two career ranges have separate purchase records and tuning.
+constexpr int GarageSize(bool) { return ModelsPerCareer; }
+constexpr bool CanDrive(bool police,int id) { return InGarage(police,id); }
+constexpr int GarageIndex(bool police,int model) { return model-FirstCar(police); }
+constexpr int GarageCar(bool police,int slot) { return FirstCar(police)+slot; }
 constexpr int BrowseCar(bool police,int id,int step)
 {
     if(!CanDrive(police,id)) return FirstCar(police);

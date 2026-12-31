@@ -370,8 +370,31 @@ static void VerifyMalformedData(SaveBlob& saved)
     auto shared=saved;
     shared.run.profile.standby=shared.run.profile.selected=0;
     shared.run.nitro=9.;
-    assert(Read(recovered,shared.ForCloud()) && recovered.run.profile.standby==0);
-    assert(recovered.run.nitro==recovered.run.profile.Specs().nitro);
+    shared.run.profile.ChangeCareer(false);
+    assert(!Read(recovered,shared.ForCloud()));
+    for(bool compact:{false,true})
+    {
+        assert(Read(recovered,SaveHistoryFixture::FullPatrol19(shared,compact)));
+        assert(recovered.run.profile.standby==FirstCar(true) && recovered.run.profile.selected==0);
+        assert(recovered.run.nitro==recovered.run.profile.Specs().nitro);
+        auto police=shared;
+        auto& p=police.run.profile;
+        p.ChangeCareer(true);
+        police.run.Begin(0,police.car);
+        p.selected=2;
+        p.cars[2].owned=true;
+        p.cars[2].levels[0]=3;
+        const int patrol=FirstCar(true)+2;
+        for(bool bought:{false,true})
+        {
+            p.cars[patrol].owned=bought;
+            assert(Read(recovered,SaveHistoryFixture::FullPatrol19(police,compact)));
+            const auto& restored=recovered.run.profile;
+            assert(restored.selected==(bought ? patrol : FirstCar(true)) && restored.bank==p.bank);
+            assert(restored.cars[patrol].owned==bought && !restored.cars[patrol].levels[0]);
+            assert(restored.cars[2].owned && restored.cars[2].levels[0]==3);
+        }
+    }
     bad=saved; bad.run.profile.cars[FirstCar(true)].owned=false;
     assert(!Read(recovered,bad.Encode()));
     bad=saved; bad.run.bots[0].lane.edge=999999;

@@ -97,21 +97,42 @@ struct Touch
     // instead of the running face of the rail. When the flank only just
     // overlaps, resolve against the face so that a post or a panel seam
     // cannot turn longitudinal speed into a false frontal impact.
-    void SlideAlong(Point centre,Point forward,Point travel,Chassis chassis)
+    bool SlideAlong(Point centre,Point forward,Point travel,Chassis chassis)
     {
-        if(!surface || (surface->kind!=PartKind::Rail && surface->kind!=PartKind::Wall &&
-                       surface->kind!=PartKind::Divider)) return;
+        if(!surface) return false;
+        const auto& hull=Body::Outline(chassis,surface->height);
+        // Sweeping across a post can put the end pose far beyond the
+        // entry bevel, even if only millimetres of the flank overlap.
+        // Test the full projected width of both shapes across the path.
+        // This also covers the exposed ends of curbs and short bank spans.
+        if(normal.dot(travel)>.15)
+        {
+            auto flank=travel.normal();
+            const double offset=(surface->middle-centre).dot(flank);
+            if(offset<0.) flank=flank*(-1.);
+            const double brush=hull.Ahead({forward.dot(flank),forward.normal().dot(flank)})+
+                               surface->Radius(flank)-std::abs(offset);
+            if(brush>0. && brush<.045)
+            {
+                normal=flank;
+                depth=brush;
+                return true;
+            }
+        }
+        if(surface->kind!=PartKind::Rail && surface->kind!=PartKind::Wall &&
+           surface->kind!=PartKind::Divider && surface->kind!=PartKind::Bank &&
+           surface->kind!=PartKind::Curb) return false;
         auto side=surface->axis.normal();
         const double across=(surface->middle-centre).dot(side);
         if(across<0) side=side*(-1.);
         if(normal.dot(side)<.6 || normal.dot(side)>.999999 ||
-            std::abs(travel.dot(side))>.21) return;
-        const auto& hull=Body::Outline(chassis,surface->height);
+            std::abs(travel.dot(side))>.21) return false;
         const double sideDepth=hull.Ahead({forward.dot(side),forward.normal().dot(side)})+
                                surface->width-std::abs(across);
-        if(sideDepth<=0 || sideDepth>.2) return;
+        if(sideDepth<=0 || sideDepth>.2) return false;
         normal=side;
         depth=sideDepth;
+        return false;
     }
 };
 

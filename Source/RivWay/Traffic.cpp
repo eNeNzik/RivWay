@@ -25,7 +25,7 @@ void RoadSession::Spawn(int i,Lane lane,double lateral,double speed,bool rival)
     }
     // Ambient units rotate through the full patrol garage. Mission
     // interceptors retain the tier-specific performance floor above.
-    if(b.Cop() && Kind()==Event::Cruise) b.model=int((seed/256u+7u*unsigned(i))%CarCount);
+    if(b.Cop() && Kind()==Event::Cruise) b.model=FirstCar(true)+int((seed/256u+7u*unsigned(i))%ModelsPerCareer);
     b.paint=Fleet[b.model].paint;
     if(b.role==Role::Civilian)
     {
@@ -629,6 +629,15 @@ void Project(Motorist& b,const RaceRoute& route,Point p,const Point* target,int 
     const bool offLine=std::abs(b.lateral)>b.lane.Road().startWidth-3.3;
     car.Confine(dt,{b.model,b.Cop()},motion,offLine);
     p=b.Pos();
+    if(b.Wreck())
+    {
+        // Keep a world-space resting point without advancing a race gate.
+        const auto road=Nearest(p,-1,false,DeckRise(p)>4. ? int(car.mainRoad) : -1);
+        b.lane=Lane::From(road,car.heading);
+        car.mainRoad=b.lane.Road().main();
+        b.lateral=(p-b.lane.Centre()).dot(b.lane.Dir().normal());
+        return;
+    }
     // A rival rammed onto another arm must physically drive back. The
     // race distance stays frozen until its tyres reach the original course.
     // The navigation and race spans are both in the existing save state.
@@ -717,6 +726,24 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         if(b.Wreck())
         {
             b.retired=nearby(b.Pos(),525.) ? std::max(1.,b.retired-dt) : 0.;
+            if(!b.retired) continue;
+            b.impact=std::max(0.,b.impact-dt);
+            auto& shell=b.body;
+            if(shell.speed!=0. || shell.yawRate!=0.)
+            {
+                // Locked, damaged wheels resist both sliding and rotation.
+                // Keep the velocity in world space while the shell rotates.
+                const double before=shell.speed;
+                const Point course=shell.Direction();
+                const double yaw=shell.yawRate*dt;
+                shell.heading=std::remainder(shell.heading+yaw,2.*Pi);
+                shell.slip=std::remainder(shell.slip-yaw,2.*Pi);
+                shell.yawRate=Approach(shell.yawRate,0.,dt*(2.3+3.*std::abs(shell.yawRate)));
+                shell.speed=Approach(before,0.,dt*(6.2+2.1*std::abs(before)));
+                shell.railSpeed=shell.scrapeWear=0.;
+                Project(b,route,b.Pos()+course*((before+shell.speed)*.5*dt),nullptr,0,dt);
+                if(!shell.speed) shell.slip=0.;
+            }
             continue;
         }
         b.retired=std::max(0.,b.retired-dt);
@@ -1016,7 +1043,7 @@ void RoadSession::Shift(Motorist& b,Point separation,Point impulse,double rotati
 {
     // A collision takes the actor off the cinematic spline immediately.
     // Replaying the scripted pose next frame would push through the blocker.
-    if(Arriving(b))
+    if(b.active && Arriving(b))
     {
         if(b.competitor && b.progress>=0.) b.progress=route.Progress(b.body,0);
         b.intervening=true;
@@ -1029,7 +1056,12 @@ void RoadSession::Shift(Motorist& b,Point separation,Point impulse,double rotati
         const double old=b.body.speed;
         Contact::ApplyImpulse(b.body,impulse,rotation,144.);
         if(impulse.dot(impulse)>1.) b.body.driftSide=0;
-        b.body.speed=Limit(b.body.speed,-TrafficReverse,b.role==Role::Civilian ? CivilMax : 144.);
+        if(b.Wreck())
+        {
+            b.body.speed=Limit(b.body.speed,-8.,8.);
+            b.body.yawRate=Limit(b.body.yawRate,-1.6,1.6);
+        }
+        else b.body.speed=Limit(b.body.speed,-TrafficReverse,b.role==Role::Civilian ? CivilMax : 144.);
         if(std::abs(b.body.speed-old)>1.) b.decision=0;
     }
     Project(b,route,b.Pos()+separation,nullptr,0);
@@ -1048,41 +1080,53 @@ void RoadSession::SeparateTraffic(double dt)
             for(int j=i+1;j<BotCount;++j)
             {
                 auto& b=bots[j];
-                if((!b.active && (!a.active || !b.Wreck())) || std::abs(a.body.x-b.body.x)>10 || std::abs(a.body.y-b.body.y)>10) continue;
+                if((!b.active && !b.Wreck()) || std::abs(a.body.x-b.body.x)>10 || std::abs(a.body.y-b.body.y)>10) continue;
                 const ContactBody first(a.body,a.model,a.Cop()),second(b.body,b.model,b.Cop());
                 const auto hit=Contact::Sweep(first,second,pass ? 0. : dt);
                 if(!hit || hit.depth<.001) continue;
                 any=true;
-                const double split=!a.active ? 0. : !b.active ? 1. : second.mass/(first.mass+second.mass);
-                const auto push=hit.normal*(hit.depth+.008);
-                const auto impulse=hit.Impulse(first,second);
-                if(a.active) Shift(a,push*(-split),impulse*(-split),hit.Rotation(first,second,impulse*(-split)));
-                if(b.active) Shift(b,push*(1-split),impulse*(1-split),hit.Rotation(second,first,impulse*(1-split)));
+                if(hit.mirror && pass) continue;
+                const double split=Contact::Split(first,second,a.Wreck(),b.Wreck());
+                const double share=second.mass/(first.mass+second.mass);
+                const auto push=hit.Correction();
+                const auto impulse=hit.Impulse(first,second,a.active && b.active);
+                Shift(a,push*(-split),impulse*(-split),hit.Rotation(first,second,impulse*(-split)));
+                Shift(b,push*(1-split),impulse*(1-split),hit.Rotation(second,first,impulse*(1-split)));
                 if(hit.closing>1.5)
                 {
                     const bool civilian=a.role==Role::Civilian || b.role==Role::Civilian;
                     const int ram=(!a.active || !b.active || civilian) ?
                         0 : hit.Rammer(first,second);
+                    if(a.Wreck() && a.impact<=0)
+                    {
+                        a.body.Dent(hit.normal,hit.Crush(),Contact::Patch(first,second,hit.normal));
+                        a.impact=.45;
+                    }
+                    if(b.Wreck() && b.impact<=0)
+                    {
+                        b.body.Dent(hit.normal*(-1.),hit.Crush(),Contact::Patch(second,first,hit.normal*(-1.)));
+                        b.impact=.45;
+                    }
                     if(a.active && a.impact<=0 && ram!=1)
                     {
                         // Racer slots precede all patrol slots. A takedown
                         // by the player's supporting officer counts for the team.
                         const bool assist=phase!=Phase::Results && profile.police && b.active && b.Cop() && b.quarry==i;
                         const auto before=a.health;
-                        Hit(i,Contact::VehicleDamage(hit.closing,split,ram,civilian),.18,assist);
+                        Hit(i,Contact::VehicleDamage(hit.closing,share,ram,civilian,hit.Broadside(first,second,ram)),.18,assist);
                         a.body.Dent(hit.normal,(before-a.health)/a.Specs(profile).armour,Contact::Patch(first,second,hit.normal));
                         a.impact=.9;
                     }
                     if(b.active && b.impact<=0 && ram!=-1)
                     {
                         const auto before=b.health;
-                        Hit(j,Contact::VehicleDamage(hit.closing,1.-split,ram,civilian),.18,false);
+                        Hit(j,Contact::VehicleDamage(hit.closing,1.-share,ram,civilian,hit.Broadside(first,second,ram)),.18,false);
                         b.body.Dent(hit.normal*(-1.),(before-b.health)/b.Specs(profile).armour,Contact::Patch(second,first,hit.normal*(-1.)));
                         b.impact=.9;
                     }
                     if(!a.active) break;
                 }
-                if(first.axis.dot(second.axis)<-.5)
+                if(a.active && b.active && first.axis.dot(second.axis)<-.5)
                 {
                     // Oncoming traffic steers right on its own side of the road.
                     a.goal=std::max(a.lateral,2.7); b.goal=std::max(b.lateral,2.7);

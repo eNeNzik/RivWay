@@ -157,13 +157,20 @@ struct Contact
         return .048*delta*delta;
     }
     static constexpr double RamStrength=3.;
-    static double VehicleDamage(double closing,double share,int ram,bool civilian=false)
+    static constexpr double RamDamageScale=.70;
+    static double VehicleDamage(double closing,double share,int ram,bool civilian=false,bool broadside=false)
     {
         const double delta=std::max(0.,closing*share);
         // Civilian contact spends energy on both bodies. No ram bonus,
         // invulnerability or takedown credit for hitting traffic.
         if(civilian) return Damage(closing,share)+.17*delta;
-        if(ram) return RamStrength*(.146*delta*delta+.95*delta);
+        if(ram)
+        {
+            // A door has less crush space than the longitudinal rails.
+            // Scale damage independently from the physical impulse.
+            const double base=RamStrength*RamDamageScale*(.146*delta*delta+.95*delta);
+            return broadside ? base*1.75+1.4*std::min(7.,delta) : base;
+        }
         return Damage(closing,share)+.32*delta;
     }
     // +1 is A's front hitting B's side or rear, -1 the reverse. Use the
@@ -183,18 +190,49 @@ struct Contact
         const bool first=nose(a,b,normal),second=nose(b,a,normal*(-1));
         if(a.axis.dot(b.axis)<-.65 && a.axis.dot(normal)>.25 && b.axis.dot(normal)<-.25) return 0;
         if(first!=second) return first ? 1 : -1;
+        // A deliberate lateral shove can land door to door without a
+        // leading bumper. Ignore glancing rubs and ambiguous oncoming hits.
+        if(!first && closing>=3.2 && a.axis.dot(b.axis)>.45 &&
+           std::abs(a.axis.dot(normal))<.19 && std::abs(b.axis.dot(normal))<.19)
+        {
+            const double intoA=a.velocity.dot(normal),intoB=-b.velocity.dot(normal);
+            if(intoA>std::max(2.4,intoB+1.)) return 1;
+            if(intoB>std::max(2.4,intoA+1.)) return -1;
+        }
         return 0;
+    }
+    bool Broadside(const ContactBody& a,const ContactBody& b,int ram) const
+    {
+        return ram && std::abs(normal.dot(ram>0 ? b.axis : a.axis))<.64;
     }
     enum class Strike { None, Ram, Side };
     Strike Classify(const ContactBody& driver,const ContactBody& target) const
     {
         if(Rammer(driver,target)!=1 || closing<3.2) return Strike::None;
-        return normal.dot(target.axis)>.64 ? Strike::Ram : Strike::Side;
+        return Broadside(driver,target,1) ? Strike::Side : Strike::Ram;
     }
     // Use the actual loss after tuning, armour and ram credit. A small
     // nose-to-nose touch should not take control away from either driver.
     static bool Major(double loss,double armour) { return loss>=.20*armour && loss>0.; }
-    static double Shake(double change) { return Limit((change-1.5)/27.,0.,1.); }
+    static double Shake(double change) { return Limit((change-4.)/25.,0.,1.); }
+
+    // Tyre resistance dominates when pushing a parked car. Keep mass
+    // transfer symmetric for two moving cars and for high energy impacts.
+    static double Split(const ContactBody& a,const ContactBody& b,bool wreckA=false,bool wreckB=false)
+    {
+        auto inertia=[](const ContactBody& body,bool wreck) {
+            if(wreck) return body.mass*2.45;
+            return body.mass*(1.+1.15*(1.-Smooth(body.velocity.length()/4.)));
+        };
+        const double first=inertia(a,wreckA),second=inertia(b,wreckB);
+        return second/(first+second);
+    }
+    Point Correction() const
+    {
+        // Flexible mirror housings can fold without moving an entire
+        // chassis. A solid contact does not need a fresh gap every frame.
+        return normal*(mirror ? std::min(.012,depth*.18) : depth+.00005);
+    }
 
     // Intersect the opposing support features on the contact tangent.
     // A corner produces a point, flat panels give an interval. Measuring
@@ -245,6 +283,10 @@ struct Contact
         const double change=f.dot(impulse);
         const Point v=f*c.speed+impulse;
         c.SetVelocity(v,reverseLimit);
+        // A lateral push at walking speed must scrub under the tyres,
+        // not turn the steering model toward a nearly sideways velocity.
+        if(std::abs(c.speed)<4. && std::abs(c.slip)>.06)
+            c.impactTime=std::max(c.impactTime,.12);
         c.yawRate=Limit(c.yawRate+rotation,-3.,3.);
         if(impulse.dot(impulse)>4.)
             c.impactTime=std::max(c.impactTime,Limit(.055*std::abs(c.speed*std::sin(c.slip))+.085*std::abs(rotation),0.,.85));
@@ -256,13 +298,16 @@ struct Contact
         ApplyImpulse(c,impulse,rotation);
         c.Confine(.001,chassis,delta,false);
     }
-    Point Impulse(const ContactBody& a,const ContactBody& b) const
+    double Crush() const { return Limit((closing-1.5)*.017,0.,.60); }
+    Point Impulse(const ContactBody& a,const ContactBody& b,bool powered=true) const
     {
         // Scale only the extra kick of a ram. Multiplying the underlying
         // closing speed would create energy in every two-body collision.
-        if(mirror || closing<=0.) return normal*closing;
-        const double separation=std::min(.72,closing*.065)+
-            (Rammer(a,b) ? RamStrength*1.55*Smooth((closing-3.2)/15.) : 0.);
+        if(mirror) return {};
+        if(closing<=0.) return {};
+        const double rebound=Smooth((closing-3.)/5.);
+        const double separation=powered ? rebound*std::min(.72,closing*.065)+
+            (Rammer(a,b) ? RamStrength*1.55*Smooth((closing-3.2)/15.) : 0.) : 0.;
         const auto tangent=normal.normal();
         const double slip=(a.velocity-b.velocity).dot(tangent);
         const double friction=std::min((.17+.28*Smooth(std::abs(slip)/14.))*closing,4.6);
@@ -276,7 +321,7 @@ struct Contact
         const auto hit=Sweep(one,two,dt);
         if(!hit) return false;
         const double split=two.mass/(one.mass+two.mass);
-        const auto push=hit.normal*(hit.depth+.003);
+        const auto push=hit.Correction();
         const auto impulse=hit.Impulse(one,two);
         if(impact) *impact=hit;
         PushDriver(a,push*(-split),impulse*(-split),hit.Rotation(one,two,impulse*(-split)),{first,patrolA});
@@ -284,9 +329,9 @@ struct Contact
         for(int i=0;i<3;++i)
         {
             const auto rest=Sweep(ContactBody(a,first,patrolA),ContactBody(b,second,patrolB),0);
-            if(!rest || rest.depth<.001) break;
-            if(i%2) PushDriver(b,rest.normal*(rest.depth+.003),{},0.,{second,patrolB});
-            else PushDriver(a,rest.normal*(-rest.depth-.003),{},0.,{first,patrolA});
+            if(!rest || rest.mirror || rest.depth<.001) break;
+            if(i%2) PushDriver(b,rest.normal*(rest.depth+.00005),{},0.,{second,patrolB});
+            else PushDriver(a,rest.normal*(-rest.depth-.00005),{},0.,{first,patrolA});
         }
         return true;
     }

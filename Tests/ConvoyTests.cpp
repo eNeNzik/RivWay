@@ -132,15 +132,17 @@ static void PeerCollision()
 {
     // A mild tap, a ram hard enough to spin the guest and a head-on
     // crash. Only the target of the ram should lose armour or control.
-    for(int scenario:{0,1,2})
+    for(int scenario:{0,1,2,3})
     {
-        const bool heavy=scenario==2,guestCrash=scenario!=0;
+        // At 70% ram damage a 21 m/s rear closing speed falls below
+        // the 20% armour threshold. A 26 m/s ram still triggers it.
+        const bool heavy=scenario==2,guestCrash=scenario==1 || heavy;
         RoadSession s,t;
         Car a,b;
         s.Begin(0,a);
         for(auto& bot:s.bots) bot.active=false;
         const Point pad=MapPosition(421,191);
-        a={pad.x,pad.y,0,heavy ? 72. : guestCrash ? 39. : 31.};
+        a={pad.x,pad.y,0,heavy ? 72. : guestCrash ? 44. : scenario==3 ? 39. : 31.};
         b={pad.x+4.,pad.y,heavy ? Pi : 0.,18.};
         Convoy owner(55,true),peer(55,false);
         assert(owner.ReadKeys(peer.SendKeys(t,b,{})));
@@ -220,6 +222,12 @@ static void GuestWreck()
     frame.Apply(bot,.02,true);
     assert(bot.body.steer<0 && bot.body.speed==-2);
     frame.speed=-3;
+    assert(!frame.Valid(CivilCount));
+    bot.active=false; bot.health=0.; bot.retired=10.;
+    bot.body.speed=-5.;
+    frame=TrafficPose::Pack(bot);
+    assert(frame.Valid(CivilCount));
+    frame.speed=-9.;
     assert(!frame.Valid(CivilCount));
     std::puts("Guest PASS: wreck lock, reset ignored, host SP preserved and interpolated steering");
 }

@@ -492,7 +492,7 @@ static void RamGeometry()
     const double oldRam=.146*13.*13.+.95*13.;
     for(int direction:{-1,1})
     {
-        assert(std::abs(Contact::VehicleDamage(26,.5,direction)-3.*oldRam)<1.e-9);
+        assert(std::abs(Contact::VehicleDamage(26,.5,direction)-.70*3.*oldRam)<1.e-9);
         assert(Contact::VehicleDamage(26,.5,direction,true)==Contact::VehicleDamage(26,.5,0,true));
     }
     RoadSession s;
@@ -504,7 +504,7 @@ static void RamGeometry()
     auto& rival=s.bots[CivilCount];
     rival.role=Role::Racer; rival.model=1;
     s.Tick(.005,c);
-    assert(s.crash.Sliding() && s.health>0 && s.health<s.profile.Specs().armour*.6 && rival.health==100);
+    assert(s.crash.Sliding() && s.health>0 && s.health<s.profile.Specs().armour*.75 && rival.health==100);
     s.Begin(0,c); Empty(s);
     c={pad.x,pad.y,0,30};
     Place(s,0,{pad.x+4.,pad.y,0,0});
@@ -513,8 +513,59 @@ static void RamGeometry()
     const auto at=s.bots[0].Pos();
     assert(s.bots[0].Wreck() && !s.unbanked && s.health<s.profile.Specs().armour);
     for(int i=0;i<600;++i) s.Tick(1./60,c);
-    assert(s.bots[0].Wreck() && s.bots[0].body.speed==0 && (s.bots[0].Pos()-at).length()==0);
+    const auto& shell=s.bots[0];
+    const auto moved=(shell.Pos()-at).length();
+    assert(shell.Wreck() && shell.body.speed==0 && moved>.05 && moved<4.);
+    assert(!s.unbanked && shell.body.wearRevision);
+    const auto settled=shell.Pos();
+    for(int i=0;i<60;++i) s.Tick(1./60,c);
+    assert((shell.Pos()-settled).length()<1.e-6);
 }
+static void RollingContact()
+{
+    for(int hz:{30,60,120})
+    {
+        RoadSession run;
+        Car driver;
+        run.Begin(0,driver);
+        Empty(run);
+        driver={pad.x,pad.y,0,12.};
+        Place(run,CivilCount,{pad.x+4.8,pad.y,0,0.});
+        auto& shell=run.bots[CivilCount];
+        shell.role=Role::Racer; shell.model=1;
+        shell.active=false; shell.retired=1.; shell.health=0.;
+        const auto start=shell.Pos();
+        run.Tick(1./hz,driver);
+        assert(shell.Wreck() && shell.body.wearRevision && shell.body.speed>0. && shell.body.speed<6.);
+        assert(!run.unbanked && !shell.health && !shell.active && driver.speed>0.);
+        driver.x-=40.;
+        for(int i=0;i<2*hz;++i) run.Tick(1./hz,driver);
+        const double roll=(shell.Pos()-start).length();
+        assert(shell.Wreck() && !shell.body.speed && roll>.08 && roll<2.);
+        std::printf("Wreck push %d Hz: %.3f m before rest\n",hz,roll);
+        // A very slow push should neither knock the driver backwards
+        // nor generate camera shake. A stopped bot yields under pressure.
+        run.Begin(0,driver);
+        Empty(run);
+        driver={pad.x,pad.y,0,.85};
+        Place(run,0,{pad.x+4.78,pad.y,0,0.});
+        auto& stopped=run.bots[0];
+        const auto rest=stopped.Pos();
+        run.Tick(1./hz,driver);
+        assert(!run.impactShake && !run.crash.Active() && driver.speed>=0.);
+        assert((stopped.Pos()-rest).length()>0. && stopped.body.speed>0. && stopped.body.speed<.85);
+    }
+    const Contact hit{{0.,1.},.01,6.};
+    Car laneChange{0.,0.,0.,33.};
+    laneChange.slip=.18;
+    const ContactBody a(laneChange,0),b({0.,1.8,0.,33.},1);
+    assert(hit.Rammer(a,b)==1 && hit.Classify(a,b)==Contact::Strike::Side);
+    const Contact reverse{{0.,-1.},.01,6.};
+    assert(reverse.Rammer(b,a)==-1 && reverse.Broadside(b,a,-1));
+    assert(Contact::VehicleDamage(6.,.5,1,false,true)>1.75*Contact::VehicleDamage(6.,.5,1));
+    assert(Contact::VehicleDamage(6.,.5,1,true,true)==Contact::VehicleDamage(6.,.5,0,true));
+}
+
 static void BodyWear()
 {
     for(int hz:{30,60,120})
@@ -542,7 +593,7 @@ static void BodyWear()
     auto patch=Contact::Patch({door,0},{nose,1},towards);
     assert(std::abs(patch.x-nose.x)<.1 && patch.y>.8);
     door.Dent(towards,.63,patch);
-    assert(door.impressions[0].depth>4. && door.impressions[0].depth<6.4);
+    assert(door.impressions[0].depth>6.4 && door.impressions[0].depth<7.6);
     nose.x=.77;
     const auto other=Contact::Patch({door,0},{nose,1},towards);
     door.Dent(towards,.04,other);
@@ -711,6 +762,7 @@ int main()
     ContactResponse();
     BodyWear();
     RamGeometry();
+    RollingContact();
     std::setvbuf(stdout,nullptr,_IONBF,0);
     Boxes(); MeasuredContact(); Boundary(); RailPressure(); Scene(0); Scene(2); CrashDynamics(); Traffic(); Wrecks(); Strikes();
 }

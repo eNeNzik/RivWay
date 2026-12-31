@@ -4,6 +4,80 @@
 
 using namespace RivWay;
 
+static void GlancingContacts()
+{
+    using namespace RoadsideContact;
+    int brushes=0;
+    for(int hz:{30,60,120}) for(double sign:{-1.,1.}) for(double dir:{-1.,1.})
+    {
+        // A post just clips a corner of the car as the side sweeps past.
+        // The bevel can move by a metre along the road in this step, but
+        // only 6 mm must be resolved across it. Check reverse travel too.
+        const Point travel{dir,0.};
+        const Chassis chassis{0,false};
+        const auto& hull=Body::Outline(chassis,.836);
+        const auto tip=hull.outline[dir>0 ? 3 : 4];
+        const Point move=travel*(60./hz);
+        const Point end=move*.5-Point{tip.x,0.};
+        for(auto kind:{PartKind::Post,PartKind::Barrel,PartKind::Rail,PartKind::Wall,
+                       PartKind::Curb,PartKind::Bank,PartKind::Divider,PartKind::Column})
+        {
+            const Solid object{{0.,sign*(hull.reach[4]+.11-.006)},{1.,0.},.11,.11,.836,false,kind};
+            auto hit=Against(object,hull,end,move,{1.,0.});
+            assert(hit);
+            const bool brush=hit.SlideAlong(end,{1.,0.},travel,chassis);
+            assert(std::abs(hit.depth-.006)<1.e-6 && hit.normal.y*sign>.999);
+            Car car{end.x,end.y,0.,dir*60.};
+            car.Scrape(hit.normal,1./hz,false,{},brush);
+            assert(car.contact && !car.railSpeed && !car.impactTime && !car.yawRate);
+            assert(dir*car.speed>59. && dir*car.speed<60. && std::abs(car.slip)<.001);
+            ++brushes;
+        }
+        Car creeping{0.,0.,0.,.12*dir};
+        creeping.Scrape({dir*.96,sign*.28},1./hz);
+        assert(!creeping.railSpeed && std::abs(creeping.slip)<.001 && dir*creeping.speed>=0.);
+    }
+    std::printf("Grazing contact PASS: %d bumper, post, rail and boundary sweeps\n",brushes);
+}
+
+static void ResolveOverlap()
+{
+    using namespace RoadsideContact;
+    // Existing penetration must ease out of the nearest face, without
+    // gaining velocity. New travel into that face is always blocked.
+    for(const auto& wall:World().blocks)
+    {
+        if(wall.kind!=PartKind::Rail || wall.length<4.) continue;
+        const auto n=wall.axis.normal(),face=wall.middle-n*wall.width;
+        const auto& hull=Body::Outline({},wall.height);
+        const auto overlap=face-n*(hull.reach[4]-.16);
+        const auto start=Find(overlap,overlap,wall.axis,{},wall.upper);
+        if(!start || start.surface!=&wall || start.normal.dot(n)<.999) continue;
+        for(int hz:{30,60,120})
+        {
+            Car c{overlap.x,overlap.y,wall.axis.heading()};
+            c.mainRoad=wall.upper;
+            for(int i=0;i<hz/3;++i)
+            {
+                const Point before{c.x,c.y};
+                c.Confine(1./hz,{}, {},false);
+                const auto shift=before-Point{c.x,c.y};
+                assert(shift.length()<=1.51/hz && shift.dot(n)>-1.e-8);
+                assert(c.speed==0. && !c.railSpeed && !c.impactTime);
+            }
+            assert(std::abs((face-Point{c.x,c.y}).dot(n)-hull.reach[4])<.0001);
+        }
+        const auto end=face-n*(hull.reach[0]-.55);
+        Car strike{end.x,end.y,n.heading(),84.};
+        strike.mainRoad=wall.upper;
+        strike.Confine(1./120,{},n*.7,false);
+        assert(strike.railSpeed>83. && !strike.speed);
+        assert((face-Point{strike.x,strike.y}).dot(n)>=hull.reach[0]-1.e-6);
+        return;
+    }
+    assert(false && "No isolated rail for overlap regression");
+}
+
 // Use the actual pedals and steering from the start of the slip road to
 // the merge. A trigger-only test would miss a blocked entrance or exit.
 static void DriveThrough(const RoadStop& stop,int side,int hz)
@@ -41,6 +115,8 @@ static void DriveThrough(const RoadStop& stop,int side,int hz)
 
 int main()
 {
+    GlancingContacts();
+    ResolveOverlap();
     Car c;
     int garages=0,service=0;
     for(const auto& stop:Roadside())
