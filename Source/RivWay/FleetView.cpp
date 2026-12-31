@@ -789,7 +789,8 @@ public:
         auto* Glazed=Direct ? Exterior : Shell;
         Glass=Glazed->CreateDynamicMaterialInstance(Glazed->GetMaterialIndex(TEXT("Glazing")),Library.CabinGlass.Get());
         Rear=Material(0xf20b16,.59f,Room && Law ? .16f : .73f);
-        const bool HighMark=Id==15 || Id==17 || Id==18 || Id==19;
+        // The Divo door folds inward just above the standard lettering.
+        const bool HighMark=Id==15 || Id==17 || Id==19;
         Enamel=Material(RivWay::Paints[Paint],.932f,0,.49f,Police ? (HighMark ? 5 : 4) : Stripe);
         Shell->SetMaterialByName(TEXT("Paint"),Enamel);
         Ports[0]=Socket(TEXT("ExhaustL"));

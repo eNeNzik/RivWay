@@ -1339,11 +1339,11 @@ void FRivGame::InspectScenery(APadCar& Car)
             Launch(Car,0);
             Run.bots={};
             Run.profile.settings.tint=36;
-            const auto Line=Roadside(false)[0].lane.Ahead(108);
-            Line.Ahead(-24).Place(Car.State,1.75);
+            const auto ReviewLane=Roadside(false)[0].lane.Ahead(108);
+            ReviewLane.Ahead(-24).Place(Car.State,1.75);
             auto& Vehicle=Run.bots[CivilCount];
-            Vehicle.lane=Line;
-            Line.Place(Vehicle.body,1.6);
+            Vehicle.lane=ReviewLane;
+            ReviewLane.Place(Vehicle.body,1.6);
             Vehicle.role=Step==7 || Step==8 ? Role::Patrol : Role::Racer;
             Vehicle.model=Step==7 ? 19 : Step==8 ? 12 : 1;
             Vehicle.health=Vehicle.Specs(Run.profile).armour;
@@ -1351,7 +1351,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             Vehicle.active=true;
             if((Step>=1 && Step<=4) || Step>=9)
             {
-                Vehicle.body.Dent(Line.Dir().normal()*(-1.),.34,{Step==1 ? -.6 : .58,-.91});
+                Vehicle.body.Dent(ReviewLane.Dir().normal()*(-1.),.34,{Step==1 ? -.6 : .58,-.91});
                 Vehicle.health*=.66;
             }
             if(Step==3 || Step==4 || Step>=9)
@@ -1361,7 +1361,7 @@ void FRivGame::InspectScenery(APadCar& Car)
                 Vehicle.health=0.;
             }
             if(Step>=5 && Step<7) Vehicle.body.longitudinalG=Step==5 ? 1. : -1.15;
-            View(Vehicle.Pos(),Line.Dir(),Line.Road().main(),
+            View(Vehicle.Pos(),ReviewLane.Dir(),ReviewLane.Road().main(),
                 Step==9 ? FVector(2.4,-2.9,1.52) : Step==10 ? FVector(3.3,-3.1,.75) :
                 Step<3 ? FVector(1.83,-3.21,.89) : Step<5 ? FVector(5.2,-6.1,2.2) :
                 Step<7 ? FVector(0.,-6.6,.9) : FVector(5.6,-4.9,1.95),

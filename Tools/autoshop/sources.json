@@ -152,5 +152,101 @@
     "url": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-090/852ea89f86e647998b11b7eb9cac6f8a.glb",
     "creditUrl": "https://sketchfab.com/3d-models/skoda-octavia-rs-852ea89f86e647998b11b7eb9cac6f8a",
     "sha256": "2cdace93101e50fd7e74fc2555d7379fa7b50c803f74d43bc24dbf1452c9ef3f"
+  },
+  "Divo02": {
+    "key": "Divo02",
+    "title": "Bugatti Divo New的车顶 2",
+    "author": "jcvon",
+    "id": "540efe1b8bde4ed28ad608ca85333aea",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-002/540efe1b8bde4ed28ad608ca85333aea.glb",
+    "creditUrl": "https://sketchfab.com/3d-models/bugatti-divo-new-2-540efe1b8bde4ed28ad608ca85333aea",
+    "sha256": "fceb1b9611742e9b93252b82758a46041ca606bdeb90d771432be60148e832a5",
+    "vehicle": "Divo"
+  },
+  "Divo08": {
+    "key": "Divo08",
+    "title": "Bugatti Divo New的底盘2",
+    "author": "jcvon",
+    "id": "e5f98f505acc4571b65b56928441eed1",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-129/e5f98f505acc4571b65b56928441eed1.glb",
+    "creditUrl": "https://sketchfab.com/3d-models/bugatti-divo-new2-e5f98f505acc4571b65b56928441eed1",
+    "sha256": "015ee56b995acf1a1346e8b229952accdeaa39340fb4d84911ddddebf24c0c59",
+    "vehicle": "Divo"
+  },
+  "Divo09": {
+    "key": "Divo09",
+    "title": "Bugatti Divo New的左车门",
+    "author": "jcvon",
+    "id": "b643094c4ddc4f3d8d5962b8ad4a558d",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-042/b643094c4ddc4f3d8d5962b8ad4a558d.glb",
+    "creditUrl": "https://sketchfab.com/3d-models/bugatti-divo-new-b643094c4ddc4f3d8d5962b8ad4a558d",
+    "sha256": "245798611bc7a25659f2f7b19941b7a0ab1e63582cdeb98de2e163d7255253b2",
+    "vehicle": "Divo"
+  },
+  "Divo10": {
+    "key": "Divo10",
+    "title": "Bugatti Divo New的右车门",
+    "author": "jcvon",
+    "id": "e3aa16bbac144e3d9116a9a188fa3241",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-032/e3aa16bbac144e3d9116a9a188fa3241.glb",
+    "creditUrl": "https://sketchfab.com/3d-models/bugatti-divo-new-e3aa16bbac144e3d9116a9a188fa3241",
+    "sha256": "6b96f9ad6dc8d88105ab5342dd47aa15d5d71b7576ce3236166d575326b8c4ae",
+    "vehicle": "Divo"
+  },
+  "Divo13": {
+    "key": "Divo13",
+    "title": "Bugatti Divo New的尾翼",
+    "author": "jcvon",
+    "id": "dcfefb4d464544bd953e3acc5453e2c2",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-105/dcfefb4d464544bd953e3acc5453e2c2.glb",
+    "creditUrl": "https://sketchfab.com/3d-models/bugatti-divo-new-dcfefb4d464544bd953e3acc5453e2c2",
+    "sha256": "2bacf94e3df1fc40e7faa8411f5f2a35d769d23973764abc5664f84ceb03b908",
+    "vehicle": "Divo"
+  },
+  "Divo16": {
+    "key": "Divo16",
+    "title": "Bugatti Divo的排气管",
+    "author": "jcvon",
+    "id": "f5cc99a1893145b18f1589f9cc699d50",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-113/f5cc99a1893145b18f1589f9cc699d50.glb",
+    "creditUrl": "https://sketchfab.com/3d-models/bugatti-divo-f5cc99a1893145b18f1589f9cc699d50",
+    "sha256": "987a32aaef963a377fbe2a146bcb132e8910bd5471a0ec761917d73f410bb625",
+    "vehicle": "Divo"
+  },
+  "STO": {
+    "key": "STO",
+    "title": "2021 Lamborghini Huracán STO",
+    "author": "DisneyCars",
+    "id": "711ebe61062646508dc6cf4deeff0c97",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://raw.githubusercontent.com/panconquesito01/Octano-3d/9cc0055fa2b2cad06fbbc638b68142392b5927cb/public/media/lamborghini-huracansto/car.glb",
+    "creditUrl": "https://sketchfab.com/3d-models/2021-lamborghini-huracan-sto-711ebe61062646508dc6cf4deeff0c97",
+    "sha256": "aa14c5291f3368d1f044e8dee1def809207fcfc819510fac20610f5f9612ebcb",
+    "adaptedBy": "panconquesito01 / Octano-3d",
+    "adaptationUrl": "https://github.com/panconquesito01/Octano-3d/blob/9cc0055fa2b2cad06fbbc638b68142392b5927cb/README.md"
+  },
+  "Panamera": {
+    "key": "Panamera",
+    "title": "Porsche Panamera Turbo (PNMII)",
+    "author": "GT Cars: Hyperspeed / Mona x Supercars (@Car2022)",
+    "id": "9bd99254babc4db4a7cde74fad7dbf93",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://raw.githubusercontent.com/tuanminh2409bn/xeoto/9491adf3e8a4c796ab5466d31d5fd03fca393693/public/models/licensed/porsche-panamera-turbo.glb",
+    "creditUrl": "https://sketchfab.com/3d-models/porsche-panamera-turbo-pnmii-9bd99254babc4db4a7cde74fad7dbf93",
+    "sha256": "bc97943a287f2c7e48ec88e36f0f335597a0bcfe1836bf3db9ece56626e50d80"
   }
 }

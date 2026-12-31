@@ -44,6 +44,9 @@ class BodyKit(Kit):
 # Rear number plate heights, centre/outer exhausts, and beam anchor
 # coordinates measured in the fitted body frame. Metres, +X forward.
 PINS={
+    'STO':(.407,.359,.569,.663,.576,.682,.780),
+    'Panamera':(.592,.573,.236,.737,.698,.707,.856),
+    'Divo':(.42,.134,.282,.807,.606,.694,.638),
     'Leaf':(.46,.503,.241,.653,.759,.694,.955),
     'Octavia':(.648,.632,.243,.625,.713,.706,.834),
     'GT3':(.502,.12,.241,.701,.68,.644,.752),
@@ -136,6 +139,22 @@ def fittings(c,p,t,a):
     tree=BVHTree.FromPolygons(p.tolist(),t.tolist(),all_triangles=True)
     if key=='Leaf':
         leaf_trim(c,tree)
+    if key=='Panamera':
+        # The open lamp housings are visible from the driver's seat through
+        # the gap between the dashboard and the single-sided bonnet skin.
+        # Follow the curved foot of the windscreen and close the bulkhead.
+        shelf=[]
+        wall=[]
+        for v in seq(c.steps(26,16,10,6),-1,1):
+            y=.793*v
+            x=1.102-.202*v*v
+            h=.934-.026*v*v
+            shelf.append([(.56,y,.824),(.79,y,.866),(x,y,h)])
+            wall.append([(x,y,h),(x,y,.436)])
+        m.sheet(shelf,trim,Z)
+        m.sheet(wall,cut,-X)
+        for side in (-1,1):
+            m.box((1.69,.614*side,.706),(.034,.436,.222),cut,.008)
     def surface(sign,y,h):
         point=tree.ray_cast((sign*(c.L+.2),y,h),(-sign,0,0))[0]
         return point.x if point and abs(point.x)>c.a else sign*(c.L-.102)
@@ -211,7 +230,7 @@ def export(key,cached):
     for lod in range(4):
         m=BodyKit(lod)
         m.explicit_basis=key in {'GT3','M5','RS6','ZR1','ZAZ','Leaf','Octavia',
-                                  'RS5','Charger','Senna','M750','Huayra'}
+                                  'RS5','Charger','Senna','M750','Huayra','Divo','STO','Panamera'}
         assemble(m,key)
         obj=m.export('Vehicles',key+'AM')
         data=obj.data

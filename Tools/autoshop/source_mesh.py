@@ -8,6 +8,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
+import divo_shell
 
 from kit import ROOT, V, init
 from coach import FRAMES, tyre_half, paint, glass, lens, lamp, ice, chrome, metal, steel, carbon, trim, rubber, smoke, cut, piano, mirror, ruby, indicator
@@ -15,7 +16,8 @@ from coach import FRAMES, tyre_half, paint, glass, lens, lamp, ice, chrome, meta
 HERE = Path(__file__).resolve().parent
 WORK = ROOT / "Saved/FleetAM"
 SOURCES = json.loads((HERE/'sources.json').read_text(encoding='utf8'))
-FINISHES = [paint, glass, lens, lamp, ice, chrome, metal, steel, carbon, trim, rubber, smoke, cut, piano, mirror, ruby, indicator]
+FINISH_NAMES = 'paint glass lens lamp ice chrome metal steel carbon trim rubber smoke cut piano mirror ruby indicator'.split()
+FINISHES = [globals()[label] for label in FINISH_NAMES]
 
 # Material indices refer to first face use in the pinned Blender library.
 # Each tuple gives tyre, finish groups and the objects/materials to detach.
@@ -25,6 +27,9 @@ def recipe(tyre, body, windows, covers, red, white, *, omit=(), remove=(), **gro
     return tyre, groups, set(omit), set(remove)
 
 RECIPES = {
+    'STO': recipe(0,[5],[2],[],[],[1],remove=[0,6,7,9,10,11],carbon=[4],piano=[3],steel=[8,13],cut=[12]),
+    'Panamera': recipe(4,[0],[1],[],[2],[],omit=[3,6,7],remove=[4],piano=[5]),
+    'Divo': divo_shell.body,
     'Leaf': recipe(101,[248],[],[],[222],[244],remove=[101]),
     'Octavia': recipe(6,[8],[17],[15],[19],[14],remove=[0,3,6,9,10,12,18],
         indicator=[1],mirror=[2],rubber=[4],piano=[5,11],chrome=[7],metal=[13]),
@@ -108,11 +113,15 @@ def rs5_panels(points, triangles, attrs):
     attrs[np.isin(regions,[42156,42577,10767])]=13
 
 def raw(key):
+    if callable(RECIPES[key]):
+        return RECIPES[key](WORK/'src', SOURCES, FINISH_NAMES)
     objects=load(key)
     graph=bpy.context.evaluated_depsgraph_get()
     tyre,groups,omit,remove=RECIPES[key]
     palette={i:FINISHES.index(globals()[label]) for label,ids in groups.items() for i in ids}
     transform=np.array([[0,-1,0],[-1,0,0],[0,0,1]],np.float32)
+    if key=='Panamera':
+        transform=np.array([[0,1,0],[1,0,0],[0,0,1]],np.float32)
     if key in ['M5','RS6','Charger']:
         transform=np.diag([-1,1,1]).astype(np.float32)
     if key=='Leaf':
@@ -191,6 +200,41 @@ def raw(key):
         if key=='M4' and number not in (26,27,61): attrs[ids==10]=2
         if key=='RS5' and 0 in ids:
             rs5_panels(p,t,attrs)
+        if key=='Panamera':
+            # Native DRLs, rear strip and outer window covers are separate faces.
+            px,py,pz=p[t].mean(1).T
+            if number==1: attrs[pz<3.5]=2
+            if number==2:
+                attrs[pz<3.0]=11
+                attrs[px>16]=4
+            if number==5:
+                # Sample the pinned blue body atlas separately from lamps,
+                # ducts, sills and bright trim sharing its material slot.
+                mat=obj.material_slots[0].material
+                shader=next(n for n in mat.node_tree.nodes if n.type=='BSDF_PRINCIPLED')
+                img=shader.inputs['Base Color'].links[0].from_node.image
+                uv=np.empty(2*len(mesh.loops),np.float32)
+                mesh.uv_layers.active.data.foreach_get('uv',uv)
+                uv=uv.reshape(-1,3,2).mean(1)%1.
+                w,h=img.size
+                pixels=np.empty(4*w*h,np.float32)
+                img.pixels.foreach_get(pixels)
+                u,v=(uv*np.array([w,h])).astype(int).T
+                red,green,blue=pixels.reshape(h,w,4)[v,u,:3].T
+                attrs[(blue>.4)&(blue>red*2)&(blue>green*1.12)]=0
+                attrs[(red>.115)&(green>.112)&(blue>.11)]=6
+                attrs[(red>.035)&(green<red*.52)&(px<3.7)]=15
+                attrs[(red<.004)&(blue<.004)]=11
+                attrs[(px>12.4)&(px<12.88)&(abs(py-112.102)>3.28)&(red>.18)]=13
+        if key=='STO':
+            xx,yy,zz=p[t].mean(1).T
+            attrs[(ids==1)&(xx<0)]=3
+            attrs[(ids==2)&(np.abs(xx)>1.4)]=2
+            attrs[(ids==3)&(np.abs(yy)>1.)&(xx<.545)]=14
+            attrs[(ids==8)&(xx<-.94)]=6
+            if number in (6,11,15):
+                keep=~(((np.abs(yy)<.74)&(xx>-.69)&(xx<.94)&(zz>.21)&(zz<1.08))|(zz<.076))
+                t=t[keep]; attrs=attrs[keep]
         xyz.append(p); indices.append(t+offset); pigments.append(attrs)
         offset+=len(p)
     p=np.concatenate(xyz); t=np.concatenate(indices); attrs=np.concatenate(pigments)
@@ -252,7 +296,7 @@ def fit(key):
     centre[:,2]-=.745
     centre[:,0]*=.65
     inward=np.sum(normals*centre,axis=1)<0
-    if key in {'GT3','M4','Huayra','Chiron','ZR1','Senna','M5','Challenger','RS6'}:
+    if key in {'GT3','M4','Huayra','Chiron','ZR1','Senna','M5','Challenger','RS6','Divo','STO','Panamera'}:
         # Preserve enclosed side windows which have only one layer. Test
         # the actual two faces locally rather than cutting by position.
         from mathutils.bvhtree import BVHTree

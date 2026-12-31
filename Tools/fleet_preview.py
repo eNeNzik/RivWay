@@ -324,7 +324,7 @@ for key in choices:
     for mat in bpy.data.materials:
         if mat.users:
             color=0x363940 if key in ('M4','F812','Revuelto','STO','M750','Senna','RS6') else 0xa5b2bf
-            material(mat,f.tint,color,duty,key in ('Senna','STO','Divo','Utopia'))
+            material(mat,f.tint,color,duty,key in ('Senna','STO','Utopia'))
     size=f.half/2.22
     if close:
         # The chase view shows the rear width and bumper with very little

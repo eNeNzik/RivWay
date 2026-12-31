@@ -20,13 +20,17 @@
 
 | Група | Автомобілі |
 | --- | --- |
-| Стороння сітка, адаптована до шасі й матеріалів гри | Revuelto, M4, Stingray, Chiron, RS6, Senna |
-| Близький рік або інша версія кузова | GT3 на основі 911 992, Challenger на основі Demon, RS5 Coupé, Huayra BC, M750 на основі 720S, Charger Hellcat 2017, M5 на основі 5 Series, ZR1 на основі C7 Stingray, F812 Superfast, Leaf 2018, Octavia III RS Combi |
-| Власний кузов RivWay з новими деталями | F8, STO, Divo, Utopia, Panamera, Corolla, Clio, Maverick, E450, CRV, Golf, Soul, ZAZ |
+| Стороння сітка, адаптована до шасі й матеріалів гри | Revuelto, M4, Stingray, Chiron, RS6, Senna, Huracán STO, Divo |
+| Близький рік або інша версія кузова | GT3 на основі 911 992, Challenger на основі Demon, RS5 Coupé, Huayra BC, M750 на основі 720S, Charger Hellcat 2017, M5 на основі 5 Series, ZR1 на основі C7 Stingray, F812 Superfast, Panamera Turbo S на основі Turbo 2019, Leaf 2018, Octavia III RS Combi |
+| Власний кузов RivWay з новими деталями | F8, Utopia, Corolla, Clio, Maverick, E450, CRV, Golf, Soul, ZAZ |
 
 Ідентифікатори моделей, фізичні розміри, прогрес і класи кар’єри зберігаються. Салони адаптовані до ігрової колонки, сидіння та приладів. Фактури й колір задають матеріали RivWay, канали UV і кольори вершин. Декоративні елементи аеродинаміки нерухомі. Повнота деталей в окремих авторських моделях відрізняється.
 
 ## Технічна перевірка
+
+Для поліцейської Divo в каталозі джерел є шість записів із полем `vehicle` зі значенням `Divo`. Файли Divo02, Divo08, Divo09, Divo10, Divo13 і Divo16 містять верх кузова, нижню частину, двоє дверей, антикрило та вихлоп. Скрипт `divo_shell.py` суміщає їх за спільною міткою, а потім видаляє саму мітку. У Huracán STO нерухомі колеса вихідної сітки прибрано. У Panamera за кольорами атласу розділено фарбу, вставки й світловідбивачі. Усі три моделі мають керовані колеса, прилади та скло RivWay.
+
+Для перевірки трьох кузовів після експорту передайте `DivoAM STOAM PanameraAM` у `Tools/check_fbx_fleet.py`. В Unreal для вибіркового імпорту геометрії та прев’ю встановіть `RIVWAY_TASK=FleetAM Divo STO Panamera`. У запакованій грі ракурси цих авто доступні через `-RivWayGallery=Cars@24x2+Cars@36x4+FleetFilm@24x2+FleetFilm@36x4+Cabins@12x1+Cabins@18x2+FleetChase@12x1+FleetChase@18x2`.
 
 Для ітерацій над одним кузовом можна передати код моделі до Tools/prepare_fleet.py після роздільника --. Параметр --cached придатний лише після підготовки актуальних зовнішніх сіток. Tools/fleet_preview.py приймає аргументи fleetam gpu та коди моделей. Tools/import_fleet.py підтримує RIVWAY_TASK зі значенням FleetAM та переліком кодів через пробіл. FleetFinalize додатково перевіряє всі шасі та імпортує всі портрети.
 

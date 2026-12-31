@@ -58,3 +58,38 @@ https://sketchfab.com/3d-models/nissan-leaf-2018-424e21ec6667481eb86a7faf5906184
 
 Skoda Octavia RS - vershinin.nvkz (CC BY 4.0)
 https://sketchfab.com/3d-models/skoda-octavia-rs-852ea89f86e647998b11b7eb9cac6f8a
+
+Patrol additions (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+2021 Lamborghini Huracán STO - DisneyCars
+https://sketchfab.com/3d-models/2021-lamborghini-huracan-sto-711ebe61062646508dc6cf4deeff0c97
+Adapted by panconquesito01 / Octano-3d
+https://github.com/panconquesito01/Octano-3d/blob/9cc0055fa2b2cad06fbbc638b68142392b5927cb/README.md
+
+Porsche Panamera Turbo (PNMII) - GT Cars: Hyperspeed / Mona x Supercars (@Car2022)
+https://sketchfab.com/3d-models/porsche-panamera-turbo-pnmii-9bd99254babc4db4a7cde74fad7dbf93
+Distributed via tuanminh2409bn / xeoto
+https://github.com/tuanminh2409bn/xeoto/tree/9491adf3e8a4c796ab5466d31d5fd03fca393693/public/models/licensed
+
+Bugatti Divo New的车顶 2 - jcvon
+https://sketchfab.com/3d-models/bugatti-divo-new-2-540efe1b8bde4ed28ad608ca85333aea
+
+Bugatti Divo New的底盘2 - jcvon
+https://sketchfab.com/3d-models/bugatti-divo-new2-e5f98f505acc4571b65b56928441eed1
+
+Bugatti Divo New的左车门 - jcvon
+https://sketchfab.com/3d-models/bugatti-divo-new-b643094c4ddc4f3d8d5962b8ad4a558d
+
+Bugatti Divo New的右车门 - jcvon
+https://sketchfab.com/3d-models/bugatti-divo-new-e3aa16bbac144e3d9116a9a188fa3241
+
+Bugatti Divo New的尾翼 - jcvon
+https://sketchfab.com/3d-models/bugatti-divo-new-dcfefb4d464544bd953e3acc5453e2c2
+
+Bugatti Divo的排气管 - jcvon
+https://sketchfab.com/3d-models/bugatti-divo-f5cc99a1893145b18f1589f9cc699d50
+
+RivWay changes include aligning and joining panels, stripping fixed wheels,
+remapping finishes and light surfaces, fitting the RivWay cockpit and
+patrol equipment, optimizing meshes, and generating previews.

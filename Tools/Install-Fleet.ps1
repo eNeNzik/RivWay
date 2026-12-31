@@ -33,7 +33,10 @@ try {
         New-Item -ItemType Directory -Force -Path "$work/src" | Out-Null
         $records = Get-Content -Raw -LiteralPath "$PSScriptRoot/autoshop/sources.json" | ConvertFrom-Json
         foreach ($record in $records.PSObject.Properties.Value) {
-            if ($record.key -notin $all) { throw 'Unknown vehicle in sources.json' }
+            $vehicle = if ($record.vehicle) { $record.vehicle } else { $record.key }
+            if ($vehicle -notin $all -or $record.key -notmatch '^[A-Za-z0-9]+$') {
+                throw 'Unknown vehicle in sources.json'
+            }
             $glb = $record.url.EndsWith('.glb')
             $ext = if ($glb) { '.glb' } else { '.blend' }
             $path = "$work/src/" + $record.key + $ext
