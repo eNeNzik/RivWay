@@ -24,6 +24,13 @@ if not choices:
 folder=OUT/('Review' if review or cabin or close else 'Portraits')
 folder.mkdir(exist_ok=True,parents=True)
 recipes=models()
+if 'fleetam' in args:
+    from functools import partial
+    from prepare_fleet import assemble, BodyKit
+    for key in choices:
+        recipes[key]=(partial(assemble,key=key),4)
+    folder=OUT/'FleetAM'
+    folder.mkdir(exist_ok=True)
 if 'amjviz' in args:
     import revuelto
     assert choices==['Revuelto']
@@ -35,6 +42,8 @@ init()
 scene=bpy.context.scene
 scene.render.engine='CYCLES'
 scene.cycles.samples=5 if review else 9 if cabin or close else 22
+if 'fleetam' in args and not review:
+    scene.cycles.samples=12
 if 'gpu' in args:
     prefs=bpy.context.preferences.addons['cycles'].preferences
     prefs.compute_device_type='OPTIX'
@@ -265,7 +274,7 @@ def render(label,where,target,lens):
     bpy.ops.render.render(write_still=True)
 
 def asset(name):
-    m=Kit(0)
+    m=BodyKit(0) if 'fleetam' in args and name in choices else Kit(0)
     recipes[name][0](m)
     if "Plate" in m.sockets:
         from coach import enamel_text
@@ -344,7 +353,7 @@ for key in choices:
         render(key+'Cabin',seat+V((-54,-21,33)),seat+V((30,-15,-6)),20)
         render(key+'Seats',(189,110,239),(seat.x-15,0,63),64)
     else:
-        render('T_'+key,V((564,639,234))*size,(0,0,f.roof*49.),56)
+        render('T_'+key+('AM' if 'fleetam' in args else ''),V((564,639,234))*size,(0,0,f.roof*49.),56)
     for ob in list(bpy.data.objects):
         if ob.type=='MESH':
             data=ob.data

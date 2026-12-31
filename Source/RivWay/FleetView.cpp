@@ -1055,17 +1055,20 @@ void FFleetView::Create(APadCar& Player)
     bOriginalBodies=FParse::Param(FCommandLine::Get(),TEXT("RivWayDonors")) &&
         !FParse::Param(FCommandLine::Get(),TEXT("RivWayCoachwork"));
     TArray<FString> Names;
+    TArray<FString> WheelNames;
     for(int I=0;I<FleetBodyCount;++I)
     {
         const FString Name=I<RivWay::CarCount ? FString(ANSI_TO_TCHAR(RivWay::Fleet[I].mesh)) : FString(ANSI_TO_TCHAR(RivWay::CivilFleet[I-RivWay::CarCount].mesh));
-        // The royalty-free pack is prepared locally. Keep the original
-        // asset set intact and never mix half an import with its fallback.
-        const bool Amjviz=Name==TEXT("Revuelto") &&
-            FPackageName::DoesPackageExist(Root+TEXT("SM_RevueltoAM")) &&
-            FPackageName::DoesPackageExist(Root+TEXT("SM_WheelRevueltoAM")) &&
-            FPackageName::DoesPackageExist(Root+TEXT("T_RevueltoAM"));
-        const FString RaceName=Amjviz ? FString(TEXT("RevueltoAM")) : Name;
-        if(Amjviz) UE_LOG(LogTemp,Display,TEXT("RivWay Revuelto AM | full cabin and independent wheels"));
+        // Body, garage image and (where applicable) bespoke wheel are one
+        // installation. Shared wheels retain their original axle and brake rig.
+        const FString PackName=Name+TEXT("AM");
+        const bool MatchedWheel=Name==TEXT("Revuelto");
+        const bool Installed=FPackageName::DoesPackageExist(Root+TEXT("SM_")+PackName) &&
+            (!MatchedWheel || FPackageName::DoesPackageExist(Root+TEXT("SM_Wheel")+PackName)) &&
+            (I>=RivWay::CarCount || FPackageName::DoesPackageExist(Root+TEXT("T_")+PackName));
+        const FString RaceName=Installed ? PackName : Name;
+        WheelNames.Add(TEXT("Wheel")+(MatchedWheel ? RaceName : Name));
+        if(Installed) UE_LOG(LogTemp,Display,TEXT("RivWay %s AM | full cabin and independent wheels"),*Name);
         Names.Add(RaceName);
         Donors.Emplace(LoadObject<UStaticMesh>(nullptr,*(Cut+TEXT("SM_Donor")+Name)));
         if(I<RivWay::CarCount)
@@ -1074,10 +1077,7 @@ void FFleetView::Create(APadCar& Player)
             DonorThumbs.Emplace(LoadObject<UTexture2D>(nullptr,*(Cut+TEXT("T_Preview")+Name)));
         }
     }
-    for(int I=0;I<FleetBodyCount;++I)
-    {
-        Names.Add(TEXT("Wheel")+Names[I]);
-    }
+    Names.Append(WheelNames);
     for(const TCHAR* Name:{TEXT("Caliper"),TEXT("Yoke"),TEXT("Steering"),TEXT("Patrol"),TEXT("NudgeBar"),
             TEXT("Pilot"),TEXT("Commuter"),TEXT("RaceLid"),TEXT("Cap"),TEXT("UpperArm"),TEXT("Forearm"),TEXT("Glove"),
             TEXT("Pointer")})

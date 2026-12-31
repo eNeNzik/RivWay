@@ -28,11 +28,18 @@ components='Caliper Yoke Steering Pointer Patrol NudgeBar Pilot Commuter RaceLid
 fleet=roster+['Wheel'+model for model in roster]+components
 task=os.environ.get('RIVWAY_TASK','')
 revuelto=task=='RevueltoAM'
+enhanced=task.split(' ',1)[0] in ('FleetAM','FleetGeometry','FleetImages','FleetFinalize')
+finalize=task.startswith('FleetFinalize')
+if enhanced:
+    models=task.split()[1:] or [name for name in roster if name!='Revuelto']
+    assert set(models)<=set(roster)-{'Revuelto'}
+    targets=[name+'AM' for name in models]
 only_previews=task=='Portraits' or '-RivWayPreviewsOnly' in u.SystemLibrary.get_command_line()
+only_previews=only_previews or task.startswith('FleetImages')
 if not only_previews and task!='Verify':
     if revuelto:
         targets=['RevueltoAM','WheelRevueltoAM']
-    else:
+    elif not enhanced:
         targets=task.split()[1:] or fleet
         assert set(targets)<=set(fleet),set(targets)-set(fleet)
     os.environ['RIVWAY_TASK']='Vehicles '+' '.join(targets)
@@ -47,6 +54,11 @@ def portraits():
     images=[source/'Portraits'/('T_'+name+'.png') for name in playable]
     if revuelto:
         images=[source/'RevueltoAM/T_RevueltoAM.png']
+    if enhanced:
+        names=playable if finalize else models
+        images=[source/'FleetAM'/('T_'+name+'AM.png') for name in names if name in playable and name!='Revuelto']
+        if not images:
+            return
     assert all(p.is_file() for p in images)
     tasks=[configure(u.AssetImportTask(),filename=str(p),destination_name=p.stem,
                      destination_path=dest,automated=True,save=False,replace_existing=True,
@@ -165,8 +177,9 @@ def audit():
     u.log(f'RIVWAY FLEET RENDER PASS {rendered} LODs')
     u.log(f'RIVWAY FLEET AUDIT PASS {len(bodies)} bodies, {len(wheels)} wheels, {len(components)} attachments')
 
-if revuelto:
-    for name in targets:
+if revuelto or (enhanced and not only_previews):
+    checks=[name+'AM' for name in roster]+['WheelRevueltoAM'] if finalize else targets
+    for name in checks:
         mesh=u.load_asset(dest+'/SM_'+name)
         assert mesh and editor.get_lod_count(mesh)==4
         sockets=['BrakeOuter'] if name.startswith('Wheel') else [
@@ -175,9 +188,21 @@ if revuelto:
         assert all(mesh.find_socket(pin) for pin in sockets),name
         slots={str(s.material_slot_name) for s in mesh.get_editor_property('static_materials')}
         assert slots==({'Coach','Rim'} if name.startswith('Wheel') else {'Coach','Paint','Glazing','Lamp','Ice'}),slots
-    u.log('RIVWAY REVUELTO AM IMPORT PASS')
+        tris=[mesh.get_num_triangles(i) for i in range(4)]
+        assert all(x>y>0 for x,y in zip(tris,tris[1:])),(name,tris)
+        assert all(editor.get_num_uv_channels(mesh,i)>=3 for i in range(4)),name
+        if finalize and not name.startswith('Wheel'):
+            original=u.load_asset(dest+'/SM_'+name[:-2])
+            for i in range(4):
+                socket='Axle'+str(i)
+                expected=original.find_socket(socket).get_editor_property('relative_location')
+                actual=mesh.find_socket(socket).get_editor_property('relative_location')
+                assert all(abs(getattr(expected,k)-getattr(actual,k))<.01 for k in 'xyz'),(name,socket,expected,actual)
+            assert mesh.find_socket('Pushbar') and mesh.find_socket('Beacon'),name
+        u.log(f'RIVWAY AM {name} LODs {tris}')
+    u.log('RIVWAY REVUELTO AM IMPORT PASS' if revuelto else 'RIVWAY FLEET AM IMPORT PASS')
 elif not only_previews:
     audit()
-if task.split(' ',1)[0] not in ('Verify','Meshes'):
+if task.split(' ',1)[0] not in ('Verify','Meshes','FleetGeometry'):
     portraits()
 u.log('RIVWAY_FLEET_IMPORT_PASS')

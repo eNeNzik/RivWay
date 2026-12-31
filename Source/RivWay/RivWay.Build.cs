@@ -15,6 +15,8 @@ public class RivWay : ModuleRules
         PrivateDependencyModuleNames.AddRange(new [] { "MeshDescription", "StaticMeshDescription" });
         PrivateDependencyModuleNames.Add("OnlineSubsystem");
         PrivateDependencyModuleNames.Add("Steamworks");
+        RuntimeDependencies.Add("$(TargetOutputDir)/VehicleCredits.txt",
+            System.IO.Path.Combine(ModuleDirectory, "../../Docs/VehicleCredits.txt"), StagedFileType.NonUFS);
         // Third-party modules are optional. Only depend on SDKs explicitly
         // enabled in the project after installing a matching engine build.
         var plugins = target.ProjectFile == null ? null : ProjectDescriptor.FromFile(target.ProjectFile).Plugins;

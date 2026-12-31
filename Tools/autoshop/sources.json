@@ -1,0 +1,156 @@
+{
+  "GT3": {
+    "key": "GT3",
+    "id": "c2015e97-3521-4966-bfb5-e6076ba5cdd5",
+    "title": "Porsche 911 992",
+    "author": "Kentik",
+    "license": "royalty_free",
+    "url": "https://www.blendkit.com/api/v1/downloads/8b2506fb-5e1c-46a6-9466-a6752c2ef68e/",
+    "sha256": "abdf527127c0e131f77155477aa2b4a5f6fa6e261d5402ddce875df24683733d"
+  },
+  "Challenger": {
+    "key": "Challenger",
+    "id": "37506a3d-0138-43cf-8429-70b027a04d4c",
+    "title": "Dodge challenger Demon Customized",
+    "author": "AmJViZ",
+    "license": "royalty_free",
+    "url": "https://www.blendkit.com/api/v1/downloads/51abc11c-3dc1-463a-9b2e-a6bef9a8d10c/",
+    "sha256": "398ae4ade2dd1620921b056143512d765a9093b760f88321ac6abcdd83e9860f"
+  },
+  "M4": {
+    "key": "M4",
+    "id": "ade0d0cf-a3ec-4c9c-b242-a7b6abb27a9d",
+    "title": "BMW M4 Competition",
+    "author": "Seatla",
+    "license": "cc_zero",
+    "url": "https://www.blendkit.com/api/v1/downloads/d61f77bb-cffa-4842-ae19-ec41424588e1/",
+    "sha256": "3c6d71603c91e6adbfd008c71a6b22c01747a937304ffe9478a9f3cd81759c6c"
+  },
+  "RS5": {
+    "key": "RS5",
+    "title": "Audi RS5",
+    "author": "WillisChiejina",
+    "id": "75d636ab26b1423ca61ffd0fd758fd0a",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-104/75d636ab26b1423ca61ffd0fd758fd0a.glb",
+    "creditUrl": "https://sketchfab.com/3d-models/audi-rs5-75d636ab26b1423ca61ffd0fd758fd0a",
+    "sha256": "2bfff5e06d05ef858bf4ae1d3eb5d03823daa2d7a1dccbf80f3f3e19a2a5b384"
+  },
+  "Stingray": {
+    "key": "Stingray",
+    "id": "d0aae3a8-95cc-42c9-8fac-076c9adf3245",
+    "title": "Chevrolet Corvette C8 2025",
+    "author": "AmJViZ",
+    "license": "royalty_free",
+    "url": "https://www.blendkit.com/api/v1/downloads/902a8b97-8b5d-479d-8d0c-4d0ac374ee35/",
+    "sha256": "045da9a10f13b0a8e0322519ff5aafc4120948dcc502d823d96e371fcbff8cde"
+  },
+  "Huayra": {
+    "key": "Huayra",
+    "id": "10c3632d-f48c-4177-9268-48a53e481348",
+    "title": "Pagani Huayra BC",
+    "author": "Seatla",
+    "license": "royalty_free",
+    "url": "https://www.blendkit.com/api/v1/downloads/1cbad79f-871c-437e-9cbd-8f4537deb50d/",
+    "sha256": "e29d5f0519cab1533dc65589fbdd472d941ca4b782d009a8fd611239de507db9"
+  },
+  "M750": {
+    "key": "M750",
+    "id": "789d67ac-71ed-426e-828c-ada931db91ec",
+    "title": "McLaren 720S (2017)",
+    "author": "cgi",
+    "license": "royalty_free",
+    "url": "https://www.blendkit.com/api/v1/downloads/b9990e26-fa70-4ca4-aab2-2e4e602cb7fe/",
+    "sha256": "1d57594638e871c9dc3e46d6300d0da67282ce482ff76ec793063d2286c51caf"
+  },
+  "Chiron": {
+    "key": "Chiron",
+    "id": "95aa5be6-88df-4ff8-ac43-0475dd496809",
+    "title": "Bugatti Chiron",
+    "author": "Seatla",
+    "license": "cc_zero",
+    "url": "https://www.blendkit.com/api/v1/downloads/0e8d7bd6-3448-410d-b56c-b6171d53dc69/",
+    "sha256": "b17169878a6adb422800b356d11e7dcafde42f7992ced70f87bfe3eafcdcd82f"
+  },
+  "Charger": {
+    "key": "Charger",
+    "title": "Dodge Charger Hellcat SRT 2017",
+    "author": "admoregam",
+    "id": "f64d8f82960040228ee759516818e91b",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-081/f64d8f82960040228ee759516818e91b.glb",
+    "creditUrl": "https://sketchfab.com/3d-models/dodge-charger-hellcat-srt-2017-f64d8f82960040228ee759516818e91b",
+    "sha256": "28fd149c69295fbf84aff09d7072b05743e042179a5205b34de1374042b48ec2"
+  },
+  "M5": {
+    "key": "M5",
+    "id": "60e683e8-7cd1-4b4e-b142-91697f0a5bbe",
+    "title": "Car 003 -  Bmw 5-series",
+    "author": "AmJViZ",
+    "license": "royalty_free",
+    "url": "https://www.blendkit.com/api/v1/downloads/cea9b6f4-44e3-4c9b-aea3-6fc41acd564c/",
+    "sha256": "7f108e82b5337cbe7d9b5886e33dc5ee0e6ff54a622ee6a3e0aef004fc59ca77"
+  },
+  "RS6": {
+    "key": "RS6",
+    "id": "7701f4be-16c6-4278-a8d2-66998f5c8d8f",
+    "title": "Car 006 - audi rs6 avant 2020",
+    "author": "AmJViZ",
+    "license": "royalty_free",
+    "url": "https://www.blendkit.com/api/v1/downloads/fd4c6124-0da9-4a7e-a86e-5fd132f2ac1f/",
+    "sha256": "9b4adfd5e6217f0e16bd42949985c2dd74a5e87eab25e8698eba315906416626"
+  },
+  "ZR1": {
+    "key": "ZR1",
+    "id": "a16f1abf-86d5-4cec-9c89-69224c1b7a42",
+    "title": "Corvette C7 Stingray",
+    "author": "Billy",
+    "license": "royalty_free",
+    "url": "https://www.blendkit.com/api/v1/downloads/0988679d-29bf-4ac6-aa1c-9bd1a47f42d4/",
+    "sha256": "bca60a2be1b879007a4bd1b4f4f0d45f4fe4615faabd28b669ab4c3bc55eb1e3"
+  },
+  "F812": {
+    "key": "F812",
+    "id": "22191abd-fa78-43e9-81fe-6cded0d53483",
+    "title": "Ferrari 812 superfast",
+    "author": "Jayrenn",
+    "license": "cc_zero",
+    "url": "https://www.blendkit.com/api/v1/downloads/35b9f690-b331-488d-bc08-fb866d6ade18/",
+    "sha256": "aeb0d4eeb093528cdec76ef3246d9fa3124655bf869cfa987faa00c88e176934"
+  },
+  "Senna": {
+    "key": "Senna",
+    "title": "McLaren senna",
+    "author": "hartwelkisaka",
+    "id": "f3ada11a4618463cac2e082c008cc340",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-008/f3ada11a4618463cac2e082c008cc340.glb",
+    "creditUrl": "https://sketchfab.com/3d-models/mclaren-senna-f3ada11a4618463cac2e082c008cc340",
+    "sha256": "05b1bc00a4dc599ecc2628982880bf0fc03de9f75933525b407170c6ffbe8336"
+  },
+  "Leaf": {
+    "key": "Leaf",
+    "id": "424e21ec6667481eb86a7faf59061843",
+    "title": "Nissan Leaf 2018",
+    "author": "yokada000",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-091/424e21ec6667481eb86a7faf59061843.glb",
+    "creditUrl": "https://sketchfab.com/3d-models/nissan-leaf-2018-424e21ec6667481eb86a7faf59061843",
+    "sha256": "095377978249535f6b6764ef860fdd07dde10d4035aa5687f06b326f793d6215"
+  },
+  "Octavia": {
+    "key": "Octavia",
+    "id": "852ea89f86e647998b11b7eb9cac6f8a",
+    "title": "Skoda Octavia RS",
+    "author": "vershinin.nvkz",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "url": "https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-090/852ea89f86e647998b11b7eb9cac6f8a.glb",
+    "creditUrl": "https://sketchfab.com/3d-models/skoda-octavia-rs-852ea89f86e647998b11b7eb9cac6f8a",
+    "sha256": "2cdace93101e50fd7e74fc2555d7379fa7b50c803f74d43bc24dbf1452c9ef3f"
+  }
+}

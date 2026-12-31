@@ -1328,6 +1328,33 @@ void FRivGame::InspectScenery(APadCar& Car)
             UE_LOG(LogTemp,Display,TEXT("RivWay %s %s %s"),Fast ? TEXT("wheelpass") : TEXT("tracks"),
                 *Label,*Visuals->TrailSummary());
     }
+    else if(Reel==TEXT("FleetFilm"))
+    {
+        // Matched camera pairs for the installed body, including traffic.
+        const int Id=Step/2;
+        if(Id>=BodyCount) { End(); return; }
+        const bool Civil=Id>=CarCount;
+        const int Tint=(Step%2)*100;
+        const char* Mesh=Civil ? CivilFleet[Id-CarCount].mesh : Fleet[Id].mesh;
+        Label=FString::Printf(TEXT("Film_%s_%d"),ANSI_TO_TCHAR(Mesh),Tint);
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            Run.profile.settings.tint=Tint;
+            const auto Lane=Roadside(false)[0].lane.Ahead(108);
+            Lane.Ahead(-44).Place(Car.State,1.75);
+            auto& Vehicle=Run.bots[0];
+            Vehicle.lane=Lane;
+            Lane.Place(Vehicle.body,1.6);
+            Vehicle.role=Civil ? Role::Civilian : RivWay::InGarage(true,Id) ? Role::Patrol : Role::Racer;
+            Vehicle.model=Id;
+            Vehicle.health=Vehicle.Specs(Run.profile).armour;
+            Vehicle.paint=Civil ? CivilFleet[Id-CarCount].paint : Fleet[Id].paint;
+            Vehicle.active=true;
+            View(Vehicle.Pos(),Lane.Dir(),Lane.Road().main(),{1.62,-3.45,1.49},{0.,0.,.955},40.);
+        }
+    }
     else if(Reel==TEXT("MotorPool"))
     {
         struct RoadModel { const TCHAR* Name; int Id,Paint; double X,Y,H; bool Police=false; };

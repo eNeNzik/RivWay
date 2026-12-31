@@ -1,0 +1,60 @@
+RivWay | Vehicle credits
+
+Source models adapted for RivWay. Changes include chassis fit, detached wheels,
+new surface finishes, lighting, glazing, cockpit, game attachments and LODs.
+Credits do not imply endorsement by the creators or manufacturers.
+
+Blendkit Royalty Free terms: https://www.blendkit.com/docs/licenses/
+CC0: https://creativecommons.org/publicdomain/zero/1.0/
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Lamborghini Revuelto super car - AmJViZ (Blendkit Royalty Free)
+https://www.blendkit.com/asset-gallery-detail/4146135b-e6e7-45f5-b81b-372d4bbb74e8/
+
+Porsche 911 992 - Kentik (Blendkit Royalty Free)
+https://www.blendkit.com/asset-gallery-detail/c2015e97-3521-4966-bfb5-e6076ba5cdd5/
+
+Dodge challenger Demon Customized - AmJViZ (Blendkit Royalty Free)
+https://www.blendkit.com/asset-gallery-detail/37506a3d-0138-43cf-8429-70b027a04d4c/
+
+BMW M4 Competition - Seatla (CC0)
+https://www.blendkit.com/asset-gallery-detail/ade0d0cf-a3ec-4c9c-b242-a7b6abb27a9d/
+
+Audi RS5 - WillisChiejina (CC BY 4.0)
+https://sketchfab.com/3d-models/audi-rs5-75d636ab26b1423ca61ffd0fd758fd0a
+
+Chevrolet Corvette C8 2025 - AmJViZ (Blendkit Royalty Free)
+https://www.blendkit.com/asset-gallery-detail/d0aae3a8-95cc-42c9-8fac-076c9adf3245/
+
+Pagani Huayra BC - Seatla (Blendkit Royalty Free)
+https://www.blendkit.com/asset-gallery-detail/10c3632d-f48c-4177-9268-48a53e481348/
+
+McLaren 720S (2017) - cgi (Blendkit Royalty Free)
+https://www.blendkit.com/asset-gallery-detail/789d67ac-71ed-426e-828c-ada931db91ec/
+
+Bugatti Chiron - Seatla (CC0)
+https://www.blendkit.com/asset-gallery-detail/95aa5be6-88df-4ff8-ac43-0475dd496809/
+
+Dodge Charger Hellcat SRT 2017 - admoregam (CC BY 4.0)
+https://sketchfab.com/3d-models/dodge-charger-hellcat-srt-2017-f64d8f82960040228ee759516818e91b
+
+Car 003 -  Bmw 5-series - AmJViZ (Blendkit Royalty Free)
+https://www.blendkit.com/asset-gallery-detail/60e683e8-7cd1-4b4e-b142-91697f0a5bbe/
+
+Car 006 - audi rs6 avant 2020 - AmJViZ (Blendkit Royalty Free)
+https://www.blendkit.com/asset-gallery-detail/7701f4be-16c6-4278-a8d2-66998f5c8d8f/
+
+Corvette C7 Stingray - Billy (Blendkit Royalty Free)
+https://www.blendkit.com/asset-gallery-detail/a16f1abf-86d5-4cec-9c89-69224c1b7a42/
+
+Ferrari 812 superfast - Jayrenn (CC0)
+https://www.blendkit.com/asset-gallery-detail/22191abd-fa78-43e9-81fe-6cded0d53483/
+
+McLaren senna - hartwelkisaka (CC BY 4.0)
+https://sketchfab.com/3d-models/mclaren-senna-f3ada11a4618463cac2e082c008cc340
+
+Nissan Leaf 2018 - yokada000 (CC BY 4.0)
+https://sketchfab.com/3d-models/nissan-leaf-2018-424e21ec6667481eb86a7faf59061843
+
+Skoda Octavia RS - vershinin.nvkz (CC BY 4.0)
+https://sketchfab.com/3d-models/skoda-octavia-rs-852ea89f86e647998b11b7eb9cac6f8a

@@ -21,13 +21,19 @@ from cabin import interior,steering,pointer
 from rims import wheel,brake,police_light,police_guard
 from resurface import wrap
 
-def body(m,name):
+def body(m,name,enhanced=False):
     c=Coach(m,name)
     hull(c)
     canopy(c)
     interior(c)
+    if enhanced:
+        import cabin_upgrade
+        cabin_upgrade.enhance(c)
     if c.civil:
         finish_body(c)
+        if enhanced:
+            import civil_upgrade
+            civil_upgrade.enhance(c,wrapped=False)
         wrap(c)
         return
     lighting(c)
@@ -36,6 +42,9 @@ def body(m,name):
     aero(c)
     if name in DESIGNS and name!='GT3':
         DESIGNS[name].detail(c)
+    if enhanced:
+        import trim_upgrade
+        trim_upgrade.enhance(c)
     fit_ends(c)
     wrap(c)
 

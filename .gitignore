@@ -5,9 +5,8 @@ Saved/
 Build/*/FileOpenOrder/
 Content/Developers/
 # Locally generated game packages from the royalty-free Blendkit source
-Content/Models/Vehicles/Fleet/SM_RevueltoAM.uasset
-Content/Models/Vehicles/Fleet/SM_WheelRevueltoAM.uasset
-Content/Models/Vehicles/Fleet/T_RevueltoAM.uasset
+Content/Models/Vehicles/Fleet/SM_*AM.uasset
+Content/Models/Vehicles/Fleet/T_*AM.uasset
 .vs/
 .idea/
 .vscode/

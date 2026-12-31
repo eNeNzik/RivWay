@@ -36,6 +36,12 @@ def replace_pigment(mesh):
     # vertices white. Apply the same policy before importing any LOD.
     data=mesh.get_editor_property('asset_import_data')
     if isinstance(data,u.FbxStaticMeshImportData):
+        # A legacy reimport reuses its saved normal policy as well. The
+        # artist mesh can gain a verified tangent frame between passes.
+        if fleet and mesh.get_name().endswith('AM'):
+            sidecar=source/group/(mesh.get_name()+'.json')
+            if json.loads(sidecar.read_text()).get('include_tangents',False):
+                settings(data,normal_import_method=u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS_AND_TANGENTS)
         if data.get_editor_property('vertex_color_import_option')!=u.VertexColorImportOption.REPLACE:
             settings(data,vertex_color_import_option=u.VertexColorImportOption.REPLACE)
             return False
