@@ -24,6 +24,13 @@ if not choices:
 folder=OUT/('Review' if review or cabin or close else 'Portraits')
 folder.mkdir(exist_ok=True,parents=True)
 recipes=models()
+if 'amjviz' in args:
+    import revuelto
+    assert choices==['Revuelto']
+    recipes['Revuelto']=(revuelto.body,4)
+    recipes['WheelRevuelto']=(revuelto.wheel,4)
+    folder=OUT/'RevueltoAM'
+    folder.mkdir(exist_ok=True)
 init()
 scene=bpy.context.scene
 scene.render.engine='CYCLES'
@@ -252,6 +259,8 @@ def render(label,where,target,lens):
     cam.data.lens=lens
     cam.location=where
     point(cam,target)
+    if 'amjviz' in args and label=='T_Revuelto':
+        label+='AM'
     scene.render.filepath=str(folder/(label+'.png'))
     bpy.ops.render.render(write_still=True)
 

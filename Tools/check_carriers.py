@@ -14,6 +14,10 @@ from kit import Kit,init
 init()
 recipes=models()
 targets=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
+if targets==['RevueltoAM']:
+    import revuelto
+    recipes['WheelRevuelto']=(revuelto.wheel,4)
+    targets=['Revuelto']
 assert set(targets)<=set(FRAMES)
 def shape(key,level):
     m=Kit(level)

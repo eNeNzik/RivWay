@@ -23,6 +23,7 @@
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Misc/PackageName.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
@@ -880,11 +881,19 @@ void FFleetView::Create(APadCar& Player)
     for(int I=0;I<FleetBodyCount;++I)
     {
         const FString Name=I<RivWay::CarCount ? FString(ANSI_TO_TCHAR(RivWay::Fleet[I].mesh)) : FString(ANSI_TO_TCHAR(RivWay::CivilFleet[I-RivWay::CarCount].mesh));
-        Names.Add(Name);
+        // The royalty-free pack is prepared locally. Keep the original
+        // asset set intact and never mix half an import with its fallback.
+        const bool Amjviz=Name==TEXT("Revuelto") &&
+            FPackageName::DoesPackageExist(Root+TEXT("SM_RevueltoAM")) &&
+            FPackageName::DoesPackageExist(Root+TEXT("SM_WheelRevueltoAM")) &&
+            FPackageName::DoesPackageExist(Root+TEXT("T_RevueltoAM"));
+        const FString RaceName=Amjviz ? FString(TEXT("RevueltoAM")) : Name;
+        if(Amjviz) UE_LOG(LogTemp,Display,TEXT("RivWay Revuelto AM | full cabin and independent wheels"));
+        Names.Add(RaceName);
         Donors.Emplace(LoadObject<UStaticMesh>(nullptr,*(Cut+TEXT("SM_Donor")+Name)));
         if(I<RivWay::CarCount)
         {
-            Thumbs.Emplace(LoadObject<UTexture2D>(nullptr,*(Root+TEXT("T_")+Name)));
+            Thumbs.Emplace(LoadObject<UTexture2D>(nullptr,*(Root+TEXT("T_")+RaceName)));
             DonorThumbs.Emplace(LoadObject<UTexture2D>(nullptr,*(Cut+TEXT("T_Preview")+Name)));
         }
     }

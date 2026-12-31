@@ -73,7 +73,24 @@ void FRivGame::InspectScenery(APadCar& Car)
         ShotTarget=World(Aim);
         ShotFov=Angle;
     };
-    if(Reel==TEXT("Cars") || Reel==TEXT("Details"))
+    if(Reel==TEXT("WindowFilm"))
+    {
+        // Fixed exposure and position across the same three tint settings
+        // as the player's menu. Only the gallery profile is modified.
+        constexpr int Films[]={0,60,100};
+        if(Step>=int(2*std::size(Films))) { End(); return; }
+        Choice=9;
+        Page=ERivPage::Cars;
+        Run.profile.ChangeCareer(false);
+        Run.profile.cars[Choice].paint=Fleet[Choice].paint;
+        Run.profile.settings.tint=Films[Step%3];
+        const FVector Origin(0,0,150000);
+        ShotEye=Origin+(Step<3 ? FVector(76,-342,142) : FVector(372,-92,185));
+        ShotTarget=Origin+FVector(7,0,86);
+        ShotFov=37.;
+        Label=FString::Printf(TEXT("Revuelto%s%d"),Step<3 ? TEXT("Side") : TEXT("Screen"),Run.profile.settings.tint);
+    }
+    else if(Reel==TEXT("Cars") || Reel==TEXT("Details"))
     {
         const FVector Origin(0,0,150000);
         Page=ERivPage::Cars;

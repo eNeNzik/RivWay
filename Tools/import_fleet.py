@@ -27,10 +27,14 @@ roster=playable+traffic
 components='Caliper Yoke Steering Pointer Patrol NudgeBar Pilot Commuter RaceLid Cap Glove UpperArm Forearm'.split()
 fleet=roster+['Wheel'+model for model in roster]+components
 task=os.environ.get('RIVWAY_TASK','')
+revuelto=task=='RevueltoAM'
 only_previews=task=='Portraits' or '-RivWayPreviewsOnly' in u.SystemLibrary.get_command_line()
 if not only_previews and task!='Verify':
-    targets=task.split()[1:] or fleet
-    assert set(targets)<=set(fleet),set(targets)-set(fleet)
+    if revuelto:
+        targets=['RevueltoAM','WheelRevueltoAM']
+    else:
+        targets=task.split()[1:] or fleet
+        assert set(targets)<=set(fleet),set(targets)-set(fleet)
     os.environ['RIVWAY_TASK']='Vehicles '+' '.join(targets)
     runpy.run_path(str(root/'Tools/scenery/import_world.py'),run_name='__main__')
 
@@ -41,6 +45,8 @@ def configure(obj,**settings):
 
 def portraits():
     images=[source/'Portraits'/('T_'+name+'.png') for name in playable]
+    if revuelto:
+        images=[source/'RevueltoAM/T_RevueltoAM.png']
     assert all(p.is_file() for p in images)
     tasks=[configure(u.AssetImportTask(),filename=str(p),destination_name=p.stem,
                      destination_path=dest,automated=True,save=False,replace_existing=True,
@@ -159,7 +165,18 @@ def audit():
     u.log(f'RIVWAY FLEET RENDER PASS {rendered} LODs')
     u.log(f'RIVWAY FLEET AUDIT PASS {len(bodies)} bodies, {len(wheels)} wheels, {len(components)} attachments')
 
-if not only_previews:
+if revuelto:
+    for name in targets:
+        mesh=u.load_asset(dest+'/SM_'+name)
+        assert mesh and editor.get_lod_count(mesh)==4
+        sockets=['BrakeOuter'] if name.startswith('Wheel') else [
+            'DriverSeat','Column','Tach','TachTip','Speed','SpeedTip','Plate',
+            'HeadL','HeadR','TailL','TailR','ExhaustL','ExhaustR','Axle0','Axle1','Axle2','Axle3']
+        assert all(mesh.find_socket(pin) for pin in sockets),name
+        slots={str(s.material_slot_name) for s in mesh.get_editor_property('static_materials')}
+        assert slots==({'Coach','Rim'} if name.startswith('Wheel') else {'Coach','Paint','Glazing','Lamp','Ice'}),slots
+    u.log('RIVWAY REVUELTO AM IMPORT PASS')
+elif not only_previews:
     audit()
 if task.split(' ',1)[0] not in ('Verify','Meshes'):
     portraits()
