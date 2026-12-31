@@ -238,17 +238,13 @@ void FProgressStore::Load(FRivGame& Game,APadCar& Car,const Blob& Data)
 {
     Serial=Data.token;
     Version=Data.number;
-    Game.Run=Data.run;
+    Data.OpenInGarage(Game.Run,Car.State);
     RivText::Use(Game.Run.profile.settings.language);
-    Car.State=Data.car;
     Game.CameraMode=Data.camera;
     Car.bHighView=Data.camera==1;
     Game.LastGarage=Data.garage;
     Car.bShowFPS=Data.showFPS;
     Game.GPS={};
-    // Always open the garage. A saved drive keeps its unbanked SP at
-    // risk on the next outing. Loading a profile must never cash them in.
-    if(Data.driving) Game.Run.Begin(Data.garage,Car.State);
     LastGate=Game.Run.cleared;
     Game.bMapFromRoad=false;
     Game.SelectDestination(Game.Run.profile.Driver().contract ? Game.Run.profile.Driver().contract : Data.garage);
@@ -272,7 +268,8 @@ bool FProgressStore::LocalCopy(const Blob& Data,const Bytes& Encoded)
     if(!Checked.Decode(Encoded.data(),Encoded.size(),Account) || Checked.token!=Data.token)
     {
         State=TEXT("Помилка перевірки прогресу. Попередню копію збережено.");
-        UE_LOG(LogTemp,Error,TEXT("RivWay progress snapshot validation failed"));
+        UE_LOG(LogTemp,Error,TEXT("RivWay progress snapshot validation failed | format=%u garage=%d event=%d phase=%d driving=%d"),
+            Blob::Version,Data.garage,Data.run.event,int(Data.run.phase),int(Data.driving));
         return false;
     }
     Blob Prior;
@@ -509,12 +506,18 @@ bool FProgressStore::Verify(FRivGame& Game,APadCar& Car,bool Cloud)
     if(!Good) return false;
     // Simulate reopening an in-flight save in the isolated test session.
     B.driving=true;
+    B.garage=42;
     B.run.Begin(1,B.car);
     B.run.unbanked=731;
     B.gps=1;
     FProgressStore StartupStore;
     StartupStore.Load(Game,Car,B);
+    auto Resaved=Snapshot(Game,Car);
+    Resaved.number=2;
+    const auto Reopened=Resaved.Encode();
+    Blob RoundTrip;
     const bool Garage=Game.Page==ERivPage::Garage && !Game.GPS.Active() &&
+        Resaved.garage==42 && !Resaved.driving && RoundTrip.Decode(Reopened.data(),Reopened.size(),Resaved.account) &&
         Game.Run.phase==RivWay::Phase::Drive && Game.Run.unbanked==731 &&
         Game.Run.profile.bank==A.run.profile.bank;
     StartupStore.Load(Game,Car,A);

@@ -446,8 +446,44 @@ static void VerifyConflicts(SaveBlob& saved)
     assert(SaveBlob::Choose(&a,&b,a.token)==SaveChoice::Remote);
 }
 
+static void GarageDepartures()
+{
+    int checked=0;
+    for(bool police:{false,true}) for(int i=0;i<EventCount;++i)
+    {
+        if(Events[i].kind!=Event::Cruise || !Events[i].Available(police)) continue;
+        SaveBlob road;
+        road.token=42; road.number=12; road.account=123;
+        road.garage=i; road.driving=true;
+        road.run.profile.ChangeCareer(police);
+        road.run.Begin(i,road.car);
+        road.run.unbanked=731;
+        SaveBlob loaded;
+        assert(Read(loaded,road.Encode()));
+        auto menu=loaded;
+        loaded.OpenInGarage(menu.run,menu.car);
+        menu.driving=false;
+        assert(menu.run.event==0 && menu.run.phase==Phase::Drive);
+        assert(menu.run.profile.bank==road.run.profile.bank && menu.run.unbanked==731);
+        for(bool swap:{false,true})
+        {
+            if(swap) menu.run.profile.ChangeCareer(!police);
+            ++menu.number; ++menu.token;
+            for(auto data:{menu.Encode(),menu.ForCloud()})
+            {
+                SaveBlob recovered;
+                assert(Read(recovered,data) && recovered.garage==i && recovered.run.unbanked==731);
+                assert(recovered.run.profile.police==(swap!=police));
+            }
+        }
+        ++checked;
+    }
+    assert(checked>2);
+    std::printf("Garage reopen PASS: %d district/role pairs, career switch, disk and cloud\n",checked);
+}
 int main()
 {
+    GarageDepartures();
     ScenarioBot bot(5);
     {
         static_assert(CivilCount>=CivilModels);

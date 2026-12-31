@@ -160,6 +160,19 @@ struct SaveBlob
     int gps=-1; // -1 off, 0.. events, -2.. service stations
     bool showFPS=false;
 
+    // All workshops use the neutral drive state. garage remains the
+    // district for the next departure. Loading never banks a live haul.
+    void OpenInGarage(RoadSession& session,Car& player) const
+    {
+        session=run;
+        player=car;
+        if(driving)
+        {
+            session.Begin(0,player);
+            player={};
+        }
+    }
+
     static SaveChoice Choose(const SaveBlob* local,const SaveBlob* remote,uint64_t accepted)
     {
         if(!local) return remote ? SaveChoice::Remote : SaveChoice::Fresh;
