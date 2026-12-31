@@ -229,6 +229,54 @@ static void CrashDynamics()
     assert(struck.speed<0 && struck.x<pad.x && std::abs(struck.heading)<.01);
 }
 
+static void ContactResponse()
+{
+    for(int hz:{30,60,120})
+    {
+        const double dt=1./hz;
+        RoadSession s;
+        Car driver;
+        for(double speed:{16.,25.})
+        {
+            s.Begin(0,driver); Empty(s);
+            driver={pad.x,pad.y,.35,speed};
+            driver.Scrape(driver.Direction(),dt);
+            s.Tick(dt,driver);
+            assert(!s.crash.Active() && s.impactShake>0);
+            assert(s.health>s.profile.Specs().armour*.75 && driver.heading==.35);
+        }
+        for(bool opposing:{true,false})
+        {
+            s.Begin(0,driver); Empty(s);
+            driver={pad.x,pad.y,0,opposing ? 18. : 39.};
+            Place(s,CivilCount,{pad.x+4.3,pad.y,opposing ? Pi : 0.,opposing ? 16. : 13.});
+            auto& rival=s.bots[CivilCount];
+            rival.role=Role::Racer;
+            rival.model=1;
+            rival.health=300.;
+            s.Tick(dt,driver);
+            assert(!s.crash.Active() && s.impactShake>.2 && s.impactShake<=1.);
+            if(!opposing) {
+                assert(s.health==s.profile.Specs().armour && rival.health<300.);
+                assert(rival.body.speed>driver.speed+1. && rival.body.speed<driver.speed+3. && driver.speed<39.);
+            }
+        }
+        // Diagonal impact on a parked car must carry the full lateral
+        // impulse. The bumper cannot reset either car's steering or yaw.
+        Car first{pad.x,pad.y,0.,28.},second{pad.x+3.,pad.y,Pi*.5,0.};
+        first.steer=.14;
+        const ContactBody a(first,0),b(second,1);
+        const auto total=a.velocity*a.mass+b.velocity*b.mass;
+        assert(Contact::PairImpact(first,0,second,1,dt));
+        const auto after=first.Direction()*(first.speed*a.mass)+second.Direction()*(second.speed*b.mass);
+        assert((after-total).length()<1.e-5 && second.speed>6.);
+        assert(first.heading==0. && first.steer==.14 && second.heading==Pi*.5);
+        second.Update(dt,0,0,false,BuildPerformance(1,{}).tune);
+        assert(std::abs(second.heading-Pi*.5)<2.5*dt);
+    }
+    std::puts("Response PASS: frontal cameras, two-body recoil, steering, no camera for the rammer");
+}
+
 static void RailPressure()
 {
     // The straight at the origin contains several panel seams. Press
@@ -443,7 +491,7 @@ static void RamGeometry()
     auto& rival=s.bots[CivilCount];
     rival.role=Role::Racer; rival.model=1;
     s.Tick(.005,c);
-    assert(s.crash.Sliding() && s.health>0 && s.health<s.profile.Specs().armour && rival.health==100);
+    assert(!s.crash.Sliding() && s.health>0 && s.health<s.profile.Specs().armour && rival.health==100);
     s.Begin(0,c); Empty(s);
     c={pad.x,pad.y,0,30};
     Place(s,0,{pad.x+4.,pad.y,0,0});
@@ -472,8 +520,35 @@ static void BodyWear()
             assert(wear.Update(car,.98) && wear.depth[panel][flank]==1);
             assert(!wear.Update(car,.98));
             assert(wear.Update(car,.6) && wear.depth[panel][flank]==2);
+            for(int model=0;model<BodyCount;++model)
+            {
+                const auto& skin=CoachWear::Skin[model][panel];
+                const double x=panel==0 ? 22.3 : panel==1 ? skin.middle : -skin.middle;
+                const double y=(flank ? 1. : -1.)*(panel==0 ? skin.middle : skin.width*.53);
+                const CoachWear::Dents shape(model,wear.depth);
+                const double depth=shape.Inset(x,y,skin.height);
+                assert(std::abs(depth-6.7)<.001);
+                assert(shape.Inset(x,-y,skin.height)==0.);
+                assert(shape.Inset(x,0.,skin.height)==0.);
+                const double rim=shape.Inset(x,y,skin.height+13.);
+                assert(0.<rim && rim<depth && shape.Inset(x,y,skin.height+27.)==0.);
+                static constexpr CoachWear::Panel donor[][3][2]={
+#include "../Source/RivWay/DonorPanels.inl"
+                };
+                static_assert(std::size(donor)==BodyCount);
+                const auto& panelSkin=donor[model][panel][flank];
+                const CoachWear::Dents actual(model,wear.depth,donor[model]);
+                const double dx=panel==0 ? 22.3 : panel==1 ? panelSkin.middle : -panelSkin.middle;
+                const double dy=(flank ? 1. : -1.)*(panel==0 ? panelSkin.middle : panelSkin.width*.53);
+                assert(std::abs(actual.Inset(dx,dy,panelSkin.height)-depth)<.001);
+                assert(actual.Inset(dx,-dy,panelSkin.height)==0.);
+            }
+            assert(wear.Update(car,.22) && wear.depth[panel][flank]==3);
+            assert(!wear.Update(car,.1));
             assert(wear.Update(car,1.));
             for(const auto& marks:wear.depth) assert(!marks[0] && !marks[1]);
+            const CoachWear::Dents fixed(0,wear.depth);
+            for(int j=0;j<8;++j) assert(fixed.data[j]==0.f);
         }
         // A rear ram pushes a previously stationary vehicle forward.
         CoachWear::History struck;
@@ -482,10 +557,107 @@ static void BodyWear()
         car.speed=12.;
         assert(struck.Update(car,.84) && struck.depth[2][0]+struck.depth[2][1]==1);
     }
-    std::puts("Body wear PASS: local impact panel, repeated hits, rear ram and repair");
+    std::puts("Body wear PASS: fleet panel displacement, falloff, repeated hits, rear ram and repair");
+}
+static void CrashClearance()
+{
+    using namespace RoadsideContact;
+    // A real crossing, not a disabled collision layer. At the same XY
+    // and speed, a guardrail clears the floor while a column catches it.
+    RoadsideContact::Grid walls;
+    const Point a{0.,-4.},b{0.,1.},nose{0.,1.};
+    walls.Add({{0,0},{1,0},5.,.15,.85,false,PartKind::Rail});
+    assert(Find(a,b,nose,{},false,walls,.10));
+    assert(!Find(a,b,nose,{},false,walls,1.6));
+    walls.Add({{0,0},{1,0},5.,.15,5.,false,PartKind::Column});
+    assert(Find(a,b,nose,{},false,walls,1.6).surface->kind==PartKind::Column);
+    Car flying{0.,0.,0.,30.},underneath{1.,0.};
+    flying.clearance=2.;
+    assert(!Contact::Sweep(ContactBody(flying,0),ContactBody(underneath,1),.016));
+    flying.clearance=.5;
+    assert(Contact::Sweep(ContactBody(flying,0),ContactBody(underneath,1),.016));
+
+    double reference=0;
+    for(int hz:{30,60,120})
+    {
+        RoadSession s;
+        Car c;
+        s.Begin(0,c);
+        Empty(s);
+        c={0.,0.,Pi*.5,49.};
+        s.crash.remaining=CrashShot::Duration;
+        s.crash.incoming={0,51};
+        s.crash.vertical=8.2;
+        s.crash.force=55;
+        const auto tune=s.profile.Specs().tune;
+        double maximum=0;
+        for(int i=0;i<hz;++i)
+        {
+            const double y=c.y;
+            s.Drive(c,1./hz,0,0,false,false,tune);
+            maximum=std::max(maximum,c.clearance);
+            assert(c.y>y && c.y-y<51./hz && s.crash.Sliding());
+        }
+        assert(c.y>RecoveryDistance && maximum>2.5);
+        if(reference) assert(std::abs(reference-c.y)<.02);
+        reference=c.y;
+        while(s.crash.Active()) s.Drive(c,1./hz,0,0,false,false,tune);
+        assert(!BeyondBoundary(DrivingRoad({c.x,c.y},c.mainRoad),{c.x,c.y}) && !c.clearance);
+
+        // After a drop onto level tarmac there is a single landing. No
+        // trampoline, and a side-on tyre patch dissipates lateral speed.
+        c={0.,0.,0.,8.};
+        c.slip=Pi*.5;
+        c.clearance=2.;
+        CrashShot shot;
+        shot.remaining=CrashShot::Duration;
+        shot.lift=2.;
+        bool landed=false;
+        for(int i=0;i<hz*2;++i)
+        {
+            shot.Advance(c,{},1./hz);
+            if(landed) assert(c.clearance<.001 && shot.vertical==0.);
+            landed|=c.clearance<.001;
+        }
+        assert(landed && std::abs(c.speed)<.4 && std::abs(c.y)<9.);
+    }
+    std::puts("Flight PASS: guardrail, column, over-car, off-map recovery, landing and tyre scrub at 30/60/120 Hz");
+}
+static void TyreForces()
+{
+    for(int model=0;model<CarCount;++model)
+    {
+        const auto setup=BuildPerformance(model,{}).tune;
+        const double axle=setup.axle;
+        const double inertia=.30*axle*axle;
+        assert(setup.LoadedGrip(36,0,0,0)>setup.LoadedGrip(36,0,-1,0));
+        assert(setup.LoadedGrip(36,0,-1,0)>setup.LoadedGrip(36,0,-1,1));
+        assert(setup.LoadedGrip(36,0,-1,0)<setup.LoadedGrip(62,0,-1,0));
+        for(double g:{-1.45,0.,1.25}) for(double yaw:{-2.,0.,2.})
+        for(double side:{-14.,-.25,.25,14.}) for(int hz:{30,60,120})
+        {
+            Car body{};
+            body.longitudinalG=g;
+            body.yawRate=yaw;
+            Point velocity{20.,side};
+            for(int i=0;i<3*hz;++i)
+            {
+                const auto energy=[&]{return velocity.dot(velocity)+inertia*body.yawRate*body.yawRate;};
+                const double before=energy();
+                velocity=body.Tyres(velocity,axle,inertia,1./hz);
+                assert(energy()<=before+1.e-7);
+                assert(std::abs(velocity.x-20.)<1.e-7);
+            }
+            assert(std::abs(velocity.y)<.02 && std::abs(body.yawRate)<.02);
+        }
+    }
+    std::puts("Grip PASS: combined braking, ground, downforce, axle torque and energy conservation");
 }
 int main()
 {
+    TyreForces();
+    CrashClearance();
+    ContactResponse();
     BodyWear();
     RamGeometry();
     std::setvbuf(stdout,nullptr,_IONBF,0);

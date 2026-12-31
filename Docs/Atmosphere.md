@@ -1,4 +1,28 @@
-# Сліди, бруд, вітер і вода
+# Погода, освітлення й частинки
+
+## Як увімкнути дощ або ніч
+
+У **Налаштуваннях** вибери **Графіка** й натисни **Enter**. Два нижні рядки працюють незалежно. Наприклад, можна зафіксувати захід сонця і залишити автоматичну зміну погоди.
+
+| Час доби | Погода |
+| --- | --- |
+| Автоматично, ранок, день, захід сонця, ніч | Автоматично, ясно, вітер, дощ |
+
+В автоматичному режимі доба триває 24 хвилини їзди. Світла частина довша за ніч. Гараж і пауза в одиночному заїзді зупиняють годинник. Новий запуск починається після обіду. Вибір режимів зберігається на цьому ПК. Кожен гравець у лобі обирає власну погоду. Ці параметри впливають лише на зображення.
+
+Спочатку набігають хмари, потім посилюється вітер і починається дощ. Заглибини на дорозі заповнюються поступово. Після зливи мокрий асфальт та калюжі ще деякий час відбивають світло. Відбиття використовують видиму на екрані геометрію й колір неба. За межами екрана окремі дерева й автомобілі у калюжах не відтворюються.
+
+У пустелі злива не починається навіть зі значенням **Дощ**. Вітер несе пісок уздовж полотна, а над ним летять окремі піщинки. На полях здіймаються полова й пилок, увечері видно світляків. У горах вітер піднімає пелюстки та листя. Фари вмикаються у сутінках, під час дощу й у тунелях. Дорожні ліхтарі освітлюють найближчі ділянки після заходу сонця.
+
+## Світло й тіні
+
+Небо і розсіяне освітлення використовують дві [панорами](Materials.md#небо). Хмарність визначає їхню частку. Пряме світло сонця та місяця, хмари, зорі й атмосферна імла змінюються протягом доби. У хмарну погоду тіні стають м’якшими. На листі й траві кількість світла, що проходить крізь пластину, залежить від її товщини. Жилки й основи пагонів пропускають менше світла.
+
+`CanopyShade.h` обчислює затінення ґрунту, схилів і трави за розташуванням і шириною крон. Фоновий потік оновлює ділянку 384 × 384 м на фіксованій світовій сітці. Плавний спад від 103 до 162 м приховує край ділянки. На відеокарту передається одна одноканальна текстура 512 × 512.
+
+Пучки ближнього світла виходять з точок `HeadL` і `HeadR` обраної машини. Вони підсвічують туман, бризки й піщинки. Найближчі машини трафіку ділять до чотирьох коротших світлових пучків. Під час огляду збоку світлоповертання розмітки слабшає.
+
+На високій якості води вікно 1920 × 1080 використовує окрему камеру відбиття 1024 × 640. При 2560 × 1440 з оптимізацією розмір становить 1280 × 800. Камера захоплює видиме озеро, річку або море. Спокійне озеро краще зберігає силует берега. На хвилях відбиття згладжуються за рівнем збурення.
 
 ## Під час заїзду
 
@@ -10,24 +34,104 @@
 
 Вода має темне дно, світлішу берегову смугу та рухомі відбиття берега. Низький шар хмар зміщується окремо від верхнього. На полотні контраст блиску залежить від вологості, стану асфальту й розмітки. Пилові узбіччя, трава й бетон залишаються матовими.
 
+Під час зіткнення з металом летять іскри, а при ударі двох автомобілів додаються блискучі уламки. Камінь кришиться, деревина розколюється на скалки, з ударних бочок відлітають смуги пластику. На м’яких схилах частинки залежать від ґрунту й рослинності. Ефекти спостерігають за контактом машин без зміни сили удару.
+
 ## Відтворення
 
-- `TyreSurface.h` визначає контакт чотирьох шин із трикутниками полотна. `TyreEffects.cpp` об’єднує шлейфи, частинки й сліди в одну секцію. `RoadFilm` у матеріалі кузова використовує координати конкретної деталі.
+- `WeatherCycle.h` задає годинник, фронти й час висихання. `RainCover.h` використовує координати навісів, верхніх доріг і тунелів. `WeatherScene.cpp` оновлює освітлення, а `Skyfall.h` формує краплі та сухі частинки у світових координатах. Код шейдерів неба, калюж і частинок розташований у `Tools/scenery/weather_material.py`.
+- `ImpactSurface.h` знаходить точку удару за контурами кузовів та дорожніх об’єктів. Окремий буфер уламків у `TyreEffects.cpp` зберігає сліди шин під час зіткнення.
+
+- `TyreSurface.h` визначає контакт чотирьох шин із трикутниками полотна. `TyreEffects.cpp` збирає шлейфи та уламки в одну секцію, а освітлені відбитки всіх коліс в іншу. `M_Tread` використовує нормалі BC5 та маску BC1 із затіненням, шорсткістю і щільністю відбитка. Рельєф візуальний, геометрія дороги та зчеплення не змінюються. `RoadFilm` у матеріалі кузова використовує координати конкретної деталі.
 - `BreezeModel.h` задає властивості частинок, місця для перекотиполя та розміри птахів. `WindScene.cpp` використовує наявні групи інстансів. Геометрія рухомих крил і силуетів описана у `RivFlight.h`.
 - Щоб оновити перекотиполе, запусти з кореня проєкту `blender --background --factory-startup --python-exit-code 1 --python Tools/scenery/rangeland.py -- Tumbleweed`. Скрипт також обчислює 128 радіусів опори для `TumbleContact.inl`.
-- Для команди Unreal `-run=pythonscript` встанови `RIVWAY_ASSETS` у шлях до проєкту. Запусти `Tools/scenery/import_world.py` з `RIVWAY_TASK=Rural Tumbleweed`, а для поверхонь — `Tools/scenery/surfaces.py` з `RIVWAY_TASK=Sky Water Asphalt WindLife`. Для кузова виконай `Tools/finish_materials.py` з `RIVWAY_TASK=Enamel`. Для слідів виконай `Tools/tyre_material.py`.
+- Для команди Unreal `-run=pythonscript` встанови `RIVWAY_ASSETS` у шлях до проєкту. Запусти `Tools/scenery/import_world.py` з `RIVWAY_TASK=Rural Tumbleweed`, а для поверхонь — `Tools/scenery/surfaces.py` з `RIVWAY_TASK=Sky Water Asphalt WindLife Squall`. Для кузова виконай `Tools/finish_materials.py` з `RIVWAY_TASK=Enamel`. Для шлейфів і уламків виконай `Tools/tyre_material.py`. Для протектора спочатку запусти `python -I Tools/scenery/tread.py`, потім той самий файл через командлет Unreal. Для перевірки готових ресурсів встанови `RIVWAY_TASK=Verify`.
 
-## Перевірка
+## Перевірка світла у збірці Windows
+
+У PowerShell з кореня проєкту задай різні префікси для двох збірок, наприклад `DecBefore` і `DecAfter`. Залиш однакові роздільність, налаштування, маршрути та тривалість. Під час вимірювань закрий інші програми, які суттєво завантажують GPU.
+
+```powershell
+$prefix = 'DecAfter'
+$package = @('--package','../RivWay-Win64/Windows/RivWay.exe','--project','../RivWay-Win64/Windows/RivWay','--percent','0','--optimize','1')
+$build = $package + @('--detail','3','--size','1920x1080')
+$fixed = @('--option','benchmark','--option','fps=60')
+$road = @('--reel','Traverse@33x2','--frames','244','--option','RivWayLightAudit')
+python -I Tools/bench_graphics.py "${prefix}Light" @build @fixed --reel Climate+Strikes+Weather --frames 144 --option RivWayLightAudit
+python -I Tools/bench_graphics.py "${prefix}Air" @build @fixed --reel Wildlife+Tracks+WheelPass --frames 192
+python -I Tools/bench_graphics.py "${prefix}Tread" @build @fixed @road
+python -I Tools/bench_graphics.py "${prefix}Ink" @build @fixed --reel RouteSigns --frames 120 --option RivWayMarkerAudit --option RivWayRasterAudit --option RivWayBurst=1 --option RivWayLightAudit
+python -I Tools/bench_graphics.py "${prefix}Run" @build --reel RoadViews+Rolling+Traverse --frames 210 --option RivWayTimings --option RivWayRasterAudit --option RivWayTimeOfDay=2 --option RivWayWeather=1
+```
+
+Для нової збірки перевір вимкнений та максимальний ефекти, а також фари інших авто.
+
+```powershell
+python -I Tools/bench_graphics.py LightOff @build @fixed @road --option RivWayGrade=0 --option RivWayMotion=0
+python -I Tools/bench_graphics.py LightFilm @build @fixed @road --option RivWayGrade=2 --option RivWayMotion=10
+python -I Tools/bench_graphics.py LightTraffic @build @fixed @road --option RivWayTimeOfDay=4 --option RivWayWeather=3
+python -I Tests/CheckDriveLight.py --climate Saved/Tests/DecAfterLight.log --drive Saved/Tests/DecAfterTread.log --off Saved/Tests/LightOff.log --film Saved/Tests/LightFilm.log --traffic Saved/Tests/LightTraffic.log --race Saved/Tests/DecAfterInk.log
+python -I Tools/clarity_report.py --lighting DecBefore DecAfter --optics LightOff LightFilm LightTraffic
+```
+
+Відкрий `Saved/Tests/Lighting.html` поряд із каталогами знімків. Для таблиці швидкодії скрипт бере тільки серію `Run` із фактичним часом кадрів. Решта серій використовує фіксований крок симуляції для порівняння зображення.
+
+Перевір кожен профіль окремо. На Low додаткова камера відбиттів вимкнена. На Medium і High її ціль становить 768 × 480. Листя та полова в повітрі з’являються на High і Ultra. Дощ, пісок та пилок залишаються на всіх рівнях.
+
+```powershell
+foreach ($level in 0..3) {
+    $name = "ClimateLevel$level"
+    python -I Tools/bench_graphics.py $name @package @fixed --size 1920x1080 --detail $level --reel Climate+Wildlife+Weather --frames 100 --option RivWayLightAudit --option RivWayRasterAudit
+    python -I Tests/CheckAtmosphere.py "Saved/Tests/$name.log"
+    python -I Tests/CheckDriveLight.py --climate "Saved/Tests/$name.log" --climate-level $level
+}
+```
+
+### Автомасштаб і повне коло
+
+Для порівняння з режимом «Авто · 60 FPS» передай назву додаткової серії параметром `--scaling`. Вкладка «Автомасштаб» показує ділянки від найважчої до найлегшої за швидкодією із масштабом 100%. Відсоток під знімком розраховано за шириною основного 3D-кадру на кожному кроці цього проїзду.
+
+```powershell
+$timing = @('--option','RivWayTimings','--option','RivWayRasterAudit')
+$day = @('--option','RivWayTimeOfDay=2','--option','RivWayWeather=1')
+$rain = @('--option','RivWayTimeOfDay=4','--option','RivWayWeather=3')
+$adaptive = @('--detail','4','--option','RivWayAA=1','--option','RivWayDistance=3','--option','RivWayShadows=3','--option','RivWayWater=2','--option','RivWayFilter=2','--option','RivWayFrames=0','--option','RivWayReflex=1','--option','RivWayScale=7')
+$lap = $timing + @('--reel','RouteSigns@6x1','--frames','10353')
+python -I Tools/bench_graphics.py LightAutoRun @package @adaptive @timing @day --size 1920x1080 --reel RoadViews+Rolling+Traverse --frames 210
+python -I Tools/bench_graphics.py LightWetAutoRun @package @adaptive @timing @rain --size 1920x1080 --reel RoadViews+Rolling+Traverse --frames 210
+python -I Tests/CheckDriveLight.py --scaling Saved/Tests/DecAfterRun.log Saved/Tests/LightAutoRun.log
+python -I Tools/bench_graphics.py LightLap @build @lap @day
+python -I Tools/bench_graphics.py LightLapAuto @package @adaptive @lap @day --size 1920x1080
+python -I Tools/bench_graphics.py LightLapQHD @package @adaptive @lap @day --size 2560x1440
+python -I Tools/bench_graphics.py LightLapWet @build @lap @rain
+$groves = @('--reel','RoadViews+Rolling+Plots','--frames','136','--option','RivWayLightAudit','--option','RivWayRasterAudit','--option','RivWayNoWind')
+python -I Tools/bench_graphics.py LightGroves @build @fixed @day @groves
+python -I Tools/bench_graphics.py LightNoGroves @build @fixed @day @groves --option RivWayNoCanopyShade
+python -I Tests/CheckDriveLight.py --canopy Saved/Tests/LightNoGroves.log Saved/Tests/LightGroves.log
+$signs = @('--size','desktop','--reel','RouteSigns','--frames','120','--option','RivWayMarkerAudit','--option','RivWayRasterAudit','--option','RivWayBurst=1','--option','RivWayLightAudit')
+$scaled = $adaptive -replace 'RivWayScale=7','RivWayScale=2'
+python -I Tools/bench_graphics.py LightNative @package @fixed @signs --detail 3
+python -I Tools/bench_graphics.py LightScaled @package @fixed @signs @scaled
+python -I Tests/CheckMarkers.py Saved/Tests/LightNative.log --compare Saved/Tests/LightScaled.log
+python -I Tools/clarity_report.py --lighting DecBefore DecAfter --optics LightOff LightFilm LightTraffic --scaling LightAutoRun --night LightWetAutoRun --marker-scale LightNative LightScaled --canopy LightNoGroves LightGroves --race LightLap --race LightLapAuto --race LightLapQHD --race LightLapWet
+```
+
+Для кожного `--race` звіт перевіряє порядок 6 896 кадрів, проїзд через усі 27 точок і швидкість на кожному кроці. Клацни рядок таблиці, щоб змінити заїзд на графіку. Пересувай повзунок графіка, щоб звірити час кадру, швидкість і масштаб сцени в одному місці.
+
+## Перевірка частинок
 
 `Tests/RunTests.cmd` містить тести фізичного розташування слідів, накопичення бруду, типів насіння та переміщення перекотиполя. Для перевірки в рушії збережи однакову кількість кадрів на кожен ракурс.
 
 ```powershell
+python -I Tools/bench_graphics.py Weather --reel Climate+Strikes --frames 144 --detail 3 --percent 0 --option benchmark --option fps=60
+python -I Tests/CheckAtmosphere.py Saved/Tests/Weather.log --weather-views Saved/Tests/WeatherViews
 python -I Tools/bench_graphics.py Rubber --reel Tracks --frames 240 --detail 3 --percent 0
 python -I Tools/bench_graphics.py Air --reel Wildlife --frames 192 --detail 3 --percent 0
 python -I Tools/bench_graphics.py Fast --reel WheelPass --frames 144 --detail 3 --percent 0
 python -I Tests/CheckAtmosphere.py Saved/Tests/Rubber.log Saved/Tests/Air.log Saved/Tests/Fast.log --wheel-views Saved/Tests/FastViews --wildlife-views Saved/Tests/AirViews
 ```
 
-`WheelPass` показує гонщика й патруль збоку на швидкості 82 м/с. Порівняй кожен прямий проїзд із заносом. На асфальті пил залишається слабким, під час заносу додається дим уздовж траєкторії коліс. З `--wheel-views` тест порівнює яскравість асфальту у 27 перерізах шлейфа та в контрольній смузі поза ним. Для цього потрібні Pillow і NumPy. У повітрі біля самої камери вони поступово стають прозорими.
+`Climate` перевіряє однакові ракурси вдень, під час дощу й уночі, зокрема за примусового дощу над піском. У серії `Strikes` машина контактує з реальними перешкодами на трасі. Для окремого перегляду в русі використай `--reel Traverse --option RivWayTimeOfDay=4 --option RivWayWeather=3`. Для обох параметрів нуль означає автоматичний режим, інші числа відповідають порядку в таблиці. `RivWayWeatherTime` задає секунди від початку добового циклу. Ці параметри командного рядка діють лише в ізольованих тестах.
+
+`WheelPass` показує гонщика й патруль збоку на швидкості 82 м/с. Порівняй кожен прямий проїзд із заносом. На асфальті пил залишається слабким, під час заносу додається дим уздовж траєкторії коліс. З `--wheel-views` тест порівнює яскравість асфальту у 27 перерізах шлейфа та в контрольній смузі поза ним. Біля самої камери частинки в повітрі поступово стають прозорими. Для перевірки кадрів потрібні Pillow і NumPy.
 
 `Tracks` перевіряє 12 сцен. На кадрах `MudClose` та `Washed` камера, авто й фарба однакові. Другий проїзд зачіпає ремонтну зону. `Wildlife` має дев’ять ракурсів із прискореною появою птахів і перекотиполя для огляду зблизька. Камера супроводжує політ лише в цьому тесті. З `--wildlife-views` скрипт додатково шукає силует у центрі кадрів `Gulls`, `Rooks`, `Swifts` та `Hawk`. Для перевірки низької й середньої якості в цьому сценарії вкажи `--detail 0` і `--detail 1`. Тест вимагає, щоб дрібні рослинні частинки зникли на обох рівнях.

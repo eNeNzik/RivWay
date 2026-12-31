@@ -1,0 +1,126 @@
+// RivWay route cards. The scene is already reconstructed and tone mapped.
+// Work in physical pixels in the output rect, independent of render scale.
+#include "/Engine/Private/Common.ush"
+
+Texture2D SignImage;
+SamplerState SignSampler;
+Texture2D SceneZ;
+float4 ScreenOrigin; // Output viewport min, inverse size
+float4 Anchor;       // Centre pixel, device Z, opacity
+float4 AxisU;        // Perspective derivatives, normalized by the centre W
+float4 AxisV;
+float4 Palette;
+float4 Metrics;      // Style, condition, artwork size in reference pixels
+float2 DepthShift;
+float Span;          // Occupied fraction of the local width
+float2 Opacity;      // Chevron and condition bar visibility
+
+float VisibleAt(int2 tap, float z)
+{
+    int2 lo=int2(View.ViewRectMin.xy);
+    int2 hi=lo+int2(View.ViewSizeAndInvSize.xy)-1;
+    float depth=SceneZ.Load(int3(clamp(tap,lo,hi),0)).r;
+#if HAS_INVERTED_Z_BUFFER
+    return step(depth,z * 1.00025);
+#else
+    return step(z - (1.0-z)*0.00025,depth);
+#endif
+}
+
+float Coverage(float2 pixel,float depth)
+{
+    // Only the scene is jittered. Reapply the current offset when mapping
+    // to its depth samples, never to text. Filter comparisons rather than Z
+    // to avoid bridging empty space at the rim of a vehicle or guard rail.
+    float2 screen=(pixel-ScreenOrigin.xy)*ScreenOrigin.zw+DepthShift;
+    float2 uv=View.ViewRectMin.xy + screen*View.ViewSizeAndInvSize.xy-.5;
+    int2 p=int2(floor(uv));
+    float2 f=frac(uv);
+    return lerp(lerp(VisibleAt(p,depth),VisibleAt(p+int2(1,0),depth),f.x),
+                lerp(VisibleAt(p+int2(0,1),depth),VisibleAt(p+int2(1,1),depth),f.x),f.y);
+}
+
+float4 ReadInk(float2 uv)
+{
+    // Each Slate surface is cached at high resolution. Integrate a single
+    // projected pixel in this frame. A single bilinear tap undersamples
+    // small Cyrillic counters and thin diagonals when a card recedes.
+    float2 dx=ddx(uv);
+    float2 dy=ddy(uv);
+    float4 ink=0;
+    [unroll] for(int y=0;y<4;y++)
+    [unroll] for(int x=0;x<4;x++)
+        ink+=SignImage.SampleLevel(SignSampler,uv+(dx*(x-1.5)+dy*(y-1.5))*.25,0);
+    return ink*(1./16.);
+}
+
+float Box(float2 xy,float2 extent,float2 aa)
+{
+    float2 d=saturate((extent-abs(xy))/aa+.5);
+    return d.x*d.y;
+}
+
+// Evaluate the backing in panel space, independently of the text atlas.
+// The core underneath each line is even. A rounded corner joins a longer
+// horizontal falloff to a shorter vertical one with zero slope at the ends.
+float4 Glass(float2 q)
+{
+    float aspect=Metrics.z/Metrics.w;
+    float2 p=abs(q)*float2(aspect,1.);
+    float2 core=float2(max(0.,.5*Span*aspect-.18),.20);
+    float2 feather=float2(.77,.42);
+    float falloff=length(max(0.,(p-core)/feather));
+    float opacity=(Metrics.x<.5 ? .445 : .475)*(1.-smoothstep(.28,1.,falloff));
+    return float4(.010,.018,.027,1.)*opacity;
+}
+
+void MainPS(float4 position : SV_Position,out float4 output : SV_Target0)
+{
+    float2 p=position.xy-Anchor.xy;
+    float2 u=AxisU.xy-p*AxisU.w;
+    float2 v=AxisV.xy-p*AxisV.w;
+    float det=u.x*v.y-u.y*v.x;
+    float2 q=float2(p.x*v.y-p.y*v.x,u.x*p.y-u.y*p.x)/max(det,1.e-5);
+    float w=1+dot(q,float2(AxisU.w,AxisV.w));
+    float z=Anchor.z+dot(q,float2(AxisU.z,AxisV.z))/max(w,1.e-5);
+    float4 ink;
+    float mask=Box(q,.5,max(fwidth(q),.00001));
+    // Atlas and glyph samples are premultiplied, as is the output blend.
+    if(Metrics.x<1.5 || (Metrics.x>2.5 && Metrics.x<4.5))
+    {
+        ink=ReadInk(q+.5)*mask;
+        ink+=Glass(q)*(1.-ink.a);
+    }
+    else
+    {
+        float2 local=q*Metrics.zw;
+        float2 aa=max(fwidth(local),.001);
+        if(Metrics.x>5.5)
+        {
+            ink=float4(Palette.rgb,1.)*ReadInk(q+.5).a;
+        }
+        else if(Metrics.x<2.5)
+        {
+            float a=ReadInk(local/24.+.5).a;
+            float disc=(1.-smoothstep(10.,16.,length(local)))*.42;
+            ink=float4(Palette.rgb*a,a+disc*(1.-a));
+        }
+        else
+        {
+            // Bot marker. The same vector chevron as the HUD and a pair
+            // of analytic horizontal spans, with continuous subpixel edges.
+            float2 c=local+float2(0,3.);
+            float a=ReadInk(.5-c/17.).a*Opacity.x;
+            local.y-=7.5;
+            float track=Box(local,float2(Metrics.z*.5-1.,2.35),aa);
+            float halfWidth=(Metrics.z*.5-1.)*Metrics.y;
+            float fill=step(.001,halfWidth)*Box(local+float2(Metrics.z*.5-1.-halfWidth,0),float2(halfWidth,1.25),aa);
+            float shade=.41*saturate(1.-length(local*float2(1.7/Metrics.z,.092)));
+            float3 bar=Metrics.y<.28 ? float3(1.,.22,.27) : float3(.98,.99,1.);
+            float barAlpha=(fill+max(track*.66,shade)*(1.-fill))*Opacity.y;
+            ink=float4(Palette.rgb*a+bar*fill*Opacity.y,saturate(a+barAlpha));
+        }
+        ink*=mask;
+    }
+    output=ink*(step(0.,w)*Anchor.w*Coverage(position.xy,z));
+}

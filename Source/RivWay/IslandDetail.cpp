@@ -97,7 +97,11 @@ void ARivPad::SetGraphics(int Level,bool Optimize)
             if(!Draw) continue;
         }
         const UStaticMesh* Mesh=Group->GetStaticMesh();
-        const bool Full=Virtual && Mesh && Mesh->HasValidNaniteData();
+        // Cluster simplification can erase numerals and the white
+        // backing behind the police badge. Signs retain their authored
+        // glyphs at both distance levels and still share HISM batches.
+        const bool Full=Virtual && Mesh && !Group->ComponentHasTag(TEXT("CutSign")) &&
+                        Mesh->HasValidNaniteData();
         if(Group->IsForceDisableNanite()==Full) Group->SetForceDisableNanite(!Full);
         // Virtualized meshes use the unreduced source, without any of the
         // conventional LOD swaps. Older feature levels keep the authored

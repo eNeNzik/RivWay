@@ -65,6 +65,32 @@ def wildlife(log):
     print('Wildlife PASS | 9 shots | quality %d, trees, meadow, dry brush and four bird species' % detail)
 
 
+def tread_image(folder):
+    """Measure actual road contrast where the front and rear tracks overlap.
+    Use Traverse@33x2, Ultra, 244 frames at 60 simulation ticks/s, 1080p.
+    """
+    import numpy as np
+    from PIL import Image
+
+    with Image.open(folder / 'Route3_26.png') as image:
+        assert image.size == (1920, 1080), image.size
+        light = np.asarray(image.convert('L'), dtype=np.float32)
+    # Traverse@33x2, 244 ticks, 1080p. Left print centre at (562,722)
+    # and (354,880) with the current chase camera / road cross-section.
+    # Pair each row with bare aggregate to its right, away from the stripe,
+    # bumper, shadow and smoke. Ignore the two edges of the skid ribbon.
+    y = np.arange(713, 884)
+    centre = np.rint(562 - 1.318 * (y - 722)).astype(int)
+    mark = light[y[:, None], centre[:, None] + np.arange(-10, 11)]
+    road = light[y[:, None], centre[:, None] + np.arange(39, 57)]
+    assert np.median(road) > 45, ('dark control or wrong camera', np.median(road))
+    relative = mark / road.mean(axis=1, keepdims=True).clip(min=1)
+    median = float(np.median(relative))
+    dark = float((relative < .25).mean())
+    assert .30 < median < .78 and dark < .12, ('solid or missing skid', median, dark)
+    print(f'Tread PASS | median {median:.1%} of road luminance | dark area {dark:.1%}')
+
+
 def smoke_images(folder):
     """Side-on WheelPass captures at 1080p. Simulation counts alone cannot
     catch plumes hidden below the road or holes between billboards."""
@@ -109,23 +135,124 @@ def wildlife_images(folder):
         print(f'{name} PASS | {count} dark pixels in central sky')
 
 
+def climate(log):
+    # Meter and terrain are evaluated in the same frame as the weather
+    # marker. A combined reel may also contain unrelated camera stations.
+    scene = None
+    samples = {}
+    for line in log.splitlines():
+        meter = re.search(r'RivWay meter (\w+) ', line)
+        if meter:
+            scene = meter[1]
+        if scene and 'RivWay weather |' in line:
+            samples[scene] = {k: float(v) for k, v in re.findall(r'(\w+)=(-?[\d.]+)', line)}
+    assert 'RivWay gallery Climate PASS' in log
+    links = re.search(r'RivWay sky bindings \| dome=1 road=(\d+) water=(\d+) foliage=(\d+)', log)
+    assert links and min(map(int, links.groups())) > 0, 'Missing dynamic material binding'
+    for name in ('CrossSand', 'RainShadow', 'RedDusk'):
+        s = samples[name]
+        assert s['arid'] > .52 and s['sand'] > 0 and s['motes'] > 0, (name, s)
+        assert s['rain'] == s['pools'] == s['drops'] == s['spray'] == 0, (name, s)
+    for name in ('Downpour', 'WetNight', 'PassRain', 'RainPool', 'LampRain'):
+        s = samples[name]
+        assert s['rain'] > .8 and s['pools'] > .8 and s['drops'] > 50, (name, s)
+        assert s['lamp'] and not s['sand'], (name, s)
+    assert samples['Downpour']['spray'] and samples['PassRain']['spray']
+    drying = samples['AfterRain']
+    assert drying['rain'] < .001 and .4 < drying['pools'] < 1. and drying['drops'] == 0, drying
+    for name in ('ClearValley', 'DryPool', 'HarvestMoon', 'Sodium'):
+        s = samples[name]
+        assert s['rain'] == s['pools'] == s['drops'] == 0, (name, s)
+    for name in ('Sodium', 'BlueHour', 'HarvestMoon', 'VioletPass', 'WetNight'):
+        assert samples[name]['alt'] < 0 and samples[name]['lamp'], name
+    assert samples['VioletPass']['street'] > 0 and not samples['ClearValley']['street']
+    assert samples['ClearValley']['alt'] > 30 and not samples['ClearValley']['lamp']
+    assert 0 < samples['WestLight']['alt'] < 8
+    # World detail controls the large tumbling blades and petals. Sand
+    # and pollen still use a reduced particle field on Low and Medium.
+    levels = set(map(int, re.findall(r'RivWay picture \| preset=\d+ world=(\d+)', log)))
+    assert len(levels) == 1 and levels <= {0, 1, 2, 3}, ('world detail', levels)
+    detailed = next(iter(levels)) >= 2
+    assert samples['Rye']['motes'] and not samples['HillWind']['sand']
+    if detailed:
+        assert samples['Rye']['chaff'] and samples['HillWind']['leaves']
+    else:
+        assert all(s['chaff'] == s['leaves'] == 0 for s in samples.values())
+    assert samples['BayRain']['roof'] == 1 and samples['BayRain']['rain'] > .8
+    tunnel = samples['InsideBore']
+    assert tunnel['roof'] == tunnel['lamp'] == 1 and tunnel['drops'] == tunnel['spray'] == 0
+    print('Climate PASS | dry desert, pollen, shelters, headlights, wet pavement,',
+          'leaves and straw' if detailed else 'reduced particle field')
+
+
+def strikes(log):
+    samples = measurements(log, 'strike')
+    assert 'RivWay gallery Strikes PASS' in log
+    sites = ('SteelRail', 'TwoCars', 'Masonry', 'Timber', 'EarthBank', 'GreenBank', 'SandBank', 'CrashDrum')
+    for coating, name in enumerate(sites):
+        s = samples[name]
+        assert s['material'] == coating, (name, s)
+        if name in ('EarthBank', 'SandBank'):
+            assert s['debris'] > 0 and s['dust'] > 0 and s['shards'] == 0, (name, s)
+        else:
+            assert s['shards'] > 0, (name, s)
+        assert (s['sparks'] > 0) == (coating < 2), (name, s)
+    # A work crew covered a timber fence with concrete. The contact geometry
+    # has not moved but the particles must match the currently visible face.
+    s = samples['WorkZone']
+    assert s['material'] == 2 and s['shards'] > 0 and s['sparks'] == 0, s
+    print('Strikes PASS | eight materials, including concrete over a replaced timber run')
+
+
+def weather_images(folder):
+    import numpy as np
+    from PIL import Image
+
+    def frame(name):
+        with Image.open(folder / (name + '.png')) as file:
+            assert file.size == (1920, 1080), name
+            return np.asarray(file.convert('RGB'), dtype=np.float32)
+    day, rain, night = map(frame, ('ClearValley', 'Downpour', 'HarvestMoon'))
+    assert day.mean() > rain.mean() + 5. > night.mean() + 12.
+    assert night.mean() > 6. and np.quantile(night, .997) > 64.
+    a, b = frame('DryPool')[642:], frame('RainPool')[642:]
+    assert abs(a-b).mean() > 5., 'Dry and rainy pavement look identical'
+    for name in ('WestLight', 'BlueHour', 'ColdFront'):
+        sky = frame(name)[:376]
+        assert np.ptp(sky) > 9., (name, 'flat sky')
+    for name in ('SteelRail', 'TwoCars', 'Masonry', 'Timber', 'EarthBank', 'GreenBank', 'SandBank', 'CrashDrum', 'WorkZone'):
+        shot = frame(name)
+        assert shot.std() > 15., name
+    print('Weather images PASS | 1920x1080, distinct dry, wet and night exposure')
+
+
 def main():
     args = ArgumentParser(description=__doc__)
     args.add_argument('logs', nargs='+', type=Path)
+    args.add_argument('--tread-views', type=Path, help='Traverse@33x2 at 1080p Ultra, 244 frames at 60 Hz')
     args.add_argument('--wheel-views', type=Path, help='WheelPass folder with native 1080p images')
     args.add_argument('--wildlife-views', type=Path, help='Wildlife folder with bird close-ups')
+    args.add_argument('--weather-views', type=Path, help='Combined Climate+Strikes at 1080p')
     selected = args.parse_args()
     for path in selected.logs:
         log = path.read_text(encoding='utf-8', errors='replace')
         assert not re.search(r'(Ensure condition failed:|LogOutputDevice: Error:|Shader compilation failures|'
                              r'Failed to compile Material|RivWay gallery FAIL|Fatal error:)', log), path
-        assert any('RivWay '+key+' ' in log for key in ('tracks', 'airborne', 'wheelpass')), path
+        assert any('RivWay '+key+' ' in log for key in ('tracks', 'airborne', 'wheelpass', 'weather', 'strike')), path
+        if 'RivWay gallery Climate PASS' in log:
+            climate(log)
+        if 'RivWay strike ' in log:
+            strikes(log)
         if 'RivWay wheelpass ' in log:
             wheelpass(log)
         if 'RivWay tracks ' in log:
             tracks(log)
         if 'RivWay airborne ' in log:
             wildlife(log)
+    if selected.weather_views:
+        weather_images(selected.weather_views)
+    if selected.tread_views:
+        tread_image(selected.tread_views)
     if selected.wheel_views:
         smoke_images(selected.wheel_views)
     if selected.wildlife_views:

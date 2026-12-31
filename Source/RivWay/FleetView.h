@@ -23,6 +23,9 @@ public:
     void ToggleBodies() { bOriginalBodies=!bOriginalBodies; }
     UTexture2D* IslandAtlas() const { return TerrainMap.Get(); }
     bool Ready() const;
+    bool NativeMarkers() const { return Layer.IsValid(); }
+    bool GatePanel(int Index,FVector& Centre,double& Height,double& Aspect) const;
+    bool Headlamps(int Index,FVector& Left,FVector& Right,FQuat& Rotation) const;
     bool Skidding() const;
     void ResetTrails();
     FString TrailSummary() const;
@@ -43,8 +46,8 @@ private:
     bool bOriginalBodies=false;
     TStrongObjectPtr<UTexture2D> TerrainMap;
     TStrongObjectPtr<UMaterialInterface> Finish, CabinGlass, BayFocus;
+    TStrongObjectPtr<UMaterialInterface> DentedEnamel, DentedCoach, DentedGlass, DentedDonor;
     TStrongObjectPtr<UStaticMesh> Box;
-    TStrongObjectPtr<UStaticMesh> Jet;
     TStrongObjectPtr<UStaticMesh> Showroom,CommandPost;
     TArray<TSharedPtr<FRivMesh>> Models;
     ACameraActor* Camera=nullptr;
@@ -52,16 +55,20 @@ private:
     class UStaticMeshComponent* WorkshopSet=nullptr;
     class UStaticMeshComponent* MobileSet=nullptr;
     class URectLightComponent* WorkshopLights[3]{};
-    AActor* Fragments=nullptr;
-    AActor* Gate=nullptr;
-    class UStaticMeshComponent* Beam=nullptr;
-    class UWidgetComponent* Legend=nullptr;
-    int LastGate=-1,LastLanguage=-1;
+    void DrawMarkers(APadCar& Player,FRivGame& Game);
+    TSharedPtr<class IRivMarkerLayer> Layer;
+    TSharedPtr<struct FRivLabelCache> Captions;
+    AActor* Gate[2]{};
+    class UStaticMeshComponent* Beam[2]{};
+    class UMaterialInstanceDynamic* BeamLight[2]{};
+    class UWidgetComponent* Legend[2]{};
+    int LastGate[2]{-1,-1},LastLanguage[2]{-1,-1};
+    bool bGateCovered[2]{};
+    float GateAlpha[2]{};
     TArray<TSharedPtr<struct FRivEventGate>> Entrances;
     bool bFramed=false;
     AActor* Rubber=nullptr;
     TSharedPtr<class FTyreEffects> Tyres;
-    TArray<class UStaticMeshComponent*> Debris;
     UMaterialInstanceDynamic* Walls=nullptr;
     double BrakePressure=-1.;
     bool bStudio=false, bPolice=false;

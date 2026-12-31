@@ -4,6 +4,8 @@
 #include "Scenery.h"
 #include "Waterline.h"
 #include "RivFrameMeter.h"
+#include "ScenarioBot.h"
+#include "RivText.h"
 #include "RivSurfaceTile.h"
 #include "CrownReview.h"
 #include "IslandSurvey.h"
@@ -29,7 +31,7 @@ void FRivGame::InspectScenery(APadCar& Car)
 #endif
     int Hold=48;
     FParse::Value(FCommandLine::Get(),TEXT("RivWayGalleryHold="),Hold);
-    Hold=FMath::Clamp(Hold,18,FParse::Param(FCommandLine::Get(),TEXT("RivWayMeter")) ? 7200 : 120);
+    Hold=FMath::Clamp(Hold,18,FParse::Param(FCommandLine::Get(),TEXT("RivWayMeter")) ? 12000 : 120);
     int First=0,LimitViews=0;
     FParse::Value(FCommandLine::Get(),TEXT("RivWayFirstView="),First);
     FParse::Value(FCommandLine::Get(),TEXT("RivWayViewCount="),LimitViews);
@@ -54,12 +56,19 @@ void FRivGame::InspectScenery(APadCar& Car)
     const int ReviewOffset=FMath::Clamp(First,0,4095);
     const int Step=ReviewOffset+ReplayFrame/Hold,Frame=ReplayFrame%Hold;
     FString Label;
+    bInspectDepth=false;
     WindSample=false;
+    bWeatherSample=bWeatherReview && Frame==Hold-6;
     WindPlate=-1;
     auto End=[&] {
         UE_LOG(LogTemp,Display,TEXT("RivWay gallery %s PASS | views=%d"),*Reel,Step-ReviewOffset);
         if(Following.IsEmpty()) FPlatformMisc::RequestExit(false);
-        else { Gallery=Following; ReplayFrame=0; }
+        else
+        {
+            if(Reel==TEXT("Climate")) RestoreReviewWeather();
+            Gallery=Following;
+            ReplayFrame=0;
+        }
     };
     if(LimitViews>0 && Step-ReviewOffset>=LimitViews) { End(); return; }
     auto View=[&](Point Anchor,Point Forward,bool Main,FVector Eye,FVector Aim,double Angle)
@@ -89,6 +98,110 @@ void FRivGame::InspectScenery(APadCar& Car)
         ShotTarget=Origin+FVector(7,0,86);
         ShotFov=37.;
         Label=FString::Printf(TEXT("Revuelto%s%d"),Step<3 ? TEXT("Side") : TEXT("Screen"),Run.profile.settings.tint);
+    }
+    else if(Reel==TEXT("RouteSigns"))
+    {
+        // Rewind the normal driving bot, including opponents, from the
+        // starting grid. Never force a gate count or a finish result.
+        struct FPass { const TCHAR* Name; int Pilot; int Tick; bool Stopped=false; };
+        const FPass Shots[]={
+            {TEXT("GateRush"),1,834}, {TEXT("LastRush"),76,8346},
+            {TEXT("GateFar"),1,1584}, {TEXT("FastBend"),24,942},
+            {TEXT("GateHold"),1,834,true}, {TEXT("LastHold"),76,8346,true},
+            {TEXT("LinePassed"),1,6896}, {TEXT("GateClose"),1,2052},
+            {TEXT("StartBoard"),-1,0}, {TEXT("RepairTag"),-2,0}, {TEXT("HomeTag"),-3,0},
+            {TEXT("DepthHide"),1,834,true}, {TEXT("DepthEdge"),1,834,true}, {TEXT("DepthOpen"),1,834,true}
+        };
+        if(Step>=int(std::size(Shots))) { ReviewDriver.Reset(); End(); return; }
+        const auto& Sample=Shots[Step];
+        Label=Sample.Name;
+        if(Frame==0)
+        {
+            Launch(Car,0);
+            if(Sample.Pilot>=0)
+            {
+                ReviewDriver=MakeShared<ScenarioBot>(Sample.Pilot);
+                ReviewDriver->frequency=60;
+                // The extended first race now ends on a slow bend. Use the
+                // straight finish of the time trial for both 300+ km/h samples.
+                if(Sample.Pilot==76)
+                {
+                    auto& TrialBot=*ReviewDriver;
+                    auto& TrialProfile=TrialBot.game.profile;
+                    TrialProfile.selected=FirstCar(false)+8;
+                    TrialProfile.Current().owned=true;
+                    TrialProfile.Current().levels.fill(5);
+                    TrialBot.game.Begin(TrialBot.game.event,TrialBot.player);
+                }
+            }
+            else
+            {
+                ReviewDriver.Reset();
+                Run.bots={};
+            }
+        }
+        const int Offset=Frame-(Hold-6);
+        if(ReviewDriver)
+        {
+            auto& PilotBot=*ReviewDriver;
+            const int SampleFrame=FMath::Max(0,Sample.Tick+(Sample.Stopped ? 0 : Offset));
+            while(PilotBot.frame<SampleFrame && !PilotBot.done) PilotBot.Drive();
+            if(PilotBot.error)
+            {
+                UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | PilotBot %s"),ANSI_TO_TCHAR(PilotBot.error));
+                FPlatformMisc::RequestExit(false);
+                return;
+            }
+            const auto GallerySettings=Run.profile.settings;
+            Run=PilotBot.game;
+            Run.profile.settings=GallerySettings;
+            Car.State=PilotBot.player;
+            if(Sample.Stopped)
+            {
+                // A frozen replay can still have nitrous held on its last tick.
+                // A parked car must not light up the depth test with exhaust.
+                Car.State.speed=0;
+                Run.boosting=false;
+            }
+            if(!Offset)
+            {
+                UE_LOG(LogTemp,Display,TEXT("RivWay sign run %s step=%d race=%d passed=%d gates=%d kmh=%.2f phase=%d crashes=%d"),
+                    *Label,PilotBot.frame,Run.event,Run.cleared,Run.Mission().gates,Car.State.speed*3.6,
+                    int(Run.phase),PilotBot.crashes);
+            }
+        }
+        else
+        {
+            // Also approach an event and each kind of roadside facility.
+            const auto& Stops=Roadside(false);
+            const auto Site=Sample.Pilot==-1 ? StartLine(1) :
+                Sample.Pilot==-2 ? Stops[GarageCount].lane : Stops[0].lane;
+            auto DriverLane=Site.Ahead(-65.+Offset*.86);
+            DriverLane.Place(Car.State,2.2);
+            Car.State.speed=51.6;
+            Run.clock=3.+Frame/60.;
+        }
+        int32 Language=0;
+        FParse::Value(FCommandLine::Get(),TEXT("RivWaySignLanguage="),Language);
+        Run.profile.settings.language=FMath::Clamp(Language,0,2);
+        RivText::Use(Run.profile.settings.language);
+        Page=ERivPage::Road;
+        if(Step>=11)
+        {
+            // The exact same parked checkpoint is viewed through the rear
+            // bumper of the race car, across its edge and beside the car.
+            // The vehicle is real visible geometry, not a collision trace.
+            bInspectDepth=true;
+            const auto Lane=Run.route.At(Run.route.Gate(Run.cleared+1));
+            const auto Gate=Lane.Centre();
+            const auto Axis=Car.State.Direction();
+            const double Side=Step==11 ? 0. : Step==12 ? 1.00 : 2.9;
+            const Point At{Car.State.x,Car.State.y};
+            const auto Behind=At-Axis*4.+Axis.normal()*Side;
+            ShotEye=FVector(Behind.x,Behind.y,Surface(Behind,Car.State.mainRoad)+.39)*100.;
+            ShotTarget=FVector(Gate.x,Gate.y,Surface(Gate,Lane.Road().main())+7.95)*100.;
+            ShotFov=70.;
+        }
     }
     else if(Reel==TEXT("Cars") || Reel==TEXT("Details"))
     {
@@ -875,6 +988,157 @@ void FRivGame::InspectScenery(APadCar& Car)
         case 8: Label=TEXT("Grove"); View({0,0},{1,0},true,{28,2,2.1},{-50,6,4.53},68); break;
         default: End(); return;
         }
+    }
+    else if(Reel==TEXT("Climate"))
+    {
+        namespace W=RivWay::Weather;
+        struct Snapshot { const TCHAR* Name; Point At; double Side; int Period,Forecast; double Stamp; };
+        static constexpr Snapshot Shots[]={
+            {TEXT("ClearValley"),{1171,563}, 1,W::Afternoon,W::Clear,63.},
+            {TEXT("Downpour"),{1171,563}, 1,W::Afternoon,W::Showers,134.},
+            {TEXT("WetNight"),{1171,563}, 1,W::Night,W::Showers,144.},
+            {TEXT("HarvestMoon"),{1171,563}, 1,W::Night,W::Clear,192.},
+            {TEXT("Rye"),{1171,563}, 1,W::Morning,W::Windy,59.},
+            {TEXT("HillWind"),{311.77,278.28},-1,W::Afternoon,W::Windy,321.},
+            {TEXT("PassRain"),{316,654},-1,W::Afternoon,W::Showers,152.},
+            {TEXT("VioletPass"),{316,654},-1,W::Night,W::Clear,232.},
+            {TEXT("CrossSand"),{1088,196}, 1,W::Afternoon,W::Windy,57.},
+            {TEXT("RainShadow"),{1088,196}, 1,W::Afternoon,W::Showers,152.},
+            {TEXT("RedDusk"),{1088,196},-1,W::Sundown,W::Windy,49.},
+            {TEXT("RainPool"),{1171,563},1,W::Afternoon,W::Showers,175.},
+            {TEXT("DryPool"),{1171,563},1,W::Afternoon,W::Clear,175.},
+            {TEXT("WestLight"),{1171,563},1,W::Sundown,W::Clear,233.},
+            {TEXT("BlueHour"),{1171,563},1,W::Night,W::Clear,328.},
+            {TEXT("ColdFront"),{1171,563},1,W::Afternoon,W::Showers,162.},
+            {TEXT("AfterRain"),{1171,563},1,W::Afternoon,W::Variable,248.},
+            {TEXT("BayRain"),{0,0},1,W::Afternoon,W::Showers,157.},
+            {TEXT("InsideBore"),{0,0},1,W::Afternoon,W::Showers,153.},
+            {TEXT("CommandSunrise"),{772,756},1,W::Morning,W::Clear,87.},
+            {TEXT("Sodium"),{1088,196},1,W::Night,W::Clear,88.},
+            {TEXT("LampRain"),{316,654},-1,W::Night,W::Showers,139.}
+        };
+        if(Step>=int(std::size(Shots))) { End(); return; }
+        const auto& S=Shots[Step];
+        Label=S.Name;
+        bWeatherReview=true;
+        bWeatherSample=Frame==Hold-6;
+        Atmosphere={S.Period,S.Forecast};
+        WeatherStamp=S.Stamp;
+        if(Frame==0)
+        {
+            auto& P=Run.profile;
+            P.ChangeCareer(false);
+            P.selected=Step<5 ? 4 : Step<8 ? 1 : 0;
+            P.Current().owned=true;
+            P.Current().paint=Fleet[P.selected].paint;
+            Launch(Car,0);
+            Run.bots={};
+        }
+        auto Road=Nearest(MapPosition(S.At.x,S.At.y));
+        auto D=Road.dir*S.Side,At=Road.centre+D.normal()*2.48;
+        if(Step==17)
+        {
+            const auto& Bay=ServiceBays()[0];
+            At=Bay.Pump();
+            Road=Nearest(Bay.origin);
+            D=Bay.forward;
+        }
+        if(Step==18) for(const auto& T:Roads()) if(T.tunnel()==6)
+        {
+            At=(T.a+T.b)*.5;
+            Road=Nearest(At);
+            D=T.dir;
+            if(Nearest(At-D*12.).segment->tunnel()) break;
+        }
+        const bool Low=Step==11 || Step==12;
+        const bool Vault=Step>=13 && Step<=16;
+        if(Vault)
+        {
+            const auto Sun=W::Illumination::At(W::Hour(S.Stamp,S.Period));
+            const auto Yaw=(Sun.azimuth+(Step==14 ? 182. : 4.))*Pi/180.;
+            D={std::cos(Yaw),std::sin(Yaw)};
+        }
+        const auto Pos=Low || Vault ? At-D*15. : At;
+        Car.State={Pos.x,Pos.y,D.heading()};
+        Car.State.mainRoad=Road.main();
+        if(Low) View(At,D,Road.main(),{-3.53,.26,.289},{4.8,1.83,.514},72.);
+        else if(Vault)
+        {
+            ShotEye=FVector(At.x,At.y,Surface(At,Road.main())+36.)*100.;
+            ShotTarget=ShotEye+FVector(D.x,D.y,Step==14 ? .536 : .212)*10000.;
+            ShotFov=82.;
+        }
+        else View(At,D,Road.main(),{-6.11,0.,1.852},{8.,0.,.47},74.);
+    }
+    else if(Reel==TEXT("Strikes"))
+    {
+        // Positions from a survey of the real fitted guard faces. Move
+        // through the regular correction and observer, never inject sparks.
+        struct Target { const TCHAR* Name; Point Origin; double Yaw; };
+        constexpr Target Targets[]={
+            {TEXT("SteelRail"),{-7900.34302647,-1073.03992612},0.84697276426},
+            {TEXT("TwoCars"),{0,0},0},
+            {TEXT("Masonry"),{-1042.32429883,594.21641175},-1.73610781263},
+            {TEXT("Timber"),{-5358.55990625,1287.70494260},-.73836740023},
+            {TEXT("EarthBank"),{-8109.50582299,-904.33202518},0.73762223883},
+            {TEXT("GreenBank"),{-1861.07501637,1004.60697926},-2.5361955845},
+            {TEXT("SandBank"),{8206.96375659,-4228.28707934},-2.05375451022},
+            {TEXT("CrashDrum"),{-3747.93597685,1225.57915573},-1.98328930785},
+            {TEXT("WorkZone"),{-1650.03566599,817.16667448},-2.13396399275},
+        };
+        if(Step>=int(std::size(Targets))) { End(); return; }
+        const auto& Mark=Targets[Step];
+        const bool Pair=Step==1;
+        if(!Frame)
+        {
+            auto& P=Run.profile;
+            P.ChangeCareer(false);
+            P.selected=0;
+            P.Current().owned=true;
+            P.Current().paint=2;
+            Launch(Car,0);
+            Run.bots={};
+            Visuals->ResetTrails();
+        }
+        Label=Mark.Name;
+        const auto Mid=Nearest(MapPosition(1171.,563.));
+        const Point D=Pair ? Mid.dir : Point{std::cos(Mark.Yaw),std::sin(Mark.Yaw)};
+        const int Stamp=Frame-FMath::Max(2,Hold-17);
+        const double T=FMath::Min(Stamp,0)/60.;
+        constexpr int Rival=1;
+        const double Front=Body::Outline({0,false},.5).reach[0];
+        const Point Site=Pair ? Mid.centre : Mark.Origin+D*(Front-.13);
+        const auto At=(Pair ? Site-D*(Front-.105) : Mark.Origin)+D*(T*33.);
+        const bool Main=Pair && Mid.main();
+        Car.State={At.x,At.y,D.heading(),33.};
+        Car.State.mainRoad=Main;
+        if(Pair)
+        {
+            auto& Other=Run.bots[0];
+            const double Nose=Body::Outline({Rival,false},.5).reach[0];
+            const auto Approach=Site+D*(Nose-.102-17.*T);
+            Other.model=Rival;
+            Other.role=Role::Racer;
+            Other.active=true;
+            Other.paint=4;
+            Other.body={Approach.x,Approach.y,D.heading()+Pi,17.};
+            Other.body.mainRoad=Main;
+            if(Stamp>=0)
+            {
+                Contact::PairImpact(Car.State,0,Other.body,Rival,1./60.);
+                Other.impact=.41;
+                Run.hitFlash=.46;
+            }
+        }
+        else if(Stamp>=0)
+        {
+            Car.State.Confine(1./60.,{0,false},D*(33./60.),false);
+            if(Stamp>0) { Car.State.contact=false; Car.State.railSpeed=0.; }
+        }
+        View(Site,D,Main,Pair ? FVector(-1.02,-7.31,2.12) : FVector(-2.12,-5.72,1.96),
+              {-.85,0.,.722},Pair ? 72. : 61.);
+        if(Frame==Hold-6)
+            UE_LOG(LogTemp,Display,TEXT("RivWay strike %s %s"),*Label,*Visuals->TrailSummary());
     }
     else if(Reel==TEXT("Wildlife"))
     {
@@ -2161,7 +2425,8 @@ void FRivGame::InspectScenery(APadCar& Car)
     if(FParse::Param(FCommandLine::Get(),TEXT("RivWayMeter")))
     {
         static FRivFrameMeter Meter;
-        Meter.Record(Label,Frame,Hold);
+        const int32 TickIndex=ReviewDriver && Reel==TEXT("RouteSigns") ? ReviewDriver->frame : -1;
+        Meter.Record(Label,Frame,Hold,{TickIndex,int32(Run.cleared),Car.State.speed*3.6});
         if(Frame==Hold-6)
         {
             // Distinguish real tyre marks from the baked wear on a straight
@@ -2202,12 +2467,18 @@ void FRivGame::InspectScenery(APadCar& Car)
     }
     const bool WheelStart=Reel==TEXT("WheelAudit") && Frame==Hold-26 &&
         FParse::Param(FCommandLine::Get(),TEXT("RivWayWheelPair"));
-    if(Frame==Hold-6 || WheelStart)
+    int32 Burst=0;
+    FParse::Value(FCommandLine::Get(),TEXT("RivWayBurst="),Burst);
+    Burst=FMath::Clamp(Burst,0,FMath::Min(120,Hold-6));
+    const int Gap=Hold-6-Frame;
+    if(WheelStart || Gap==0 || (Gap>0 && Gap<Burst))
     {
         const FString Root=FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Screenshots/Gallery"));
         IFileManager::Get().MakeDirectory(*Root,true);
-        if(WheelStart) Label+=TEXT("_Start");
-        FScreenshotRequest::RequestScreenshot(Root/(Label+TEXT(".png")),false,false);
+        const auto Shot=WheelStart ? Label+TEXT("_Start") : Gap ? FString::Printf(TEXT("%s_b%03d"),*Label,Gap) : Label;
+        if(Burst)
+            UE_LOG(LogTemp,Display,TEXT("RivWay burst %s frame=%u kmh=%.2f"),*Shot,GFrameNumber,Car.State.speed*3.6);
+        FScreenshotRequest::RequestScreenshot(Root/(Shot+TEXT(".png")),false,false);
     }
     ++ReplayFrame;
 }

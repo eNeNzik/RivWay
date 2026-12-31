@@ -4,6 +4,9 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "RHIGlobals.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "UnrealClient.h"
 #if RIVWAY_REFLEX
 #include "ReflexBlueprint.h"
 #elif RIVWAY_SL_REFLEX
@@ -42,6 +45,7 @@ constexpr const TCHAR* Parameters[]={
 Support Probe()
 {
     Support gpu;
+    gpu.adaptive=GRHIGlobals.SupportsDynamicResolution;
 #if RIVWAY_REFLEX
     gpu.boost=gpu.reflex=UReflexBlueprintLibrary::GetReflexAvailable();
 #elif RIVWAY_SL_REFLEX
@@ -103,7 +107,16 @@ bool Frames(bool Enable)
 // Game overrides outrank project defaults, while command-line and console
 // overrides remain available for diagnostic builds. Only the scene percentage
 // changes. The viewport and all Canvas and vector art dimensions stay intact.
-void Values(const Options& o,const Support& gpu,bool optimize,bool restore=false)
+void UnbindViewport(FDelegateHandle& Handle)
+{
+    if(Handle.IsValid())
+    {
+        FViewport::ViewportResizedEvent.Remove(Handle);
+        Handle.Reset();
+    }
+}
+
+void Values(const Options& o,const Support& gpu,bool optimize,FDelegateHandle& OnResize,bool restore=false)
 {
     static const FName Tag(TEXT("RivWayDisplay"));
     constexpr float Resolution[]={1024.f,1024.f,1536.f,2048.f};
@@ -119,16 +132,70 @@ void Values(const Options& o,const Support& gpu,bool optimize,bool restore=false
         optimize ? 1.67f : 1.f, optimize ? 96.f : 128.f,
         optimize ? 1.f : -1.f,optimize ? 10.f : 8.f
     };
-    static_assert(UE_ARRAY_COUNT(Desired)==UE_ARRAY_COUNT(Parameters));
-    for(int32 Index=0;Index<UE_ARRAY_COUNT(Parameters);++Index)
+    // These overrides belong only to the running game. In particular, the
+    // editor, TAA and DLSS must not inherit a previous TSR configuration.
+    auto Override=[restore](const TCHAR* Key,float Value,bool Enable=true)
     {
-        if(auto* Var=IConsoleManager::Get().FindConsoleVariable(Parameters[Index]))
+        if(auto* Var=IConsoleManager::Get().FindConsoleVariable(Key))
         {
-            if(restore) Var->Unset(ECVF_SetByGameOverride,Tag);
-            else if(Var->IsVariableInt()) Var->Set(FMath::RoundToInt(Desired[Index]),ECVF_SetByGameOverride,Tag);
-            else Var->Set(Desired[Index],ECVF_SetByGameOverride,Tag);
+            if(restore || !Enable) Var->Unset(ECVF_SetByGameOverride,Tag);
+            else if(Var->IsVariableBool()) Var->Set(Value!=0.f,ECVF_SetByGameOverride,Tag);
+            else if(Var->IsVariableInt()) Var->Set(FMath::RoundToInt(Value),ECVF_SetByGameOverride,Tag);
+            else Var->Set(Value,ECVF_SetByGameOverride,Tag);
         }
-    }
+    };
+    static_assert(UE_ARRAY_COUNT(Desired)==UE_ARRAY_COUNT(Parameters));
+    for(int32 Index=0;Index<UE_ARRAY_COUNT(Parameters);++Index) Override(Parameters[Index],Desired[Index]);
+
+    // Opt-in only. TSR resolves the variable primary view to the fixed
+    // output before the depth-aware signs and the rest of the HUD.
+    const bool Adaptive=o.Adaptive(gpu);
+    const bool Temporal=o.aa==TSR;
+    const auto MemoryMiB=uint32(GRHIGlobals.GpuInfo.DedicatedVideoMemory >> 20);
+    const int History=HistoryPercent(o.distance,optimize,MemoryMiB);
+    UnbindViewport(OnResize);
+    auto Fit=[Adaptive,Temporal,History,Override](FViewport* Viewport)
+    {
+        const auto Extent=Viewport ? Viewport->GetSizeXY() : FIntPoint::ZeroValue;
+        const int MinScale=AdaptiveFloor(Extent.X,Extent.Y);
+        Override(TEXT("r.DynamicRes.MinScreenPercentage"),float(MinScale),Adaptive);
+        Override(TEXT("r.TSR.History.ScreenPercentage"),Adaptive && MinScale==60 ? 100.f : float(History),Temporal);
+    };
+    Fit(GEngine && GEngine->GameViewport ? GEngine->GameViewport->Viewport : nullptr);
+    if(Adaptive && !restore)
+        OnResize=FViewport::ViewportResizedEvent.AddLambda([Fit](FViewport* Viewport,uint32)
+        {
+            if(GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport==Viewport) Fit(Viewport);
+        });
+    Override(TEXT("r.DynamicRes.MaxScreenPercentage"),100,Adaptive);
+    Override(TEXT("r.DynamicRes.FrameTimeBudget"),1000.f/60.f,Adaptive);
+    Override(TEXT("r.DynamicRes.TargetedGPUHeadRoomPercentage"),12,Adaptive);
+    Override(TEXT("r.DynamicRes.MinResolutionChangePeriod"),9,Adaptive);
+    Override(TEXT("r.DynamicRes.ChangePercentageThreshold"),2,Adaptive);
+    Override(TEXT("r.DynamicRes.OperationMode"),2,Adaptive);
+
+    // Restrict the influence of older samples on moving silhouettes.
+    // Fine, almost stationary foliage needs longer to converge.
+    Override(TEXT("r.TSR.History.UpdateQuality"),optimize ? 2.f : 3.f,Temporal);
+    Override(TEXT("r.TSR.RejectionAntiAliasingQuality"),optimize ? 1.f : 2.f,Temporal);
+    Override(TEXT("r.TSR.Resurrection"),0,Temporal);
+    Override(TEXT("r.TSR.Velocity.WeightClampingSampleCount"),6,Temporal);
+    Override(TEXT("r.TSR.Velocity.WeightClampingPixelSpeed"),2,Temporal);
+    Override(TEXT("r.TSR.ShadingRejection.SampleCount"),3,Temporal);
+    Override(TEXT("r.TSR.ShadingRejection.Flickering"),1,Temporal);
+    Override(TEXT("r.TSR.ShadingRejection.Flickering.MaxParallaxVelocity"),16,Temporal);
+    Override(TEXT("r.TSR.ShadingRejection.Flickering.Period"),3,Temporal);
+
+    // Static instances do not need to fetch last frame's transform.
+    Override(TEXT("r.Nanite.StaticGeometryInstanceCull"),1,optimize);
+    // Move a little more of the small-triangle workload to compute. This
+    // threshold selects a rasterizer, not a mesh or a different LOD.
+    Override(TEXT("r.Nanite.MinPixelsPerEdgeHW"),80,optimize);
+    Override(TEXT("r.Nanite.AsyncRasterization.ShadowDepths"),1,optimize);
+
+    // UE 5.9 drops Nanite casters on the mountain road with CSM depth
+    // reuse, including in the split static/dynamic configuration.
+    Override(TEXT("r.Shadow.CSMShadowDepthReuse"),0,optimize);
 }
 }
 
@@ -142,6 +209,11 @@ void FRivGame::OpenRendering()
     auto& Manual=Display.manual;
     if(Storage && GConfig && !bCheck && !bCapture && !bDemo)
     {
+        GConfig->GetInt(Section,TEXT("SceneSharpness"),SceneSharpness,GGameUserSettingsIni);
+        GConfig->GetInt(Section,TEXT("MotionStrength"),MotionStrength,GGameUserSettingsIni);
+        GConfig->GetInt(Section,TEXT("ColourLook"),ColourLook,GGameUserSettingsIni);
+        GConfig->GetInt(Section,TEXT("TimeOfDay"),Atmosphere.period,GGameUserSettingsIni);
+        GConfig->GetInt(Section,TEXT("Weather"),Atmosphere.forecast,GGameUserSettingsIni);
         GConfig->GetBool(Section,TEXT("Optimize"),bOptimizeRendering,GGameUserSettingsIni);
         GConfig->GetBool(Section,TEXT("Custom"),Display.custom,GGameUserSettingsIni);
         GConfig->GetBool(Section,TEXT("Edited"),Display.edited,GGameUserSettingsIni);
@@ -162,10 +234,45 @@ void FRivGame::OpenRendering()
             const FString Key=FString(TEXT("RivWay"))+Item.Key+TEXT("=");
             FParse::Value(Args,*Key,Manual.*(Item.Field));
         }
+    if(bDemo || bCheck || bCapture)
+    {
+        RestoreReviewWeather();
+        FParse::Value(Args,TEXT("RivWaySharpness="),SceneSharpness);
+        FParse::Value(Args,TEXT("RivWayMotion="),MotionStrength);
+        FParse::Value(Args,TEXT("RivWayGrade="),ColourLook);
+    }
+    SceneSharpness=RivWay::Graphics::ClampSharpness(SceneSharpness);
+    MotionStrength=RivWay::DriveLight::Shutter(MotionStrength);
+    ColourLook=RivWay::DriveLight::Profile(ColourLook);
+    Atmosphere.Validate();
     Manual.Validate(Display.gpu);
     UE_LOG(LogTemp,Display,TEXT("RivWay GPU | %s RTX=%d optimized=%d supportsReflex=%d supportsDLSS=%d supportsFG=%d"),
         *GRHIAdapterName,int(bRTX),int(bOptimizeRendering),int(Display.gpu.reflex),int(Display.gpu.dlss),int(Display.gpu.frames));
     ApplyRendering();
+}
+
+void FRivGame::RestoreReviewWeather()
+{
+    const TCHAR* Args=FCommandLine::Get();
+    WeatherStamp=-1.;
+    bWeatherSample=false;
+    Atmosphere={RivWay::Weather::Afternoon,RivWay::Weather::Clear};
+    bWeatherReview=FParse::Value(Args,TEXT("RivWayTimeOfDay="),Atmosphere.period);
+    bWeatherReview|=FParse::Value(Args,TEXT("RivWayWeather="),Atmosphere.forecast);
+    bWeatherReview|=FParse::Value(Args,TEXT("RivWayWeatherTime="),WeatherStamp);
+    Atmosphere.Validate();
+}
+
+void FRivGame::ApplySharpness(bool Restore)
+{
+    // The tonemapper only sees 3D scene colour. Post-tonemap markers and
+    // Canvas text are already rasterised in physical viewport pixels.
+    static const FName Tag(TEXT("RivWayOptics"));
+    if(auto* Value=IConsoleManager::Get().FindConsoleVariable(TEXT("r.Tonemapper.Sharpen")))
+    {
+        if(Restore) Value->Unset(ECVF_SetByGameOverride,Tag);
+        else Value->Set(RivWay::Graphics::Sharpness(SceneSharpness),ECVF_SetByGameOverride,Tag);
+    }
 }
 
 void FRivGame::ApplyRendering()
@@ -180,22 +287,28 @@ void FRivGame::ApplyRendering()
     const bool UsingDLSS=Cap.dlss && SuperResolution(Settings.aa==DLSS);
     if(Settings.aa==DLSS && !UsingDLSS)
     {
-        Display.manual.aa=Settings.aa=TAA;
+        Display.manual.aa=Settings.aa=TSR;
         Cap.dlss=false;
         UE_LOG(LogTemp,Warning,TEXT("RivWay DLSS unavailable, restored native antialiasing"));
     }
-    Values(Settings,Cap,bOptimizeRendering);
+    Values(Settings,Cap,bOptimizeRendering,AdaptiveViewport);
+    ApplySharpness();
     const bool Generating=Settings.frames && LatencyMode!=0 && Frames(true);
     if(Settings.frames && !Generating) Display.manual.frames=0;
-    UE_LOG(LogTemp,Display,TEXT("RivWay picture | preset=%d world=%d shadows=%d filter=%d water=%d aa=%d percent=%.2f reflex=%d DLSS=%d FG=%d"),
+    UE_LOG(LogTemp,Display,TEXT("RivWay picture | preset=%d world=%d shadows=%d filter=%d water=%d aa=%d percent=%.2f reflex=%d DLSS=%d FG=%d adaptive=%d"),
         GraphicsMode(),Settings.distance,Settings.shadows,FilterSamples[Settings.filter],Settings.water,
-        Settings.aa,Settings.Percent(Cap),LatencyMode,int(UsingDLSS),int(Generating));
+        Settings.aa,Settings.Percent(Cap),LatencyMode,int(UsingDLSS),int(Generating),int(Settings.Adaptive(Cap)));
 }
 
 void FRivGame::StoreRendering()
 {
     using namespace RivRendering;
     if(!Storage || !GConfig || bDemo || bCheck || bCapture) return;
+    GConfig->SetInt(Section,TEXT("SceneSharpness"),SceneSharpness,GGameUserSettingsIni);
+    GConfig->SetInt(Section,TEXT("MotionStrength"),MotionStrength,GGameUserSettingsIni);
+    GConfig->SetInt(Section,TEXT("ColourLook"),ColourLook,GGameUserSettingsIni);
+    GConfig->SetInt(Section,TEXT("TimeOfDay"),Atmosphere.period,GGameUserSettingsIni);
+    GConfig->SetInt(Section,TEXT("Weather"),Atmosphere.forecast,GGameUserSettingsIni);
     GConfig->SetBool(Section,TEXT("Optimize"),bOptimizeRendering,GGameUserSettingsIni);
     GConfig->SetBool(Section,TEXT("Custom"),Display.custom,GGameUserSettingsIni);
     GConfig->SetBool(Section,TEXT("Edited"),Display.edited,GGameUserSettingsIni);
@@ -207,9 +320,11 @@ void FRivGame::StoreRendering()
 void FRivGame::CloseRendering()
 {
     using namespace RivRendering;
+    UnbindViewport(AdaptiveViewport);
     if(IsEngineExitRequested()) return;
     if(Display.gpu.frames) Frames(false);
     if(Display.gpu.dlss) SuperResolution(false);
     if(Display.gpu.reflex) Latency(0);
-    Values(Picture(),Display.gpu,bOptimizeRendering,true);
+    Values(Picture(),Display.gpu,bOptimizeRendering,AdaptiveViewport,true);
+    ApplySharpness(true);
 }

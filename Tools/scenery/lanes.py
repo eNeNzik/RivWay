@@ -27,7 +27,11 @@ int flags=attr.z;
 float x=UV.x;
 float d=abs(x);
 float y=UV.y;
-float px=clamp(fwidth(x),.0022,2.5);
+// Use the footprint perpendicular to a stripe. An L1 width makes the
+// same line 41% softer at 45 degrees than on a straight. Keep a small
+// safety margin on diagonals for the one-sample tail of the footprint.
+float2 crossLane=float2(ddx(x),ddy(x));
+float px=clamp(max(length(crossLane),.78*dot(abs(crossLane),float2(1.,1.))),.0022,2.5);
 float py=clamp(fwidth(y),.0035,24.);
 float lx=Local.x,ly=Local.y;
 float sx=clamp(fwidth(lx),.0025,2.);
@@ -45,7 +49,10 @@ bool serviceSide=leftSide==((flags&32)!=0);
 float outer=(leftSide?Width.x:Width.y)-d;
 float white=0.,ochre=0.,aqua=0.;
 float age=Grit.b-.46;
-float erode=.035*age+.012*(Coarse.b-.46)+.043*(Chip.b-.5);
+// A worn edge should not crawl from one side of a subpixel stripe
+// to the other. Blend toward the nominal paint width at distance.
+float stable=smoothstep(.061,.245,px);
+float erode=(.035*age+.012*(Coarse.b-.46)+.043*(Chip.b-.5))*(1.-stable);
 float small=1.-smoothstep(.063,.341,px);
 float dash=F.ink(F.repeatAt(y-1.5,12.),1.96,py);
 dash=lerp(dash,.3267,smoothstep(5.,13.,py));
@@ -185,8 +192,8 @@ float hollows=saturate((.365-Grit.b)*5.016+(.751-Grit.r)*2.1);
 float wear=.914-.281*Polish-.631*hollows-.731*max(0.,.459-Chip.b)-.31*max(0.,Coarse.g-.69);
 float chip=saturate(.842-.877*Cuts.r-.481*Cuts.g+1.61*age+.991*(Coarse.b-.455));
 wear*=lerp(.927,.431+.569*chip,small);
-float farFade=1.-smoothstep(.61,1.76,px);
-float value=saturate(wear*farFade);
+float farFade=1.-smoothstep(.96,2.45,px);
+float value=saturate(lerp(wear,.88,stable*.84)*farFade);
 float3 paint=saturate(float3(white,ochre,aqua))*value;
 return float4(paint,saturate(max(paint.r,max(paint.g,paint.b))));
 """
@@ -336,6 +343,22 @@ if(attr.x==0)
 return float4(renew,fill,drip,seam);
 """
 
+# Smooth value noise on a rotated world grid. The irregular course size
+# breaks the repeat of the base tile without a new texture or UV seam.
+COURSE=r"""
+float2 p=World.xy*float2(.00163,.00134);
+float2 q=float2(.83*p.x-.557*p.y,.557*p.x+.83*p.y);
+float2 a=floor(q),t=frac(q);
+t=t*t*(3.-2.*t);
+float4 n=dot(a,float2(1.,127.))+float4(0.,1.,127.,128.);
+float4 f=frac(n*.1031);
+f*=f+33.33;
+float4 h=frac(f*(f+f));
+float low=lerp(lerp(h.x,h.y,t.x),lerp(h.z,h.w,t.x),t.y);
+float2 dx=fwidth(q);
+return (low*2.-1.)*(1.-smoothstep(.168,.62,max(dx.x,dx.y)));
+"""
+
 BUMPS=r"""
 // Convert the height of the rebates to a tangent-space slope via the
 // inverse local Jacobian, preserving the gradient through every bend.
@@ -353,14 +376,17 @@ float2 layer=lerp(Asphalt.xy,Race.xy,Dress.x);
 layer=lerp(layer,Pad.xy,Dress.y);
 float2 wear=Bond.xy*(.94-.38*Wet)*(1.-.793*Dress.y);
 fine=fine*(.789-.267*Dress.y)+layer*(.854-.489*gloss)*(1.-.734*Ink.a);
-return normalize(float3((fine+wear)*(1.-.83*Hardware.b)-slope,1.));
+float2 road=(fine+wear)*(1.-.83*Hardware.b)-slope;
+return normalize(float3(lerp(road*(1.-.224*Pool.x),road*.056+Pool.zw,Pool.y),1.));
 """
 
 STONE=r"""
 float fine=Grit.b-.461;
 float low=Tar.b-.464;
 float broken=Chip.b-.501;
-float aggregate=1.046+fine*1.569+broken*1.993+low*.471+(Wash.b-.51)*.407;
+float spread=max(fwidth(RoadUV.x),fwidth(RoadUV.y));
+float contrast=1.-.29*smoothstep(.045,.283,spread);
+float aggregate=1.065+contrast*(fine*1.569+broken*1.993)+low*.471+(Wash.b-.51)*.407+.092*Course;
 float milling=(frac((RoadUV.x+.23)/3.79+.5)-.5)*3.79;
 float joint=1.-smoothstep(.005,.037+abs(broken)*.09,abs(milling)+.075*broken);
 float brake=smoothstep(3.,11.,-Local.y)*(1.-smoothstep(14.,20.,-Local.y));
@@ -396,5 +422,7 @@ float beads=.93+fine*.981+low*.568-.191*Wet;
 beads+=broken*.816;
 float3 stripe=(float3(.792,.759,.683)*Ink.r+float3(.899,.467,.063)*Ink.g+float3(.184,.791,.613)*Ink.b);
 float strength=(1.-Hardware.a);
-return (slab*(1.-Ink.a*strength)+stripe*beads*strength)*Hardware.r;
+// Wet asphalt absorbs more diffuse light. Painted markings retain contrast.
+float3 solid=slab*(1.-.363*Pool.x)*(1.-.281*Pool.y);
+return (solid*(1.-Ink.a*strength)+stripe*beads*strength*(1.-.164*Pool.x))*Hardware.r;
 """

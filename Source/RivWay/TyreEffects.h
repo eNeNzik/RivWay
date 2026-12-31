@@ -1,36 +1,52 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "ProceduralMeshComponent.h"
 #include "TyreSurface.h"
+#include "ImpactSurface.h"
+#include "BoostPlume.h"
 
-class UProceduralMeshComponent;
 class UMaterialInterface;
 
-// One depth-tested draw for all 27 vehicles. The two circular pools have
-// independent budgets so an impact or a plume cannot erase tyre tracks.
+// Two shared, independent batches across the whole fleet. Actual tyre marks
+// receive surface lighting. Airborne sprites stay in the cheaper unlit pass.
 class FTyreEffects
 {
 public:
     void Clear(bool Clean);
     FString Summary() const;
-    bool HasTracks() const { return Drawing && LocalMarks; }
-    bool Create(AActor* Owner,UMaterialInterface* Material);
+    bool HasTracks() const { return Writing && LocalMarks; }
+    bool Create(AActor* Owner,UMaterialInterface* Material,UMaterialInterface* Print);
     void RearAxle(int Index,const FTransform& Body,const FVector& Left,const FVector& Right);
+    void Exhaust(int Index,const FTransform& Body,const FVector* Ports,const RivWay::Car& Car,
+                 double Clock,bool Boost);
     void Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
-                const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal);
+                const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight);
     const RivWay::WheelFX::Film& BodyFilm(int Index) const { return Axles[Index].Observer.film; }
 private:
-    static constexpr int Segments=1024,Particles=336;
-    // Separate U intervals on M_TyreFX. V is continuous in metres for a
-    // ribbon and in [0,1] for a billboard.
+    static constexpr int Segments=1024,Paths=336,Shards=256,Particles=Paths+Shards;
+    static constexpr int JetQuads=2*(RivWay::BoostPlume::Parcels+RivWay::BoostPlume::Sparks+2);
+    struct FJet
+    {
+        RivWay::BoostPlume Burn;
+        FVector Exit[2]{},Axis{},Side{},Up{};
+        double Time=0.,Speed=0.,Slip=0.;
+        bool Seen=false,Boost=false;
+    };
+    FJet Jets[RivWay::BotCount+2]{};
+    int Burning=0;
+    void Flames(const FVector& Eye,const FVector& Right,const FVector& Up,double Dt);
+    // U selects an airborne sprite on M_TyreFX. M_Tread has its own UVs.
     enum class EKind : uint8
     {
         Rubber=0, Smoke=2, Spark=4, Sand=6, Loam=8, Shingle=10,
-        Chip=12, Chaff=14, Haze=16, Rut=18
+        Chip=12, Chaff=14, Haze=16, Rut=18, Fragment=20, Splinter=22, Glass=24, Leaf=26, Strip=28, Mist=30
     };
     struct FTread
     {
         FVector A,B,C,D;
         double Alpha=0,Travel=0,Age=0;
+        double Water=0.;
+        bool Sand=false;
         EKind Kind=EKind::Rubber;
     };
     struct FEmission
@@ -38,6 +54,8 @@ private:
         FVector Centre,Velocity,Step;
         double Life=0,Age=0,Size=0,Opacity=0,Angle=0,Spin=0,Base=0;
         FColor Shade;
+        uint8 Bounces=0;
+        bool Upper=false;
         EKind Kind=EKind::Smoke;
     };
     struct FWheel
@@ -64,9 +82,17 @@ private:
     FAxle Axles[RivWay::BotCount+2]{};
     FTread Marks[Segments]{};
     FEmission Puffs[Particles]{};
-    int Start=0,Dust=0,Quads=0;
-    bool Drawing=false,LocalMarks=false;
-    double Hit=0;
+    int Start=0,Dust=0,Debris=Paths,Quads=0;
+    bool Drawing=false,Writing=false,LocalMarks=false;
+    UProceduralMeshComponent* Ribbon=nullptr;
+    TArray<FVector> Footprint,Basis;
+    TArray<FProcMeshTangent> Ribs;
+    TArray<FVector2D> Pattern;
+    TArray<FColor> Pressure;
+    void PaintMarks(double Dt,const FVector& Eye);
+    double Wet=0.,Light=1.;
+    int LastMaterial=-1;
+    RivWay::ImpactFX::Witnesses Events;
     FRandomStream Noise{481516};
     UProceduralMeshComponent* Mesh=nullptr;
     TArray<FVector> Points;
@@ -74,9 +100,9 @@ private:
     TArray<FColor> Tint;
     void Track(int Index,const RivWay::Car& State,int Model,double Dt,double Pedal=-1.,double Skid=0.);
     void Trail(FWheel& Wheel,const RivWay::WheelFX::Patch& Surface,EKind Kind,
-               RivWay::Point Across,double Alpha,bool Main);
+               RivWay::Point Across,double Alpha,bool Main,double Moisture);
     void Spray(const RivWay::WheelFX::Trace& Path,int Wheel,double Velocity,double Smoke,
-               double Dirt,double Haze,bool Grit,const FVector& Step);
-    void Burst(const RivWay::Car& State,int Model);
+               double Dirt,double Haze,double Water,bool Grit,const FVector& Step);
+    void Burst(const RivWay::ImpactFX::Strike& Impact);
     void Quad(FVector A,FVector B,FVector C,FVector D,FColor Color,double X,double Y=0,double H=1);
 };

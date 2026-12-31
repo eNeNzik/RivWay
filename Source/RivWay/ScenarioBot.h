@@ -180,7 +180,9 @@ struct ScenarioBot
         if(game.cleared>game.Mission().gates || game.Position()>game.grid+1) return Fail("ranking");
         if(frame%5==0)
         {
-            if(BeyondBoundary(DrivingRoad(after,player.mainRoad),after)) return Fail("off_road");
+            const auto location=DrivingRoad(after,player.mainRoad);
+            const bool flying=game.crash.Sliding() || (game.phase==Phase::Results && game.health<=0);
+            if(flying ? location.distance>480. : BeyondBoundary(location,after)) return Fail("off_road");
             for(const auto& b:game.bots)
             {
                 if(!b.active) continue;

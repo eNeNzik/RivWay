@@ -7,5 +7,6 @@ public class RivWayTarget : TargetRules
         DefaultBuildSettings = BuildSettingsVersion.Latest;
         IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
         ExtraModuleNames.Add("RivWay");
+        ExtraModuleNames.Add("RivWayStartup");
     }
 }

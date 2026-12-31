@@ -52,6 +52,51 @@ constexpr Panel Skin[][3]={
 };
 static_assert(std::size(Skin)==BodyCount);
 
+// Custom primitive data for the damaged finishes (Tools/dent_materials.py).
+// Each float4 holds one RGB vector. Keep the fourth lane free. Positive Y
+// anchors are reflected for port. No deformation data is shared between cars.
+struct Dents
+{
+    float data[20]{};
+
+    Dents(int model,const unsigned (&depth)[3][2],const Panel (*panels)[2]=nullptr)
+    {
+        constexpr float crush[]={0.f,3.3f,6.7f,10.2f};
+        for(int panel=0;panel<3;++panel)
+        {
+            for(int flank=0;flank<2;++flank)
+                data[4*flank+panel]=crush[depth[panel][flank]];
+            // The shader mirrors a single centre per panel. Use the actual
+            // struck side, averaging when both sides carry equal damage.
+            const auto& skin=panels ? panels[panel][depth[panel][1]>depth[panel][0]] : Skin[model][panel];
+            auto* centre=data+8+4*panel;
+            centre[0]=float(panel==0 ? 22.3 : panel==1 ? skin.middle : -skin.middle);
+            centre[1]=float(panel==0 ? skin.middle : .53*skin.width);
+            centre[2]=float(skin.height);
+            if(panels && depth[panel][1]==depth[panel][0])
+            {
+                const auto& other=panels[panel][1];
+                if(panel) centre[0]=.5f*(centre[0]+float(panel==1 ? other.middle : -other.middle));
+                centre[1]=.5f*(centre[1]+float(panel==0 ? other.middle : .53*other.width));
+                centre[2]=.5f*(centre[2]+float(other.height));
+            }
+        }
+    }
+
+    // Primer and metal are separate narrow strips. Sample the same
+    // compact quartic as the GPU so both stay on the pressed-in panel.
+    double Inset(double x,double y,double z) const
+    {
+        const int panel=std::abs(x)<110. ? 0 : x>0. ? 1 : 2;
+        const auto* centre=data+8+4*panel;
+        const double dx=(x-centre[0])/(panel ? 22. : 40.);
+        const double dy=(std::abs(y)-centre[1])/(panel ? 32. : 21.);
+        const double dz=(z-centre[2])/26.;
+        const double q=std::max(0.,1.-dx*dx-dy*dy-dz*dz);
+        return data[(y<0. ? 0 : 4)+panel]*q*q;
+    }
+};
+
 // Use the drop in world-space momentum to select the struck panel. This
 // also works on a remote vehicle without transmitting decal coordinates.
 struct History
@@ -72,6 +117,17 @@ struct History
             if(old>=1.) return false;
             for(auto& panel:depth) panel[0]=panel[1]=0;
             return true;
+        }
+        if(car.dents)
+        {
+            bool changed=false;
+            for(int panel=0;panel<3;++panel) for(int flank=0;flank<2;++flank)
+            {
+                const unsigned level=(car.dents>>(4*panel+2*flank))&3;
+                changed|=depth[panel][flank]!=level;
+                depth[panel][flank]=level;
+            }
+            return changed;
         }
         if(fraction>=old) return false;
         const Point axis{std::cos(car.heading),std::sin(car.heading)};

@@ -11,6 +11,7 @@ SOURCE = ROOT / 'Saved/Scenery/Textures'
 TASK = os.environ.get('RIVWAY_TASK', 'Textures Masonry Terrain').split()
 sys.path.insert(0,str(ROOT/'Tools'/'scenery'))
 import texture_plan
+import weather_material
 DEST = '/Game/World/Surfaces'
 TILES='Conventional' not in TASK
 lib = u.MaterialEditingLibrary
@@ -35,8 +36,7 @@ def surface_texture(t,verify=False):
                   lod_group=u.TextureGroup.TEXTUREGROUP_WORLD_NORMAL_MAP if plan.sampler=='NORMAL'
                             else u.TextureGroup.TEXTUREGROUP_WORLD)
     if short in ('Trim_ORM','Hide_N','Lacquer_N'):
-        settings.update(never_stream=True,
-            lod_group=u.TextureGroup.TEXTUREGROUP_VEHICLE_NORMAL_MAP if plan.sampler=='NORMAL'
+        settings.update(lod_group=u.TextureGroup.TEXTUREGROUP_VEHICLE_NORMAL_MAP if plan.sampler=='NORMAL'
                 else u.TextureGroup.TEXTUREGROUP_VEHICLE)
     if short in ('Botany','Crowns','Meadow'):
         clip=.372 if short=='Botany' else .296
@@ -166,6 +166,24 @@ def sample(short,coords,y,x=-920):
         input_pin(far_mip(),tex,'MipBias')
     input_pin(coords,tex,'UVs')
     return tex
+
+def canopy(world):
+    # The texture lives in metres and is aligned with the ground, independent
+    # of camera jitter, texture tiling and the atlas UVs of individual plants.
+    shade=node('TextureObjectParameter',-3681,4405,parameter_name='CrownShade',
+               texture=u.load_asset(DEST+'/T_Flint_ORM'),
+               sampler_type=u.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    return custom('Sky visibility below tree crowns',"""
+        float2 p=P.xy*.01;
+        float2 d=p-Eye.xy*.01;
+        float v=1.-smoothstep(103.*103.,162.*162.,dot(d,d));
+        [branch] if(Frame.z<=0. || v<=.0) return 0.;
+        float2 key=(p-Frame.xy)*Frame.z;
+        if(any(key<.0) || any(key>1.)) return 0.;
+        float occluded=Texture2DSampleLevel(Crowns,CrownsSampler,key,0.).r;
+        return v*occluded;
+    """,4158,1,x=-2884,P=world,Eye=node('CameraPositionWS',-3681,4203),Crowns=shade,
+                Frame=colour('ShadeFrame',(0.,0.,0.,1.),4512))
 
 def output(prop,source,pin=''):
     # Metalness and specular are independent inputs in the UE lighting
@@ -478,18 +496,19 @@ def pavement(name,map_name,tile):
                       UV=channels,Tag=meta,Coarse=detail,Grain=orm,Fracture=chip,Region=rain)
         stripe=custom('Rubber polish in paired wheel paths',lanes.WEAR,-1441,1,x=-805,
                       RoadUV=channels,Field=rain,Mask=detail,Cuts=cuts,Tag=meta)
+        mosaic=custom('Course variation in world metres',lanes.COURSE,2616,1,x=-921,World=world)
         water=custom('Surface moisture',"""
             float2 p=World.xy*.01;
             float span=.131*sin(p.x*.0107+cos(p.y*.0173))+.179*sin(p.y*.0118+p.x*.0076);
             float shower=.412+span+.201*sin((p.x-p.y)*.043);
             float low=(Soil.b-.499)*.574+(Tar.b-.459)*.418;
-            float amount=shower+low+.097*Track;
+            float amount=shower+low+.097*Track+.091*Course;
             float cap=((int)round(Tag.b*255.)&2)!=0?.18:1.;
             // The open sandy basin dries out sooner than the uplands.
             float2 plan=p/11.5+float2(770.,725.);
             float dry=smoothstep(461.,527.,plan.x)*(1.-smoothstep(369.,451.,plan.y));
             return smoothstep(.232,.799,amount)*cap*(1.-.89*dry);
-        """,79,1,x=-509,World=world,Soil=rain,Tar=detail,Track=stripe,Tag=meta)
+        """,79,1,x=-509,World=world,Soil=rain,Tar=detail,Track=stripe,Tag=meta,Course=mosaic)
         props=dict(UV=channels,Width=widths,Clip=clip,Local=local,Tag=meta)
         marks=custom('Thermoplastic markings',lanes.MARKS,-1128,4,x=-659,
                      **props,Grit=orm,Coarse=detail,Cuts=cuts,Polish=stripe,Chip=chip)
@@ -509,30 +528,41 @@ def pavement(name,map_name,tile):
         pores=custom('Worn road and concrete pores',"""
             return lerp(lerp(Asphalt.rg,Race.rg,Dress.x),Pad.rg,Dress.y);
         """,-2115,2,x=-825,Dress=coats,**maps['ORM'])
+        pool=custom('Drainage, shallow water and rain impacts',weather_material.BASIN,2867,4,x=-664,
+            World=world,UV=channels,Tag=meta,Track=stripe,Coarse=rain,Tar=detail,Ink=marks,Cuts=cuts,Metal=fittings,
+            Seconds=scalar('StormClock',0,2944),Film=colour('WetRoad',(0,0,0,1),2713),Pores=pores)
+        output('EMISSIVE_COLOR',custom('Sky beyond screen space',weather_material.ROAD_REFLECTION,2495,
+            V=node('CameraVectorWS',-1827,3162),P=world,Pool=pool,Tint=colour('SkySheen',(1,1,1,1),3386),
+            Solar=colour('Solar',(-.573,.607,.55,1.),3627),Paint=marks,Grain=orm,
+            Lamps=colour('ProjectorSource',(0,0,0,1),3837),
+            Aim=colour('ProjectorAxis',(0,0,0,1),4088)))
         output('BASE_COLOR',custom('Dry chips and worn tracks',lanes.STONE,-667,x=-187,C=tint,Grit=orm,
                Tar=detail,Track=stripe,Wet=water,Ink=marks,Cuts=cuts,Hardware=fittings,Wash=rain,Chip=chip,
-               Local=local,RoadUV=channels,Tag=meta,Dress=coats,Repair=repair,**maps['Base']))
+               Local=local,RoadUV=channels,Tag=meta,Dress=coats,Repair=repair,Pool=pool,Course=mosaic,**maps['Base']))
         output('NORMAL',custom('Joint creases, rubber and aggregate',lanes.BUMPS,521,x=-172,
                RoadUV=channels,Micro=normal,Bond=bond,Gravel=chips,Cuts=cuts,Hardware=fittings,
-               Wet=water,Ink=marks,Track=stripe,Dress=coats,Repair=repair,**maps['N']))
+               Wet=water,Ink=marks,Track=stripe,Dress=coats,Repair=repair,Pool=pool,**maps['N']))
         output('ROUGHNESS',custom('Asphalt, tar and crushed glass',"""
             float pore=.193*(Grit.b-.466)+.099*(Tar.b-.466);
             float wet=Wet*(1.-smoothstep(.019,.148,pore));
-            float rough=.51+.317*Grit.g+.161*Chip.g+pore-.127*wet-Track*.042-Cuts.g*.067+Ink.a*.046;
+            float rough=.51+.317*Grit.g+.161*Chip.g+pore-.127*wet-Track*.042-Cuts.g*.067+Ink.a*.046+.047*Course;
             rough+=.229*(Pores.g-.75)+.044*Dress.y-.169*Dress.z+.077*Dress.w;
             float seal=saturate(.38*Track+.54*Repair.x+.55*Cuts.g+.221*Ink.a);
             float level=lerp(.728,.479,saturate(wet+.28*seal));
             rough=lerp(max(rough,.711),level+.071*pore,saturate(.97*wet+.41*seal));
-            return clamp(lerp(rough,.431-.081*wet,Hardware.b),.32,.958);
+            float solid=clamp(lerp(rough,.431-.081*wet,Hardware.b),.32,.958);
+            float layer=lerp(solid,.411+pore*.33,Pool.x*.774);
+            return lerp(layer,.092+length(Pool.zw),Pool.y);
         """,-412,1,Grit=orm,Tar=detail,Track=stripe,Wet=water,Cuts=cuts,Hardware=fittings,Ink=marks,
-            Chip=chip,Pores=pores,Dress=coats,Repair=repair))
+            Chip=chip,Pores=pores,Dress=coats,Repair=repair,Pool=pool,Course=mosaic))
         output('SPECULAR',custom('Thin moisture film and embedded glass',"""
             float binder=saturate(Track*.43+Repair.x*.57+Cuts.g*.72);
             float film=smoothstep(.21,.912,Wet+.45*(.71-Pores.g));
-            float reflection=.018+binder*.042+.143*film+.033*Ink.a;
-            return lerp(reflection*(1.-.68*Dress.y),.5,smoothstep(.12,.37,Hardware.b));
+            float reflection=Pool.x*(.187+binder*.051+.093*film+.026*Ink.a);
+            float solid=lerp(reflection*(1.-.68*Dress.y),.5,smoothstep(.12,.37,Hardware.b));
+            return lerp(max(solid,Pool.x*.15),.365,Pool.y);
         """,1822,1,Track=stripe,Wet=water,Repair=repair,Cuts=cuts,Ink=marks,
-            Hardware=fittings,Dress=coats,Pores=pores))
+            Hardware=fittings,Dress=coats,Pores=pores,Pool=pool))
         output('METALLIC',custom('Cast iron','return Hardware.b*.571;',1276,1,Hardware=fittings))
         output('AMBIENT_OCCLUSION',custom('Open fissures and drain slots',"""
             return saturate(Grit.r*Pores.r*(1.-.643*Cuts.r)*(1.-.483*Dress.w)*min(1.,.293+Hardware.r));
@@ -868,16 +898,32 @@ def foliage(name,sprays=False):
             return normalize(float3(Relief.y,Relief.z,1.));
         """,-1525,Relief=relief))
     output('BASE_COLOR',tint)
+    if sprays:
+        thickness=custom('Needles, stems and thin edges',"""
+            float tissue=saturate(Leaves.g*1.47+.34*Leaves.r);
+            // Thin at the edges of a blade, denser through brown twigs.
+            float green=smoothstep(-.149,.11,Leaves.g-Leaves.r);
+            float stem=.62+.38*green;
+            return (.49+.471*tissue+.237*(1.-Coverage))*stem;
+        """,-563,1,x=-679,Leaves=sprig,Coverage=(sprig,'A'))
+    else:
+        thickness=custom('Less transmission through the midrib',"""
+            float midrib=1.-smoothstep(.012,.104,abs(UV.x-.5));
+            float thin=smoothstep(.07,.69,UV.y);
+            return (.69+.45*thin-.212*midrib)*(1.-.16*saturate(abs(Veins.y)));
+        """,-512,1,x=-684,UV=coordinates,Veins=relief)
     output('SUBSURFACE_COLOR',custom('Transmission through chlorophyll',"""
-        return saturate(Pigment*float3(1.15,1.23,.86)*(.69+.47*Flex));
-    """,-410,Pigment=tint,Flex=(vertex,'A')))
+        float lum=dot(Pigment,float3(.219,.688,.093));
+        float3 dye=lerp(Pigment,sqrt(max(Pigment,0.)),.284);
+        float age=smoothstep(.012,.165,lum);
+        float3 warm=lerp(float3(.92,1.18,.711),float3(1.18,1.258,.828),age);
+        return saturate(dye*warm*(.66+.388*Flex)*Tissue);
+    """,-410,Pigment=tint,Flex=(vertex,'A'),Tissue=thickness))
     output('ROUGHNESS',custom('Waxy growth and shaded petioles',"""
         return clamp(.751-.196*Flex+.088*Variation,.431,.874);
     """,-281,1,Flex=(vertex,'A'),Variation=node('PerInstanceRandom',-1304,-247)))
     output('AMBIENT_OCCLUSION',custom('Dense leaf bases','return saturate(Ambient.y);',
                                       -180,1,Ambient=uv(2,-125)))
-    output('EMISSIVE_COLOR',custom('Diffuse light through the shoot',
-        'return Pigment*.036;',58,Pigment=tint))
     breeze(vertex)
     finish()
 
@@ -1308,10 +1354,25 @@ def glazing():
     """,-183,Depth=angle,Kind=layer,Speck=flecks))
     finish()
 
+def weather_particles():
+    material('Squall',False,True)
+    configure(mat,blend_mode=u.BlendMode.BLEND_TRANSLUCENT,shading_model=u.MaterialShadingModel.MSM_UNLIT)
+    vertex=node('VertexColor',-1630,-414)
+    coords=uv(0,212)
+    softness=node('DepthFade',-1170,594,fade_distance_default=17.,opacity_default=1.)
+    profile=custom('Rain, saltation, chaff and windblown petals',weather_material.DRIFT,-147,2,x=-990,
+                   Alpha=(vertex,'A'),UV=coords,Seconds=node('Time',-1557,448))
+    output('EMISSIVE_COLOR',custom('Refraction and glints','return Tint*Mask.y;',-323,Tint=vertex,Mask=profile))
+    output('OPACITY',custom('Feather at the depth buffer',"""
+        return Mask.x*(UV.x>1.5 && UV.x<3.5 ? 1. : Feather);
+    """,42,1,UV=coords,Mask=profile,Feather=softness))
+    finish()
+
 def cloudscape():
     material('Cloudscape',False,True)
     configure(mat,is_sky=True,shading_model=u.MaterialShadingModel.MSM_UNLIT)
-    clock=node('Time',-2180,60)
+    clock=custom('Integrated cloud travel', 'return lerp(Engine,Track.x,Track.y);',
+                 60,1,-2180,Engine=node('Time',-2480,131),Track=colour('AirTime',(0,0,0,1),88))
     eye=node('CameraPositionWS',-2180,-220)
     view=node('CameraVectorWS',-2180,-80)
     light=colour('Solar',(-.573,.607,.55,1.),378)
@@ -1339,38 +1400,16 @@ def cloudscape():
     cloud=sample('Sky_ORM',lower,580)
     deck=sample('Sky_ORM',layer,-565)
     wisps=sample('Sky_ORM',fine,-265)
-    output('EMISSIVE_COLOR',custom('Slant light and optical thickness',"""
-        float3 ray=-V;
-        float height=saturate(ray.z);
-        float facing=saturate(dot(ray,Sun));
-        float horizon=pow(1.-height,4.1);
-        float3 zenith=float3(.046,.191,.472);
-        float3 sea=float3(.624,.739,.864);
-        float3 dome=lerp(zenith,sea,horizon)+min(.79,SkyTint)*float3(.161,.297,.472);
-        float dazzle=pow(facing,41.);
-        dome+=float3(1.,.733,.437)*(.193*pow(facing,4.)+.63*dazzle);
-        float veil=Thin.b*(.066+.321*Thin.g)*smoothstep(.035,.31,height);
-        dome=lerp(dome,float3(1.155,1.274,1.39),veil);
-        float mask=saturate(Bank.r*.964+.092*Thin.r-.036)*smoothstep(.006,.166,height);
-        float3 shade=lerp(float3(.33,.409,.531),float3(2.12,2.09,2.03),pow(Bank.g,1.59));
-        float edge=1.-smoothstep(.12,.81,Bank.r);
-        shade+=float3(1.,.791,.642)*dazzle*(.62+1.64*edge);
-        float3 sky=lerp(dome,shade,mask);
-        // Broken shoulders and a cool, self-shadowing core. The edge
-        // catches warm light when driving into the sun.
-        float mass=saturate(Low.r+.164*Thin.r-.059*Thin.b);
-        float heap=smoothstep(.281,.788,mass)*smoothstep(.013,.139,height);
-        float through=smoothstep(.17,.91,Low.g-.179*mass+.108*Thin.g);
-        float3 base=lerp(float3(.244,.297,.378),float3(1.79,1.781,1.75),through);
-        float mild=saturate(1.4-.96*mass);
-        float rim=smoothstep(.327,.462,mass)*(1.-smoothstep(.441,.725,mass));
-        base+=float3(1.,.859,.727)*(rim*(.244+.26*Low.g)+mild*dazzle*1.4);
-        sky=lerp(sky,base,heap*.893);
-        mask=1.-(1.-mask)*(1.-heap);
-        float disk=1.-smoothstep(.0038,.0079,length(ray-Sun));
-        sky+=float3(1.,.84,.63)*(1.-.943*mask)*(disk*31.+pow(facing,521.)*2.65);
-        return sky;
-    """,-182,V=view,Sun=light,SkyTint=sky,Bank=deck,Thin=wisps,Low=cloud))
+    # These are also the two diffuse lighting probes. Keep the cloud motion,
+    # moving sun and stars separate from the low-frequency photographed sky.
+    def probe(key,y):
+        hdr=u.load_asset('/Game/World/Lighting/Env_'+key)
+        assert isinstance(hdr,u.TextureCube)
+        return node('TextureObject',-853,y,texture=hdr,
+                    sampler_type=u.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    output('EMISSIVE_COLOR',custom('Sun track, moon, cold front and drifting banks',weather_material.DOME,
+        -182,FairSky=probe('Clear',1521),GreySky=probe('Cloud',1721),V=view,Sun=light,SkyTint=sky,Bank=deck,Thin=wisps,Low=cloud,Seconds=clock,
+        Arc=colour('SkyArc',(1,0,0,1),953),Air=colour('SkyAir',(0,0,0,1),1231)))
     finish()
 
 def waterways():
@@ -1415,12 +1454,18 @@ def waterways():
     """,-1092,2,x=-2031,P=world,Sec=clock)
     deep=sample('Swell_N',breakers,-1310,x=-1452)
     spray=sample('Swell_ORM',breakers,-1189,x=-1250)
+    front=colour('SeaWeather',(1,0,1,1),-2353)
     slope=custom('Directional wave slopes',"""
         float2 n=lerp(A.xy,Flow.xy,Stream)+.625*float2(.79*B.x+.613*B.y,-.613*B.x+.79*B.y);
         float2 swell=float2(.838*D.x-.545*D.y,.545*D.x+.837*D.y);
-        return n*(Kind>.5 ? .51 : lerp(1.089,.83,Stream))
+        float2 relief=n*(Kind>.5 ? .51 : lerp(1.089,.83,Stream))
               +swell*(Kind>.5 ? .411 : lerp(1.18,.17,Stream));
-    """,-276,2,x=-1030,A=long,B=short,Kind=mode,D=deep,Flow=flow,Stream=fresh)
+        float breeze=smoothstep(.37,1.42,Front.z);
+        float lake=lerp(.486,.986,breeze);
+        // Sheltered water retains the shore silhouette. The sea, running
+        // river and rain still break up long reflected edges.
+        return relief*lerp(.772+.228*Front.z,lake,Kind)+B.xy*Front.y*.593;
+    """,-276,2,x=-1030,A=long,B=short,Kind=mode,D=deep,Flow=flow,Stream=fresh,Front=front)
     output('NORMAL',custom('Water surface','return normalize(float3(Wave,1.));',-467,Wave=slope))
     output('SPECULAR',custom('Index of refraction','return .261;',-778,1,Kind=mode))
     uv2=custom('Sunlight refracted onto the bed',"""
@@ -1497,18 +1542,20 @@ def waterways():
         float3 drift=P-O;
         float fit=1.-smoothstep(71.,423.,abs(dot(drift,N)));
         float grazing=pow(1.-saturate(dot(normalWS,V)),4.33);
-        float reflectance=.067+.603*grazing;
+        float calm=saturate(1.-.49*Front.z-.77*Front.y);
+        float reflectance=.056+.614*grazing+Kind*calm*.067*(1.-grazing);
         float3 offView=lerp(float3(.039,.061,.105),float3(.138,.198,.264),grazing);
         // Compress the bright sky in the planar capture. Keep the dark
         // contours of trees, hulls and bridge piers in the same exposure.
         float3 brought=max(ViewMap.rgb,0.);
-        float3 returned=brought*float3(.686,.714,.776)/(1.+.79*dot(brought,float3(.24,.62,.14)));
-        float3 sheen=lerp(offView,returned,ViewMap.a*fit);
+        float3 returned=brought*float3(.708,.749,.786)/(1.+.931*dot(brought,float3(.24,.62,.14)));
+        float3 sheen=lerp(offView*Tint,returned,ViewMap.a*fit);
         float focus=max(A.b*B.b*3.96,(A.b+B.b)*.41);
-        float amount=exp(-.44*max(0.,FloorDepth.x))*(1.-grazing);
-        return sheen*reflectance*(1.-.586*Around)+float3(.126,.176,.189)*(focus*amount)
-              +float3(.079,.098,.116)*Around;
-    """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection,P=world,O=point,N=plane,Around=contact))
+        float amount=exp(-.53*max(0.,FloorDepth.x))*(1.-grazing)*(1.-.52*saturate(Front.z-.49));
+        return sheen*reflectance*(1.-.586*Around)+float3(.126,.176,.189)*(focus*amount)*Front.x*(1.-Front.y)
+              +float3(.079,.098,.116)*Around*Tint;
+    """,85,FloorDepth=depth,V=eye,A=c1,B=c2,Wave=slope,ViewMap=reflection,P=world,O=point,N=plane,
+        Around=contact,Front=front,Kind=mode,Tint=colour('SkySheen',(1,1,1,1),1941)))
     finish()
 
 if 'TreeVoxels' in TASK or 'VerifyTreeVoxels' in TASK:
@@ -1523,6 +1570,15 @@ if 'TreeVoxels' in TASK or 'VerifyTreeVoxels' in TASK:
         assert lib.has_material_usage(target,usage)
     u.log('RIVWAY TREE VOXELS PASS')
 
+if 'VehicleResidency' in TASK:
+    # Retain the imported textures and vehicle LOD groups. The road startup
+    # requests their full resolution only while real components register.
+    for key in ('Trim_ORM','Hide_N','Lacquer_N'):
+        tile=assets.load_asset(DEST+'/T_'+key)
+        assert tile,key
+        surface_texture(tile)
+        surface_texture(tile,True)
+        u.log('RIV VEHICLE STREAM '+key)
 if 'VehicleTiles' in TASK:
     import_textures([SOURCE/('T_'+name+'.png') for name in ('Trim_ORM','Hide_N','Lacquer_N')])
 if 'Packing' in TASK or 'Twill' in TASK or 'Cars' in TASK and not assets.does_asset_exist(DEST+'/T_Twill'):
@@ -1567,6 +1623,8 @@ if 'Clouds' in TASK:
     import_textures([SOURCE/'T_Sky_ORM.png'])
 if 'WindLife' in TASK:
     wind_litter()
+if 'Squall' in TASK:
+    weather_particles()
 if 'Sky' in TASK:
     cloudscape()
 if 'Wash' in TASK:
@@ -1658,7 +1716,7 @@ if 'Crowns' in TASK:
     import_textures([SOURCE/'T_Crowns.png'])
 if 'Meadow' in TASK:
     import_textures([SOURCE/'T_Meadow.png'])
-if 'Meadow' in TASK or 'Wind' in TASK:
+if 'Meadow' in TASK or 'Wind' in TASK or 'MeadowCoverage' in TASK:
     foliage('Meadow',True)
 if 'Wind' in TASK:
     wind_cloth()

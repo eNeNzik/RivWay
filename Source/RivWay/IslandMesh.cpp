@@ -248,7 +248,8 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 Mat=UMaterialInstanceDynamic::Create(Parent ? Parent : Base,this);
                 const FColor Tint=Color==GroundKey ? FColor::White : FColor((Color>>16)&255,(Color>>8)&255,Color&255);
                 Mat->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(Tint));
-                if(!Asphalt && (Color==GroundKey || (Color&BankKey))) BindYards(Mat);
+                if(Asphalt) RoadMaterials.Add(Mat);
+                else if(Color==GroundKey || (Color&BankKey)) BindYards(Mat);
             }
             auto& Mesh=Entry.Value;
             Mesh.Finish();
@@ -668,6 +669,7 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
             if(!WaterMaterials[Basin])
             {
                 WaterMaterials[Basin]=UMaterialInstanceDynamic::Create(SurfaceMat ? SurfaceMat : Base,this);
+                SeaMaterials.Add(WaterMaterials[Basin]);
                 WaterMaterials[Basin]->SetScalarParameterValue(TEXT("Body"),float(Basin));
                 WaterMaterials[Basin]->SetScalarParameterValue(TEXT("TideHeight"),float(SeaLevel*100.));
             }

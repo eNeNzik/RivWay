@@ -5,10 +5,14 @@
 #include "PlantFrame.h"
 #include "GroundPlans.h"
 #include "Async/ParallelFor.h"
+#include "Async/Async.h"
 #include "Ridge.h"
 #include "RivSceneryGroup.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
-#include "Engine/Texture2D.h"
+#include "RivLinearTexture.h"
+#include "CanopyShade.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/Float16Color.h"
@@ -160,22 +164,116 @@ struct FRivSurvey
         Surface.SetNumZeroed(Height*Line);
         const TConstArrayView64<uint8> Pixels(reinterpret_cast<const uint8*>(Surface.GetData()),
                                               int64(Surface.Num())*sizeof(FFloat16Color));
-        auto* Table=UTexture2D::CreateTransient(Line,Height,PF_FloatRGBA,NAME_None,Pixels);
-        if(!Table) return nullptr;
-        Table->SRGB=false;
-        Table->NeverStream=true;
-        Table->Filter=TF_Nearest;
-        Table->AddressX=TA_Clamp;
-        Table->AddressY=TA_Clamp;
-        Table->UpdateResource();
+        auto* Table=RivTextures::Linear(Line,Height,PF_FloatRGBA,Pixels,TF_Nearest);
         Surface.Empty();
         return Table;
     }
 };
 }
 
+struct FRivCanopy
+{
+    struct FTile
+    {
+        RivWay::Canopy::Window Frame{0.,0.};
+        TArray<uint8> Pixels;
+        int Live=0;
+        double Time=0.;
+    };
+    TSharedRef<RivWay::Canopy::Field> Trees=MakeShared<RivWay::Canopy::Field>();
+    TFuture<FTile> Pending;
+    RivWay::Canopy::Window Last{0.,0.};
+    int Count=-1;
+    TWeakObjectPtr<UTexture2D> Map;
+    TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> Receivers;
+    bool Audit=FParse::Param(FCommandLine::Get(),TEXT("RivWayLightAudit"));
+};
+
+void ARivPad::RegisterCrowns(int32 Model,const TArray<FTransform>& Instances)
+{
+    if(!CanopyField) return;
+    const double Radius=RivWay::Botany::Radius(RivWay::Prefab(Model)).leaves;
+    if(Radius<=0.) return;
+    if(CanopyField->Pending.IsValid()) CanopyField->Pending.Consume();
+    for(const auto& Pose:Instances)
+    {
+        const FVector Scale=Pose.GetScale3D().GetAbs();
+        const FVector At=Pose.GetLocation()*.01;
+        CanopyField->Trees->Plant(float(At.X),float(At.Y),float(Radius*FMath::Sqrt(Scale.X*Scale.Y)));
+    }
+}
+
+void ARivPad::UpdateCanopy(const FVector& Eye)
+{
+    if(!CanopyField) return;
+    using namespace RivWay::Canopy;
+    auto& Plot=*CanopyField;
+    const Window Here(Eye.X*.01,Eye.Y*.01);
+    if(Plot.Pending.IsValid() && !Plot.Pending.IsReady()) return;
+    if(!Plot.Pending.IsValid())
+    {
+        if(Here==Plot.Last && Plot.Count==Plot.Trees->count && Plot.Map.IsValid()) return;
+        // Only plain spatial bins cross to the worker. The 30 m guard band
+        // leaves room for the car to move while a tile is being generated.
+        Plot.Pending=Async(EAsyncExecution::ThreadPool,[Trees=Plot.Trees,Here]()
+        {
+            const double Start=FPlatformTime::Seconds();
+            FRivCanopy::FTile Tile;
+            Tile.Frame=Here;
+            Tile.Pixels.SetNumUninitialized(Size*Size);
+            Tile.Live=Trees->Draw(Here,Tile.Pixels.GetData());
+            Tile.Time=FPlatformTime::Seconds()-Start;
+            return Tile;
+        });
+        return;
+    }
+    auto Tile=Plot.Pending.Consume();
+    if(FMath::Abs(Tile.Frame.x-Here.x)>Step || FMath::Abs(Tile.Frame.y-Here.y)>Step) return;
+    const double Start=FPlatformTime::Seconds();
+    auto& Pixels=Tile.Pixels;
+    // The render queue owns each upload until the copy finishes. Keep a
+    // single transient texture bound to terrain, road cuts and ground cover.
+    auto* Texture=Plot.Map.Get();
+    if(!Texture)
+    {
+        Texture=RivTextures::Linear(Size,Size,PF_G8,Pixels,TF_Bilinear);
+        if(!Texture) return;
+        Plot.Map=Texture;
+    }
+    else
+    {
+        static const FUpdateTextureRegion2D Whole(0,0,0,0,Size,Size);
+        // UE copies the cleanup callback when it queues the render command.
+        // Keep one allocation across those copies so SrcData stays valid.
+        const auto Upload=MakeShared<TArray<uint8>,ESPMode::ThreadSafe>(MoveTemp(Pixels));
+        Texture->UpdateTextureRegions(0,1,&Whole,Size,1,Upload->GetData(),
+            [Upload](uint8* Data,const FUpdateTextureRegion2D*)
+            {
+                check(Data==Upload->GetData());
+                (void)Upload;
+            });
+    }
+    const FLinearColor Projection(float(Tile.Frame.x)*Pitch,float(Tile.Frame.y)*Pitch,1.f/Span);
+    for(auto& Weak:Plot.Receivers) if(auto* Material=Weak.Get())
+    {
+        if(Plot.Count<0) Material->SetTextureParameterValue(TEXT("CrownShade"),Texture);
+        Material->SetVectorParameterValue(TEXT("ShadeFrame"),Projection);
+    }
+    Plot.Count=Plot.Trees->count;
+    Plot.Last=Tile.Frame;
+    if(Plot.Audit)
+        UE_LOG(LogTemp,Display,TEXT("RivWay canopy | total=%d local=%d surfaces=%d worker=%.3f ms=%.3f"),
+            Plot.Count,Tile.Live,Plot.Receivers.Num(),Tile.Time*1000.,(FPlatformTime::Seconds()-Start)*1000.);
+}
+
 void ARivPad::BindYards(UMaterialInstanceDynamic* Material)
 {
+    if(FApp::CanEverRender() && !FParse::Param(FCommandLine::Get(),TEXT("RivWayNoCanopyShade")))
+    {
+        if(!CanopyField) CanopyField=MakeShared<FRivCanopy>();
+        CanopyField->Receivers.AddUnique(Material);
+        CanopyField->Count=-1;
+    }
     using RivWay::GroundPlans::Ground;
     if(!YardAtlas.IsValid())
     {
@@ -192,13 +290,8 @@ void ARivPad::BindYards(UMaterialInstanceDynamic* Material)
         Pixels.SetNumZeroed(Rows*Ground::Stride);
         const TConstArrayView64<uint8> Data(reinterpret_cast<const uint8*>(Pixels.GetData()),
                                              int64(Pixels.Num())*sizeof(FFloat16Color));
-        auto* Atlas=UTexture2D::CreateTransient(Ground::Stride,Rows,PF_FloatRGBA,NAME_None,Data);
+        auto* Atlas=RivTextures::Linear(Ground::Stride,Rows,PF_FloatRGBA,Data,TF_Nearest);
         if(!Atlas) return;
-        Atlas->SRGB=false;
-        Atlas->NeverStream=true;
-        Atlas->Filter=TF_Nearest;
-        Atlas->AddressX=Atlas->AddressY=TA_Clamp;
-        Atlas->UpdateResource();
         YardAtlas=Atlas;
     }
     Material->SetTextureParameterValue(TEXT("YardPlan"),YardAtlas.Get());
@@ -250,6 +343,7 @@ void FRivPlantedLand::Build(ARivPad& Pad,float WindStrength,bool Source)
     Mat->SetTextureParameterValue(TEXT("PlantSurvey"),Atlas);
     Pad.BindYards(Mat);
     Mat->SetScalarParameterValue(TEXT("WindStrength"),WindStrength);
+    Pad.BindFoliageWind(Mat);
     const auto Planted=FPlatformTime::Seconds();
     int32 Count=0,Missing=0;
     for(int I=0;I<int(Type::Count);++I)

@@ -102,36 +102,82 @@ static void CompleteAll()
     assert(eligible.size()==EventCount-GarageCount);
     std::printf("Speedlist PASS: 120 cards, 360 goals, %zu events, switches, locks and saves\n",eligible.size());
 }
+static void PrepareRace(ScenarioBot& race)
+{
+    // Buy the ordinary garage upgrades before forming the grid. The
+    // scenario still supplies the model, road, opponents and input rate.
+    auto& game=race.game;
+    game.profile.bank=900000;
+    for(int part=0;part<StatCount;++part)
+    {
+        while(game.profile.Improve(part)) {}
+        assert(game.profile.Current().levels[part]==MaxLevel);
+    }
+    game.SetSeed(unsigned(race.number)*7919u+3433u);
+    game.Begin(game.event,race.player);
+}
+static void DriveRace(ScenarioBot& race)
+{
+    // Use the same corner preview and surrounding traffic as an expert
+    // rival. The scripted driver still uses real steering, pedals, damage
+    // and opponents, and has to earn a medal at both alternate starts.
+    const auto& game=race.game;
+    const auto specs=game.profile.Specs();
+    Motorist driver;
+    driver.role=Role::Racer;
+    driver.model=game.profile.selected;
+    driver.preferred=driver.goal=2.6;
+    while(!race.done)
+    {
+        if(game.phase==Phase::Running && race.think<=1./race.frequency)
+        {
+            driver.body=race.player;
+            driver.lane=game.route.At(game.progress);
+            driver.lateral=(driver.Pos()-driver.lane.Centre()).dot(driver.lane.Dir().normal());
+            Traffic::Preview road(driver,specs,specs.top/3.6+8.,nullptr,0,3);
+            Traffic::Survey scan(driver,road,specs,driver.preferred);
+            for(const auto& other:game.bots)
+                if(other.active || other.Wreck()) scan.Observe(other.body,other.model,&other);
+            const auto choice=scan.Choose();
+            race.pace=choice.speed;
+            driver.goal=race.aimLane=choice.offset;
+            race.think=.10;
+        }
+        race.Drive();
+    }
+    if(race.error || !game.result.medal)
+        std::fprintf(stderr,"Race %d case %d: %s place %d/%d, %d/%d gates, hp %.1f time %.1f\n",
+            game.event,race.number,race.error ? race.error : "no medal",game.result.place,game.Entrants(),
+            game.cleared,game.Mission().gates,game.health,game.elapsed);
+    assert(!race.error && game.result.medal>0);
+    assert(game.cleared==game.Mission().gates && !game.result.busted);
+    std::printf("Race %d tier %d: place %d of %d, %d gates, medal %d\n",
+        game.event,game.Mission().tier,game.result.place,game.grid+1,game.cleared,game.result.medal);
+}
 static void AlternativeVenues()
 {
     // Complete an ordinary race and a harder race at two other start
     // lines. Award on the live result, independent of the suggested pin.
-    for(int scenario:{61,64})
+    // Keep both original podium runs. Also drive the same tier-one grid
+    // with the Revuelto: the longer race rewards cornering over top speed.
+    for(int run=0;run<3;++run)
     {
+        const int scenario=run==1 ? ScenarioBot::Cases+25 : 24;
         ScenarioBot race(scenario);
+        if(run==2)
+        {
+            auto& profile=race.game.profile;
+            profile.selected=FirstCar(false)+9;
+            profile.Current().owned=true;
+        }
+        PrepareRace(race);
         auto& career=race.game.profile.Driver();
         career.points=900000;
         assert(career.Rank(false)==1 && career.Choose(false,0));
         assert(race.game.event!=career.contract);
-        while(!race.done)
-        {
-            // The general replay driver deliberately leaves a large grip
-            // reserve. On higher tiers, use the rivals' corner-speed plan
-            // between its traffic checks. Drive still handles every input.
-            const auto& game=race.game;
-            if(game.phase==Phase::Running && game.Mission().tier>1 && race.think>1./race.frequency)
-            {
-                Motorist driver;
-                driver.role=Role::Racer;
-                driver.body=race.player;
-                driver.lane=game.route.At(game.progress);
-                const auto specs=game.profile.Specs();
-                race.pace=Traffic::Preview(driver,specs,specs.top/3.6+8.,nullptr,0,game.Mission().tier).pace;
-            }
-            race.Drive();
-        }
-        assert(!race.error && race.game.result.medal>0);
-        assert(race.game.cleared==race.game.Mission().gates && !race.game.result.busted);
+        assert(race.game.Mission().tier==(scenario==24 ? 1 : 2));
+        DriveRace(race);
+        if(run==2) assert(race.game.result.place==1 && race.game.result.medal==3);
         assert(career.lists.counts[0][0]==1);
         assert(career.lists.Done(false,0) && career.Rank(false)==2);
         assert(career.contract==0 && career.Choose(false,3));
@@ -243,12 +289,12 @@ int main()
     AlternativeVenues();
     // The live simulator, not the goal API, must trigger and pay the bonus.
     ScenarioBot bot(1);
+    PrepareRace(bot);
     auto& p=bot.game.profile;
     assert(p.Driver().Choose(false,0));
     const int before=p.bank;
-    while(!bot.done) bot.Drive();
+    DriveRace(bot);
     auto& lists=p.Driver().lists;
-    assert(!bot.error && bot.game.result.medal>0);
     assert(lists.Done(false,0) && lists.active==-1 && lists.Unlocked(false)==1);
     assert(p.bank==before && !p.Driver().Choose(false,0));
     const int haul=bot.game.unbanked;

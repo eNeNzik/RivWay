@@ -1,6 +1,5 @@
 #pragma once
 #include "RoadSession.h"
-#include <queue>
 
 namespace RivWay
 {
@@ -38,7 +37,8 @@ struct IslandGuide
     Point centre{},target{};
     double zoom=1.22,desired=1.22,age=0;
     bool atPlayer=false,patrol=false,freeAim=false;
-    Point cursor{};
+    Point cursor{},displayed{};
+    double selection=1.;
     double settle=0;
     bool RouteOnly() const { return pin>=EventCount || Events[pin].kind==Event::Cruise; }
     // Offsets are display-only. Navigation, trigger radii and GPS stay on
@@ -109,7 +109,7 @@ struct IslandGuide
         settle=0;
         pin=id;
         atPlayer=false;
-        target=Plan(Location(id,patrol));
+        cursor=target=Plan(Location(id,patrol));
         age=0;
     }
     void Open(int id,const Car* car,bool police=false)
@@ -118,7 +118,8 @@ struct IslandGuide
         filter=0;
         Focus(id);
         if(car) { atPlayer=true; target=Plan({car->x,car->y}); }
-        centre=target;
+        displayed=cursor=centre=target;
+        selection=1.;
         zoom=.64;
         desired=1.24;
     }
@@ -151,7 +152,7 @@ struct IslandGuide
     {
         const double length=std::hypot(x,y);
         if(length<.01) return;
-        if(!freeAim) cursor=target;
+        if(!freeAim) cursor=displayed;
         freeAim=true;
         atPlayer=false;
         settle=.12;
@@ -186,10 +187,9 @@ struct IslandGuide
     }
     void Pan(double dx,double dy)
     {
-        freeAim=false;
+        settle=0.;
         target.x=Limit(target.x+dx/zoom,0,1536);
         target.y=Limit(target.y+dy/zoom,0,1024);
-        atPlayer=false;
     }
     void Magnify(double factor)
     {
@@ -198,6 +198,10 @@ struct IslandGuide
     void Update(double dt)
     {
         age+=dt;
+        // A separate display position lets snap and Enter use exact map
+        // coordinates while the ring glides to the newly selected pin.
+        displayed=displayed+(cursor-displayed)*(1.-std::exp(-dt*(freeAim ? 21. : 13.)));
+        selection+=((freeAim ? 0. : 1.)-selection)*(1.-std::exp(-dt*14.));
         centre=centre+(target-centre)*(1-std::exp(-dt*10.8));
         const double gap=(target-centre).length();
         const double z=desired-(desired-.48)*Smooth(gap/410)*.65;
@@ -212,86 +216,69 @@ struct Guidance
     std::vector<Point> path;
     int goal=-1;
     double length=0,refresh=0;
-    bool patrol=false;
+    bool patrol=false,direct=false;
+    Lane finishLane;
     bool Build(Lane origin,int destination,bool police=false)
     {
         patrol=police;
+        direct=false;
+        if(destination<0 || destination>=IslandGuide::Count) { *this={}; return false; }
+        return FindRoad(origin,IslandGuide::At(destination,patrol),destination);
+    }
+    // A free-roam finish is a lane coordinate, never a fake island pin.
+    bool ToFinish(Lane origin,Lane end)
+    {
+        patrol=false;
+        direct=true;
+        finishLane=end;
+        return FindRoad(origin,end,-1);
+    }
+private:
+    bool FindRoad(Lane origin,Lane end,int destination)
+    {
         path.clear();
         length=0;
         goal=-1;
-        refresh=1.4;
-        if(destination<0 || destination>=IslandGuide::Count) return false;
-        const auto end=IslandGuide::At(destination,patrol);
+        refresh=direct ? .72 : 1.4;
         const auto finish=end.Centre();
-        const int count=int(Roads().size())*2;
-        std::vector<int> parent(count,-1);
-        std::vector<double> cost(count,1.e12);
-        using Node=std::pair<double,int>;
-        std::priority_queue<Node,std::vector<Node>,std::greater<Node>> open;
+        RoadPath itinerary;
+        if(!itinerary.Find(origin,end)) return false;
+        goal=destination;
+        length=itinerary.metres;
+        for(const auto& lane:itinerary.chain) path.push_back(lane.Centre());
+        path.push_back(finish);
         const auto begin=origin.Centre();
-        for(int i=0;i<2;++i)
+        if(destination>=EventCount)
         {
-            cost[origin.edge]=-origin.offset;
-            open.emplace(-origin.offset,origin.edge);
-            origin.Reverse();
-        }
-        while(!open.empty())
-        {
-            auto [key,edge]=open.top(); open.pop();
-            const Lane l{edge};
-            if(key>cost[edge]+(l.Centre()-finish).length()+.0001) continue;
-            if(edge/2==end.edge/2)
+            // Start turning at the mouth, not across the divider.
+            const auto& bay=ServiceBays()[destination-EventCount];
+            const Point shift=bay.Pump()-finish;
+            if(length<70)
             {
-                const double offset=edge==end.edge ? end.offset : l.Road().length-end.offset;
-                if(cost[edge]+offset<-.0001) continue;
-                goal=destination;
-                length=std::max(0.,cost[edge]+offset);
-                path.push_back(finish);
-                for(int here=edge;parent[here]>=0;here=parent[here])
-                    path.push_back(Lane{here}.Centre());
-                path.push_back(begin);
-                std::reverse(path.begin(),path.end());
-                if(destination>=EventCount)
-                {
-                    // Start turning at the mouth, not across the divider.
-                    const auto& bay=ServiceBays()[destination-EventCount];
-                    const Point shift=bay.Pump()-finish;
-                    if(length<70)
-                    {
-                        // Coming from beside the splitter, follow the road to
-                        // the near end of the fence before returning via the bay.
-                        const auto lane=IslandGuide::At(destination,patrol);
-                        const double sign=bay.Along(begin)>0 ? 1. : -1.;
-                        path={begin,lane.Ahead(sign*52).Centre(),lane.Ahead(sign*71).At(bay.edge+1),
-                              lane.Ahead(sign*48).At(bay.edge+6),bay.Pump()};
-                    }
-                    else
-                    {
-                        double remaining=0;
-                        for(size_t i=path.size()-1;i>0 && remaining<110;--i)
-                        {
-                            const double span=(path[i]-path[i-1]).length();
-                            path[i]=path[i]+shift*Smooth((100-remaining)/68);
-                            remaining+=span;
-                        }
-                    }
-                    length=0;
-                    for(size_t i=1;i<path.size();++i) length+=(path[i]-path[i-1]).length();
-                }
-                return true;
+                // Coming from beside the splitter, follow the road to
+                // the near end of the fence before returning via the bay.
+                const auto lane=IslandGuide::At(destination,patrol);
+                const double sign=bay.Along(begin)>0 ? 1. : -1.;
+                path={begin,lane.Ahead(sign*52).Centre(),lane.Ahead(sign*71).At(bay.edge+1),
+                      lane.Ahead(sign*48).At(bay.edge+6),bay.Pump()};
             }
-            const double distance=cost[edge]+l.Road().length;
-            for(const int next:l.Options())
-                if(distance+.0001<cost[next])
+            else
+            {
+                double remaining=0;
+                for(size_t i=path.size()-1;i>0 && remaining<110;--i)
                 {
-                    parent[next]=edge;
-                    cost[next]=distance;
-                    open.emplace(distance+(Lane{next}.Centre()-finish).length(),next);
+                    const double span=(path[i]-path[i-1]).length();
+                    path[i]=path[i]+shift*Smooth((100-remaining)/68);
+                    remaining+=span;
                 }
+            }
+            length=0;
+            for(size_t i=1;i<path.size();++i) length+=(path[i]-path[i-1]).length();
         }
-        return false;
+        return true;
     }
-    bool Active() const { return goal>=0 && path.size()>1; }
+public:
+    bool Active() const { return (direct || goal>=0) && path.size()>1; }
     // A turn cue follows the road ahead. A distant final destination may
     // lie on the other side of a mountain or beyond several switchbacks.
     Point Ahead(double metres) const
@@ -312,11 +299,11 @@ struct Guidance
         if(!Active()) return;
         refresh-=dt;
         const auto p=Point{driver.x,driver.y};
-        const auto end=IslandGuide::At(goal,patrol);
+        const auto end=direct ? finishLane : IslandGuide::At(goal,patrol);
         const bool bay=goal>=EventCount;
-        const double gapToEnd=(p-IslandGuide::Location(goal,patrol)).length();
-        if(bay ? Roadside()[GarageCount+goal-EventCount].AtPump(driver)
-               : gapToEnd<33 && (driver.mainRoad==end.Road().main() || DeckRise(p)<4))
+        const double gapToEnd=(p-(direct ? end.Centre() : IslandGuide::Location(goal,patrol))).length();
+        if(!direct && (bay ? Roadside()[GarageCount+goal-EventCount].AtPump(driver)
+               : gapToEnd<33 && (driver.mainRoad==end.Road().main() || DeckRise(p)<4)))
         {
             *this={};
             return;
@@ -331,7 +318,12 @@ struct Guidance
                 return;
             }
         }
-        if(refresh<=0) { Build(Lane::Under(driver),goal,patrol); return; }
+        if(refresh<=0)
+        {
+            if(direct) ToFinish(Lane::Aligned(driver),finishLane);
+            else Build(Lane::Under(driver),goal,patrol);
+            return;
+        }
         // Keep the ribbon attached to the road below the car between A* runs.
         // Search a short prefix only, so a later crossing cannot skip a loop.
         double nearest=20,used=0,walk=0;
@@ -353,6 +345,11 @@ struct Guidance
                 closest=q;
             }
             walk+=dist;
+        }
+        if(direct && nearest>=20. && refresh<.55)
+        {
+            ToFinish(Lane::Aligned(driver),finishLane);
+            return;
         }
         if(used>.001)
         {

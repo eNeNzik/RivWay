@@ -311,6 +311,25 @@ void RearClear(int hz)
     Check(retreat< -3 && s.Along(a)>40 && a.health==hp && rear.health==hp,"wait until clear before backing out");
 }
 
+void BlockedOpponent(int hz)
+{
+    Scene s(hz);
+    auto& racer=s.Bot(CivilCount,0.,3.25,0.,35.);
+    auto& facing=s.Bot(0,5.6,-3.25,0.,0.,true);
+    auto& tail=s.Bot(1,11.2,-3.25,0.,0.,true);
+    // Neither oncoming car can make room. The driver with room behind
+    // must break the stalemate even when already on the correct side.
+    facing.decision=tail.decision=20.;
+    const double hp=racer.health;
+    double back=0.;
+    for(int t=0;t<10*hz;++t)
+    {
+        s.Tick();
+        back=std::min(back,s.Along(racer));
+    }
+    Check(back< -3. && racer.health==hp,"make room for a boxed-in oncoming car");
+}
+
 // A side impact at the flyover's west-facing split sends a racer away
 // from its gate. It must turn around on the ramp and merge again without
 // receiving any credit for distance covered on the wrong road.
@@ -358,6 +377,128 @@ void MissedExit(int hz)
           (b.Pos()-s.route.At(b.progress).Centre()).length()<9.,"rejoin after a collision at the split");
 }
 
+void ReturnFromSideRoad(int hz)
+{
+    // A spinning car leaves the racing line where two paved roads cross
+    // between survey nodes. A target behind the junction would send it in
+    // circles along the perpendicular road.
+    RoadSession s;
+    Car player;
+    s.profile.selected=6;
+    s.profile.Current().levels.fill(3);
+    s.SetSeed(4451+56);
+    s.Begin(56,player);
+    s.phase=Phase::Running;
+    s.grace=90.;
+    for(auto& other:s.bots) { other.active=false; other.retired=200.; }
+    auto& b=s.bots[CivilCount+3];
+    b.retired=0.; b.active=true; b.competitor=true;
+    b.progress=5509.6;
+    b.lane=s.route.At(b.progress);
+    b.body={};
+    b.body.mainRoad=b.lane.Road().main();
+    b.body.x=-1919.8; b.body.y=-938.1;
+    b.body.heading=.9; b.body.speed=8.9;
+    b.lateral=(b.Pos()-b.lane.Centre()).dot(b.lane.Dir().normal());
+    b.goal=0.; b.held=18.; b.decision=0.; b.impact=0.;
+    s.route.At(5390.).Place(player,2.7);
+    double anchor=0.,step=0.;
+    int detached=0;
+    bool frozen=true;
+    for(int tick=0;tick<hz*20;++tick)
+    {
+        const auto before=b.Pos();
+        s.Tick(1./hz,player);
+        step=std::max(step,(b.Pos()-before).length());
+        if(b.lane.edge==s.route.At(b.progress).edge) continue;
+        if(!detached) anchor=b.progress;
+        frozen&=b.progress==anchor;
+        ++detached;
+    }
+    std::printf("Crossing %d Hz, rejoining %.2f s, step %.2f m, reached %.1f m\n",
+                hz,double(detached)/hz,step,b.progress);
+    Check(detached>0 && detached<10*hz && frozen && step<.16+100./hz && b.active &&
+          b.progress>5900. && (b.Pos()-s.route.At(b.progress).Centre()).length()<9.,
+          "return from a perpendicular road under power without skipping course distance");
+}
+
+void OpposingTraffic(int hz)
+{
+    // Both moving and stationary approaches. Asymmetric offsets leave
+    // room for a bumper but not for a whole body rotating through the gap.
+    for(bool close:{false,true}) for(bool racers:{false,true})
+        for(double lateral:{-2.38,-3.74,-4.42,-5.10})
+    {
+        Scene s(hz);
+        const double distance=close ? 5.75 : 164.;
+        auto& a=s.Bot(CivilCount,0.,lateral,close ? 0. : 72.,88.);
+        a.model=6;
+        a.health=a.Specs(s.sim.profile).armour;
+        auto& b=s.Bot(racers ? CivilCount+1 : 0,distance,2.,close ? 0. : racers ? 28. : 15.,
+                      racers ? 28. : 15.,true);
+        if(close) { a.body.heading+=.18; a.impact=.16; }
+        const double hp=a.health+b.health;
+        for(int tick=0;tick<15*hz && s.Along(a)<distance+12.;++tick) s.Tick();
+        if(s.Along(a)<distance+12. || a.health+b.health<hp)
+            std::printf("Oncoming %d Hz close %d rivals %d lateral %.2f, progress %.1f, loss %.1f\n",
+                        hz,close,racers,lateral,s.Along(a),hp-a.health-b.health);
+        Check(s.Along(a)>=distance+12. && a.health+b.health==hp,
+              "oncoming drivers need a clear path through a pass or a stand-off");
+    }
+}
+
+void Reaction(int hz)
+{
+    Scene s(hz);
+    auto& fast=s.Bot(CivilCount,0,3.25,45.,67.);
+    s.Bot(0,101.,3.25,13.,13.);
+    s.Tick();
+    const double wait=-fast.decision;
+    Check(wait>=.13 && wait<=.17 && fast.goal==3.25,"racer perceives an obstruction before reacting");
+    int ticks=0;
+    while(ticks<hz && fast.goal==3.25) { s.Tick(); ++ticks; }
+    Check(ticks>=wait*hz && ticks<=wait*hz+1. && std::abs(fast.goal-3.25)>2.5,
+          "racer acts on the next physics step after reaction time");
+}
+
+void RollingPack()
+{
+    for(int id:{1,2,6,13,15,17})
+    {
+        RoadSession sim;
+        Car player;
+        sim.profile.ChangeCareer(Events[id].Police());
+        sim.Begin(id,player);
+        auto& lead=sim.bots[CivilCount];
+        const auto line=StartLine(id);
+        double speed=lead.body.speed;
+        Check(speed>15.,"leader enters the intro at speed");
+        for(int t=0;t<500 && sim.phase==Phase::Intro;++t)
+        {
+            sim.Tick(1./60,player);
+            Check(lead.body.speed>=speed,"lead racer accelerates through the roll-in");
+            speed=lead.body.speed;
+            if(t==269)
+            {
+                const double gap=(line.Centre()-lead.Pos()).length();
+                Check(gap>40. && gap<120.,"rear pan catches a moving pack");
+            }
+        }
+        Check(sim.phase==Phase::Running && speed>=36.,"leader crosses the line at speed");
+        Check(std::abs((lead.Pos()-Point{player.x,player.y}).dot(line.Dir()))<3.,
+              "control resumes alongside the lead car without an extra countdown");
+        const auto before=sim.bots;
+        for(int n=0;n<7;++n) sim.Tick(1./60,player);
+        for(int k=CivilCount;k<BotCount;++k)
+        {
+            const auto& b=before[k];
+            if(!b.active || (!b.competitor && !b.chasing && b.quarry<0)) continue;
+            Check(b.body.speed>=35. && sim.bots[k].body.speed>=b.body.speed-.01,
+                  "rolling squad keeps accelerating at hand-off");
+        }
+    }
+}
+
 void HardGrid()
 {
     for(int selected=0;selected<CarCount;++selected)
@@ -370,7 +511,9 @@ void HardGrid()
         sim.profile.Current().owned=true;
         sim.profile.Current().levels.fill(selected%(MaxLevel+1));
         sim.Begin(police ? 17 : 6,player);
-        Check(sim.grid==(police ? 3 : RivalCount),"hard pursuit grid size");
+        Check(sim.grid==(police ? 4 : RivalCount),"hard pursuit grid size");
+        auto upgrades=sim.profile.Current();
+        for(auto& level:upgrades.levels) level=std::max(level,3);
         bool used[CarCount]{};
         used[selected]=true;
         for(int i=CivilCount;i<CivilCount+sim.grid;++i)
@@ -379,7 +522,7 @@ void HardGrid()
             Check(b.competitor && b.role==Role::Racer && InGarage(false,b.model) &&
                   b.model>=ModelsPerCareer-RivalCount-1 && !used[b.model],"hard grid class and variety");
             used[b.model]=true;
-            const auto spec=BuildPerformance(b.model,sim.profile.Current());
+            const auto spec=BuildPerformance(b.model,upgrades);
             Check(b.health==spec.armour && b.nitro==spec.nitro && b.cruise==spec.top/3.6,
                   "hard rivals start with garage limits");
         }
@@ -390,6 +533,8 @@ void HardGrid()
             if(!b.active) continue;
             ++patrols;
             Check(b.Cop() && InGarage(true,b.model) && TrafficPose::Pack(b).Valid(i),"police fleet and packet");
+            Check(b.model>=CarCount-UnitCount && b.health==BuildPerformance(b.model,upgrades).armour,
+                  "hard patrols use upgraded police cars");
         }
         Check(patrols>0,"pursuit includes patrols");
         if(police)
@@ -425,18 +570,68 @@ void FastPack()
     }
 }
 
-// Run both difficulty settings on the same winding duel. Keep the model,
+// Test the bends where a late pass used to switch sides, clip the wreck
+// and launch the driver into a guardrail. Wrecks are fixed bodies, not
+// navigation hints, and the racer still has to reach the far end.
+void WindingOvertakes()
+{
+    for(int id:{8,31,93})
+    {
+        RoadSession s;
+        Car player;
+        s.profile.selected=6;
+        s.profile.Current().levels.fill(3);
+        s.SetSeed(12391);
+        s.Begin(6,player);
+        const auto start=StartLine(id);
+        s.route.Build(start,5700.,1);
+        s.phase=Phase::Running;
+        s.countdown=0;
+        s.pursuit=false;
+        s.grace=400.;
+        start.Ahead(-300.).Place(player,3.);
+        auto& b=s.bots[CivilCount];
+        for(auto& other:s.bots)
+            if(&other!=&b) { other={}; other.retired=500.; }
+        b.body={}; b.progress=0; b.lane=start; b.lateral=b.goal=b.preferred=-2.4;
+        b.lane.Place(b.body,b.lateral); b.body.speed=20.;
+        const double hp=b.health;
+        for(int j=0;j<16;++j)
+        {
+            auto& wreck=s.bots[j];
+            wreck.model=CarCount+j%3;
+            wreck.health=0;
+            wreck.lane=s.route.At(290.+330.*j+(j%2 ? -80. : 70.));
+            constexpr double offset[]={.1,-2.15,2.2,-.5};
+            wreck.lateral=offset[j%4];
+            wreck.lane.Place(wreck.body,wreck.lateral);
+        }
+        double path=0;
+        for(int n=0;n<120*30 && !b.finished && b.active;++n)
+        {
+            const auto before=b.Pos();
+            s.Tick(1./30,player);
+            path+=(b.Pos()-before).length();
+            Check(!b.body.contact,"clean path beside wrecks on a bend");
+        }
+        Check(b.finished && b.health==hp && path>5500.,"overtake alternating obstacles without damage");
+        std::printf("Bends %d: %.1f m driven on 5700 m course, %.1f s\n",id,path,s.elapsed);
+    }
+}
+
+// Run both difficulty settings on the same winding sector. Keep the model,
 // upgrades, initial pose and traffic identical so the driver decides the time.
 double TimedDuel(int event,int hz)
 {
     RoadSession sim;
     Car player;
     sim.profile.selected=6;
-    sim.profile.Current().levels.fill(2);
+    sim.profile.Current().levels.fill(3);
     sim.SetSeed(12391);
     sim.Begin(event,player);
     const auto start=StartLine(83);
-    sim.route.Build(start,Events[83].metres,Events[83].gates);
+    // Compare a fixed winding sector independently of career route length.
+    sim.route.Build(start,3630.,1);
     sim.phase=Phase::Running;
     sim.countdown=0;
     start.Ahead(-300.).Place(player,3.);
@@ -444,6 +639,7 @@ double TimedDuel(int event,int hz)
     for(auto& other:sim.bots) if(&other!=&b) { other={}; other.retired=300.; }
     Check(b.model==7,"same duel car at both difficulties");
     b.body={};
+    b.progress=0.;
     b.lane=sim.route.At(b.progress);
     b.lateral=b.goal=b.preferred=-2.4;
     b.lane.Place(b.body,b.lateral);
@@ -610,6 +806,10 @@ int main()
     for(int hz:{30,60,120})
     {
         MissedExit(hz);
+        ReturnFromSideRoad(hz);
+        OpposingTraffic(hz);
+        Reaction(hz);
+        BlockedOpponent(hz);
         for(int index:{0,CivilCount,BotCount-1})
             for(double sign:{-1.,1.}) LeaveRail(hz,index,sign);
         Blocked(hz,false);
@@ -633,7 +833,9 @@ int main()
     WheelTravel();
     Parity();
     HardGrid();
+    RollingPack();
     FastPack();
+    WindingOvertakes();
     for(int hz:{30,60,120})
     {
         const double easy=TimedDuel(79,hz),hard=TimedDuel(83,hz);

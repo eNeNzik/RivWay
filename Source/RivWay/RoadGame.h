@@ -3,7 +3,9 @@
 #include "CoreMinimal.h"
 #include "IslandGuide.h"
 #include "IslandPhoto.h"
+#include "RaceMarkers.h"
 #include "RenderSetup.h"
+#include "DriveLight.h"
 #include "Instruments.h"
 #include "DriveLobby.h"
 #include "InputCoreTypes.h"
@@ -14,6 +16,7 @@ class APlayerController;
 class UCanvas;
 class UTexture2D;
 class FFleetView;
+namespace RivWay { struct ScenarioBot; }
 class FProgressStore;
 struct FRivSymbols;
 struct FRivAudio;
@@ -51,8 +54,9 @@ namespace RivGarage
 
 struct FRivGame
 {
-    static constexpr int OptionCount=10;
+    static constexpr int OptionCount=11;
     int CameraMode=0;
+    int ShakeStrength=70;
     double OrbitYaw=0,OrbitPitch=0,OrbitZoom=8;
     bool bWorldPaused=false,bLights=false;
     TArray<FKey> Bindings;
@@ -70,11 +74,24 @@ struct FRivGame
     bool bOptimizeRendering=false,bRTX=false;
     bool bGraphicsPage=false;
     RivWay::Graphics::Setup Display;
+    FDelegateHandle AdaptiveViewport;
+    static constexpr int SharpRow=RivWay::Graphics::OptionCount,ShutterRow=SharpRow+1,
+                         GradeRow=ShutterRow+1,SunRow=GradeRow+1,
+                         FrontRow=SunRow+1,PictureRows=FrontRow+1;
+    int SceneSharpness=RivWay::Graphics::DefaultSharpness;
+    int MotionStrength=RivWay::DriveLight::DefaultShutter,ColourLook=RivWay::DriveLight::Natural;
+    RivWay::Weather::Choice Atmosphere;
+    // Captures may request a fixed instant without changing saved preferences.
+    double WeatherStamp=-1.;
+    bool bWeatherReview=false,bWeatherSample=false;
+    float RoadRain=0.f,WorldLight=1.f;
     RivWay::RoadSession Run;
     int GraphicsMode() const { return Display.Mode(Run.profile.settings.graphics); }
     RivWay::Graphics::Options Picture() const { return Display.Active(Run.profile.settings.graphics); }
     void OpenRendering();
+    void RestoreReviewWeather();
     void ApplyRendering();
+    void ApplySharpness(bool Restore=false);
     void StoreRendering();
     void CloseRendering();
     TSharedPtr<FFleetView> Visuals;
@@ -107,7 +124,20 @@ struct FRivGame
     bool bCheck=false,bCheckOK=true,bInputCheck=false;
     double ProbeSpeed=0;
     int ProofSheet=0;
+    TSharedPtr<RivWay::ScenarioBot> ReviewDriver;
+    bool bInspectDepth=false;
     FString Gallery;
+    // Fixed inspection cameras supply their own view before the camera
+    // manager ticks. Driving replays and cockpit tours use the live lens.
+    bool UsesShotCamera() const
+    {
+        return !Gallery.IsEmpty() && !Gallery.StartsWith(TEXT("Cabins")) &&
+            (bInspectDepth || !Gallery.StartsWith(TEXT("RouteSigns")));
+    }
+    bool ShowsInstruments() const
+    {
+        return Gallery.IsEmpty() || Gallery.StartsWith(TEXT("Traverse")) || Gallery.StartsWith(TEXT("RouteSigns"));
+    }
     int WindPlate=-1;
     bool WindSample=false;
     FVector WindFocus=FVector::ZeroVector;
@@ -120,7 +150,11 @@ struct FRivGame
     RivWay::IslandGuide Atlas;
     RivWay::IslandPhoto Photo;
     FKey PhotoKey() const { return Bound(EKeys::Tab)==EKeys::V ? EKeys::J : EKeys::V; }
-    RivWay::Guidance GPS;
+    RivWay::Guidance GPS,DuelGPS;
+    RivWay::RaceMarkers CourseMarkers; // Same fade for the projected type and 3D pillars.
+    const RivWay::Guidance& Navigation() const { return Run.duel.Active() && !Run.duel.Spectating(Solo.IsValid()) ? DuelGPS : GPS; }
+    void FollowFinish(const RivWay::Car& State,double Dt);
+    void Challenge(APadCar& Car);
     RivWay::Instruments Dials;
     RivWay::Car LastPose;
     bool bPanning=false,bPickSpawn=false;

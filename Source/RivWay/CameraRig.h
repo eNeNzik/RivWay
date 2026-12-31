@@ -13,6 +13,30 @@ inline double CourseOffset(const Car& car)
     return Limit(slip,-.72,.72)*(.79*180./Pi)*blend;
 }
 
+// Presentation only. Sample continuous waves without consuming simulation RNG.
+// Neither the steering nor the follow spring feeds back the shake.
+struct Vibration
+{
+    double road=0.,phase=0.,pitch=0.,yaw=0.,roll=0.;
+    void Update(double dt,bool driving,double amount,bool boost,double impact)
+    {
+        if(!driving || amount<=0.)
+        {
+            road=pitch=yaw=roll=0.;
+            return;
+        }
+        const double rumble=boost ? .095 : 0.;
+        road+=(rumble-road)*(1.-std::exp(-12.*dt));
+        phase=std::fmod(phase+dt,10.);
+        const double wave=2.*Pi*phase;
+        const double kick=Limit(impact,0.,1.);
+        pitch=amount*(road*(.67*std::sin(9.7*wave)+.33*std::sin(6.3*wave))+
+                      kick*(1.24*std::sin(7.2*wave)+.47*std::sin(11.*wave)));
+        yaw=amount*(road*.55*std::sin(8.1*wave)+kick*.91*std::cos(5.8*wave));
+        roll=amount*(road*.85*std::cos(5.4*wave)+kick*1.45*std::sin(4.7*wave));
+    }
+};
+
 struct Follow
 {
     double yaw=0.,aim=0.,pitch=0.,roll=0.,fov=74.,pace=0.,wall=0.;
@@ -67,7 +91,7 @@ inline IntroPose Introduction(double countdown,bool arriving,Point target={},dou
 {
     const double t=(RoadSession::IntroDuration-countdown)*.5;
     const double close=Smooth(t/(arriving ? .59 : .89));
-    const double back=arriving ? Smooth((t-.63)/.54)*(1.-Smooth((t-1.87)/.86)) : 0.;
+    const double back=arriving ? Smooth((t-.63)/.54)*(1.-Smooth((t-2.62)/.94)) : 0.;
     const double pull=Smooth((t-(arriving ? .94 : 1.55))/(arriving ? .6 : 2.25));
     const double rise=Smooth((t-.95)/.57);
     const double settle=Smooth((t-2.62)/(RoadSession::IntroDuration*.5-2.62));
@@ -105,10 +129,9 @@ inline Shot Track(const CrashShot& crash,double heading)
     const double pull=1.-std::exp(-seconds*1.4);
     const double along=side ? 145.-slide*247. : -397.-88.*pull-121.*speed;
     const double across=side ? 481.+slide*64. : 226.+178.*pull;
-    const double shake=crash.tracking ? 0. : std::sin(seconds*43)*2.7*std::exp(-4*seconds);
     return {forward*along-forward.normal()*(across*crash.side),
             side ? 132.-slide*76. : -40.+117.*pull,
-            crash.side*((side ? -2. : 6.*(1.-pull))+shake),
+            crash.side*(side ? -2. : 6.*(1.-pull)),
             side ? 63. : 68.+11.*pull};
 }
 

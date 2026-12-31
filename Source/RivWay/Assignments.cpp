@@ -66,7 +66,7 @@ void Dash::Objectives(double X,double Y,double W)
         const double Right=X+W;
         if(Id<0)
         {
-            Gradient(X,Y,W,30,Fade(Ink,0),Fade(Ink,.56f));
+            CaptionShade({X+W*.5,Y+15},W-9,26,.285);
             Text(RivText::Format(TEXT("Ранг   %d"),D.Rank(P.police))+TEXT("    /    ")+
                 (Book.Completed(P.police)==Lists::Count ? RIV_TEXT("ВИКОНАНО") : RIV_TEXT("Оберіть новий список")),
                 Right-9,Y+15,16,White,1,W-12);
@@ -78,7 +78,11 @@ void Dash::Objectives(double X,double Y,double W)
             const auto Score=Book.counts[Id][I];
             const bool Done=Score>=Task.goals[I].amount;
             const double Centre=Y+14+27*I;
-            Gradient(X-24,Centre-13,W+24,26,Fade(Ink,0),Fade(Ink,.57f));
+            // Keep the feathered edges inside the 27 px row pitch.
+            // The tick and text share a single, stable backing.
+            CaptionShade({X+W*.5,Centre},W-7,21.5,.29);
+            // A lane marking can otherwise wash out the empty check box.
+            Round(Right-19,Centre-5,10,10,1.7,Fade(Ink,.43f),2.6);
             Round(Right-19,Centre-5,10,10,1.7,Done ? Mint : White,1.25);
             if(Done) Badge(Check,Right-14,Centre,7,Mint);
             Text(GoalText(Task,I,Score),Right-29,Centre,17,Done ? Mint : White,1,W-24);

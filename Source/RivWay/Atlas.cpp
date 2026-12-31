@@ -109,7 +109,7 @@ void Dash::MissionInfo(int Id,Vec Centre,double Animation)
     const double Last=Y+112;
     const int Best=D.stars[Id];
     Text(Best ? Medals[Best] : E.gold ? RIV_TEXT("Час на золото") : RIV_TEXT("Результат"),X+21,Last,16,Fade(Medal(Best),A));
-    Text(Best ? Time(D.bestMs[Id]*.001) : E.gold ? Time(E.GoldTime()) : FString(TEXT("—")),X+W-18,Last,17,Light,1);
+    Text(Best ? Time(D.bestMs[Id]*.001)+(D.PreviousTime(Id) ? TEXT("*") : TEXT("")) : E.gold ? Time(E.GoldTime()) : FString(TEXT("—")),X+W-18,Last,17,Light,1);
     if(!Best)
     {
         Rect(X+W-23,Y+6,19,53,Fade(Gold,.93f*A));
@@ -144,7 +144,10 @@ void Dash::Map()
 {
     auto& View=G.Atlas;
     const double Z=View.zoom;
-    const double Wide=RivWay::Smooth((.79-Z)/.26);
+    const bool FinishRoute=G.bMapFromRoad && G.Navigation().direct && G.Navigation().Active();
+    // On opening the duel map keep both sides clear for the route.
+    // Moving the cursor brings back the event and session panels.
+    const double Wide=FinishRoute && View.atPlayer ? 1. : RivWay::Smooth((.79-Z)/.26);
     const Vec Pivot(CentreX,CentreY+Wide*17);
     const double MinX=-L/K,MinY=-T/K,Width=C.SizeX/K,Height=C.SizeY/K;
     auto Plan=[&](double X,double Y) {return Pivot+Vec((X-View.centre.x)*Z,(Y-View.centre.y)*Z);};
@@ -210,11 +213,11 @@ void Dash::Map()
         PaintRoad();
     };
     for(const auto& Line1:MapLines()) Road(Line1);
-    const Vec Focus=View.freeAim ? Project(RivWay::MapPosition(View.cursor.x,View.cursor.y)) : G.bPickSpawn ? Project(G.SpawnLane.Centre()) : View.atPlayer ? Project({Player.State.x,Player.State.y}) : Project(Chart::Location(View.pin,P.police));
+    const Vec Focus=Plan(View.displayed.x,View.displayed.y);
     const auto Pins=View.Arrange(P,{Focus.X-Pivot.X,Focus.Y-Pivot.Y});
     const double PX=113-70*(1-RivWay::Smooth((G.PageAge-.11)/.32))-Wide*(430+L/K);
     const double GoalsX=897+Wide*(424+L/K);
-    const bool Centred=(Focus-Pivot).Size()<85;
+    const bool Centred=(Focus-Pivot).Size()<85 && (View.cursor-View.displayed).length()*Z<7;
     const bool SelectedStop=View.pin>=RivWay::EventCount || RivWay::Events[View.pin].kind==Event::Cruise;
     const double InfoHeight=SelectedStop ? 94. : 137.;
     const double InfoX=RivWay::Limit(Focus.X-197,104.,782.);
@@ -222,6 +225,7 @@ void Dash::Map()
     const double Info=Centred && !View.freeAim && !View.atPlayer && !G.bPickSpawn ? RivWay::Smooth((View.age-.28)/.26) : 0.;
     // Keep the relief and roads visible through the glass, but fade labels
     // and disable covered hit areas before drawing the panels over them.
+    const auto FinishPin=FinishRoute ? Project(G.Navigation().path.back()) : Vec::ZeroVector;
     auto Visibility=[&](Vec At,double Rx,double Ry)
     {
         double A=RivWay::Smooth((At.Y-102-Ry)/12)*RivWay::Smooth((614-At.Y-Ry)/13);
@@ -231,6 +235,11 @@ void Dash::Map()
             A*=1.-Strength*(1.-RivWay::Smooth((Edge+3.)/15.));
         };
         Cover(427,565,416,49);
+        if(FinishRoute)
+        {
+            if(View.atPlayer) Cover(CentreX-99,122,198,30);
+            if(Visible(FinishPin)) Cover(FinishPin.X-5,FinishPin.Y-26,27,32);
+        }
         Cover(PX,359,285,237,.94);
         Cover(GoalsX-46,244,315,D.lists.active>=0 ? 211. : 143.,.94);
         if(Info>.001) Cover(InfoX,InfoY,394,InfoHeight,Info);
@@ -265,8 +274,8 @@ void Dash::Map()
         Stroke(Path,Fade(Turf,.14f),7.4);
         Stroke(Path,Fade(Turf,.88f),2.25);
     };
-    const auto& Route=G.bMapFromRoad && S.event==View.pin && S.Mission().gates ? S.route : G.PreviewRoute;
-    if(!View.freeAim && Route.gates && View.pin<RivWay::EventCount && !View.atPlayer && !(G.bMapFromRoad && G.GPS.goal==View.pin))
+    const auto& Route=G.bMapFromRoad && !S.duel.Active() && S.event==View.pin && S.Mission().gates ? S.route : G.PreviewRoute;
+    if(!FinishRoute && !View.freeAim && Route.gates && View.pin<RivWay::EventCount && !View.atPlayer && !(G.bMapFromRoad && G.GPS.goal==View.pin))
     {
         const double Total=Route.length*RivWay::Smooth(View.age/.68);
         Path.Reset();
@@ -284,10 +293,10 @@ void Dash::Map()
             Badge(Flag,End.X,End.Y-10,9,White);
         }
     }
-    else if(G.bMapFromRoad && G.GPS.Active() && !G.Solo)
+    else if(G.bMapFromRoad && G.Navigation().Active() && (!G.Solo || FinishRoute))
     {
         Path.Reset();
-        for(const auto& Pt:G.GPS.path)
+        for(const auto& Pt:G.Navigation().path)
         {
             const auto V=Project(Pt);
             if(!Path.Num() || (Path.Last()-V).SizeSquared()>5) Path.Add(V);
@@ -375,6 +384,19 @@ void Dash::Map()
         if(!View.atPlayer) Driver(Player.State,White);
         if(Player.Lobby) if(const auto* Peer=Player.Lobby->Other()) Driver(*Peer,Mint);
     }
+    if(FinishRoute)
+    {
+        const auto End=FinishPin;
+        if(Visible(End))
+        {
+            Glow(End.X,End.Y,32,28,Fade(Ink,.86f));
+            Dot(End.X,End.Y,3.3,Mint);
+            Line(End.X,End.Y,End.X,End.Y-18,White,1.7);
+            Badge(Flag,End.X+8,End.Y-14,12,White);
+        }
+        if(View.atPlayer)
+            WorldTag(FString(RIV_TEXT("До фінішу"))+TEXT("   ")+Distance(G.Navigation().length),Vec(CentreX,137),198,19);
+    }
     // Soft edges over the map preserve roads and terrain under the chrome.
     Gradient(MinX,MinY,316+L/K,Height,Fade(Color::Black,.61f),Fade(Ink,0));
     Gradient(934,MinY,346+L/K,Height,Fade(Ink,0),Fade(Color::Black,.64f));
@@ -396,16 +418,16 @@ void Dash::Map()
     }
     if(Focus.Y>115 && Focus.Y<563 && Focus.X>66 && Focus.X<1215)
     {
-        const double A=RivWay::Smooth(View.age/.27);
-        const double R=23-6*Wide+14*(1-A)+1.65*std::sin(G.Clock*4.1);
+        const double A=RivWay::Smooth(View.selection);
+        const double R=19-5*Wide+A*(4-Wide+1.35*std::sin(G.Clock*4.1));
         Glow(Focus.X,Focus.Y,44,44,Fade(White,.23f));
         Dot(Focus.X,Focus.Y,R-1,Fade(Ink,.47f));
         Arc(Focus.X,Focus.Y,R,0,360,Fade(White,.89f),1.4);
         for(int J=0;J<2;++J) Arc(Focus.X,Focus.Y,R+5,J*180-19,J*180+19,White,4.3);
         Arc(Focus.X,Focus.Y,R+12-5*Wide,G.Clock*121,G.Clock*121+78,Fade(White,.56f),1.2);
         if(!View.freeAim && !View.atPlayer && !G.bPickSpawn) Hot(View.pin,Focus.X-R,Focus.Y-R,R*2,R*2);
-        if(!View.freeAim) Badge(View.atPlayer || G.bPickSpawn ? Arrow : EventSymbol(View.pin,P.police),Focus.X,Focus.Y,14-2*Wide,
-            View.atPlayer || G.bPickSpawn ? White : PointColor(View.pin,P.police),G.bPickSpawn ? 90+G.SpawnLane.Dir().heading()*180/RivWay::Pi : View.atPlayer ? 90+Player.State.heading*180/RivWay::Pi : 0);
+        if(!View.freeAim) Badge(View.atPlayer || G.bPickSpawn ? Arrow : EventSymbol(View.pin,P.police),Focus.X,Focus.Y,(14-2*Wide)*(.75+.25*A),
+            Fade(View.atPlayer || G.bPickSpawn ? White : PointColor(View.pin,P.police),float(A)),G.bPickSpawn ? 90+G.SpawnLane.Dir().heading()*180/RivWay::Pi : View.atPlayer ? 90+Player.State.heading*180/RivWay::Pi : 0);
         const auto Action=View.atPlayer ? RIV_TEXT("Назад") : G.bMapFromRoad ? (G.GPS.goal==View.pin ? RIV_TEXT("Прибрати мітку") : RIV_TEXT("Маршрут")) : RIV_TEXT("Виїхати тут");
         if(Centred && !View.freeAim)
         {

@@ -109,6 +109,23 @@ inline FString LocationName(int Id,bool Cop)
         ? RivText::Format(TEXT("ДІЛЬНИЦЯ %02d"),RivWay::Precinct(Id)) : FString(Events[Id]);
 }
 
+// Every projected tag has a world anchor. Use the same detection,
+// elevation and identity for the native pass and the Canvas fallback.
+struct FDriverTag
+{
+    enum EKind { Contact,Traffic,Facility };
+    EKind Type;
+    FVector Anchor;
+    Color Tint;
+    int Shape;
+    double Width;
+    double Life;
+    FString Label;
+    bool bKeepClear=false;
+};
+using FDriverTags=TArray<FDriverTag,TInlineAllocator<16>>;
+void DriverTags(const APadCar& Player,const FRivGame& Game,FDriverTags& Out);
+
 struct Dash
 {
     FRivGame& G;
@@ -120,6 +137,7 @@ struct Dash
     const RivWay::Career& D;
     const float K,L,T;
     const Color Accent;
+    RivWay::RaceTags RaceLabels;
     Dash(FRivGame& Game,APadCar& Car,APadHud& Hud,UCanvas& Canvas);
     Vec Screen(double X,double Y) const { return Vec(L+X*K,T+Y*K); }
     void Rect(double X,double Y,double W,double Height,Color Tint);
@@ -138,7 +156,7 @@ struct Dash
     void Halo(double X,double Y,double R,Color Tint);
     void Glow(double X,double Y,double Radius,double Height,Color Tint);
     void Text(FString Value,double X,double Y,double Size=18,Color Tint=White,double Anchor=0,double Max=0,
-              bool Heavy=false,double Stretch=.87);
+              bool Heavy=false,double Stretch=.87,bool Outline=false);
     void Button(FString Key,FString Label,double X,double Y,bool Right=false);
     void Soft(double X,double Y,double W,double Height,double R,Color Start,Color End,bool Vertical=false);
     void Keycap(const FString& Key,double X,double Y,double W);
@@ -146,6 +164,7 @@ struct Dash
     void Badge(int Kind,double X,double Y,double R,Color Tint=White,double Angle=0)
         { Graphic(Kind,X,Y,2*R,2*R,Tint,Angle); }
     void Proof();
+    void PrepareRoadArt();
     void Hot(int Id,double X,double Y,double W,double Height);
     void Bar(double X,double Y,double W,double Ratio,Color Tint,double Height=4);
     void Selection(double X,double Y,double W,double Height,bool Focus,bool Hover=false);
@@ -174,6 +193,7 @@ struct Dash
     void Finish();
     void Meters();
     void Score();
+    bool GatedRace() const;
     void Reward();
     void Warnings();
     void TimeBoard();
@@ -181,6 +201,7 @@ struct Dash
     void NoticeText();
     void Message(const FString& Label,double X,double Y,double Width,double In,float Alpha);
     void Needle(Vec Centre,double Angle,double R);
+    void CaptionShade(Vec Centre,double Width,double Height,double Opacity);
     void WorldTag(const FString& Label,Vec Centre,double Width,double Size=16,float Opacity=1);
     void Radar();
     void Road();

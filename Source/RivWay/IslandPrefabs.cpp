@@ -38,6 +38,12 @@ UInstancedStaticMeshComponent* RivScenery::Place(ARivPad& Pad,RivWay::Prefab Mod
     Group->SetupAttachment(Pad.GetRootComponent());
     if(Harbour::Floats(Model)) Group->ComponentTags.Add(TEXT("Floating"));
     if(Driver) Group->ComponentTags.Add(TEXT("LocalTraffic"));
+    // Cut lettering and inset colours are separate, millimetre-thin
+    // surfaces. Their coverage matters even when a sign is only 20 px.
+    if((Model>=Prefab::SignStop && Model<=Prefab::GantryWest) ||
+       (Model>=Prefab::Limit50 && Model<=Prefab::GuideTown) ||
+       Model==Prefab::Precinct || Model==Prefab::Fuel)
+        Group->ComponentTags.Add(TEXT("CutSign"));
     Group->SetMobility(Moves ? EComponentMobility::Movable : EComponentMobility::Static);
     Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Group->SetGenerateOverlapEvents(false);
@@ -58,6 +64,7 @@ UInstancedStaticMeshComponent* RivScenery::Place(ARivPad& Pad,RivWay::Prefab Mod
     Group->SetCullDistances(Info.range*85,Info.range*100);
     Group->SetCastShadow(Info.shadow);
     Group->AddInstances(Batch,false,false,false);
+    Pad.RegisterCrowns(I,Batch);
     Group->RegisterComponent();
     return Group;
 }
@@ -66,7 +73,7 @@ void RivScenery::FBreeze::Bind(UInstancedStaticMeshComponent* Group,float WindSc
 {
     if(!Group->ComponentHasTag(TEXT("IslandBreeze"))) return;
     Group->SetEvaluateWorldPositionOffset(WindScale>0.f);
-    if(WindScale<=0.f || WindScale==1.f) return;
+    if(WindScale<=0.f) return;
     for(int Slot=0;Slot<Group->GetNumMaterials();++Slot)
     {
         auto* Parent=Group->GetMaterial(Slot);
@@ -76,6 +83,7 @@ void RivScenery::FBreeze::Bind(UInstancedStaticMeshComponent* Group,float WindSc
         {
             Motion=UMaterialInstanceDynamic::Create(Parent,Group->GetOwner());
             Motion->SetScalarParameterValue(TEXT("WindStrength"),WindScale);
+            if(auto* Pad=Cast<ARivPad>(Group->GetOwner())) Pad->BindFoliageWind(Motion);
         }
         Group->SetMaterial(Slot,Motion);
     }
@@ -327,6 +335,11 @@ void ARivPad::BuildScenery()
     UE_LOG(LogTemp,Display,TEXT("RivWay prefabs | groups=%d placements=%d missing=%d"),Groups,Count,Missing);
 }
 
+void ARivPad::BindFoliageWind(UMaterialInstanceDynamic* Material)
+{
+    if(Material) WindMaterials.AddUnique(Material);
+}
+
 void ARivPad::BindWind()
 {
     Moorings=MakeShared<FSeaSwell>();
@@ -337,7 +350,7 @@ void ARivPad::BindWind()
     Rotunda=MakeShared<FRivShaftSet>();
     Commuters=MakeShared<FRivCityMovement>();
     const bool StopFans=FParse::Param(FCommandLine::Get(),TEXT("RivWayStillFans"));
-    WindTime=0.;
+    WindTime=RotorTime=0.;
     WindScale=FParse::Param(FCommandLine::Get(),TEXT("RivWayNoWind")) ? 0.f :
         FMath::Clamp(WindStrength,0.f,1.65f);
     RivScenery::FBreeze Breeze;
@@ -365,9 +378,8 @@ void ARivPad::BindWind()
         WindRotors->Hubs.Num(),WindScale,JetFans->Hubs.Num(),Beacons->Hubs.Num(),FarmRotors->Hubs.Num());
 }
 
-void ARivPad::UpdateWind(float DeltaSeconds)
+void ARivPad::UpdateWind()
 {
-    WindTime+=DeltaSeconds;
     using Motor=FRivShaftSet::Motor;
     if(JetFans) JetFans->Spin(WindTime,1.,Motor::Jet);
     if(Beacons) Beacons->Spin(WindTime,1.,Motor::Optic);
@@ -375,6 +387,6 @@ void ARivPad::UpdateWind(float DeltaSeconds)
     if(Commuters) Commuters->Update(WindTime);
     if(WindScale<=0.f) return;
     if(Moorings) Moorings->Update(WindTime,WindScale);
-    if(WindRotors) WindRotors->Spin(WindTime,WindScale,Motor::Wind);
-    if(FarmRotors) FarmRotors->Spin(WindTime*1.73,WindScale,Motor::Wind);
+    if(WindRotors) WindRotors->Spin(RotorTime,WindScale,Motor::Wind);
+    if(FarmRotors) FarmRotors->Spin(RotorTime*1.73,WindScale,Motor::Wind);
 }

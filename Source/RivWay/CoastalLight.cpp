@@ -1,9 +1,12 @@
 #include "PadGameMode.h"
 #include "Terrain.h"
+#include "DriveLight.h"
 #include "WaterSight.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/TextureCube.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -19,13 +22,29 @@ FLinearColor Channel(const FVector& V)
 {
     return FLinearColor(float(V.X),float(V.Y),float(V.Z),1.f);
 }
-constexpr int MirrorWidth=768,MirrorHeight=480;
-constexpr double MirrorRatio=double(MirrorWidth)/MirrorHeight;
+constexpr double MirrorRatio=8./5.;
 enum EPlane { OceanPlane, LakePlane, RiverPlane, NoPlane };
 }
 
 void ARivPad::BuildSky(UStaticMesh* Shape)
 {
+    auto* SkyLight=FindComponentByClass<USkyLightComponent>();
+    if(SkyLight && !FParse::Param(FCommandLine::Get(),TEXT("RivWayCapturedSky")))
+    {
+        ClearSky=LoadObject<UTextureCube>(nullptr,TEXT("/Game/World/Lighting/Env_Clear.Env_Clear"));
+        CloudSky=LoadObject<UTextureCube>(nullptr,TEXT("/Game/World/Lighting/Env_Cloud.Env_Cloud"));
+        if(ClearSky.IsValid() && CloudSky.IsValid())
+        {
+            SkyLight->SourceType=SLS_SpecifiedCubemap;
+            // Linear HDR probes have a darker lower hemisphere than the
+            // former unbounded scene capture, especially in shaded cuts.
+            SkyLight->SetIntensity(1.298f);
+            SkyLight->SetCubemapBlend(ClearSky.Get(),CloudSky.Get(),0.f);
+            UE_LOG(LogTemp,Display,TEXT("RivWay HDRI | clear=%d cloud=%d probe=%d"),
+                ClearSky->GetSizeX(),CloudSky->GetSizeX(),SkyLight->CubemapResolution);
+        }
+        else UE_LOG(LogTemp,Warning,TEXT("RivWay HDRI missing, using scene capture"));
+    }
     auto* Clouds=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Cloudscape.M_Cloudscape"));
     if(!Clouds || !Shape) return;
     auto* Sky=NewObject<UStaticMeshComponent>(this);
@@ -40,6 +59,7 @@ void ARivPad::BuildSky(UStaticMesh* Shape)
     auto* Light=FindComponentByClass<UDirectionalLightComponent>();
     auto* Dome=UMaterialInstanceDynamic::Create(Clouds,Sky);
     Dome->SetVectorParameterValue(TEXT("Solar"),Channel(-Light->GetForwardVector()));
+    SkyMaterial=Dome;
     Sky->SetMaterial(0,Dome);
     Sky->RegisterComponent();
 }
@@ -51,6 +71,7 @@ struct FRivPlanarViews
     TWeakObjectPtr<UMaterialInstanceDynamic> Surface[NoPlane];
     TWeakObjectPtr<USceneCaptureComponent2D> Lens;
     EPlane Active=NoPlane;
+    int32 Width=0;
     double Elapsed=1.;
     FVector LastEye=FVector::ZeroVector;
     FVector LastDir=FVector::ZeroVector;
@@ -123,7 +144,12 @@ struct FRivPlanarViews
 
     USceneCaptureComponent2D* Camera(ARivPad& Owner)
     {
-        if(auto* Existing=Lens.Get()) return Existing;
+        if(auto* Existing=Lens.Get())
+        {
+            auto* RT=Existing->TextureTarget.Get();
+            if(RT->SizeX!=Width) RT->ResizeTarget(Width,Width*5/8);
+            return Existing;
+        }
         auto* C=NewObject<USceneCaptureComponent2D>(&Owner,NAME_None,RF_Transient);
         C->SetupAttachment(Owner.GetRootComponent());
         C->SetMobility(EComponentMobility::Movable);
@@ -147,7 +173,12 @@ struct FRivPlanarViews
         C->bAlwaysPersistRenderingState=bEconomy;
         auto* Target=NewObject<UTextureRenderTarget2D>(C,NAME_None,RF_Transient);
         Target->ClearColor=FLinearColor::Black;
-        Target->InitCustomFormat(MirrorWidth,MirrorHeight,PF_FloatRGBA,true);
+        // Small ripples can span multiple captured pixels. Generate the mip
+        // chain only when a new reflection is actually rendered.
+        Target->bAutoGenerateMips=true;
+        Target->Filter=TF_Trilinear;
+        Target->MipsSamplerFilter=TF_Bilinear;
+        Target->InitCustomFormat(Width,Width*5/8,PF_FloatRGBA,true);
         Target->UpdateResourceImmediate(true);
         C->TextureTarget=Target;
         Lens=C;
@@ -163,18 +194,20 @@ struct FRivPlanarViews
         PC.GetPlayerViewPoint(Eye,View);
         const FVector Look=View.Vector();
         const double Fov=PC.PlayerCameraManager->GetFOVAngle();
-        const bool Reconfigure=bEconomy!=Optimize;
+        int32 W=0,H=0;
+        PC.GetViewportSize(W,H);
+        const int32 Requested=RivWay::DriveLight::MirrorPixels(Quality,W,Optimize);
+        const bool Reconfigure=bEconomy!=Optimize || Requested!=Width;
         if(Reconfigure)
         {
             bEconomy=Optimize;
+            Width=Requested;
             Checked=NoPlane;
             if(auto* C=Lens.Get()) C->bAlwaysPersistRenderingState=Optimize;
         }
         RivWay::Point Bend;
         auto Plane=Quality>0 ? Select(Eye,Look,Bend) : NoPlane;
         if(Plane!=NoPlane && !Surface[Plane].IsValid()) Plane=NoPlane;
-        int32 W=0,H=0;
-        PC.GetViewportSize(W,H);
         const double Aspect=W>0 && H>0 ? double(W)/H : 16./9.;
         if(!Exposed(Plane,Eye,Look,Fov,Aspect,Dt,Bend)) Plane=NoPlane;
         const bool Changed=Active!=Plane || Reconfigure;
@@ -197,9 +230,10 @@ struct FRivPlanarViews
         // The reflected view is reprojected between updates. A metre of
         // parallel travel at 150 m moves the image much less than on a pier.
         const double Far=Optimize ? RivWay::Smooth((NearestWater-38.)/104.) : 0.;
-        const double Limit=368.+Far*690.;
+        const double Near=Quality>1 && Area>.093 ? RivWay::Smooth((67.-NearestWater)/42.) : 0.;
+        const double Limit=368.+Far*690.-Near*126.;
         const double Cadence=Optimize && Still ? .34 :
-            (Quality==1 ? 1./9. : Optimize ? 1./12. : 1./18.)*(1.+Far);
+            (Quality==1 ? 1./9. : Optimize ? 1./(12.+Near*4.) : 1./(18.+Near*4.))*(1.+Far);
         if(!Changed && Elapsed<Cadence && Heading>.997 && Moved<Limit*Limit && FMath::Abs(Fov-LastFov)<1.5) return;
         LastFov=Fov;
         Elapsed=Changed ? 0. : FMath::Clamp(Elapsed-Cadence,0.,Cadence*.66);
@@ -222,7 +256,7 @@ struct FRivPlanarViews
         const double Half=FMath::DegreesToRadians(Fov*.5);
         const double Tangent=FMath::Clamp(FMath::Tan(Half)*Margin*1.13,.15,7.);
         C->FOVAngle=float(FMath::RadiansToDegrees(2.*FMath::Atan(Tangent)));
-        C->LODDistanceFactor=Quality==1 ? 3.1f : Optimize ? (Area<.06 ? 3.45f : 2.65f) : 1.65f;
+        C->LODDistanceFactor=Quality==1 ? 3.1f : Optimize ? (Area<.06 ? 3.45f : 2.65f-float(Near)*.79f) : 1.65f;
         C->ClipPlaneBase=Point-Normal*.6;
         C->ClipPlaneNormal=Normal;
         Eye-=2.*(Eye-Point).Dot(Normal)*Normal;
@@ -250,7 +284,7 @@ struct FRivPlanarViews
         {
             UE_LOG(LogTemp,Display,TEXT("RivWay planar | surface=%s target=%dx%d"),
                 Plane==LakePlane ? TEXT("lake") :
-                Plane==RiverPlane ? TEXT("river") : TEXT("ocean"),MirrorWidth,MirrorHeight);
+                Plane==RiverPlane ? TEXT("river") : TEXT("ocean"),Width,Width*5/8);
             bSeen[Plane]=true;
         }
     }

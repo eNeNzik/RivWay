@@ -2,6 +2,13 @@
 #include "CoreMinimal.h"
 #include "DynamicRHI.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "EngineModule.h"
+#include "Misc/CoreDelegates.h"
+#include "RendererInterface.h"
+#include "RenderingThread.h"
+#include "UnrealClient.h"
 #include "RenderTimer.h"
 #include "RHIStats.h"
 #include "ContentStreaming.h"
@@ -20,12 +27,122 @@ struct FRivFrameMeter
     uint64 PeakVRAM=0,Budget=0;
     int OverBudget=0;
     bool bTrace=FParse::Param(FCommandLine::Get(),TEXT("RivWayTimings"));
-    struct FTiming { int32 Index; double Wall,Game,Render,RHI,GPU; int32 Draws; uint64 Triangles; };
+    struct FTravel { int32 Step,Passed; double Kmh; };
+    struct FTiming
+    {
+        int32 Index;
+        double Wall,Game,Render,RHI,GPU;
+        int32 Draws;
+        uint64 Triangles;
+        FTravel Driver;
+    };
     TArray<FTiming> Trace;
     double Maximum=0.;
     int Missed=0;
     // Asset iteration and RHI pool queries live outside the measured
     // frames. The optional audit also checks the actual cooked formats.
+    // Capture actual primary rectangles between the same two frame
+    // boundaries as the timer. The renderer also emits small reflection
+    // views. Keep only the largest opaque rect of each render frame.
+    struct FRasterSamples
+    {
+        bool Active=false;
+        uint64 LastFrame=0;
+        TArray<FIntPoint> Sizes;
+    };
+    static FRasterSamples& RasterRT()
+    {
+        static FRasterSamples State;
+        return State;
+    }
+    bool bRaster=FParse::Param(FCommandLine::Get(),TEXT("RivWayRasterAudit"));
+
+    static void BeginRaster(int32 Frames)
+    {
+        ENQUEUE_RENDER_COMMAND(BeginRivRaster)([Frames](FRHICommandListImmediate&)
+        {
+            auto& State=RasterRT();
+            State.Sizes.Reset(Frames);
+            State.Active=true;
+        });
+    }
+
+    static void EndRaster(const FString& Name)
+    {
+        ENQUEUE_RENDER_COMMAND(EndRivRaster)([Name](FRHICommandListImmediate&)
+        {
+            auto& State=RasterRT();
+            State.Active=false;
+            const auto& Sizes=State.Sizes;
+            for(int32 From=0,End;From<Sizes.Num();From=End)
+            {
+                const FIntPoint Size=Sizes[From];
+                End=From+1;
+                while(End<Sizes.Num() && Sizes[End]==Size) ++End;
+                UE_LOG(LogTemp,Display,TEXT("RivWay raster %s from=%d frames=%d primary=%dx%d"),
+                    *Name,From,End-From,Size.X,Size.Y);
+            }
+        });
+    }
+
+    static void WatchRaster()
+    {
+        static FDelegateHandle Probe;
+        if(Probe.IsValid()) return;
+        auto& Renderer=GetRendererModule();
+        Probe=Renderer.RegisterPostOpaqueRenderDelegate(FPostOpaqueRenderDelegate::CreateLambda(
+            [](FPostOpaqueRenderParameters& Params)
+            {
+                static TSet<FIntPoint> Logged;
+                const auto Size=Params.ViewportRect.Size();
+                auto& State=RasterRT();
+                if(State.Active)
+                {
+                    if(State.Sizes.IsEmpty() || State.LastFrame!=GFrameCounterRenderThread)
+                    {
+                        State.LastFrame=GFrameCounterRenderThread;
+                        State.Sizes.Add(Size);
+                    }
+                    else if(Size.X*Size.Y>State.Sizes.Last().X*State.Sizes.Last().Y)
+                        State.Sizes.Last()=Size;
+                }
+                if(Logged.Contains(Size)) return;
+                Logged.Add(Size);
+                UE_LOG(LogTemp,Display,TEXT("RivWay opaque view %dx%d"),Size.X,Size.Y);
+            }));
+        FCoreDelegates::OnEnginePreExit.AddLambda([]
+        {
+            if(auto* Module=FModuleManager::GetModulePtr<IRendererModule>(TEXT("Renderer")))
+                Module->RemovePostOpaqueRenderDelegate(Probe);
+            Probe.Reset();
+        });
+    }
+
+    static void Optics(const FString& Name)
+    {
+        const UGameViewportClient* Client=GEngine ? GEngine->GameViewport.Get() : nullptr;
+        const auto Pixels=Client && Client->Viewport ? Client->Viewport->GetSizeXY() : FIntPoint::ZeroValue;
+        auto Read=[](const TCHAR* Key)
+        {
+            const auto* C=IConsoleManager::Get().FindConsoleVariable(Key);
+            return C ? C->GetFloat() : -1.f;
+        };
+        UE_LOG(LogTemp,Display,TEXT("RivWay optics %s width=%d height=%d dpi=%d aaMethod=%.0f primary=%.2f secondary=%.2f sharpen=%.3f aniso=%.0f bias=%.2f streamBias=%.2f naniteEdge=%.2f history=%.0f velocity=%.2f update=%.0f flicker=%.0f motion=%.0f"),
+            *Name,Pixels.X,Pixels.Y,int(FPlatformApplicationMisc::IsHighDPIAwarenessEnabled()),
+            Read(TEXT("r.AntiAliasingMethod")),Read(TEXT("r.ScreenPercentage")),Read(TEXT("r.SecondaryScreenPercentage.GameViewport")),
+            Read(TEXT("r.Tonemapper.Sharpen")),Read(TEXT("r.MaxAnisotropy")),Read(TEXT("r.MipMapLODBias")),
+            Read(TEXT("r.Streaming.MipBias")),Read(TEXT("r.Nanite.MaxPixelsPerEdge")),Read(TEXT("r.TSR.History.ScreenPercentage")),
+            Read(TEXT("r.TSR.Velocity.WeightClampingSampleCount")),Read(TEXT("r.TSR.History.UpdateQuality")),
+            Read(TEXT("r.TSR.ShadingRejection.Flickering")),Read(TEXT("r.DefaultFeature.MotionBlur")));
+        if(FParse::Param(FCommandLine::Get(),TEXT("RivWayRasterAudit")))
+            UE_LOG(LogTemp,Display,TEXT("RivWay resolve %s staticCull=%.0f reuse=%.0f hardwareEdge=%.0f shadowBias=%.2f filter=%.0f revive=%.0f sampleCount=%.2f adaptive=%.0f floor=%.0f ceiling=%.0f budget=%.2f"),
+                *Name,Read(TEXT("r.Nanite.StaticGeometryInstanceCull")),Read(TEXT("r.Shadow.CSMShadowDepthReuse")),
+                Read(TEXT("r.Nanite.MinPixelsPerEdgeHW")),Read(TEXT("r.Shadow.NaniteLODBias")),Read(TEXT("r.Shadow.FilterMethod")),
+                Read(TEXT("r.TSR.Resurrection")),Read(TEXT("r.TSR.ShadingRejection.SampleCount")),
+                Read(TEXT("r.DynamicRes.OperationMode")),Read(TEXT("r.DynamicRes.MinScreenPercentage")),
+                Read(TEXT("r.DynamicRes.MaxScreenPercentage")),Read(TEXT("r.DynamicRes.FrameTimeBudget")));
+    }
+
     static void Residency(const FString& Name)
     {
         FTextureMemoryStats Textures;
@@ -62,10 +179,11 @@ struct FRivFrameMeter
 #endif
     }
 
-    void Record(const FString& Name,int Frame,int Hold)
+    void Record(const FString& Name,int Frame,int Hold,FTravel Driver)
     {
         if(Frame==0)
         {
+            if(bRaster) WatchRaster();
             Count=0;
             OverBudget=Missed=0;
             PeakVRAM=Budget=0;
@@ -74,8 +192,12 @@ struct FRivFrameMeter
             if(bTrace) Trace.Reset(Hold);
             for(double& Item:Total) Item=0.;
         }
-        if(Frame==Hold/3) Start=Last=FPlatformTime::Seconds();
-        if(Frame==Hold-5) Residency(Name);
+        if(Frame==Hold/3)
+        {
+            if(bRaster) BeginRaster(Hold-Hold/3-6);
+            Start=Last=FPlatformTime::Seconds();
+        }
+        if(Frame==Hold-5) { Optics(Name); Residency(Name); }
         if(Frame<=Hold/3 || Frame>Hold-6) return;
         const double Now=FPlatformTime::Seconds();
         Samples.Add((Now-Last)*1000.);
@@ -99,9 +221,10 @@ struct FRivFrameMeter
         {
             Trace.Add(FTiming{Frame,Samples.Last(),FPlatformTime::ToMilliseconds(GGameThreadTime),
                 FPlatformTime::ToMilliseconds(GRenderThreadTime),FPlatformTime::ToMilliseconds(GRHIThreadTime),
-                FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()),int32(GNumDrawCallsRHI[0]),uint64(GNumPrimitivesDrawnRHI[0])});
+                FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()),int32(GNumDrawCallsRHI[0]),uint64(GNumPrimitivesDrawnRHI[0]),Driver});
         }
         if(Frame!=Hold-6) return;
+        if(bRaster) EndRaster(Name);
         const double Duration=(Now-Start)*1000.;
         Samples.Sort();
         const auto Quantile=[&](double P) { return Samples[FMath::CeilToInt(P*Count)-1]; };
@@ -110,8 +233,15 @@ struct FRivFrameMeter
             *Name,Count,Duration/Count,Total[0],Total[1],Total[2],Total[3],Total[4],Total[5],Quantile(.5),Quantile(.95),Quantile(.99));
         UE_LOG(LogTemp,Display,TEXT("RivWay load %s fps=%.2f low1=%.2f maxMs=%.2f over16=%d peakMiB=%.1f budgetMiB=%.1f overBudget=%d"),
             *Name,1000.*Count/Duration,1000./Quantile(.99),Maximum,Missed,PeakVRAM/1048576.,Budget/1048576.,OverBudget);
+        // Emit telemetry only once all samples have been collected, so logging
+        // the test driver's position never costs time in a measured frame.
         for(const auto& T:Trace)
+        {
+            if(T.Driver.Step>=0)
+                UE_LOG(LogTemp,Display,TEXT("RivWay pace %s index=%d tick=%d passed=%d kmh=%.2f"),
+                    *Name,T.Index,T.Driver.Step,T.Driver.Passed,T.Driver.Kmh);
             UE_LOG(LogTemp,Display,TEXT("RivWay frame %s index=%d ms=%.3f game=%.3f render=%.3f rhi=%.3f gpu=%.3f calls=%d primitives=%llu"),
                 *Name,T.Index,T.Wall,T.Game,T.Render,T.RHI,T.GPU,T.Draws,T.Triangles);
+        }
     }
 };

@@ -1,6 +1,7 @@
 #pragma once
 #include "DriveModel.h"
 #include <map>
+#include <queue>
 #include <utility>
 
 namespace RivWay
@@ -30,6 +31,24 @@ struct Lane
         return l;
     }
     static Lane Under(const Car& c) { return From(DrivingRoad({c.x,c.y},c.mainRoad),c.heading); }
+    static Lane Aligned(const Car& c)
+    {
+        // On a junction the nearest centre line can run across our nose.
+        // Prefer the carriageway that actually continues in our direction.
+        const Point p{c.x,c.y},direction=c.Direction();
+        const auto hit=DrivingRoad(p,c.mainRoad);
+        auto lane=From(hit,direction.heading());
+        if(lane.Dir().dot(direction)>.995) return lane;
+        const auto alternative=Nearest(p,hit.segment->route,false,DeckRise(p)>4. ? int(c.mainRoad) : -1);
+        if(!alternative.segment || alternative.distance>alternative.halfWidth+.5) return lane;
+        const auto other=From(alternative,direction.heading());
+        // Two diverging arms can differ by less than 20 degrees. A car
+        // pointing exactly down one of them should keep it even if the
+        // other centreline is a few centimetres closer under its tyres.
+        const double penalty=.018+.014*std::max(0.,alternative.distance-hit.distance);
+        if(other.Dir().dot(direction)>lane.Dir().dot(direction)+penalty) lane=other;
+        return lane;
+    }
 
     const std::vector<int>& Options() const
     {
@@ -91,6 +110,58 @@ struct Lane
     }
 };
 
+// GPS and free-roam opponents use the same directed graph and the same
+// centreline distances. A grade-separated crossing is never an exit.
+struct RoadPath
+{
+    std::vector<Lane> chain;
+    double metres=0.;
+    bool Find(Lane origin,Lane finish,bool reverse=true)
+    {
+        chain.clear();
+        metres=0.;
+        const auto end=finish.Centre();
+        const int count=int(Roads().size())*2;
+        std::vector<int> parent(count,-1);
+        std::vector<double> cost(count,1.e12);
+        using Node=std::pair<double,int>;
+        std::priority_queue<Node,std::vector<Node>,std::greater<Node>> open;
+        auto enter=[&](Lane lane)
+        {
+            cost[lane.edge]=-lane.offset;
+            open.emplace(-lane.offset,lane.edge);
+        };
+        enter(origin);
+        if(reverse) { auto opposite=origin; opposite.Reverse(); enter(opposite); }
+        while(!open.empty())
+        {
+            auto [key,edge]=open.top(); open.pop();
+            const Lane lane{edge};
+            if(key>cost[edge]+(lane.Centre()-end).length()+.0001) continue;
+            if(edge/2==finish.edge/2)
+            {
+                const double offset=edge==finish.edge ? finish.offset : lane.Road().length-finish.offset;
+                if(cost[edge]+offset<-.0001) continue;
+                metres=std::max(0.,cost[edge]+offset);
+                for(int i=edge;i>=0;i=parent[i]) chain.push_back({i});
+                std::reverse(chain.begin(),chain.end());
+                if(chain.front().edge!=origin.edge) origin.Reverse();
+                chain.front()=origin;
+                return true;
+            }
+            const double distance=cost[edge]+lane.Road().length;
+            for(int next:lane.Options())
+                if(distance+.0001<cost[next])
+                {
+                    parent[next]=edge;
+                    cost[next]=distance;
+                    open.emplace(distance+(Lane{next}.Centre()-end).length(),next);
+                }
+        }
+        return false;
+    }
+};
+
 // Horizontal segment test in metres. A single simulation step can enter
 // and leave the radius. Recovery teleports and the other bridge deck do not
 // count as passes, even when the two roads cross at the same point in plan.
@@ -107,7 +178,7 @@ inline bool PassedPoint(Point before,const Car& c,const Lane& marker,double radi
 }
 struct RaceRoute
 {
-    static constexpr double Radius=14;
+    static constexpr double Radius=28;
     struct Span { double start; Lane lane; };
     std::vector<Span> spans;
     double length=0;
@@ -124,6 +195,30 @@ struct RaceRoute
             spans.push_back({distance,l});
             const double step=l.Road().length-l.offset+.00001;
             l.Advance(step);
+            distance+=step;
+        }
+    }
+    // Keep the chosen branches, including the actual exit at each fork.
+    // The ordinary event route continues to follow its surveyed road.
+    void BuildDirect(const RoadPath& path)
+    {
+        spans.clear();
+        gates=1;
+        length=path.metres;
+        double distance=0.;
+        for(const auto& lane:path.chain)
+        {
+            spans.push_back({distance,lane});
+            distance+=lane.Road().length-lane.offset;
+        }
+        Lane last=path.chain.back();
+        last.Advance(last.Road().length-last.offset+.00001);
+        distance+=.00001;
+        while(distance<=length+250.)
+        {
+            spans.push_back({distance,last});
+            const double step=last.Road().length-last.offset+.00001;
+            last.Advance(step);
             distance+=step;
         }
     }
@@ -166,6 +261,28 @@ struct RaceRoute
     bool Crossed(Point before,const Car& c,int n) const
     {
         return n>0 && n<=gates && !spans.empty() && PassedPoint(before,c,At(Gate(n)),Radius);
+    }
+    // Fraction of the movement segment at the finish line. A shortcut
+    // can enter a free-route finish from either side of the same deck.
+    double FinishFraction(Point before,const Car& car,bool either=false) const
+    {
+        if(!Crossed(before,car,gates)) return 2.;
+        const auto line=At(length);
+        const auto from=before-line.Centre();
+        const auto motion=Point{car.x,car.y}-before;
+        const double gap=-from.dot(line.Dir()),step=motion.dot(line.Dir());
+        if(!either && step<=0.) return 2.;
+        if(std::abs(step)>1.e-8)
+        {
+            const double t=gap/step;
+            if(t>=0. && t<=1. && std::abs((from+motion*t).dot(line.Dir().normal()))<=Radius) return t;
+        }
+        if(either && std::abs(step)<.2*motion.length())
+        {
+            const double t=Limit(-from.dot(motion)/std::max(1.e-9,motion.dot(motion)),0.,1.);
+            if((from+motion*t).length()<=4.) return t;
+        }
+        return 2.;
     }
 };
 }

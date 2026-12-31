@@ -197,6 +197,24 @@ FProgressStore::Blob FProgressStore::Snapshot(const FRivGame& Game,const APadCar
     Blob Data;
     Data.run=Game.Run;
     Data.car=Car.State;
+    // Network opponents belong to this lobby, not to the offline save.
+    if(Data.run.duel.Human() || Data.run.duel.guestDriver)
+    {
+        Data.run.Cruise(Data.car);
+        if(Data.run.duel.Active()) // Keep a terminal wreck or bust on reload.
+        {
+            Data.run.duel={};
+            Data.run.grid=Data.run.cleared=0;
+            Data.run.progress=0.;
+            Data.run.route={};
+            for(auto& Bot:Data.run.bots)
+            {
+                Bot.competitor=Bot.finished=false;
+                Bot.progress=0.;
+            }
+        }
+    }
+    Data.run.partner={};
     Data.driving=!Game.InGarage();
     Data.resume=false; // Legacy save field. Departure always goes through the map.
     Data.garage=Game.LastGarage;

@@ -52,7 +52,7 @@ def process(log,trace):
     # Keep the original sample even when regenerating an old report.
     before=re.search(r'^RivWay adapter before launch gpu=(\d+) usedMiB=(\d+)\s*$',log,re.M)
     for line in log.splitlines():
-        hit=re.search(r'\[(\d{4}\.\d{2}\.\d{2}-\d\d\.\d\d\.\d\d:\d+)\].*RivWay (meter|load|pool) (\S+) (.*)$',line)
+        hit=re.search(r'\[(\d{4}\.\d{2}\.\d{2}-\d\d\.\d\d\.\d\d:\d+)\].*RivWay (meter|load|pool|optics) (\S+) (.*)$',line)
         if not hit:
             continue
         utc,event,scene,values=hit.groups()
@@ -80,9 +80,13 @@ def capture(args,root):
     if args.percent:
         commands+=['r.ScreenPercentage '+str(args.percent)]
     commands+=args.set
+    window=[]
+    if args.size!='desktop':
+        x,y=args.size.split('x')
+        window=['-windowed','-ForceRes','-ResX='+x,'-ResY='+y]
     command+=['-unattended','-NoSplash','-DisablePlugins=ModelContextProtocol','-NoMessaging',
               '-NoSound','-NoLiveCoding','-NoP4','-stdout','-FullStdOutLogOutput','-NoScreenMessages',
-              '-RenderOffscreen','-windowed','-ForceRes','-NoVSync','-ResX=1920','-ResY=1080',
+              '-RenderOffscreen','-NoVSync',*window,
               '-ExecCmds='+','.join(commands),'-RivWayMeter','-RivWayTextureAudit',
               '-RivWayGallery='+args.reel,'-RivWayGraphics='+str(args.detail),
               '-RivWayOptimize='+str(args.optimize),'-RivWayGalleryHold='+str(args.frames),
@@ -116,6 +120,8 @@ def main():
     parser.add_argument('--package',type=Path)
     parser.add_argument('--frames',type=int,default=210)
     parser.add_argument('--detail',type=int,default=3)
+    parser.add_argument('--size',default='1920x1080',
+                        help='Physical output size like 2560x1440, or desktop for an unforced start')
     parser.add_argument('--optimize',type=int,default=1,choices=[0,1])
     parser.add_argument('--percent',type=float,default=100)
     parser.add_argument('--limit',type=int,default=180)
@@ -124,14 +130,26 @@ def main():
     parser.add_argument('--option',action='append',default=[])
     parser.add_argument('--report',action='store_true')
     args=parser.parse_args()
-    if not re.fullmatch('[a-zA-Z0-9_-]+',args.name) or not 24<=args.frames<=7200:
-        parser.error('Choose an alphanumeric label and 24 to 7200 frames per view.')
+    if not re.fullmatch('[a-zA-Z0-9_-]+',args.name) or not 24<=args.frames<=12000:
+        parser.error('Choose an alphanumeric label and 24 to 12000 frames per view.')
+    if args.size!='desktop' and not re.fullmatch('[1-9][0-9]{2,4}x[1-9][0-9]{2,4}',args.size):
+        parser.error('Use a resolution like 1920x1080, or desktop.')
     root=args.project.resolve()
     OUT.mkdir(parents=True,exist_ok=True)
     start_ns=time.time_ns()
     if not args.report:
         capture(args,root)
     log=(OUT/(args.name+'.log')).read_text(encoding='utf-8',errors='replace')
+    if args.size=='desktop':
+        primary=re.search(r'RivWay display \| desktop=(\d+x\d+)',log)
+        if not primary:
+            primary=re.search(r'resolution: (\d+x\d+), work area: .*?\[PRIMARY\]',log)
+        if not primary:
+            sys.exit('No primary monitor in log. Cannot check a native display run.')
+        size=primary[1]
+    else:
+        size=args.size
+    expected=tuple(map(int,size.split('x')))
     records=process(log,stats(OUT/(args.name+'.gpu')))
     invalid=('Fatal error','Failed to compile Material','Default Material will be used in game',
              'LogOutputDevice: Error:','GPU Crashed','Shader compilation failures')
@@ -143,17 +161,23 @@ def main():
     target=OUT/(args.name+'Views')
     target.mkdir(exist_ok=True)
     if not args.report:
-        for scene in records:
-            image=scene['scene']+'.png'
+        images=[s['scene'] for s in records]
+        burst=re.findall(r'RivWay burst (\w+_b\d+) frame=',log)
+        if burst:
+            if len(set(burst))!=len(burst):
+                sys.exit('Burst views need unique names across the selected gallery.')
+            images.extend(burst)
+        for stem in images:
+            image=stem+'.png'
             if not re.fullmatch(r'[a-zA-Z0-9_-]+\.png',image):
                 raise ValueError(image)
             path=root/'Saved'/'Screenshots'/'Gallery'/image
             if path.stat().st_mtime_ns<start_ns:
-                sys.exit(f'Stale screenshot {path}. Repeat {scene["scene"]}.')
+                sys.exit(f'Stale screenshot {path}. Repeat {stem}.')
             with path.open('rb') as shot:
                 header=shot.read(24)
-            if header[:4]!=b'\x89PNG' or struct.unpack('>II',header[16:24])!=(1920,1080):
-                sys.exit(f'Screenshot must be a 1080p PNG: {image}')
+            if header[:4]!=b'\x89PNG' or struct.unpack('>II',header[16:24])!=expected:
+                sys.exit(f'Screenshot must be a {size} PNG: {image}')
             shutil.copyfile(path,target/image)
     with (OUT/(args.name+'.csv')).open('w',newline='') as file:
         fields=list(dict.fromkeys(key for row in records for key in row))

@@ -26,7 +26,7 @@ void RoundTrip(int scenario)
     ScenarioBot bot(scenario);
     bot.game.profile.Current().plate={'A','B','4','2',0,0,0,0};
     int checks=0;
-    for(int frame=0;!bot.done && frame<160000;++frame)
+    for(int frame=0;!bot.done && frame<160000*Destination::DistanceFactor;++frame)
     {
         if(frame==0 || frame%630==250)
         {
@@ -49,6 +49,9 @@ void RoundTrip(int scenario)
         }
         else bot.Drive();
     }
+    if(bot.error || !bot.done || !checks)
+        std::fprintf(stderr,"Replay %d event %d frame %d failed: %s\n",scenario,bot.game.event,bot.frame,
+                     bot.error ? bot.error : "incomplete");
     assert(!bot.error && bot.done && checks);
     SaveBlob loaded;
     assert(Read(loaded,Save(bot,300).Encode()));
@@ -84,6 +87,24 @@ int main()
     std::printf("Snapshot data %zu bytes\n",bytes.size());
     assert(bytes.size()<SaveBlob::MaxBytes);
     SaveBlob recovered;
+    for(bool compact:{false,true})
+    {
+        auto damaged=saved;
+        damaged.run.crash.remaining=1.25;
+        damaged.run.crash.pitch=.41;
+        damaged.run.crash.pitchRate=-1.8;
+        damaged.car.clearance=2.1;
+        damaged.car.dents=0xC3F;
+        damaged.car.looseLoad=.312;
+        damaged.run.bots[0].body.impactTime=.23;
+        damaged.run.bots[0].body.dents=0xC01;
+        assert(Read(recovered,compact ? damaged.ForCloud() : damaged.Encode()));
+        assert(recovered.Encode()==damaged.Encode());
+        damaged.car.dents=0xFFFF;
+        assert(!Read(recovered,compact ? damaged.ForCloud() : damaged.Encode()));
+        assert(Read(recovered,SaveHistoryFixture::Original15(saved,compact)));
+        assert(recovered.Encode()==saved.Encode());
+    }
     assert(Read(recovered,bytes));
     assert(!recovered.Decode(bytes.data(),bytes.size(),124));
     for(size_t i=0;i<bytes.size();i+=19)
@@ -244,8 +265,8 @@ int main()
         assert(Graphics::GroundCover(level)==(level>=2));
         const float bias=Graphics::FarMipBias(level);
         assert(bias>=0.f && bias<1.f);
-        assert((bias==0.f)==(level==Graphics::Ultra));
-        if(level) assert(bias<Graphics::FarMipBias(level-1));
+        assert((bias==0.f)==(level>=Graphics::High));
+        if(level) assert(bias<=Graphics::FarMipBias(level-1));
     }
     std::puts("Graphics PASS: 4 levels, v10 local and packed migration, corrupt selection rejected");
     static_assert(EventCount==116);
@@ -257,6 +278,19 @@ int main()
             d.stars[i]=i%3+1;
             d.bestMs[i]=25670+567*i;
         }
+    }
+    for(bool compact:{false,true})
+    {
+        auto previous=Fixtures::LegacyFleet(saved,compact,Fixtures::Layout::Original14);
+        assert(previous[4]==14 && Read(recovered,previous));
+        auto& driver=recovered.run.profile.careers[0];
+        assert(driver.PreviousTime(1) && !driver.PreviousTime(4));
+        const auto older=driver.bestMs[1];
+        const int stars=driver.stars[1];
+        SaveBlob restored;
+        assert(Read(restored,recovered.ForCloud()) && restored.Encode()==recovered.Encode());
+        assert(driver.RecordTime(1,older*3) && !driver.PreviousTime(1));
+        assert(!driver.RecordTime(1,older*4) && driver.bestMs[1]==older*3 && driver.stars[1]==stars);
     }
     saved.garage=51;
     assert(Read(recovered,saved.Encode()) && recovered.Encode()==saved.Encode());
@@ -324,6 +358,19 @@ int main()
     assert(!Read(recovered,bad.Encode()));
     bad=saved; bad.run.bots[0].lane.edge=999999;
     assert(!Read(recovered,bad.Encode()));
+    // A sideways impact can strand a unit on the wide gravel beside
+    // the highway. The compact and full formats use the driving limit.
+    auto verge=saved;
+    auto& patrol=verge.run.bots.back();
+    patrol.lane=Lane::From(Nearest({4683.,-6170.}),2.65);
+    patrol.role=Role::Enforcer; patrol.active=true; patrol.model=FirstCar(true);
+    patrol.lateral=-24.949;
+    patrol.lane.Place(patrol.body,patrol.lateral);
+    assert(Read(recovered,verge.Encode()) && Read(recovered,verge.ForCloud()));
+    assert(recovered.Encode()==verge.Encode());
+    patrol.lateral=RecoveryDistance+.02;
+    patrol.lane.Place(patrol.body,patrol.lateral);
+    assert(!Read(recovered,verge.Encode()) && !Read(recovered,verge.ForCloud()));
     bad=saved; bad.run.profile.Current().plate[7]='D';
     assert(!Read(recovered,bad.Encode()));
     bad=saved; bad.run.bots[0].quarry=42;

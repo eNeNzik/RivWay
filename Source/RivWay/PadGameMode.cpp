@@ -171,7 +171,7 @@ ARivPad::ARivPad()
     Haze->SetDirectionalInscatteringColor(FLinearColor(.43f,.31f,.187f));
     Haze->SetVolumetricFog(true);
     Haze->SetVolumetricFogStartDistance(0.f);
-    Haze->SetVolumetricFogNearFadeInDistance(2130.f);
+    Haze->SetVolumetricFogNearFadeInDistance(870.f);
     Haze->SetVolumetricFogDistance(19100.f);
     Haze->SetVolumetricFogScatteringDistribution(.47f);
     Haze->SetVolumetricFogExtinctionScale(.69f);
@@ -180,17 +180,27 @@ ARivPad::ARivPad()
     auto* Film=CreateDefaultSubobject<UPostProcessComponent>(TEXT("Daylight"));
     Film->SetupAttachment(Base);
     Film->bUnbound=true;
+    SceneFilm=Film;
     auto& Image=Film->Settings;
     Image.bOverride_AmbientOcclusionIntensity=true;
-    Image.AmbientOcclusionIntensity=.89f;
+    Image.AmbientOcclusionIntensity=.94f;
     Image.bOverride_AmbientOcclusionRadiusInWS=true;
     Image.AmbientOcclusionRadiusInWS=1;
     Image.bOverride_AmbientOcclusionRadius=true;
-    Image.AmbientOcclusionRadius=68.f;
+    Image.AmbientOcclusionRadius=96.f;
     Image.bOverride_AmbientOcclusionBias=true;
     Image.AmbientOcclusionBias=1.81f;
     Image.bOverride_AmbientOcclusionPower=true;
-    Image.AmbientOcclusionPower=1.44f;
+    Image.AmbientOcclusionPower=1.36f;
+    Image.bOverride_AmbientOcclusionFadeDistance=true;
+    Image.AmbientOcclusionFadeDistance=11200.f;
+    Image.bOverride_AmbientOcclusionFadeRadius=true;
+    Image.AmbientOcclusionFadeRadius=3600.f;
+    Image.bOverride_MotionBlurAmount=true;
+    Image.bOverride_MotionBlurMax=true;
+    Image.bOverride_MotionBlurTargetFPS=true;
+    Image.MotionBlurTargetFPS=60;
+    Image.MotionBlurAmount=Image.MotionBlurMax=0.f;
     Image.bOverride_AmbientOcclusionQuality=true;
     Image.AmbientOcclusionQuality=78.f;
     Image.bOverride_VignetteIntensity=true;
@@ -216,7 +226,8 @@ void PrimeRoadSurface(FStartMaps* Initial=nullptr)
         TEXT("Haven_Racing_Base"),TEXT("Haven_Racing_N"),TEXT("Haven_Racing_ORM"),
         TEXT("RoadWear_N"),TEXT("RoadWear_ORM"),TEXT("Aggregate_N"),TEXT("Aggregate_ORM"),
         TEXT("Botany"),TEXT("Botany_N"),TEXT("Crowns"),TEXT("Meadow"),TEXT("Twill"),
-        TEXT("Haven_Apron_Base"),TEXT("Haven_Apron_N"),TEXT("Haven_Apron_ORM")
+        TEXT("Haven_Apron_Base"),TEXT("Haven_Apron_N"),TEXT("Haven_Apron_ORM"),
+        TEXT("Trim_ORM"),TEXT("Hide_N"),TEXT("Lacquer_N")
     };
     int32 Requested=0,Wanted=0;
     for(const TCHAR* Layer:Layers)
@@ -241,11 +252,21 @@ void ARivPad::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     const auto* Controller=GetWorld()->GetFirstPlayerController();
     if(!Controller || !Controller->GetViewTarget()) return;
+    WindTime+=DeltaSeconds;
     if(const auto* Driver=Cast<APadCar>(Controller->GetPawn()); Driver && Driver->Game)
     {
+        if(Driver->Lobby) WindTime=Driver->Lobby->SceneTime(WindTime);
         const auto Picture=Driver->Game->Picture();
         ReflectionQuality=Picture.water;
         SetGraphics(Picture.distance,Driver->Game->bOptimizeRendering);
+        if(Controller->PlayerCameraManager && !Driver->Game->InGarage())
+            UpdateCanopy(Driver->Game->UsesShotCamera() ? Driver->Game->ShotEye :
+                         Controller->PlayerCameraManager->GetCameraLocation());
+        UpdateWeather(*Driver,*Controller,DeltaSeconds,Picture.distance);
+        // Use the common phase online. Locally integrate gusts without
+        // snapping the blades to a new angle each time the wind changes.
+        if(Driver->Lobby && Driver->Lobby->Other()) RotorTime=WindTime;
+        else if(WindScale>0.f) RotorTime+=DeltaSeconds*std::sqrt(AirFlow);
         AnimateAir(*Driver,*Controller,DeltaSeconds,Picture.distance);
         auto Sample=Driver->State;
         const RivWay::Point Here{Sample.x,Sample.y};
@@ -258,6 +279,14 @@ void ARivPad::Tick(float DeltaSeconds)
             const double Step=(Here-StreamPoint).length();
             if(Step<10.) Sample.speed=FMath::Min(Step/DeltaSeconds,128.);
         }
+        // Scene colour is integrated before the native marker layer and Canvas.
+        // Never smear paused menus, the map, a stationary camera or vehicle cuts.
+        const auto& Game=*Driver->Game;
+        const bool Travel=Driving && !Game.bWorldPaused && !Game.Photo.active && !Game.Run.crash.Active()
+            && Game.Run.phase!=RivWay::Phase::Intro && !Game.bInspectDepth && Game.CameraMode!=2;
+        const RivWay::DriveLight::Exposure Exposure(Sample.speed,Game.MotionStrength,Travel);
+        SceneFilm->Settings.MotionBlurAmount=float(Exposure.amount);
+        SceneFilm->Settings.MotionBlurMax=float(Exposure.maximum);
         StreamPoint=Here;
         bHadStreamPoint=Driving;
         if(Driving && FMath::Abs(Sample.speed)>3. && IStreamingManager::Get().IsTextureStreamingEnabled())
@@ -278,7 +307,7 @@ void ARivPad::Tick(float DeltaSeconds)
             }
         }
     }
-    UpdateWind(DeltaSeconds);
+    UpdateWind();
     ReflectScene(DeltaSeconds,*Controller);
     ClimateTime-=DeltaSeconds;
     if(ClimateTime>0.) return;
@@ -292,7 +321,7 @@ void ARivPad::Tick(float DeltaSeconds)
     auto* Fog=FindComponentByClass<UExponentialHeightFogComponent>();
     const double Height=Eye.Z*.01-RivWay::Elevation({Eye.X*.01,Eye.Y*.01});
     const double Aerial=RivWay::Smooth((Height-75)/215);
-    Fog->SetFogDensity(float((.013-.006*Open)*(1-.59*Aerial)));
+    Fog->SetFogDensity(float((.0119-.0061*Open)*(1-.59*Aerial)*FogMultiplier));
     // Keep the upper spans' silhouettes on the ground as F4 pulls back.
     const bool OverJunction=Height>68 &&
         (RivWay::Point{Eye.X*.01,Eye.Y*.01}-RivWay::CityHub).length()<1550;
@@ -303,6 +332,9 @@ void ARivPad::OnConstruction(const FTransform& Xform)
 {
     Super::OnConstruction(Xform);
     FPadBuilder B;
+    CanopyField.Reset();
+    RoadMaterials.Reset();
+    SeaMaterials.Reset();
     BuildSky(B.Meshes[3]);
     BuildSurface(B.Base);
     // Overlap the first asphalt reads with the assembly of the roadside
@@ -381,7 +413,21 @@ void ARivPad::BeginPlay()
     UE_LOG(LogTemp,Display,TEXT("RivWay driving surface | triangles=%d"),int(RivWay::Pavement::Mesh().faces.size()));
     BindWater();
     BindWind();
-    FindComponentByClass<USkyLightComponent>()->RecaptureSky();
+    // The two calibrated probes are filtered once, then blended in the
+    // renderer without an expensive real-time sky capture every weather tick.
+    if(auto* SkyLight=FindComponentByClass<USkyLightComponent>())
+    {
+        if(SkyLight->SourceType==SLS_CapturedScene) SkyLight->RecaptureSky();
+    }
+    // Both the island and the driver's saved graphics settings are ready here.
+    // Build ground cover under the loading screen instead of on the first frame.
+    GetWorld()->OnWorldBeginPlay.AddWeakLambda(this,[this]()
+    {
+        const auto* Controller=GetWorld()->GetFirstPlayerController();
+        const auto* Driver=Controller ? Cast<APadCar>(Controller->GetPawn()) : nullptr;
+        if(Driver && Driver->Game)
+            SetGraphics(Driver->Game->Picture().distance,Driver->Game->bOptimizeRendering);
+    });
     // Only the initial loading screen joins the outstanding transfers.
     // Driving, camera cuts and future departures from the garage never wait.
     if(Initial.Num() && !IsAssetStreamingSuspended())
@@ -637,16 +683,18 @@ void APadCar::SyncPose()
         FollowZoom=Reset ? Game->OrbitZoom : FollowZoom+(Game->OrbitZoom-FollowZoom)*(1-std::exp(-9.*Dt));
         FollowMode=Game->CameraMode;
         bRearView=Reverse;
-        // A single gentle compression replaces the oscillating impact kick.
-        const double Hit=Above || Orbit ? 0. : RivWay::Smooth(Game->Run.hitFlash/.46);
+        const bool Driving=Game->OnRoad() && !Game->Run.crash.Active() &&
+            Game->Run.phase!=RivWay::Phase::Intro && Game->Run.phase!=RivWay::Phase::Results &&
+            Game->Gallery.IsEmpty() && !Game->bWorldPaused;
+        Vibration.Update(Dt,Driving,Game->ShakeStrength*.01,Game->Run.boosting,Game->Run.impactShake);
         Arm->bDoCollisionTest=true;
         Arm->SetRelativeLocation(FVector::ZeroVector);
         Arm->TargetOffset=FVector(0,0,Above ? 115. : 98.);
-        double Distance=Above ? 1830. : Orbit ? 100.*FollowZoom : 616+48*Chase.pace+(Chase.fov-74)*3.-4.*Hit;
+        double Distance=Above ? 1830. : Orbit ? 100.*FollowZoom : 616+48*Chase.pace+(Chase.fov-74)*3.;
         if((Above || Orbit) && RivWay::DrivingRoad(P,State.mainRoad).segment->tunnel())
             Distance=FMath::Min(Distance,594.);
         Arm->TargetArmLength=float(Distance);
-        Arm->SetWorldRotation(FRotator(Chase.pitch,Chase.yaw,Chase.roll));
+        Arm->SetWorldRotation(FRotator(Chase.pitch+Vibration.pitch,Chase.yaw+Vibration.yaw,Chase.roll+Vibration.roll));
         View->SetFieldOfView(float(Chase.fov));
         return;
     }

@@ -1,5 +1,7 @@
 #include "PadGameMode.h"
 #include "RoadGame.h"
+#include "ConvoyState.h"
+#include "DriveLobby.h"
 #include "RivFlight.h"
 #include "ForestZone.h"
 #include "Graphics.h"
@@ -162,6 +164,7 @@ struct FCanopy
                                   FVector(Axis.x,Axis.y,0.),std::abs(Vehicle.speed)});
         };
         Sample(Player.State);
+        if(Player.Lobby && Player.Lobby->Other()) Sample(*Player.Lobby->Other());
         for(const auto& Bot:Player.Game->Run.bots) if(Bot.active) Sample(Bot.body);
     }
 
@@ -254,12 +257,55 @@ struct FCanopy
         return true;
     }
 
+    void SharedLitter(FBatch& Batch,const FVector& Eye,const FVector& Forward,
+                      double Time,double Strength,bool Main)
+    {
+        // Stable per-plant emissions. Changing camera direction or joining
+        // mid-flight cannot advance another tree's random sequence.
+        Fragments.Reset();
+        if(Strength<.01) return;
+        const auto Emit=[&](const TArray<FSource>& Sources,double Period)
+        {
+            for(const auto& Source:Sources)
+            {
+                const uint32 Key=uint32(FMath::RoundToInt(Source.Base.X*20.))*73856093u ^
+                    uint32(FMath::RoundToInt(Source.Base.Y*20.))*19349663u ^ uint32(Source.Species)*83492791u;
+                const double Cycle=Time/Period+double(Key%65536u)/65536.;
+                const auto Pass=uint32(Cycle);
+                const double Age=(Cycle-Pass)*Period;
+                if(Age>8.5) continue;
+                FRandomStream Seed(int32(Key^(Pass*2654435761u)));
+                if(!Source.Tree && Seed.FRand()>.27f) continue;
+                Detach(Source,Time-Age,Strength,Seed);
+                auto& Item=Fragments.Last();
+                Item.Age=Age;
+                if(Age<Item.Life)
+                {
+                    const auto Motion=RivWay::Breeze::Motion(Item.Kind);
+                    const double Phase=Item.Seed+Time*2.74;
+                    const double Sway=Motion.wobble*Strength;
+                    Item.Location+=Item.Velocity*Age+FVector(std::sin(Phase),std::cos(Phase*.63),
+                        .38*std::sin(1.59*Phase))*(Sway*RivWay::Smooth(Age));
+                    Animate(Item,Time,0.,Strength,Eye,Forward,Batch,Main);
+                }
+                Fragments.Pop(EAllowShrinking::No);
+            }
+        };
+        Emit(Trees,9.7);
+        Emit(Plants,14.3);
+    }
     void Update(const APadCar& Player,FBatch& Batch,const FVector& Eye,const FVector& Forward,
-                double Time,double Dt,double Strength,FRandomStream& R)
+                double Time,double Dt,double Strength,FRandomStream& R,bool Shared)
     {
         if(!RivWay::Graphics::GroundCover(Quality)) return;
         Recheck-=Dt;
         if(Recheck<=0 || FVector::DistSquared(LastPosition,Eye)>121.) Query(Eye,Forward);
+        if(Shared)
+        {
+            Wakes.Reset();
+            SharedLitter(Batch,Eye,Forward,Time,Strength,Player.State.mainRoad);
+            return;
+        }
         const double Speed=std::abs(Player.State.speed);
         if(Strength>0. && Dt>0)
         {
@@ -491,6 +537,7 @@ struct FDriftingBrush
                 Plant.speed=FMath::Max(Plant.speed,FMath::Min(8.7,V*.26));
             };
             Kick(Car.State);
+            if(Car.Lobby && Car.Lobby->Other()) Kick(*Car.Lobby->Other());
             for(const auto& Bot:Car.Game->Run.bots) if(Bot.active) Kick(Bot.body);
         }
         if(FVector::DistSquared(Centre,Eye)>225.*225. ||
@@ -531,6 +578,51 @@ struct FRivWindScene
         if(Batch.Drawing) Batch.Upload();
         Live=false;
     }
+    void Snapshot(RivWay::IslandMotion& Out) const
+    {
+        Out={};
+        Out.sample=Clock;
+        for(int I=0;I<Flock.Birds.Num() && I<int(Out.flock.size());++I)
+        {
+            const auto& B=Flock.Birds[I];
+            Out.flock[I]={float(B.Origin.X),float(B.Origin.Y),float(B.Origin.Z),
+                float(std::atan2(B.Heading.Y,B.Heading.X)),float(B.Offset),float(B.Scale),
+                float(B.Age),float(B.Life),float(B.Climb),int32(B.Kind)};
+        }
+        if(!Brush.Visible || !Brush.Bush) return;
+        const auto Pose=Brush.Bush->GetComponentTransform();
+        const auto Site=Pose.GetLocation()*.01;
+        const auto Spin=Pose.Rotator();
+        Out.x=float(Site.X); Out.y=float(Site.Y); Out.z=float(Site.Z);
+        Out.pitch=float(Spin.Pitch); Out.yaw=float(Spin.Yaw); Out.roll=float(Spin.Roll);
+        Out.scale=float(Pose.GetScale3D().X);
+    }
+    void Replay(const RivWay::IslandMotion& In,const FVector& Eye,const FVector& Forward,double Dt)
+    {
+        Flock.Birds.Reset();
+        Flock.Next=30.;
+        for(const auto& Path:In.flock)
+        {
+            if(!Path.life) continue;
+            auto& B=Flock.Birds.AddDefaulted_GetRef();
+            B.Kind=RivWay::Breeze::Bird(Path.species);
+            B.Origin=FVector(Path.x,Path.y,Path.z);
+            B.Heading=FVector(std::cos(Path.heading),std::sin(Path.heading),0.);
+            B.Offset=Path.offset; B.Scale=Path.scale; B.Life=Path.life;
+            B.Age=FMath::Max(0.,Path.age+FMath::Clamp(Clock-In.sample,-.16,.15));
+            B.Climb=B.Clearance=Path.climb; B.Probe=.2;
+        }
+        Flock.Update(Batch,Eye,Forward,0.,0.,Wings,-1);
+        if(!Brush.Bush || !In.scale) { Brush.End(); return; }
+        const FVector Site=FVector(In.x,In.y,In.z)*100.;
+        const FQuat Spin=FRotator(In.pitch,In.yaw,In.roll).Quaternion();
+        auto Target=FTransform(Spin,Site,FVector(In.scale));
+        if(Brush.Visible && FVector::DistSquared(Site,Brush.Bush->GetComponentLocation())<100.*100.)
+            Target.Blend(Brush.Bush->GetComponentTransform(),FTransform(Spin,Site,FVector(In.scale)),1.-std::exp(-42.*Dt));
+        Brush.Bush->SetWorldTransform(Target);
+        Brush.Bush->SetVisibility(true);
+        Brush.Visible=true;
+    }
 };
 
 void ARivPad::AnimateAir(const APadCar& Car,const APlayerController& Controller,double Dt,int Quality)
@@ -540,11 +632,12 @@ void ARivPad::AnimateAir(const APadCar& Car,const APlayerController& Controller,
     if(Game.InGarage())
     {
         if(Air && Air->Live) Air->Reset();
+        if(Car.Lobby && Car.Lobby->Hosting()) Car.Lobby->Wind()={};
         return;
     }
     if(!Air) Air=MakeShared<FRivWindScene>(*this);
     auto& W=*Air;
-    const bool Survey=!Game.Gallery.IsEmpty();
+    const bool Survey=Game.UsesShotCamera();
     const int Photo=Survey ? Game.WindPlate : -1;
     const FVector Eye=(Survey ? Game.ShotEye : Controller.PlayerCameraManager->GetCameraLocation())*.01;
     const FVector Forward=Survey ? (Game.ShotTarget-Game.ShotEye).GetSafeNormal() :
@@ -566,11 +659,18 @@ void ARivPad::AnimateAir(const APadCar& Car,const APlayerController& Controller,
     W.LastEye=Eye;
     if(Game.bWorldPaused) Dt=0.;
     else Dt=Game.bDemo ? 1./60. : FMath::Clamp(Dt,0.,.133);
-    W.Clock+=Dt;
+    const bool Shared=Car.Lobby && Car.Lobby->Other() && !Survey;
+    if(Shared) W.Clock=WindTime;
+    else W.Clock+=Dt;
     W.Grove.Bind(*this,Quality);
-    W.Grove.Update(Car,W.Batch,Eye,Forward,W.Clock,Dt,WindScale,W.Seeds);
-    W.Brush.Update(Car,Eye,Forward,W.Clock,Dt,WindScale,W.Dry,Photo);
-    W.Flock.Update(W.Batch,Eye,Forward,FMath::Abs(Car.State.speed),Dt,W.Wings,Photo);
+    W.Grove.Update(Car,W.Batch,Eye,Forward,W.Clock,Dt,WindScale*AirFlow,W.Seeds,Shared);
+    if(Shared && Car.Lobby->Visiting()) W.Replay(Car.Lobby->Wind(),Eye,Forward,Dt);
+    else
+    {
+        W.Brush.Update(Car,Eye,Forward,W.Clock,Dt,WindScale*AirFlow,W.Dry,Photo);
+        W.Flock.Update(W.Batch,Eye,Forward,FMath::Abs(Car.State.speed),Dt,W.Wings,Photo);
+        if(Shared) W.Snapshot(Car.Lobby->Wind());
+    }
     if(Photo==8 && W.Brush.Visible) Car.Game->WindFocus=W.Brush.Bush->GetComponentLocation();
     else if(Photo>=4 && Photo<=7 && !W.Flock.Birds.IsEmpty()) Car.Game->WindFocus=W.Flock.LeadPosition;
     if(Photo>=0 && Game.WindSample)
@@ -586,6 +686,12 @@ void ARivPad::AnimateAir(const APadCar& Car,const APlayerController& Controller,
         UE_LOG(LogTemp,Display,TEXT("RivWay airborne %d level=%d sources=%d/%d live=%d leaves=%d needles=%d petals=%d brush=%d birds=%d quads=%d"),
             Photo,Quality,W.Grove.Trees.Num(),W.Grove.Plants.Num(),W.Grove.Fragments.Num(),Leaves,Needles,Petals,
             int(W.Brush.Visible),W.Flock.Birds.Num(),W.Batch.Used/4);
+    }
+    if(Game.WorldLight<.999f)
+    {
+        const double Light=.13+.87*Game.WorldLight;
+        for(int I=0;I<W.Batch.Used;++I)
+            W.Batch.Tint[I]=RivFlight::Gradation(W.Batch.Tint[I],Light);
     }
     W.Batch.Upload();
 }
