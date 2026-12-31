@@ -94,6 +94,17 @@ float stress=0.;
     bend.z+=f*(.21*crease-.055*drag*u);
     stress+=f;
 }
+// Two bilinear samples interpolate the adjacent 8 cm layers of PanelLattice.
+// Interleaving the layers vertically lets all sections use one transient map.
+[branch] if(FlexActive>.5)
+{
+    float3 g=clamp(P*.125+float3(36.,16.,1.),0.,float3(72.,32.,24.));
+    float2 uv=(float2(g.x,g.y+floor(g.z)*33.)+.5)/float2(73.,825.);
+    float3 lo=Texture2DSampleLevel(PanelGrid,PanelGridSampler,uv,0.).rgb;
+    float3 hi=Texture2DSampleLevel(PanelGrid,PanelGridSampler,uv+float2(0.,1./25.),0.).rgb;
+    float3 displacement=(lerp(lo,hi,frac(g.z))*255.-128.)/16.;
+    bend+=displacement;
+}
 bend*=min(1.,11./max(.01,length(bend)));
 """
 
@@ -161,6 +172,10 @@ def build(folder, key):
         crush = [expr for expr in nodes if isinstance(expr, u.MaterialExpressionCustom)
                  and expr.get_editor_property('description') == 'Local crush']
         assert len(crush) == 1 and dent in crush[0].get_editor_property('code')
+        grids = [expr for expr in nodes if isinstance(expr, u.MaterialExpressionTextureObjectParameter)
+                 and str(expr.get_editor_property('parameter_name')) == 'PanelGrid']
+        assert len(grids) == 1 and grids[0] in lib.get_inputs_for_material_expression(mat, crush[0])
+        assert grids[0].get_editor_property('sampler_type') == u.MaterialSamplerType.SAMPLERTYPE_MASKS
         if key == 'CabinGlass':
             assert any(isinstance(expr, u.MaterialExpressionCustom)
                        and fracture in expr.get_editor_property('code') for expr in nodes)
@@ -219,6 +234,10 @@ def build(folder, key):
     # sliding direction and width of contact, leaving old assets at zero.
     for hit in indices[:6]:
         inputs['Shape'+hit[-1]] = (inputs[hit], 'A')
+    inputs['FlexActive'] = (inputs['Burn'], 'A')
+    inputs['PanelGrid'] = node('TextureObjectParameter', -1370, 3120, parameter_name='PanelGrid',
+                               texture=u.load_asset(surfaces+'/T_Flint_ORM'),
+                               sampler_type=u.MaterialSamplerType.SAMPLERTYPE_MASKS)
     moved = custom('Local crush', dent + """
         return bend;
     """, -920, 1340, **inputs)

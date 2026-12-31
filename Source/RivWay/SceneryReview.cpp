@@ -66,7 +66,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         else
         {
             if(Reel==TEXT("Climate") || Reel==TEXT("BodyReview") || Reel==TEXT("BurnReview") ||
-               Reel==TEXT("BurnClip")) RestoreReviewWeather();
+               Reel==TEXT("BurnClip") || Reel==TEXT("FlexReview") || Reel==TEXT("FlexClip")) RestoreReviewWeather();
             Gallery=Following;
             ReplayFrame=0;
         }
@@ -1328,6 +1328,48 @@ void FRivGame::InspectScenery(APadCar& Car)
         if(Frame==Hold-6)
             UE_LOG(LogTemp,Display,TEXT("RivWay %s %s %s"),Fast ? TEXT("wheelpass") : TEXT("tracks"),
                 *Label,*Visuals->TrailSummary());
+    }
+    else if(Reel==TEXT("FlexReview") || Reel==TEXT("FlexClip"))
+    {
+        // Freeze the spring clock at each sample during temporal AA warm-up.
+        // For slow-motion video use Hold=120, Burst=90, playback at 30 fps.
+        const bool Movie=Reel==TEXT("FlexClip");
+        static constexpr double Samples[]={-1.,0.,1./60.,.05,.1,.2,.5};
+        constexpr int Phases=int(std::size(Samples));
+        static constexpr int Bodies[]={6,15,21};
+        const int Which=Movie ? Step : Step/Phases;
+        if(Which>=int(std::size(Bodies))) { End(); return; }
+        Label=Movie ? FString::Printf(TEXT("FlexMovie%02d"),Which) :
+            FString::Printf(TEXT("Flex%02d_%02d"),Which,Step%Phases);
+        bWeatherReview=true;
+        bWeatherSample=Frame==Hold-6;
+        Atmosphere={RivWay::Weather::Afternoon,RivWay::Weather::Clear};
+        WeatherStamp=63.;
+        auto& Subject=Run.bots[Which==2 ? 0 : CivilCount];
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const auto RoadSample=Roadside(false)[0].lane.Ahead(108);
+            RoadSample.Ahead(-24).Place(Car.State,1.75);
+            Subject.lane=RoadSample;
+            RoadSample.Place(Subject.body,1.6);
+            Subject.model=Bodies[Which];
+            Subject.role=Which==2 ? Role::Civilian : Which==1 ? Role::Patrol : Role::Racer;
+            Subject.paint=3;
+            Subject.health=Subject.Specs(Run.profile).armour;
+            Subject.active=true;
+            View(Subject.Pos(),RoadSample.Dir(),RoadSample.Road().main(),
+                 FVector(1.84,-2.36,1.09),FVector(.12,-.91,.58),44.);
+        }
+        const int SinceHit=Frame-(Movie ? Hold-82 : 5);
+        if(SinceHit==0 && (Movie || Step%Phases))
+        {
+            const RivWay::Car::ContactPatch Print({.17,-.94},.59,.72,.42);
+            Subject.body.Dent(Subject.lane.Dir().normal()*(-1.),.39,Print);
+            Subject.health*=.61;
+        }
+        Run.clock=SinceHit<=0 ? 0. : Movie ? SinceHit/120. : FMath::Max(0.,Samples[Step%Phases]);
     }
     else if(Reel==TEXT("BodyReview"))
     {

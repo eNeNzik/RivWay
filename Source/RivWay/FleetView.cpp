@@ -10,7 +10,8 @@
 #include "DriveLobby.h"
 #include "SharedRoad.h"
 #include "VehicleContact.h"
-#include "CoachWear.h"
+#include "PanelLattice.h"
+#include "RivLinearTexture.h"
 #include "WreckMotion.h"
 #include "Pavement.h"
 #include "TyreEffects.h"
@@ -468,6 +469,10 @@ class FRivMesh
     // A recycled traffic slot can receive a different car with exactly
     // the same dent count and health as the last occupant.
     float LastSkin[36]{};
+    double LastFlexTime=-1.;
+    unsigned LastImpact=0;
+    RivWay::CoachWear::PanelLattice Springs;
+    TStrongObjectPtr<UTexture2D> FlexMap;
     RivWay::WreckMotion Burn;
     FTransform LooseOrigin;
     int LooseHub=0;
@@ -708,18 +713,28 @@ class FRivMesh
     }
 public:
     FRivMesh(FFleetView& Assets,int Index):Library(Assets),AxleIndex(Index) {}
-    void Destroy()
+    void Destroy(bool KeepImpact=false)
     {
         if(IsValid(Actor)) Actor->Destroy();
         Actor=nullptr;
         Blaze=nullptr;
         Suspension={};
         LastPoseTime=-1.;
+        // Replacing the rig to drop a wheel must not discard the final blow.
+        // New components always need their own material and primitive data.
+        if(KeepImpact) LastSkin[35]=-1.f;
+        else
+        {
+            Springs.Reset();
+            LastFlexTime=-1.;
+            LastImpact=0;
+            FMemory::Memzero(LastSkin,sizeof(LastSkin));
+        }
+        FlexMap.Reset();
         Wrecked=Deformed=false;
         Clamps[0]=Clamps[1]=nullptr;
         Burn={};
         AxleChosen=Released=false;
-        FMemory::Memzero(LastSkin,sizeof(LastSkin));
         Exterior=nullptr;
         BodyFinish=nullptr;
         Wear={};
@@ -749,7 +764,8 @@ public:
     {
         if(Actor && !Actor->IsHidden()) Actor->SetActorHiddenInGame(true);
         if(Blaze) Blaze->SetVisibility(false);
-        LastPoseTime=-1.;
+        LastPoseTime=LastFlexTime=-1.;
+        if(Springs.Active()) Springs.Reset();
     }
     bool Headlamps(FVector& Left,FVector& Right,FQuat& Rotation) const
     {
@@ -781,7 +797,7 @@ public:
             if(Actor->IsHidden()) Actor->SetActorHiddenInGame(false);
             return;
         }
-        Destroy();
+        Destroy(Debris && !Wrecked && Last==Id && Police==Law && !Studio && !Room && LastFlexTime>=0.);
         Actor=Rig(W);
         Detail=Quality;
         Studio=Mode;
@@ -916,15 +932,50 @@ public:
                 Item->SetCullDistance(float(Range.Visible(FMath::RoundToInt(Item->LDMaxDrawDistance))));
         }
     }
-    void BodyWear(const RivWay::Car& State,double Fraction)
+    void PublishFlex()
+    {
+        using Grid=RivWay::CoachWear::PanelLattice;
+        static_assert(Grid::X==73 && Grid::Y==33 && Grid::Z==25 && Grid::Spacing==8.f,
+                      "Update PanelGrid sampling in Tools/dent_materials.py");
+        TArray<uint8> Pixels;
+        Pixels.SetNumUninitialized(Grid::Count*4);
+        Springs.Encode(Pixels.GetData());
+        if(!FlexMap)
+        {
+            FlexMap.Reset(RivTextures::Linear(Grid::X,Grid::Y*Grid::Z,PF_B8G8R8A8,Pixels,TF_Bilinear));
+            if(!FlexMap) return;
+            auto* Body=Exterior ? Exterior : Shell;
+            // Paint, glazing and lamps already have individual instances.
+            // Only allocate a per-car coach material on the first impulse.
+            for(int I=0;I<Body->GetNumMaterials();++I)
+            {
+                auto* Finish=Body->GetMaterial(I);
+                auto* Dynamic=Finish==Library.DentedCoach.Get() ?
+                    Body->CreateDynamicMaterialInstance(I) : Cast<Mat>(Finish);
+                if(Dynamic) Dynamic->SetTextureParameterValue(TEXT("PanelGrid"),FlexMap.Get());
+            }
+            return;
+        }
+        static const FUpdateTextureRegion2D Region(0,0,0,0,Grid::X,Grid::Y*Grid::Z);
+        const auto Upload=MakeShared<TArray<uint8>,ESPMode::ThreadSafe>(MoveTemp(Pixels));
+        FlexMap->UpdateTextureRegions(0,1,&Region,4*Grid::X,4,Upload->GetData(),
+            [Upload](uint8* Data,const FUpdateTextureRegion2D*) { check(Data==Upload->GetData()); (void)Upload; });
+    }
+    void BodyWear(const RivWay::Car& State,double Fraction,double Clock)
     {
         const bool Damaged=!Studio && (Wrecked || Fraction<1. || State.wearRevision || State.dents);
         // Legacy saves may contain a panel mask at rounded full health.
         Wear.Update(State,Damaged && State.dents ? FMath::Min(Fraction,.99999) : Fraction);
+        const double Elapsed=Clock-LastFlexTime;
+        const bool Continuous=LastFlexTime>=0. && Elapsed>=0. && Elapsed<=.45;
+        LastFlexTime=Clock;
+        const bool NewImpact=State.wearRevision!=LastImpact;
+        LastImpact=State.wearRevision;
         if(!Damaged && !Deformed) return;
         const float Ash=Wrecked ? float(Burn.charred) : 0.f;
         if(Deformed!=Damaged)
         {
+            FlexMap.Reset();
             DamageFinish(Damaged);
             Deformed=Damaged;
         }
@@ -945,6 +996,21 @@ public:
             Shape.data[34]=float(RivWay::WreckMotion::EngineEnd(Last));
             Shape.data[33]=float(Last*.713+AxleIndex*1.181);
         }
+        // A restored or newly visible car already has its permanent shape.
+        // While visible, only new impacts transfer energy to the panel mesh.
+        if(Damaged && Continuous)
+        {
+            const bool Changed=Springs.Advance(Elapsed);
+            // Progressive heat distortion is not a new collision.
+            const bool Struck=(!Wrecked || NewImpact) && FMemory::Memcmp(LastSkin,Shape.data,24*sizeof(float)) &&
+                Springs.Strike(LastSkin,Shape.data);
+            if(Springs.Active())
+            {
+                if(Changed || Struck || !FlexMap) PublishFlex();
+                if(FlexMap) Shape.data[35]=1.f;
+            }
+        }
+        else if(Springs.Active()) Springs.Reset();
         static_assert(sizeof(LastSkin)==sizeof(Shape.data));
         if(!FMemory::Memcmp(LastSkin,Shape.data,sizeof(LastSkin))) return;
         FMemory::Memcpy(LastSkin,Shape.data,sizeof(LastSkin));
@@ -1647,7 +1713,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     const double Time=Room ? Game.Clock : S.clock;
     Models[0]->Apply(World,Game.Model(),Game.Look(),Police,Room,Detail,0,Cockpit,false,!Room && Busted);
     const FTransform Body=Room ? FTransform(StudioOrigin) : Impact ? Accident(Player,Game) : Player.GetActorTransform();
-    Models[0]->BodyWear(Player.State,Room ? 1. : S.health/S.profile.Specs().armour);
+    Models[0]->BodyWear(Player.State,Room ? 1. : S.health/S.profile.Specs().armour,Time);
     Models[0]->Pose(Room ? RivWay::Car{} : Player.State,Body,
                     Time,!Room && (Emergency || Game.bLights),!Room && S.boosting,!Busted,S.crash.Sliding(),Cockpit,
                     CabinReview ? 4250. : Game.Dials.rpm);
@@ -1698,7 +1764,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         Graphic.Apply(World,B.model,Look,B.Cop(),false,OtherDetail,I+1,false,Wreck,B.Impounded());
         Graphic.Wreck(Wreck ? B.FireLeft() : -1.,Distance);
         const double Armour=B.model<RivWay::CarCount ? B.TunedSpecs(HostSetup).armour : B.Specs(S.profile).armour;
-        Graphic.BodyWear(B.body,B.health/Armour);
+        Graphic.BodyWear(B.body,B.health/Armour,Time);
         Graphic.Pose(B.body,RoadTransform(B.body),Time+.19*I,B.active && (B.Responding() || (B.Cop() && Emergency)),B.active && B.boosting,
                      B.active && Cabin.InRange(Distance,51.));
         if(I==0 && Game.ReplayFrame>0 && Game.Gallery.StartsWith(TEXT("WheelAudit")))
@@ -1709,7 +1775,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     {
         const auto& Friend=Player.Lobby->Style();
         Peer.Apply(World,Friend.model,Friend.Look(),Police,false,OtherDetail,RivWay::BotCount+1);
-        Peer.BodyWear(*Other,Player.Lobby->FriendCondition());
+        Peer.BodyWear(*Other,Player.Lobby->FriendCondition(),Time);
         const auto Air=Player.Lobby->FriendBody();
         const auto Source=RoadTransform(*Other);
         const FVector Pivot(0,0,RivWay::Fleet[Friend.model].roof*50.);

@@ -1,5 +1,5 @@
 #include "../Source/RivWay/VehicleContact.h"
-#include "../Source/RivWay/CoachWear.h"
+#include "../Source/RivWay/PanelLattice.h"
 #include "../Source/RivWay/WreckMotion.h"
 #include "../Source/RivWay/SaveBlob.h"
 #include <cassert>
@@ -776,8 +776,64 @@ static void WreckTimeline()
     assert(previous.charred==1. && !previous.flame && !previous.smoke && !previous.bounce);
     std::puts("Wreck timeline PASS: ignition, cooling, carbon, wheel release and rest at 120 Hz");
 }
+static void ElasticPanels()
+{
+    using Grid=CoachWear::PanelLattice;
+    const float rest[36]{};
+    std::vector<unsigned char> pixels(4*Grid::Count);
+    for(int model=0;model<BodyCount;++model)
+    {
+        Car vehicle{};
+        const double side=model%2 ? 1. : -1.;
+        const double width=HalfWidthCm[model]*.01;
+        vehicle.Dent({0.,side},.36,Car::ContactPatch({0.,width*side},.56,.4,0.));
+        CoachWear::History history;
+        history.Update(vehicle,.64);
+        const CoachWear::Surface dent(vehicle,history,model,nullptr,0.f);
+        const int edge=int(std::round(width*side*100./Grid::Spacing));
+        const int centre=Grid::Index(Grid::X/2,Grid::Y/2+edge,8);
+        const int opposite=Grid::Index(Grid::X/2,Grid::Y/2-edge,8);
+        Grid body;
+        assert(!body.Active() && !body.Strike(dent.data,dent.data));
+        assert(body.Strike(rest,dent.data));
+        const auto start=body.Offset(centre).y;
+        assert(start*side>.55*dent.data[2] && start*side<.7*dent.data[2]);
+        assert(body.Offset(centre+1).y*side>0. && !body.Offset(opposite).y);
+        body.Encode(pixels.data());
+        assert(std::abs((pixels[4*centre+1]-128)/16.f-start)<=.032f);
+        assert(pixels[4*opposite]==128 && pixels[4*opposite+2]==128);
+        Grid quick=body,slow=body;
+        for(int n=0;n<8;n++) quick.Advance(1./120.);
+        for(int n=0;n<2;n++) slow.Advance(1./30.);
+        for(int n=0;n<4;n++) body.Advance(1./60.);
+        assert(body.Offset(centre).y==quick.Offset(centre).y && body.Offset(centre).y==slow.Offset(centre).y);
+        assert(body.Offset(centre).y*side<-.1 && !body.Offset(opposite).y);
+        body.Advance(.31);
+        assert(std::abs(body.Offset(centre).y)<.05f);
+        body.Advance(.08);
+        assert(!body.Active() && body.Offset(centre).y==0);
+        assert(!body.Strike(dent.data,dent.data));
+        vehicle.Dent({1.,0.},.21,Car::ContactPatch({HalfLengthCm[model]*.01,0.},.56,.86,.65));
+        history.Update(vehicle,.43);
+        const CoachWear::Surface again(vehicle,history,model,nullptr,0.f);
+        assert(body.Strike(dent.data,again.data));
+        const int nose=Grid::Index(Grid::X/2+int(std::round(HalfLengthCm[model]/Grid::Spacing)),Grid::Y/2,8);
+        assert(body.Offset(nose).x>1. && body.Offset(nose).y<0. && !body.Offset(centre).y);
+        body.Reset();
+        assert(!body.Active() && body.Offset(nose).x==0);
+        assert(body.Strike(rest,again.data));
+        assert(!body.Advance(0.) && body.Offset(centre).y==start && body.Offset(nose).x>1.);
+        assert(!body.Strike(again.data,again.data));
+        assert(body.Advance(.05) && body.Offset(centre).y*side<0. && body.Offset(nose).x<0.);
+        assert(body.Advance(1.) && !body.Active());
+        body.Encode(pixels.data());
+        assert(pixels[4*centre+1]==128 && pixels[4*nose+2]==128);
+    }
+    std::printf("Elastic panels PASS: %d bodies, door and nose, rebound, 30/60/120 Hz, map encoding, repair\n",BodyCount);
+}
 int main()
 {
+    ElasticPanels();
     WreckTimeline();
     TyreForces();
     CrashClearance();
