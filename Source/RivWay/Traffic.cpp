@@ -308,7 +308,7 @@ void RoadSession::FillRoad(const Car& player,bool initial,const Car* guest)
                (guest && (place-second).length()<312.)) continue;
             bool clear=true;
             for(const auto& other:bots)
-                if((other.active || other.Wreck()) && (other.Pos()-place).length()<11) { clear=false; break; }
+                if((other.active || other.Retained()) && (other.Pos()-place).length()<11) { clear=false; break; }
             if(!clear) continue;
             Spawn(i,at,offset,initial && backup ? 0 : backup ? std::max(32.,player.speed) :
                 (i==CivilCount && initial ? 12. : 55.));
@@ -401,7 +401,6 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel,
     const auto quarry=tracking ? Traffic::SearchPoint(b) : Point{};
     const Point to=quarry-p;
     const auto spec=b.Specs(profile);
-    b.grade=float(Limit(Gradient(p,b.body.mainRoad).dot(b.body.Direction()),-.6,.6));
     double desired=b.preferred;
     double pace=b.cruise;
     if(civil)
@@ -536,7 +535,7 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel,
     for(int k=0;k<BotCount;++k)
     {
         const auto& other=bots[k];
-        if(k!=i && k!=b.quarry && (other.active || other.Wreck()))
+        if(k!=i && k!=b.quarry && (other.active || other.Retained()))
             scan.Observe(other.body,other.model,&other);
     }
     // A police blockade can be perpendicular to the lane and therefore
@@ -563,7 +562,7 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel,
         probe(player,profile.police);
         if(guest) probe(*guest,profile.police);
         for(const auto& other:bots)
-            if(&other!=&b && (other.active || other.Wreck())) probe(other.body,other.active && other.Cop());
+            if(&other!=&b && (other.active || other.Retained())) probe(other.body,other.active && other.Cop());
         if(blocked && b.backOut==0. && (Suspect(i) || b.competitor || Traffic::Visible(b.body,player)) &&
            (b.waiting>.21 || b.impact>0. || b.body.speed<.4))
         {
@@ -629,7 +628,7 @@ void Project(Motorist& b,const RaceRoute& route,Point p,const Point* target,int 
     const bool offLine=std::abs(b.lateral)>b.lane.Road().startWidth-3.3;
     car.Confine(dt,{b.model,b.Cop()},motion,offLine);
     p=b.Pos();
-    if(b.Wreck())
+    if(b.Retained())
     {
         // Keep a world-space resting point without advancing a race gate.
         const auto road=Nearest(p,-1,false,DeckRise(p)>4. ? int(car.mainRoad) : -1);
@@ -723,7 +722,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
     {
         auto& b=bots[i];
         if(phase==Phase::Intro && !b.intervening) continue;
-        if(b.Wreck())
+        if(b.Retained())
         {
             b.retired=nearby(b.Pos(),525.) ? std::max(1.,b.retired-dt) : 0.;
             if(!b.retired) continue;
@@ -848,7 +847,12 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         }
         // A proportional pedal blends into engine braking. Only an emergency
         // uses full brake pressure. No artificial catch-up acceleration.
-        const double gravity=-9.81*b.grade/std::sqrt(1.+b.grade*b.grade);
+        // Sample grade at the physics tick, not the slower navigation tick.
+        // Otherwise the previous downhill can keep driving us up a crest.
+        const double grade=Gradient(b.Pos(),car.mainRoad).dot(car.Direction());
+        b.grade=float(Limit(grade,-.6,.6));
+        const double incline=1./std::sqrt(1.+grade*grade);
+        const double gravity=-9.81*grade*incline;
         const double coast=tune.coast+.0012*velocity*velocity;
         const double request=Limit(error*(civil ? 1.32 : 2.45),-tune.brake,civil ? 2.45 : 25.)-gravity;
         const double drive=std::max(.25,tune.Thrust(velocity));
@@ -975,7 +979,9 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         }
         const double yaw=recovering ? 0. : (tune.TurnRate(speed,Limit(car.steer,-lock,lock))*(1-.87*shock)+spin)*dt;
         const double motion=car.heading+yaw*.5+car.slip;
-        const Point moved=b.Pos()+Point{std::cos(motion),std::sin(motion)}*rolling;
+        // Speed and wheel travel follow the road surface. Only the distance
+        // projected into the map plane advances the car, as for Car::Update.
+        const Point moved=b.Pos()+Point{std::cos(motion),std::sin(motion)}*(rolling*incline);
         car.heading=std::remainder(car.heading+yaw,2*Pi);
         // Only slide through a real bend, never to change lanes. Match
         // steering to the road and unwind before the exit or a reversal.
@@ -1056,7 +1062,7 @@ void RoadSession::Shift(Motorist& b,Point separation,Point impulse,double rotati
         const double old=b.body.speed;
         Contact::ApplyImpulse(b.body,impulse,rotation,144.);
         if(impulse.dot(impulse)>1.) b.body.driftSide=0;
-        if(b.Wreck())
+        if(b.Retained())
         {
             b.body.speed=Limit(b.body.speed,-8.,8.);
             b.body.yawRate=Limit(b.body.yawRate,-1.6,1.6);
@@ -1076,17 +1082,17 @@ void RoadSession::SeparateTraffic(double dt)
         for(int i=0;i<BotCount-1;++i)
         {
             auto& a=bots[i];
-            if(!a.active && !a.Wreck()) continue;
+            if(!a.active && !a.Retained()) continue;
             for(int j=i+1;j<BotCount;++j)
             {
                 auto& b=bots[j];
-                if((!b.active && !b.Wreck()) || std::abs(a.body.x-b.body.x)>10 || std::abs(a.body.y-b.body.y)>10) continue;
+                if((!b.active && !b.Retained()) || std::abs(a.body.x-b.body.x)>10 || std::abs(a.body.y-b.body.y)>10) continue;
                 const ContactBody first(a.body,a.model,a.Cop()),second(b.body,b.model,b.Cop());
                 const auto hit=Contact::Sweep(first,second,pass ? 0. : dt);
                 if(!hit || hit.depth<.001) continue;
                 any=true;
                 if(hit.mirror && pass) continue;
-                const double split=Contact::Split(first,second,a.Wreck(),b.Wreck());
+                const double split=Contact::Split(first,second,a.Retained(),b.Retained());
                 const double share=second.mass/(first.mass+second.mass);
                 const auto push=hit.Correction();
                 const auto impulse=hit.Impulse(first,second,a.active && b.active);
@@ -1097,12 +1103,12 @@ void RoadSession::SeparateTraffic(double dt)
                     const bool civilian=a.role==Role::Civilian || b.role==Role::Civilian;
                     const int ram=(!a.active || !b.active || civilian) ?
                         0 : hit.Rammer(first,second);
-                    if(a.Wreck() && a.impact<=0)
+                    if(a.Retained() && a.impact<=0)
                     {
                         a.body.Dent(hit.normal,hit.Crush(),Contact::Patch(first,second,hit.normal));
                         a.impact=.45;
                     }
-                    if(b.Wreck() && b.impact<=0)
+                    if(b.Retained() && b.impact<=0)
                     {
                         b.body.Dent(hit.normal*(-1.),hit.Crush(),Contact::Patch(second,first,hit.normal*(-1.)));
                         b.impact=.45;

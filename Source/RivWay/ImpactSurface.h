@@ -271,7 +271,7 @@ struct Witnesses
         {
             const auto& bot=session.bots[i];
             const auto delta=bot.Pos()-Point{player.x,player.y};
-            const bool active=(bot.active || bot.Wreck()) && !session.Concealed(bot) && delta.dot(delta)<140.*140.;
+            const bool active=(bot.active || bot.Retained()) && !session.Concealed(bot) && delta.dot(delta)<140.*140.;
             observed[i+2]=history[i+2].Track(active ? &bot.body : nullptr,{bot.model,bot.Cop()},
                                             bot.health,bot.impact,dt);
         }

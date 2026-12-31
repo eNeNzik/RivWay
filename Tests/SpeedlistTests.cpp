@@ -142,7 +142,7 @@ static void DriveRace(ScenarioBot& race)
             Traffic::Preview road(driver,specs,specs.top/3.6+8.,nullptr,0,3,&game.route);
             Traffic::Survey scan(driver,road,specs,road.RacingLine(driver.preferred));
             for(const auto& other:game.bots)
-                if(other.active || other.Wreck()) scan.Observe(other.body,other.model,&other);
+                if(other.active || other.Retained()) scan.Observe(other.body,other.model,&other);
             const auto choice=scan.Choose();
             race.pace=choice.speed;
             driver.goal=race.aimLane=choice.offset;

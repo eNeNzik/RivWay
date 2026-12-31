@@ -65,20 +65,31 @@ struct TrafficPose
         return {float(b.body.x),float(b.body.y),float(b.body.heading),float(b.body.speed),float(b.progress),
             float(b.health),uint8_t(b.role),uint8_t(b.model),uint8_t(b.paint),
             uint8_t(int(b.active) | b.competitor<<1 | b.chasing<<2 | b.finished<<3 | b.body.mainRoad<<4 |
-                    b.Responding()<<5 | b.boosting<<6 | b.Wreck()<<7)};
+                    b.Responding()<<5 | (b.active ? b.boosting : b.Impounded())<<6 | b.Retained()<<7)};
     }
     bool Valid(int slot) const
     {
-        if(role>uint8_t(Role::Enforcer) || paint>=PaintCount || ((flags&128) && ((flags&1) || hp!=0 || std::abs(speed)>8.1)) ||
+        if(role>uint8_t(Role::Enforcer) || paint>=PaintCount ||
             model>=CarCount+(role==0 ? CivilModels : 0)) return false;
+        if(flags&128)
+        {
+            if((flags&1) || std::abs(speed)>8.1) return false;
+            if(flags&64)
+            {
+                if(hp<0 || role!=uint8_t(Role::Racer) || slot<CivilCount || slot>=CivilCount+RivalCount)
+                    return false;
+            }
+            else if(hp!=0) return false;
+        }
         if((flags&1) && ((slot<CivilCount)!=(role==0) || (slot>=CivilCount+RivalCount)!=(role>=2))) return false;
         return std::abs(x)<25000 && std::abs(y)<25000 && std::abs(heading)<6.4 && ((flags&128) || speed>=-TrafficReverse-.001) &&
             speed<=145 && progress>=((flags&2) ? -300. : 0.) && progress<50000*Destination::DistanceFactor && std::abs(hp)<1500;
     }
     void Apply(Motorist& b,double dt,bool snap) const
     {
-        const bool newCar=(!b.active && !b.Wreck()) || b.model!=model || b.paint!=paint ||
+        const bool newCar=(!b.active && !b.Retained()) || b.model!=model || b.paint!=paint ||
             int(b.role)!=role || std::hypot(x-b.body.x,y-b.body.y)>15;
+        const double fireLeft=!newCar && b.Wreck() ? std::max(0.,b.FireLeft()-dt) : Motorist::FireSeconds;
         const double a=(snap || newCar) ? 1. : 1-std::exp(-24*dt);
         // Derive front wheel lock from the interpolated arc, without adding
         // a second stream of steering data to every network frame.
@@ -104,9 +115,13 @@ struct TrafficPose
         b.progress=progress; b.health=hp;
         b.role=Role(role); b.model=model; b.paint=paint;
         b.active=(flags&1)!=0; b.competitor=(flags&2)!=0; b.chasing=(flags&4)!=0; b.finished=(flags&8)!=0;
-        b.boosting=(flags&64)!=0;
-        b.retired=(flags&128) ? 8. : 0.;
-        b.arrested=false;
+        // A retired vehicle cannot use nitrous. Reuse that bit so an
+        // impound never flashes as a fire before the wheel packet arrives.
+        b.boosting=b.active && (flags&64);
+        b.arrested=(flags&192)==192;
+        // Advance through lost wheel packets instead of restarting halfway
+        // through the fire on every pose. New wrecks begin at ignition.
+        b.retired=b.arrested ? 1. : (flags&128) ? 1.+fireLeft : 0.;
         b.quarry=(flags&32) && !b.chasing ? CivilCount : -1;
     }
 };
@@ -254,6 +269,8 @@ struct MotionBuffer
                 const auto& pose=frame.traffic[k];
                 if(b.model!=pose.model || b.paint!=pose.paint || int(b.role)!=pose.role ||
                    std::hypot(b.body.x-pose.x,b.body.y-pose.y)>34.) continue;
+                if(bool(pose.flags&128)!=b.Retained() ||
+                   (b.Retained() && bool(pose.flags&64)!=b.Impounded())) continue;
                 details.cars[k].Apply(b);
             }
             details.ApplyTraps(scene);

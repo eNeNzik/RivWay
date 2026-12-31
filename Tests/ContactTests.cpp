@@ -1,5 +1,6 @@
 #include "../Source/RivWay/VehicleContact.h"
 #include "../Source/RivWay/CoachWear.h"
+#include "../Source/RivWay/WreckMotion.h"
 #include "../Source/RivWay/SaveBlob.h"
 #include <cassert>
 #include <cstdio>
@@ -603,6 +604,7 @@ static void BodyWear()
     CoachWear::History memory;
     assert(memory.Update(door,.16));
     const CoachWear::Surface field(door,memory,0,nullptr,.9f);
+    assert(field.data[3]==patch.Shape() && field.data[7]==other.Shape());
     assert(field.data[0]<-60 && field.data[4]>60 && field.data[6]==10.5f && field.data[32]==.9f);
     door.Repair();
     assert(!door.impressions[0].depth && !door.wearRevision && !door.dents);
@@ -755,8 +757,28 @@ static void TyreForces()
     }
     std::puts("Grip PASS: combined braking, ground, downforce, axle torque and energy conservation");
 }
+static void WreckTimeline()
+{
+    auto previous=WreckMotion::At(Motorist::FireSeconds);
+    assert(!previous.flame && !previous.smoke && !previous.charred && !previous.sag && !previous.travel);
+    for(int frame=1;frame<=int(Motorist::FireSeconds*120);++frame)
+    {
+        const auto m=WreckMotion::At(Motorist::FireSeconds-frame/120.);
+        assert(m.charred>=previous.charred && m.charred-previous.charred<.002);
+        assert(m.sag>=previous.sag && m.sag-previous.sag<.012);
+        assert(m.travel>=previous.travel && m.travel-previous.travel<.018);
+        assert(m.bounce>=0. && m.tilt>=0. && m.tilt<=90.);
+        assert(std::abs(m.tilt-previous.tilt)<2.);
+        assert(std::abs(m.flame-previous.flame)<.008 && std::abs(m.smoke-previous.smoke)<.008);
+        if(m.age>2. && m.age<11.) assert(m.flame==1. && m.travel==1. && m.tilt==90.);
+        previous=m;
+    }
+    assert(previous.charred==1. && !previous.flame && !previous.smoke && !previous.bounce);
+    std::puts("Wreck timeline PASS: ignition, cooling, carbon, wheel release and rest at 120 Hz");
+}
 int main()
 {
+    WreckTimeline();
     TyreForces();
     CrashClearance();
     ContactResponse();

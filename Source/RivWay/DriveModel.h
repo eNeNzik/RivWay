@@ -168,14 +168,32 @@ struct Car
     Point railNormal{},railLocal{};
     // Continuous local contacts for the rendered skin. The old compact mask
     // below remains the save/convoy fallback when a historic contact is unknown.
+    // Shape of the actual striking face. A glancing bumper drags the
+    // crease along a door. A post or a rail makes a narrower contact.
+    struct ContactPatch : Point
+    {
+        double height,span,drag;
+        ContactPatch(Point p,double h=.51,double width=.22,double slide=0.)
+            : Point(p),height(h),span(width),drag(slide) {}
+        ContactPatch(double px,double py) : ContactPatch(Point{px,py}) {}
+        uint16_t Shape() const
+        {
+            // One exactly representable integer per material alpha channel.
+            const auto h=std::lround(Limit(height*100.-24.,1.,63.));
+            const auto w=std::lround(Limit(span*25.,0.,31.));
+            const auto s=std::lround(15.+15.*Limit(drag,-1.,1.));
+            return uint16_t(h|(w<<6)|(s<<11));
+        }
+    };
     struct Impression
     {
         float x=0,y=0,depth=0,angle=0;
+        uint16_t shape=0;
     };
     std::array<Impression,6> impressions{};
     unsigned wearRevision=0;
     void Repair() { dents=0; impressions={}; wearRevision=0; }
-    void Dent(Point toward,double severity,Point patch={})
+    void Dent(Point toward,double severity,ContactPatch patch=Point{})
     {
         if(severity<=.002) return;
         const Point front{std::cos(heading),std::sin(heading)};
@@ -186,7 +204,7 @@ struct Car
             // impressions. Even a severe first blow cannot crush an entire end.
             Impression* slot=&impressions.front();
             const auto depth=float(Limit(.78+9.75*std::sqrt(severity),.85,7.55));
-            double shortest=.33*.33;
+            double shortest=.24*.24;
             bool merge=false;
             for(auto& stamp:impressions)
             {
@@ -204,6 +222,7 @@ struct Car
                 const auto dir=std::atan2(side,along);
                 slot->x+=float((patch.x-slot->x)*w);
                 slot->y+=float((patch.y-slot->y)*w);
+                if(depth>=old*.72 || !slot->shape) slot->shape=patch.Shape();
                 slot->angle=float(std::remainder(slot->angle+std::remainder(dir-slot->angle,2.*Pi)*w,2.*Pi));
                 slot->depth=float(std::min(10.5,std::hypot(old,double(depth))));
                 ++wearRevision;
@@ -238,32 +257,49 @@ struct Car
     }
     // Resolve each axle's lateral velocity, including its share of yaw.
     // Longitudinal drag is small on rolling wheels and large on bodywork.
-    Point Tyres(Point velocity,double axle,double inertia,double h,double roll=0.,double landing=0.,bool coast=false)
+    Point Tyres(Point velocity,double axle,double inertia,double h,double roll=0.,double landing=0.,bool coast=false,
+                double stability=0.)
     {
         const Point front{std::cos(heading),std::sin(heading)},right=front.normal();
         const double wheel=Smooth((std::cos(roll)-.45)/.5);
         const double half=axle*.5;
         const double normal=9.81*h+std::min(8.,landing);
         const double longitudinal=velocity.dot(front),lateral=velocity.dot(right);
-        const double limit=normal*(.68+.42*wheel)*(1.-.33*looseLoad);
+        const double limit=normal*(.68+.42*wheel)*(1.-.33*looseLoad)*(1.+.23*stability);
         const double drag=coast ? Approach(longitudinal,0.,normal*(.64-.44*wheel))-longitudinal : 0.;
         const double available=std::sqrt(std::max(0.,limit*limit-drag*drag));
-        const double load=Limit(.5-.17*longitudinalG,.29,.71);
+        // A braking car hit on the flank loads the front tyres first.
+        // Brake-force distribution counters the resulting yaw while the
+        // car still has enough grip for stability control.
+        const double load=Limit(.5-.17*longitudinalG*(1.-.8*stability),.29,.71);
         auto tyre=[&](double drift,double weight) {
             return -Limit(drift/(1.+half*half/inertia),-available*weight,available*weight);
         };
         const double nose=tyre(lateral+half*yawRate,load);
         const double rear=tyre(lateral-half*yawRate,1.-load);
-        yawRate=Limit(yawRate+(nose-rear)*half/inertia,-4.,4.)*std::exp(-h*.74);
+        yawRate=Limit(yawRate+(nose-rear)*half/inertia,-4.,4.)*std::exp(-h*(.74+3.8*stability));
         return front*(longitudinal+drag)+right*(lateral+nose+rear);
     }
     void Scrub(double h,double axle,double reverseLimit=16.)
     {
-        const auto velocity=Tyres(Direction()*speed,axle,.30*axle*axle,h);
+        // Assist only the short, grounded impact recovery. Normal drifting
+        // and the independent airborne / landing solver retain their grip.
+        const double side=std::abs(speed*std::sin(slip));
+        const double stability=(1.-Smooth((side-6.)/13.))*(1.-.65*looseLoad);
+        const auto velocity=Tyres(Direction()*speed,axle,.30*axle*axle,h,0.,0.,false,stability);
         heading=std::remainder(heading+yawRate*h,2.*Pi);
         SetVelocity(velocity,reverseLimit);
         impactTime=std::max(0.,impactTime-h);
-        if(std::abs(speed*std::sin(slip))<.45 && std::abs(yawRate)<.12) impactTime=0.;
+        // At walking pace static friction catches the last sideways creep.
+        // Keep the signed forward component so a driver can reverse instead
+        // of applying the next burst of torque along a nearly lateral vector.
+        if(std::abs(speed)<.45 && std::abs(slip)>Pi*.25 && std::abs(yawRate)<.12)
+        {
+            speed*=std::cos(slip);
+            slip=0.;
+        }
+        if(std::abs(speed*std::sin(slip))<std::min(.45,.003+.03*std::abs(speed)) && std::abs(yawRate)<.12)
+            impactTime=0.;
     }
 
     void Recover(const RoadHit& hit)

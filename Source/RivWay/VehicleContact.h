@@ -237,7 +237,7 @@ struct Contact
     // Intersect the opposing support features on the contact tangent.
     // A corner produces a point, flat panels give an interval. Measuring
     // the common interval keeps a T-bone centred on the striking bumper.
-    static Point Patch(const ContactBody& car,const ContactBody& other,Point toward)
+    static Car::ContactPatch Patch(const ContactBody& car,const ContactBody& other,Point toward)
     {
         const auto tangent=toward.normal();
         auto span=[&](const ContactBody& object,Point face) {
@@ -255,8 +255,12 @@ struct Contact
         };
         const auto a=span(car,toward),b=span(other,toward*(-1.));
         const double offset=(other.centre-car.centre).dot(tangent);
-        const double mid=.5*(Limit(offset+b.x,a.x,a.y)+Limit(offset+b.y,a.x,a.y));
-        return car.Local(toward*car.Project(toward)+tangent*mid);
+        const double lo=Limit(offset+b.x,a.x,a.y),hi=Limit(offset+b.y,a.x,a.y);
+        const double mid=.5*(lo+hi);
+        const Point relative=other.velocity-car.velocity;
+        const double sweep=relative.dot(tangent)/(4.+relative.length());
+        const double height=other.bottom-car.bottom+.37*(other.top-other.bottom);
+        return {car.Local(toward*car.Project(toward)+tangent*mid),height,hi-lo,sweep};
     }
 
     // Approximate the centre of pressure by the midpoint of the common
@@ -272,7 +276,14 @@ struct Contact
         if(high<=low || closing<1.) return 0;
         const double lever=(high+low)*.5;
         const double inertia=(car.halfLength*car.halfLength+car.halfWidth*car.halfWidth)/3.;
-        return Limit(-lever*deltaV.dot(normal)*.36/inertia,-1.65,1.65);
+        const double dv=deltaV.dot(normal);
+        const double yaw=Limit(-lever*dv*.36/inertia,-1.65,1.65);
+        // The tyres resist rotation strongly during a door rub. Progressively
+        // lose that resistance in a violent strike. Keep the linear impulse,
+        // so parallel cars still separate and damage uses the full impact.
+        const double flank=Smooth((std::abs(car.side.dot(normal))-.53)/.39);
+        const double breakaway=Smooth((std::abs(dv)-5.)/16.);
+        return yaw*(1.-flank*(.84-.56*breakaway));
     }
     // Keep the resolved velocity as a world vector. The body can rotate
     // independently of it, especially in a secondary side impact.
@@ -288,8 +299,11 @@ struct Contact
         if(std::abs(c.speed)<4. && std::abs(c.slip)>.06)
             c.impactTime=std::max(c.impactTime,.12);
         c.yawRate=Limit(c.yawRate+rotation,-3.,3.);
-        if(impulse.dot(impulse)>4.)
-            c.impactTime=std::max(c.impactTime,Limit(.055*std::abs(c.speed*std::sin(c.slip))+.085*std::abs(rotation),0.,.85));
+        // Let even small sideways taps scrub at the tyre patches before
+        // drift recovery can steer the whole car toward the impact vector.
+        const double across=std::abs(c.speed*std::sin(c.slip));
+        if(impulse.dot(impulse)>4. || std::abs(impulse.dot(f.normal()))>.45)
+            c.impactTime=std::max(c.impactTime,Limit(.072*across+.085*std::abs(rotation),0.,.85));
         if(change< -1) c.longitudinalG=std::max(-1.8,change*.14);
     }
     static void PushDriver(Car& c,Point delta,Point impulse,double rotation=0,Chassis chassis={})

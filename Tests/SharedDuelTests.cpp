@@ -265,6 +265,28 @@ void SeparateRoads()
     s.Tick(.02,scene.a,&peer);
     scene.Send();
     assert(wreck.Wreck() && scene.t.bots[0].Wreck());
+    {
+        Motorist seized,copy;
+        seized.role=Role::Racer;
+        seized.arrested=true; seized.health=86.; seized.retired=1.;
+        const auto pose=TrafficPose::Pack(seized);
+        assert(pose.Valid(CivilCount) && !pose.Valid(0));
+        pose.Apply(copy,.016,true);
+        assert(copy.Impounded() && !copy.Wreck() && !copy.FireLeft() && copy.health==86.);
+        assert(!copy.boosting && !copy.active);
+        seized.arrested=false; seized.health=0.; seized.retired=1.+Motorist::FireSeconds;
+        const auto burnt=TrafficPose::Pack(seized);
+        burnt.Apply(copy,.016,true);
+        assert(copy.Wreck() && copy.FireLeft()==Motorist::FireSeconds);
+        burnt.Apply(copy,.5,true);
+        assert(copy.FireLeft()==Motorist::FireSeconds-.5);
+        WheelPose::Pack(seized).Apply(copy);
+        assert(copy.FireLeft()==Motorist::FireSeconds-.5); // a late packet cannot rewind the fire
+        seized.retired=1.;
+        WheelPose::Pack(seized).Apply(copy);
+        burnt.Apply(copy,.1,true);
+        assert(copy.Wreck() && !copy.FireLeft());
+    }
     int local=0,away=0,racers=0;
     for(int i=1;i<BotCount;++i)
     {

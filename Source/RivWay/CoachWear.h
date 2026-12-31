@@ -53,7 +53,7 @@ constexpr Panel Skin[][3]={
 static_assert(std::size(Skin)==BodyCount);
 
 // Legacy panel locations are used when a save or network packet only has the mask.
-// Each float4 holds one RGB vector. Keep the fourth lane free. Positive Y
+// Each float4 holds one RGB vector. The fourth lane is reserved for measured contacts. Positive Y
 // anchors are reflected for port. No deformation data is shared between cars.
 struct Dents
 {
@@ -158,7 +158,10 @@ struct Surface
         {
             int slot=0;
             for(const auto& d:car.impressions)
+            {
+                data[slot*4+3]=float(d.shape);
                 put(slot++,d.x*100.f,d.y*100.f,d.depth,d.angle);
+            }
         }
         else if(car.dents)
         {
@@ -179,12 +182,12 @@ struct Surface
             for(int i=0;i<6;++i)
             {
                 auto& depth=data[4*i+2];
-                if(depth>0.f) depth=std::min(10.5f,depth*(1.20f+.35f*scorch));
+                if(depth>0.f) depth=std::min(std::max(depth,10.5f),depth*(1.f+.55f*scorch));
                 if(depth>data[4*strongest+2]) strongest=i;
             }
             const float side=data[4*strongest+1]<0.f ? -1.f : 1.f;
             const float end=data[4*strongest]<0.f ? -1.f : 1.f;
-            const float bend=.78f+.22f*scorch;
+            const float bend=float(Smooth(scorch*3.2));
             auto fold=[&](float fore,float flank,float load)
             {
                 const int panel=fore>0.f ? 1 : 2;

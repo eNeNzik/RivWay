@@ -151,10 +151,14 @@ void PhysicsRun(int id,int slot)
         const double err=std::remainder((goal-Point{car.x,car.y}).heading()-car.Course(),2*Pi);
         const int steer=(err>.009)-(err<-.009);
         double pace=95;
-        for(double d=0;d<300;d+=20)
+        // At 95 m/s a 9.5 m/s² stop takes 475 m. Look far enough ahead
+        // and reserve the same turn-in interval as ScenarioBot so the test
+        // driver can straighten up after a shove before the next bend.
+        for(double d=0;d<650;d+=20)
         {
             const Point curve=s.route.At(s.progress+d+20).Dir()-s.route.At(s.progress+d).Dir();
-            pace=std::min(pace,std::sqrt(9.*20/std::max(.001,curve.length())+d*19));
+            const double room=std::max(0.,d-std::max(0.,car.speed)*.38);
+            pace=std::min(pace,std::sqrt(9.*20/std::max(.001,curve.length())+room*19));
         }
         const int gas=int(car.speed<pace);
         s.Drive(car,step,gas,steer,car.speed>pace+1,car.speed>30,tune);

@@ -310,7 +310,9 @@ struct Motorist
     bool arrested=false,intervening=false;
     // One second of reserved time keeps the cold chassis in the traffic pool.
     static constexpr double FireSeconds=15.;
-    bool Wreck() const { return !active && retired>0 && health<=0; }
+    bool Retained() const { return !active && retired>0 && (arrested || health<=0); }
+    bool Impounded() const { return Retained() && arrested; }
+    bool Wreck() const { return Retained() && !arrested; }
     double FireLeft() const { return Wreck() ? Limit(retired-1.,0.,FireSeconds) : 0.; }
     // Signed escape line in the lane and remaining reverse time.
     double backOut=0,exitLine=0;
@@ -448,6 +450,7 @@ class RoadSession
     void HeatUp();
     void Damage(double amount);
     void Hit(int i,double amount,double seconds,bool credit=true);
+    void Retire(int i,bool detained,bool credit);
     void Track(Objective goal,double number=1);
     void Service(Car& player);
     void Awards(double dt,Car& player);

@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=20;
+    static constexpr uint32_t Version=21;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -323,14 +323,18 @@ private:
         if(match.Active())
             f(match.course.metres,match.lost,run.partner.previous.x,run.partner.previous.y);
     }
-    template<class A> void ContactData(A& f)
+    template<class A> void ContactData(A& f,uint32_t version)
     {
         f(run.arrestTarget);
         auto skin=[&](Car& c)
         {
             f(c.wearRevision);
             if(c.wearRevision)
-                for(auto& d:c.impressions) f(d.x,d.y,d.depth,d.angle);
+                for(auto& d:c.impressions)
+                {
+                    f(d.x,d.y,d.depth,d.angle);
+                    if(version>=21 && d.depth>0) f(d.shape);
+                }
         };
         skin(car);
         for(auto& b:run.bots)
@@ -483,7 +487,7 @@ private:
         if(version>=16) ImpactData(f);
         if(version>=17) DuelData(f);
         if(version>=18 && run.duel.Active()) f(run.duel.survey);
-        if(version>=19) ContactData(f);
+        if(version>=19) ContactData(f,version);
         if(masks)
         {
             f(masks->vehicles,masks->completed[0],masks->completed[1]);
@@ -609,7 +613,7 @@ public:
                 temp.run.duel.course.heading=start.Dir().heading();
             }
         }
-        if(version>=19) temp.ContactData(f);
+        if(version>=19) temp.ContactData(f,version);
         // An old one-on-one in progress must not acquire several dozen
         // missing gates and four extra cars when the pin becomes a race.
         if(version<17 && temp.run.grid==1 &&

@@ -1,4 +1,5 @@
 #include "../Source/RivWay/RoadSession.h"
+#include "../Source/RivWay/VehicleContact.h"
 #include <cassert>
 #include <cstdio>
 
@@ -40,7 +41,8 @@ void Advance(RoadSession& s,Car& player,Motorist& b,double dt)
         std::fprintf(stderr,"role %d v %.2f yaw %.3f side %.6f at %.2f s\n",int(b.role),c.speed,yaw,slide,s.clock);
     assert(std::abs(slide)<1.e-6 && std::abs(yaw)<2*dt);
     assert(std::abs(c.steer-prev.steer)<2*dt);
-    assert(std::abs(delta.length()-(prev.speed+c.speed)*.5*dt)<1.e-6);
+    const double grade=Gradient({prev.x,prev.y},prev.mainRoad).dot(prev.Direction());
+    assert(std::abs(delta.length()*std::hypot(1.,grade)-(prev.speed+c.speed)*.5*dt)<1.e-6);
 }
 
 void ChangeLane(Role role,int hz)
@@ -96,6 +98,124 @@ void Broadside(Role role,int hz)
         assert(b.body.speed<15.-11./hz && b.body.speed>15.-21./hz);
     }
 }
+
+// Replay the same off-centre patrol bumper impact on both flanks. Use
+// the live bot and an independent driver so neither can hide a spin by
+// snapping to the navigation lane. Only the initial shove is scripted.
+void SideStability(int hz)
+{
+    const auto road=Lane::From(Nearest(MapPosition(1222.020311,628.188828)),-3.119);
+    const auto axis=road.Dir(),right=axis.normal();
+    const double dt=1./hz;
+    double maxDriver=0.,maxBot=0.;
+    for(int model=0;model<BodyCount;++model) for(double sign:{-1.,1.})
+    {
+        RoadSession s;
+        Car player;
+        const bool civil=model>=CarCount,patrol=!civil && InGarage(true,model);
+        auto& b=Single(s,player,civil ? Role::Civilian : patrol ? Role::Patrol : Role::Racer,0.,civil ? 14. : 28.);
+        b.model=model;
+        b.lane=road;
+        road.Place(b.body,0.);
+        road.Ahead(-150.).Place(player,2.);
+        b.impact=.55;
+        b.stun=.18;
+        const double start=b.body.heading;
+        const auto at=b.Pos();
+        const Point offset=at+axis*1.55-right*(3.2*sign);
+        const Point normal=right*sign;
+        const ContactBody other({offset.x,offset.y,normal.heading(),5.},FirstCar(true),true);
+        const ContactBody target(b.body,model,patrol);
+        const Contact hit{normal,.02,5.};
+        const auto dv=hit.Impulse(other,target)*(1.-Contact::Split(other,target));
+        const double spin=hit.Rotation(target,other,dv);
+        Car driver=b.body;
+        Contact::ApplyImpulse(driver,dv,spin);
+        Contact::ApplyImpulse(b.body,dv,spin,144.);
+        const auto tune=b.Specs(s.profile).tune;
+        assert(spin*sign>0. && dv.dot(normal)>1.);
+        for(int i=0;i<hz/2;++i)
+        {
+            driver.Update(dt,0,0,false,tune,false,1.,{model,patrol});
+            s.Tick(dt,player);
+            assert(b.active && !driver.spinOut && !b.body.spinOut);
+            maxDriver=std::max(maxDriver,std::abs(std::remainder(driver.heading-start,2.*Pi))*180./Pi);
+            maxBot=std::max(maxBot,std::abs(std::remainder(b.body.heading-start,2.*Pi))*180./Pi);
+        }
+        assert((b.Pos()-at).dot(normal)>.02 && (Point{driver.x,driver.y}-at).dot(normal)>.02);
+        assert(std::abs(driver.slip)<.09 && std::abs(b.body.slip)<.09);
+    }
+    std::printf("Side impact 5 m/s at %d Hz: maximum rotation driver %.2f, bot %.2f degrees\n",hz,maxDriver,maxBot);
+    assert(maxDriver<6. && maxBot<6.);
+}
+
+// Replay the standstill from scenario 170. The last nudge leaves the car
+// moving nearly sideways at a crawl, with the reverse gear requested.
+void ReverseAfterShove()
+{
+    const auto start=MapPosition(421,191);
+    const auto tune=BuildPerformance(0,{}).tune;
+    for(double side:{-1.,1.}) for(double along:{-.015,.015})
+    {
+        Car c{start.x,start.y};
+        Contact::ApplyImpulse(c,{along,side*.34},0.);
+        assert(c.impactTime>0 && std::abs(c.slip)>1.4);
+        c.Scrub(1./120,tune.axle);
+        assert(std::abs(c.speed-along)<1.e-8 && !c.slip);
+        for(int i=0;i<60;++i) c.Update(1./120,-1,0,false,tune);
+        assert(c.speed< -1. && c.x<start.x-.3 && std::abs(c.y-start.y)<.01);
+    }
+}
+
+// Compare requested maximum throttle on the same road surface. The last
+// navigation update took place six metres earlier on a different grade.
+void PowerLimits()
+{
+    const auto road=Lane::From(Nearest(MapPosition(1222.020311,628.188828)),-3.119);
+    const double dt=1./120.;
+    int samples=0,boosts=0;
+    for(int model=0;model<CarCount;++model) for(int level:{0,MaxLevel})
+    {
+        RoadSession s;
+        Car player;
+        const bool patrol=InGarage(true,model);
+        auto& b=Single(s,player,patrol ? Role::Patrol : Role::Racer,0.,0.);
+        s.profile.ChangeCareer(patrol);
+        s.profile.selected=model;
+        s.profile.Current().levels.fill(level);
+        const auto spec=s.profile.Specs();
+        for(int j=0;j<24;++j)
+        {
+            b={};
+            b.active=true;
+            b.model=model;
+            b.role=patrol ? Role::Patrol : Role::Racer;
+            b.chasing=patrol;
+            b.lane=road.Ahead(3.*j);
+            b.lane.Place(b.body,0.);
+            b.lane.Ahead(-112.).Place(player,0.);
+            b.held=b.cruise=140.;
+            b.decision=.05;
+            b.nitro=j%2 ? spec.nitro : 0.;
+            const auto old=b.lane.Ahead(-6.);
+            b.grade=float(Gradient(old.Centre(),old.Road().main()).dot(old.Dir()));
+            b.body.speed=j%4<2 ? 24. : spec.top/3.6-.001;
+            Car driver=b.body;
+            const Point start=b.Pos();
+            const double grade=Gradient(start,driver.mainRoad).dot(driver.Direction());
+            s.Tick(dt,player);
+            auto tune=spec.tune;
+            if(b.boosting) { tune.boost=Nitrous::Power(); ++boosts; }
+            driver.Update(dt,1,0,false,tune,false,1.,{model,patrol});
+            assert(!b.body.contact && !driver.contact && b.active);
+            assert(b.body.speed<=driver.speed+1.e-8 && b.body.speed<=(spec.top+4.*tune.boost)/3.6+1.e-8);
+            assert((b.Pos()-start).length()*std::hypot(1.,grade)<=driver.speed*dt+1.e-8);
+            ++samples;
+        }
+    }
+    assert(boosts>0 && boosts<samples);
+    std::printf("Power limits PASS: %d samples on slopes, %d boosted, stock and max upgrades\n",samples,boosts);
+}
 }
 
 int main()
@@ -108,6 +228,9 @@ int main()
             Broadside(role,hz);
         }
         for(int side:{-1,1}) TurnAround(hz,side);
+        SideStability(hz);
     }
+    ReverseAfterShove();
+    PowerLimits();
     std::puts("Traffic motion PASS: standstill, steering rate, broadside scrub, lane changes and police U-turns at 30/60/120 Hz");
 }

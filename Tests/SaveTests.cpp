@@ -80,6 +80,11 @@ static void VerifySnapshot(SaveBlob& saved)
         damaged.run.bots[0].body.dents=0xC01;
         assert(Read(recovered,compact ? damaged.ForCloud() : damaged.Encode()));
         assert(recovered.Encode()==damaged.Encode());
+        assert(recovered.car.impressions[0].shape==damaged.car.impressions[0].shape);
+        assert(recovered.car.impressions[0].shape);
+        // Profiles preceding the contact shape still retain the dent centre.
+        assert(Read(recovered,SaveHistoryFixture::Contact20(damaged,compact)));
+        assert(!recovered.car.impressions[0].shape && recovered.car.impressions[0].x==.7f);
         damaged.car.dents=0xFFFF;
         assert(!Read(recovered,compact ? damaged.ForCloud() : damaged.Encode()));
         assert(Read(recovered,SaveHistoryFixture::Original15(saved,compact)));

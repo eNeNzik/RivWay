@@ -72,8 +72,9 @@ static void PatrolChanges()
     for(int i=0;i<70;++i) s.Tick(1./60,car);
     assert(trapped.body.speed>=0.);
     for(int i=0;i<140;++i) s.Tick(1./60,car);
-    assert(trapped.arrested && trapped.Wreck() && trapped.FireLeft()>14.);
-    // The wreck still occupies the lane. Its last queue and reverse
+    assert(trapped.Impounded() && trapped.health>0 && !trapped.active);
+    assert(!trapped.Wreck() && !trapped.FireLeft() && !trapped.body.speed && !trapped.boosting);
+    // The impounded car still occupies the lane. Its last queue and reverse
     // commands must have no influence on traffic, even before reloading.
     {
         auto follower=behind;
@@ -92,10 +93,10 @@ static void PatrolChanges()
     }
     const auto at=trapped.Pos();
     for(int i=0;i<930;++i) s.Tick(1./60,car);
-    assert(trapped.Wreck() && !trapped.FireLeft() && (trapped.Pos()-at).length()==0.);
+    assert(trapped.Impounded() && !trapped.FireLeft() && (trapped.Pos()-at).length()==0.);
     line.Ahead(800.).Place(car,2.1);
     s.Tick(1./60,car);
-    assert(!trapped.Wreck());
+    assert(!trapped.Retained());
     std::puts("Patrol PASS: simultaneous locks, individual escapes, reverse clearance and wreck lifetime");
 }
 

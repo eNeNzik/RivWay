@@ -506,22 +506,27 @@ void RoadSession::Hit(int i,double amount,double seconds,bool credit)
 {
     auto& b=bots[i];
     if(!b.active || b.finished) return;
-    if(credit && profile.police && b.role==Role::Racer)
-    {
-        credit=Suspect(i) || (RacePolice() && b.competitor);
-    }
     b.stun=std::max(seconds,b.stun);
     b.health=std::max(0.,b.health-amount*(seconds>0 ? balance.damage : 1.));
     if(b.Cop()) b.lock=0;
-    if(b.health>0) return;
+    if(b.health<=0) Retire(i,false,credit);
+}
+
+void RoadSession::Retire(int i,bool detained,bool credit)
+{
+    auto& b=bots[i];
+    if(!b.active || b.finished) return;
+    if(credit && profile.police && b.role==Role::Racer)
+        credit=Suspect(i) || (RacePolice() && b.competitor);
     b.active=false;
-    // The driver stops supplying torque. A wreck retains a short slide
-    // from the last physical hit, while an arrest leaves it at rest.
-    b.body.speed=seconds>0 ? Limit(b.body.speed*.32,-8.,8.) : 0.;
-    b.body.yawRate=seconds>0 ? Limit(b.body.yawRate,-1.6,1.6) : 0.;
+    b.arrested=detained;
+    if(detained) b.body.steer=0.;
+    b.body.speed=detained ? 0. : Limit(b.body.speed*.32,-8.,8.);
+    b.body.yawRate=detained ? 0. : Limit(b.body.yawRate,-1.6,1.6);
+    b.body.burnout=false;
     if(!b.body.speed) b.body.slip=0.;
     b.body.driftSide=b.body.spinOut=b.body.impactTime=0.;
-    b.retired=1.+Motorist::FireSeconds;
+    b.retired=detained ? 1. : 1.+Motorist::FireSeconds;
     b.boosting=false;
     b.body.longitudinalG=b.body.lateralG=0.;
     if(Suspect(i)) suspects&=~(1<<(i-CivilCount));
@@ -761,7 +766,7 @@ void RoadSession::Collision(double dt,Car& player)
         const double seconds=Mission().ImpactPenalty();
         if(seconds>0) { penalty+=seconds; Say(Notice::Penalty,int(seconds*10)); }
     };
-    auto hurt=[&](double amount,double energy,Point incoming,Point toward,Point patch) {
+    auto hurt=[&](double amount,double energy,Point incoming,Point toward,Car::ContactPatch patch) {
         const double before=health;
         Damage(amount);
         const double armour=profile.Specs().armour;
@@ -789,7 +794,7 @@ void RoadSession::Collision(double dt,Car& player)
     for(int i=0;i<BotCount;++i)
     {
         auto& b=bots[i];
-        const bool debris=b.Wreck();
+        const bool debris=b.Retained();
         if(!b.active && !debris) continue;
         const Point d=b.Pos()-p;
         if(d.dot(d)>169 || (b.body.mainRoad!=player.mainRoad && DeckRise(p)>4)) continue;
@@ -863,7 +868,7 @@ void RoadSession::Collision(double dt,Car& player)
             Hit(i,Contact::VehicleDamage(closing,1-damageShare,ram,civilian,hit.Broadside(driver,object,ram)),attack ? .7 : .22,!civilian);
             b.body.Dent(hit.normal*(-1.),(old-b.health)/b.Specs(profile).armour,Contact::Patch(object,driver,hit.normal*(-1.)));
         }
-        if(b.Wreck()) impact=.45;
+        if(b.Retained()) impact=.45;
         b.impact=.55;
     }
 }
@@ -990,8 +995,7 @@ void RoadSession::CopAI(double dt,Car& player)
             (squad.Pos()-target.Pos()).length()<9. && Traffic::Visible(squad.body,target.body,true);
         squad.lock=blocked ? squad.lock+dt : 0.;
         if(squad.lock<balance.arrestTime) continue;
-        Hit(squad.quarry,target.health,0,profile.police);
-        target.arrested=true;
+        Retire(squad.quarry,true,profile.police);
         squad.quarry=-1;
         squad.lock=squad.memory=squad.decision=0;
     }
@@ -1015,8 +1019,7 @@ void RoadSession::CopAI(double dt,Car& player)
             arrest+=dt;
             if(arrest>=OfficerArrestTime)
             {
-                Hit(id,bots[id].health,0);
-                bots[id].arrested=true;
+                Retire(id,true,true);
                 arrest=0;
             }
         }
@@ -1051,11 +1054,15 @@ void RoadSession::CopAI(double dt,Car& player)
     pursuitClock+=dt;
     if(pursuitClock>=34) { pursuitClock=0; HeatUp(); }
     arrest=closest<10 && std::abs(player.speed)<3.6 ? arrest+dt : std::max(0.,arrest-2*dt);
-    if(phase==Phase::Intro)
+    if(arrest>=balance.arrestTime)
     {
-        if(arrest>=balance.arrestTime) Finish(true);
+        player.speed=player.steer=player.slip=player.yawRate=player.spinOut=player.driftSide=0.;
+        player.longitudinalG=player.lateralG=0.;
+        player.burnout=boosting=false;
+        Finish(true);
         return;
     }
+    if(phase==Phase::Intro) return;
     if(nearPatrol && escape>.15) { chaseBanner=1; reacquired=true; }
     escape=nearPatrol ? 0 : escape+dt;
     if(escape>=balance.escapeTime)
@@ -1069,7 +1076,6 @@ void RoadSession::CopAI(double dt,Car& player)
         Say(Notice::Escaped);
         if(Kind()==Event::Escape) Finish();
     }
-    else if(arrest>=balance.arrestTime) Finish(true);
 }
 
 void RoadSession::Service(Car& player)

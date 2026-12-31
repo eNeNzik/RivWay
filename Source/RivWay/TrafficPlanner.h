@@ -262,7 +262,7 @@ struct Survey
         double vx=body.speed*dot,vy=body.speed*sine;
         // A wreck occupies its full footprint but has no driver to yield,
         // reverse or negotiate a queue. Inactive driving timers are transient.
-        if(other && other->Wreck()) other=nullptr;
+        if(other && other->Retained()) other=nullptr;
         double intent=y;
         if(other && std::abs(dot)>.68 && other->body.speed>1.5)
             intent=y+Limit((other->goal-other->lateral)*dot,-4.5,4.5);
