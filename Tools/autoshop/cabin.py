@@ -688,8 +688,13 @@ def interior(c):
                         (-.024,.11,.028-.018*j)],.0016,red_light if j==1 else violet,5)
             for j in range(5):
                 m.cylinder((-.018,.118,.061-.024*j),.005,.008,trim,10,X)
-    p=c.screen_at(0,.833)-X*.14
-    m.tube([c.screen_at(0,.914),p+Z*.029],.014,rubber,7)
+    if hasattr(c,'mirror_mount'):
+        mount=c.mirror_mount
+        p=mount-X*.125-Z*.058
+    else:
+        p=c.screen_at(0,.833)-X*.14
+        mount=c.screen_at(0,.914)
+    m.tube([mount,p+Z*.029],.014,rubber,7)
     m.box(p,(.046,.25,.081),trim,.014,yaw=-.093,pitch=.179)
     m.box(p-X*.024,(.012,.223,.06),mirror,.006,yaw=-.093,pitch=.179)
 

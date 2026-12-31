@@ -143,8 +143,11 @@ def build(folder, key):
     u.log('RIVWAY DENT MATERIAL PASS ' + name)
 
 
-if '-DonorDentsOnly' not in u.SystemLibrary.get_command_line():
-    build(fleet, 'Enamel')
-    build(surfaces, 'Coach')
+if '-CabinDentsOnly' in u.SystemLibrary.get_command_line():
     build(surfaces, 'CabinGlass')
-build('/Game/Models/Vehicles/Donors', 'Donor')
+else:
+    if '-DonorDentsOnly' not in u.SystemLibrary.get_command_line():
+        build(fleet, 'Enamel')
+        build(surfaces, 'Coach')
+        build(surfaces, 'CabinGlass')
+    build('/Game/Models/Vehicles/Donors', 'Donor')

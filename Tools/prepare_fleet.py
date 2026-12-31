@@ -199,12 +199,22 @@ def assemble(m,key):
     p,t,a=geometry(key,m.lod)
     palette=[(mat,True,None,None) for mat in FINISHES]
     palette[0]=(c.paint,True,None,None)
+    palette[1]=(FINISHES[1]._replace(ao=.928),True,None,None)
     m.vertices.extend(map(V,p.tolist()))
     m.faces.extend(map(tuple,t.tolist()))
     m.data.extend(map(palette.__getitem__,a.tolist()))
     # The interactive cockpit retains RivWay gauges, driver coordinates and
     # controller bindings. Keep trim below the imported window aperture.
     first=len(m.vertices)
+    if c.middle:
+        panes=BVHTree.FromPolygons(p.tolist(),t[a==1].tolist(),all_triangles=True)
+        for depth in (.113,.143,.176,.211,.238):
+            point=panes.ray_cast((0,0,c.frame.roof-depth),(1,0,0))[0]
+            if point is not None and point.x>.03:
+                c.mirror_mount=point-X*.02
+                break
+        if not hasattr(c,'mirror_mount'):
+            c.mirror_mount=c.screen_at(0,.86)-X*.12-Z*.106
     fleet.interior(c)
     cabin_upgrade.enhance(c)
     for v in m.vertices[first:]:

@@ -1643,6 +1643,7 @@ if 'CabinGlass' in TASK or 'Cars' in TASK:
     layer=uv(2,275)
     film=scalar('WindowTint',.6,576)
     inside=scalar('DriverView',0.,700)
+    facing=node('TwoSidedSign',-1440,560)
     pos=node('WorldPosition',-1765,843)
     space=u.MaterialPositionTransformSource
     body=node('TransformPosition',-1434,859,transform_source_type=space.TRANSFORMPOSSOURCE_WORLD,
@@ -1656,8 +1657,12 @@ if 'CabinGlass' in TASK or 'Cars' in TASK:
         float glass=smoothstep(.2,.7,Kind.y);
         float coating=lerp(.22*Kind.y,saturate(Tint)*.61,glass);
         float opacity=.047+coating+(1.-coating)*Fres*(.28+.48*Kind.y);
-        return min(.96,opacity)*lerp(1.,.37,Inside);
-    """,84,1,Fres=angle,Kind=layer,Tint=film,Inside=inside))
+        // A second pane visible across the cabin mustn't paint its own
+        // sky over the near one when Unreal changes the triangle order.
+        // UV2 tags the single-layer meshes with outward glass normals.
+        float farPane=step(.90,Kind.y)*step(Facing,0.)*(1.-Inside);
+        return min(.96,opacity)*lerp(1.,.37,Inside)*lerp(1.,.08,farPane);
+    """,84,1,Fres=angle,Kind=layer,Tint=film,Inside=inside,Facing=facing))
     output('EMISSIVE_COLOR',custom('Laminated glass and heated rear screen',"""
         float3 r=reflect(-V,normalize(Nrm));
         float3 sky=lerp(float3(.015,.022,.028),float3(.27,.425,.58),smoothstep(-.08,.39,r.z));

@@ -80,6 +80,29 @@ def load(key):
                 modifier.levels=int(obj.type=='MESH' and len(obj.data.polygons)<30000)
     return objects
 
+def rs5_panels(points, triangles, attrs):
+    # The atlas combines seals, glass and interior trim. Flood whole surface
+    # islands from the pinned source, so the sill follows the actual edges
+    # even across the large triangles at the bottom of the windshield.
+    if len(points)<12000:
+        return
+    labels=np.arange(len(points),dtype=np.int32)
+    while True:
+        before=labels.copy()
+        edge_min=labels[triangles].min(axis=1)
+        for i in range(3):
+            np.minimum.at(labels,triangles[:,i],edge_min)
+        labels=labels[labels]
+        if np.array_equal(labels,before):
+            break
+    regions=labels[triangles[:,0]]
+    glass_seeds=[11196,11392,11559,11742]
+    if not np.array_equal(labels[glass_seeds],glass_seeds):
+        return
+    attrs[np.isin(regions,glass_seeds)]=1
+    attrs[np.isin(regions,[1518,2035])]=15
+    attrs[np.isin(regions,[42156,42577,10767])]=13
+
 def raw(key):
     objects=load(key)
     graph=bpy.context.evaluated_depsgraph_get()
@@ -166,10 +189,7 @@ def raw(key):
             attrs[(ids==14)&(pts[:,2]<.4)]=7
         if key=='M4' and number not in (26,27,61): attrs[ids==10]=2
         if key=='RS5' and 0 in ids:
-            # Only the body atlas contains the window mask on this coupe.
-            pts=p[t].mean(1)
-            x,y,z=pts.T
-            attrs[(ids==0)&(z>53)&(x>-437)&(x<223)&((abs(y)>130)|(x>39)|(x<-218))]=1
+            rs5_panels(p,t,attrs)
         xyz.append(p); indices.append(t+offset); pigments.append(attrs)
         offset+=len(p)
     p=np.concatenate(xyz); t=np.concatenate(indices); attrs=np.concatenate(pigments)
@@ -211,6 +231,32 @@ def fit(key):
         a[(a==1)&((pts[:,2]<.66)|(abs(pts[:,0])>1.62))]=2
     if key=='Senna':
         a[(a==4)&(p[t,0].mean(1)<0)]=3
+    # The game draws both sides of a pane. A second, inward-facing copy
+    # from a solidified Blender shell would apply the film twice.
+    glazing=np.flatnonzero(a==1)
+    assert len(glazing)>0,key
+    panes=p[t[glazing]]
+    normals=np.cross(panes[:,1]-panes[:,0],panes[:,2]-panes[:,0])
+    centre=panes.mean(1)
+    centre[:,2]-=.745
+    centre[:,0]*=.65
+    inward=np.sum(normals*centre,axis=1)<0
+    if key in {'GT3','M4','Huayra','Chiron','ZR1','Senna','M5','Challenger','RS6'}:
+        # Preserve enclosed side windows which have only one layer. Test
+        # the actual two faces locally rather than cutting by position.
+        from mathutils.bvhtree import BVHTree
+        tree=BVHTree.FromPolygons(p.tolist(),t[glazing[~inward]].tolist(),all_triangles=True)
+        keep=np.ones(len(t),dtype=bool)
+        for j in np.flatnonzero(inward):
+            point=panes[j].mean(0)
+            hit,direction,_,distance=tree.find_nearest(point,.026)
+            if hit is not None and direction.dot(V(normals[j]).normalized())<-.84:
+                keep[glazing[j]]=False
+            else:
+                t[glazing[j]]=t[glazing[j],::-1]
+        t=t[keep]; a=a[keep]
+    else:
+        t[glazing[inward]]=t[glazing[inward],::-1]
     # Discard wheel hardware which shares the body's material assignment.
     dx=abs(x)-f.axle
     dz=z-f.tyre
