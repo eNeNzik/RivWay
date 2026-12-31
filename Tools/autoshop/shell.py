@@ -299,6 +299,8 @@ def doors(c,side):
         if c.four:
             m.tube([c.side(partition-.044*(1.-t),t,side,.002) for t in seq(12,.128,1)],.004,cut,5)
             m.tube([c.top(partition,side*t,.0021) for t in seq(7,c.belt,1)],.0037,cut,5)
+    if c.name=='Utopia':
+        return  # The recessed release is fitted with the side extractor.
     handles=[rear+.167,partition+.13] if c.four else [rear+.15]
     if c.fitted_side:
         handles=[partition+.142]
@@ -533,6 +535,9 @@ def quarter_glass(c,side,xs,window,upper,material):
     surround=piano if dark_sail or name in ('M4','RS6','Challenger') else c.paint
     m.tube([upper(x) for x in xs if x<=s.brow+.0001],.022,surround,c.steps(9,6,4))
     if not c.middle: return
+    if name=='Utopia':
+        from utopia import quarter_panel
+        quarter_panel(c,side,window,gasket)
     if name in LIGHTS:
         if name in ('F812','ZR1'):
             m.tube([point(post+.079*t,t,.006) for t in seq(9)],.014,piano,6)

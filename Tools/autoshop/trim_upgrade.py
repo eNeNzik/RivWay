@@ -158,19 +158,19 @@ def _panamera(c):
 
 
 def _utopia(c):
-    # The two independent flaps are suspended over oval recesses in the
-    # engine lid. The centre gap clears the high-mounted exhaust cluster.
+    # Closed active-aero flaps bridge the deck out to the rear haunches.
     deck=Panel(c,'deck')
-    def profile(t):
+    def seat(t):
         taper=(2*t-1)**2
-        w=.186+.532*t
-        p=deck(.248+.064*t-.036*taper,w,.026+.027*sin(pi*t))
-        return p,.202-.111*taper,.034-.018*taper,.024-.009*taper
+        return .196+.115*t-.062*taper,.092+.587*t,.203-.098*taper
+    def profile(t):
+        u,w,chord=seat(t)
+        taper=(2*t-1)**2
+        p=deck(u,w,.009+.012*sin(pi*t))
+        return p,chord,.005+.009*taper,.023-.013*taper
     rows=[]
     for t in seq(c.steps(21,12,7)):
-        chord=profile(t)[1]
-        w=.186+.532*t
-        u=.248+.064*t-.036*(2*t-1)**2
+        u,w,chord=seat(t)
         rows.append([deck(u-chord*q,w,.006) for q in (-.044,.23,.51,.83,1.03)])
     c.m.sheet(rows,vent,Z)
     _blade(c,seq(c.steps(24,13,7)),profile)

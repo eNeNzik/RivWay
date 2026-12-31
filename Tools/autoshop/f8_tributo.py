@@ -3,11 +3,15 @@
 The three apertures in the bonnet serve separate purposes. The central
 outlet is part of the S-duct. The smaller outboard openings cool the
 brakes and sit behind, not underneath, the horizontal light clusters.
+
+The S-duct and divided scoop below adapt the Tributo stations in
+slow.voyage, makers/ferrari.py, gtb (MIT, Copyright (c) 2026 Pulkit).
+See Docs/VehicleCredits.txt for the pinned source and license.
 """
 from math import exp, sin, pi
 
 from coach import (Coach, X, Y, Z, V, mix, smooth, seq, bezier, loop, ice,
-                   lens, chrome, carbon, steel, metal, rubber, cut, piano,
+                   lens, chrome, carbon, steel, metal, rubber, cut, piano, refl,
                    indicator, ruby, lamp, smoke)
 from fascia import badge, lip
 from italy_design import rear
@@ -18,6 +22,23 @@ from vents import sidebadge, tank
 
 def window(v,a,b,c,d):
     return smooth((v-a)/(b-a))*smooth((d-v)/(d-c))
+
+
+def outlet(d):
+    # The donor's outlet extends 500–860 mm behind the nose. The axle
+    # midpoint in RivWay shortens the front overhang by about 170 mm.
+    # Roll the back into the bonnet before the windscreen reveal.
+    t=(d-.330)/.360
+    return .330+.070*t, t
+
+
+def scoop(x):
+    # The original opening runs from -300 to -970 mm. Pull the rear
+    # edge forward of the wheel return, then round off the five corners.
+    t=(-x-.300)/.606
+    low=.737-.292*t+.122*t**4
+    high=.752+.212*(1-(1-t)**3)-.009*t
+    return low, high, t
 
 
 def lamp_station(u):
@@ -31,11 +52,12 @@ class Tributo(Coach):
     def controls(self,gx,top,side,skirt):
         # Local bands support the rounded lip, lamp rebate and door inlet.
         x=list(gx)
-        for v in [self.L-u for u in (.059,.088,.128,.164,.187,.219,.247,.28,.32,
-                                     .377,.407,.451,.489,.533,.606)]+[-.876,-.841,-.772,-.638,-.52]:
+        hood=(.059,.088,.128,.164,.187,.219,.247,.28,.32,
+              .333,.377,.407,.451,.489,.533,.606,.663,.699,.737)
+        for v in [self.L-u for u in hood]+[-.912,-.884,-.841,-.772,-.638,-.52,-.371]:
             if min(abs(v-w) for w in x)>.013:
                 x.append(v)
-        return (sorted(x),top+[.118,.249,.312,.42,.52,.615,.71,.815,.853,.918],
+        return (sorted(x),top+[.118,.249,.312,.389,.42,.52,.615,.71,.815,.853,.918],
                 sorted(side+[.162,.267,.452,.595,.751,.899]),
                 [0.,.084,.171,.313,.497,.671,.853,.944])
 
@@ -46,10 +68,12 @@ class Tributo(Coach):
         d=self.L-x
         u=abs(t)
         # Central concave bonnet channel with two raised haunches.
-        width=.188+.246*d
-        h-=.057*window(d,.21,.406,.48,.994)*smooth((width+.073-u)/.152)
-        h+=.014*window(d,.147,.484,.686,1.008)*exp(-((u-width-.095)/.074)**2)
+        width,progress=outlet(d)
+        w=width/self.width(x)
+        h-=.028*window(d,.154,.351,.511,.981)*smooth((w+.045-u)/.125)
+        h+=.009*window(d,.147,.484,.686,1.008)*exp(-((u-w-.083)/.092)**2)
         if self.middle:
+            h-=.070*window(progress,-.041,.229,.434,.922)*smooth((w+.003-u)/.094)
             a,b=lamp_station(u)
             h-=.043*window(u,.495,.588,.902,.981)*window(d,a-.038,a+.035,b-.031,b+.027)
             h-=.038*window(u,.724,.794,.859,.922)*window(d,b,b+.062,.413,.536)
@@ -71,9 +95,11 @@ class Tributo(Coach):
             extra-=.032*reach*window(t,.098,.326,belt-.098,belt)
             extra+=.012*reach*exp(-((t-belt)/.051)**2)
             if self.middle:
-                aft=-x
-                extra-=.050*window(aft,.236,.637,.794,.914)*window(
-                    t,.615,.681,.695+.234*aft,.746+.25*aft)
+                lo,hi,v=scoop(x)
+                # Below the shoulder, form a continuous pressed pocket
+                # in the painted skin, including the wall by the arch.
+                extra-=.094*window(v,.025,.68,.805,1.018)*window(
+                    t,lo-.033,lo+.108,hi-.121,hi+.008)
         return super().side(x,t,k,extra)
 
     def fittings(self):
@@ -83,6 +109,7 @@ class Tributo(Coach):
         badge(self)
         nose(self)
         bonnet(self)
+        tail_panel(self)
         for side in (-1,1):
             with self.m.local(scale=(1,side,1)):
                 headlight(self,side)
@@ -92,8 +119,11 @@ class Tributo(Coach):
         if self.middle:
             p=Panel(self,'tail')
             z=self.style.deck-.038
-            p.line([(-.287,z),(.287,z)],.012,piano,.015)
-            p.line([(-.265,z),(.265,z)],.005,lamp,.024)
+            # Upper extraction slot with a floating third brake light.
+            p.well([(-.521,z+.018),(.521,z+.018),(.45,z-.026),(-.45,z-.026)],
+                   .13,vent,carbon,h=.023,depth=.009)
+            p.line([(-.301,z),(.301,z)],.0135,piano,.036)
+            p.line([(-.282,z),(.282,z)],.005,lamp,.049)
 
 
 def headlight(c,side):
@@ -156,22 +186,32 @@ def headlight(c,side):
 
 def bonnet(c):
     p=Panel(c,'hood')
-    # A single stepped slot across the low point of the central channel.
-    rows=[]
-    for u in seq(c.steps(38,20,11,7),-1,1):
-        d=.349+.055*u*u
-        w=1.-.7*abs(u)**8
-        rows.append([p(d+x*w,u*(.233+x*.25),z) for x,z in (
-            (-.04,-.007),(-.016,.007),(-.009,.018),(.008,.021),
-            (.015,.009),(.047,.008),(.111,.01),(.122,.019),(.142,-.006))])
-    c.m.sheet(rows,lambda i,j: cut if j in (3,4) else rubber if j==5 else
-              carbon if j==6 else c.paint,Z,smooth=False)
+    # A body-colour ramp inside the 70 mm outlet, a dark throat and a
+    # rolled lip. Each row follows the bonnet in physical width units.
+    def section(u):
+        row=[]
+        for d,h in ((.282,-.005),(.308,.006),(.325,.011),(.336,.008),
+                    (.365,.011),(.405,.013),(.509,.021),(.534,.022),
+                    (.547,.019),(.56,.012),(.587,.008),(.615,-.003)):
+            d+=.031*u*u
+            width,_=outlet(d)
+            v=(width-.048)*u/c.width(c.L-d)
+            row.append(p(d,v,h+.009*abs(u)**5))
+        return row
+    rows=[section(u) for u in seq(c.steps(32,17,10,6),-1,1)]
+    c.m.sheet(rows,lambda i,j: carbon if j in (2,3,7,8) else cut if j in (4,5,6)
+              else c.paint,Z)
     if c.middle:
         for k in (-1,1):
-            line=bezier((.156,k*.314),(.242,k*.441),(.63,k*.445),
+            line=bezier((.156,k*.314),(.242,k*.474),(.63,k*.477),
                         (c.L-c.style.screen-.014,k*(c.belt-.069)),c.steps(29,13,7))
             p.line([(.133,0),(.14,k*.194),*line],.0028,cut,.0038,cuts=1)
+            wall=rows[0 if k<0 else -1][1:10]
+            c.m.sheet([wall,[a+Y*k*.022-Z*.019 for a in wall]],carbon,Z)
         c.m.tube([row[3] for row in rows],.0033,piano,6)
+        if c.near:
+            for row in rows[2:-1:2]:
+                c.m.beam(row[5],row[6],.003,.003,steel)
 
 
 def nose(c):
@@ -205,31 +245,90 @@ def nose(c):
     if c.middle:
         p.line([(-.224,.306),(0,.296),(.224,.306)],.012,steel,.043)
         p.line([(-.202,.298),(0,.289),(.202,.298)],.006,carbon,.049)
+        if c.near:
+            p.slats(center,11,True,steel,.023,.002)
+            p.slats(center,3,False,carbon,.024,.002)
 
 
 def intake(c):
     p=Panel(c,'side')
     start=-c.a+c.arch+.007
-    g=[(start+x,t) for x,t in ((.023,.96),(.144,.946),(.383,.842),(.606,.702),
-                                  (.521,.632),(.299,.612),(.162,.665),(.063,.786))]
-    p.well(g,.154,vent,carbon,h=.015,depth=.011)
+    # The pocket seals against the quarter panel at each end. Spanwise
+    # quads keep the carbon walls and the recessed grille on the same rim.
+    def at(t,q,h):
+        x=-.300-.606*t
+        lo,hi,_=scoop(x)
+        return p(x,mix(lo,hi,q),h)
+    steps=seq(c.steps(32,18,10,6),.017,.989)
+    rows=[]
+    for t in steps:
+        fade=window(t,.017,.154,.881,1.027)
+        rows.append([at(t,mix(.5,q,.69+.31*fade),h*fade+.004) for q,h in (
+            (-.06,-.010),(.01,.009),(.094,.018),(.188,.026),
+            (.32,.026),(.51,.023),(.749,.026),(.87,.024),(.959,.009),(1.03,-.01))])
+    c.m.sheet(rows,lambda i,j: c.paint if j in (0,8) else carbon if j in (1,2,7)
+              else mesh if j in (4,5) else cut,Y)
+    if c.middle:
+        for end,normal in ((0,X),(-1,-X)):
+            edge=rows[end]
+            c.m.sheet([edge,[v-Y*.038 for v in edge]],carbon,normal)
     if c.lod<3:
         deck=Panel(c,'deck')
         _inlet(c,lambda t,u:deck(.407-.203*t+.019*u,
                 .601+.049*t+u*(.026+.085*smooth(t))),c.paint)
     if c.middle:
         sidebadge(p,-start-.125,.817)
-        rows=[]
-        for t in seq(c.steps(22,13,7)):
-            x=start+.098+.506*t
-            z=.814-.118*t+.019*sin(pi*t)
-            reach=.024+.031*sin(pi*t)
-            rows.append([p(x,z+v,h*reach) for v,h in
-                         ((-.038,.09),(-.018,.84),(-.007,1.),(.006,.91),(.026,.14))])
-        c.m.sheet(rows,lambda i,j: carbon if j==0 else c.paint,Y)
-        c.m.tube([row[1] for row in rows],.0034,piano,5)
+        # The shoulder and lower reveal turn faster here than the standard
+        # shut line samples. Follow both transitions up to the intake lip.
+        end=c.style.rear+(c.style.brow-c.style.rear)*.193
+        lo,hi,_=scoop(end)
+        p.line([(end,t) for t in seq(8,hi-.012,.994)],.0037,cut,.008,cuts=1)
+        p.line([(end-.021*(.836-t)/.368,t) for t in seq(7,.526,lo)],
+               .0037,cut,.004,cuts=1)
+        # A swept, closed airfoil bridges the scoop, rather than tracking
+        # its floor. The root is bonded to the lip beside the wheel arch.
+        blade=[]
+        for t in steps:
+            a=at(t,.012,.004)
+            b=at(t,.973,.004)
+            point=a.lerp(b,.442+.102*t)
+            chord=.015+.026*sin(pi*t)
+            size=.008+.014*t
+            blade.append([point+Y*(d*chord)+Z*(v*size) for d,v in
+                          ((-1.,-.43),(.192,-.89),(.634,-.56),(.731,.22),
+                           (.424,.759),(-.231,.831),(-1.,.54))])
+        c.m.sheet(blade,lambda i,j: carbon if j in (0,1,6) else c.paint,
+                  ring=True,cap=True)
+        c.m.tube([row[1] for row in blade],.0027,piano,5)
         if c.near:
-            c.m.tube([row[2] for row in rows],.0027,steel,5)
+            for row in rows[10:-4:2]:
+                c.m.tube([v+Y*.006 for v in row[3:7]],.003,steel,5)
+
+
+def tail_panel(c):
+    # Carry the centre of the rear apron up between the round lamps.
+    # Its outer ends curl under the black surrounds on the rear wings.
+    p=Panel(c,'tail')
+    rows=[]
+    for u in seq(c.steps(40,24,16,10),-1,1):
+        x=abs(u)
+        height=.742-.062*smooth((x-.31)/.29)-.018*smooth((x-.72)/.28)
+        depth=.019+.012*(1-x*x)
+        roll=smooth((x-.888)/.112)
+        rows.append([p(u*.969,height+dz,mix(h,-.006,roll)) for dz,h in (
+            (-.131,-.007),(-.088,.014),(-.024,depth),(-.009,depth+.003),
+            (.001,depth),(.005,depth-.007),(.006,.008))])
+    c.m.sheet(rows,lambda i,j: carbon if j==5 else c.paint,-X)
+    if c.middle:
+        c.m.tube([r[-2] for r in rows],.003,piano,5)
+        # Recessed fog light between the central diffuser fences.
+        p.well([(-.109,.288),(.109,.288),(.079,.204),(-.079,.204)],
+               .13,cut,carbon,h=.049,depth=.009)
+        p.patch([(-.087,.277),(.087,.277),(.063,.219),(-.063,.219)],
+                ruby,.063,.134,dome=.004)
+        if c.near:
+            for z,w in ((.235,.057),(.25,.064),(.264,.071)):
+                p.line([(-w,z),(0,z),(w,z)],.003,ruby,.07)
 
 
 def rear_light(c,side):
@@ -237,17 +336,23 @@ def rear_light(c,side):
     # emitter. The recessed optic stays legible behind transparent glass.
     p=Panel(c,'tail')
     z=c.style.deck-.125
-    for j,u in enumerate((.531,.787)):
+    for j,u in enumerate((.556,.782)):
         h=z+.006*j
         def rim(r):
             return oval(u,h,r/p.w,r,c.steps(42,23,14,9))
-        p.patch(rim(.099),piano,.015,cuts=1)
-        p.patch(rim(.091),ruby,.025,cuts=1,dome=.004)
-        p.line(rim(.074),.0093,lamp,.035,True,cuts=1)
+        p.patch(rim(.097),piano,.015,cuts=1)
+        p.patch(rim(.086),ruby,.025,cuts=1,dome=.004)
+        p.line(rim(.066),.0082,lamp,.035,True,cuts=1)
         if c.middle:
-            p.line(rim(.087),.0047,ruby,.036,True,cuts=1)
-            p.patch(rim(.055),cut,.033,cuts=1)
-            p.patch(rim(.041),smoke,.039,cuts=1,dome=.009)
-            p.line(rim(.042),.0027,steel,.041,True,cuts=1)
+            p.line(rim(.081),.0047,ruby,.036,True,cuts=1)
+            p.patch(rim(.05),cut,.033,cuts=1)
+            p.patch(rim(.036),smoke,.039,cuts=1,dome=.009)
+            p.line(rim(.037),.0027,steel,.041,True,cuts=1)
+            p.patch(rim(.023),ruby if j else refl,.049,cuts=1,dome=.003)
+            p.line(rim(.022),.003,ruby,.05,True,cuts=1)
+            if c.near:
+                outer,inner=rim(.081),rim(.071)
+                for a,b in zip(outer[::2],inner[::2]):
+                    p.line([a,b],.0015,ruby,.042,cuts=1)
             p.patch(rim(.089),lens,.043,cuts=1,dome=.014)
     c.m.socket('TailR' if side>0 else 'TailL',p(.755,z,.06))

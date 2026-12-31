@@ -12,9 +12,10 @@ PROFILES={
         (864,892,910,835,765,788,846,741,534),
         (108,47,0,38,63,42,9,58,163),
         (54,23,8,0,-2,0),61,.265,.673,205,(34,24,44,16)),
-    # The coupe carries a continuous convex shoulder into its teardrop canopy.
+    # Low nose between the two raised lamp nacelles, with the wing
+    # crowns and axle centres held fixed through the front suspension.
     'Utopia':Section(
-        (824,858,888,846,792,742,626,543,506),
+        (824,858,888,846,792,742,626,523,423),
         (869,902,934,844,766,814,879,773,563),
         (108,48,1,51,83,52,10,43,147),
         (73,36,12,1,-2,0),91,.284,.695,151,(27,29,66,21)),

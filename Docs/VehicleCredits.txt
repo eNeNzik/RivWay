@@ -93,3 +93,33 @@ https://sketchfab.com/3d-models/bugatti-divo-f5cc99a1893145b18f1589f9cc699d50
 RivWay changes include aligning and joining panels, stripping fixed wheels,
 remapping finishes and light surfaces, fitting the RivWay cockpit and
 patrol equipment, optimizing meshes, and generating previews.
+
+Ferrari F8 Tributo cooling ducts - Pulkit / slow.voyage (MIT)
+RivWay adapted the bonnet outlet and divided side intake profiles to its
+own body, axle positions, surface materials and levels of detail.
+https://github.com/KyzenDotSpace/slow.voyage/blob/58498e0c28675dd1e4e493b9b979316ad6d8b2ac/tools/assets/cars/bodies/makers/ferrari.py
+https://github.com/KyzenDotSpace/slow.voyage/tree/58498e0c28675dd1e4e493b9b979316ad6d8b2ac#license
+Reference model src/assets/models/cars/bodies/ferrari-f8-tributo.glb
+SHA-256 4ce69db6e7d671d0c953dd342e3a162ad048005c974b334b745fd2d780a436a1
+
+MIT License
+
+Copyright (c) 2026 Pulkit
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

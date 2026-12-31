@@ -98,7 +98,7 @@ def badge(c):
                'Utopia':'P A G A N I','Huayra':'P A G A N I','ZR1':'CORVETTE','Stingray':'CORVETTE'}
         if n in title:
             height=d-(.17 if n in ('Charger','Challenger') else .183 if n in ('GT3','Panamera','Divo') else .105)
-            height={'Utopia':.523,'Huayra':.546,'Revuelto':.545,'STO':.676}.get(n,height)
+            height={'Utopia':.488,'Huayra':.546,'Revuelto':.545,'STO':.676}.get(n,height)
             m.sign(tail(0,height,.051),title[n],.032,chrome,.407,-pi/2,True)
         if n in ('RS6','RS5','M4','M5'):
             marker=tail(.64 if n[0]=='M' else -.56,d-.314,.031)

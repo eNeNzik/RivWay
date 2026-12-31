@@ -46,31 +46,18 @@ def scoops(c,side):
         elif n=='F8':
             s.line([(rear+.16,.762),(rear+.407,.678),(.094,.576),(.788,.638)],.008,c.paint,.011)
             sidebadge(s,front-.124,.831)
-    elif n in ('Huayra','Utopia'):
-        if n=='Utopia':
-            port=[(front-.017,.345),(front-.045,.641),(front-.227,.662),
-                  (front-.568,.555),(front-.287,.349),(front-.094,.304)]
-            s.well(port,.32,vent,piano,h=.01,depth=.019)
-            vane(s,(front-.042,.458),(front-.511,.55),.047,metal)
-            port=oval(rear+.229,.343,.19,.208,c.steps(24,16,10),-.036)
-            s.well(port,0.,mesh,carbon,metal,h=.01,depth=.018)
-            vane(s,(rear+.067,.371),(rear+.405,.312),.067,metal)
-            if c.middle:
-                for row in (-1,1):
-                    for i in range(3):
-                        t=.343+row*(.056+.042*i)
-                        d=.154-.023*i
-                        s.line([(rear+.229-d,t+.024),(rear+.229,t),
-                                (rear+.229+d,t-.024)],.0044,piano,.016)
-        else:
-            port=[(rear+.029,.133),(rear+.08,.758),(rear+.219,.839),
-                  (rear+.419,.716),(rear+.253,.253)]
-            s.well(port,.27,mesh,carbon,h=.009,depth=.018)
-            vane(s,(rear+.06,.36),(rear+.374,.621),.038,c.paint)
-            s.line([(rear+.211,.182),(-.213,.075),(.423,.067),(front-.011,.126)],
-                   .016,carbon,.018)
+    elif n=='Utopia':
+        from utopia import flank
+        flank(s,side)
+    elif n=='Huayra':
+        port=[(rear+.029,.133),(rear+.08,.758),(rear+.219,.839),
+              (rear+.419,.716),(rear+.253,.253)]
+        s.well(port,.27,mesh,carbon,h=.009,depth=.018)
+        vane(s,(rear+.06,.36),(rear+.374,.621),.038,c.paint)
+        s.line([(rear+.211,.182),(-.213,.075),(.423,.067),(front-.011,.126)],
+               .016,carbon,.018)
         if c.near:
-            m.sign(s(-.167,.189,.037),'UTOPIA' if n=='Utopia' else 'Huayra',.05,chrome,.267,pi if side>0 else 0)
+            m.sign(s(-.167,.189,.037),'Huayra',.05,chrome,.267,pi if side>0 else 0)
     elif n in ('F812','M4','M5'):
         if n=='F812':
             g=[(front-.044,.473),(front-.292,.158),(front-.035,.201)]
@@ -112,6 +99,8 @@ def sidebadge(s,x,t):
 
 def tank(c,side):
     m=c.m
+    if c.name=='Utopia':
+        return  # The filler is mounted on the sail panel, above the belt.
     if not c.middle or side!=(1 if c.name in ('GT3','M4','M5','RS5','RS6','F812','Panamera') else -1):
         return
     # Sample the flank independently at each point so the flap follows
@@ -119,7 +108,7 @@ def tank(c,side):
     front=c.name=='GT3'
     x=(c.a+.272) if front else -c.a-.263
     radius=.051 if c.sharp else .059
-    marked=c.name in ('Challenger','Utopia','Huayra','F812','STO','Chiron')
+    marked=c.name in ('Challenger','Huayra','F812','STO','Chiron')
     bottom=max(c.arcs(x+radius*s) for s in (-1,1))
     roof=min(c.height(x+radius*s,1) for s in (-1,1))
     h=(bottom+roof)*.5
@@ -144,6 +133,10 @@ def bonnet(c):
     n=c.name
     p=Panel(c,'hood')
     end=c.L-c.style.screen
+    if n=='Utopia':
+        from utopia import clamshell
+        clamshell(p,end)
+        return
     # The wipers and forward seam sit on the same glass station.
     width=.594 if c.civil else .583 if c.long else .451 if c.sharp else .492
     start=.164 if not c.long else .068
@@ -219,7 +212,7 @@ def bonnet(c):
                 p.well(path,0.,cut,metal,None,h=.004,depth=.004)
         p.line([(.014,.002),(.337,.002),(end-.026,.002)],.0071,metal,.011)
         p.line([(.264,.207),(.462,.286),(.797,.392),(end,.547)],.0057,c.paint,.005)
-    elif n in ('Utopia','Stingray'):
+    elif n=='Stingray':
         p.line([(.174,.103),(.432,.191),(end-.021,.113)],.0055,c.paint,.004)
 
 def vents(c):
