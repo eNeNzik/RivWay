@@ -53,6 +53,7 @@ def save():
 
 # Channel one contains continuous chassis-space coordinates, across UV seams.
 mat=make_material('M_Enamel')
+set_props(mat,shading_model=u.MaterialShadingModel.MSM_CLEAR_COAT)
 colour=vec('Color',(.12,.15,.18,1),-700)
 finish=vec('Finish',(.87,0,0,1),-530)  # gloss, emitted intensity, workshop
 stage=scalar('Badge',0,-355)
@@ -185,23 +186,20 @@ output(custom('Metallic paint and alloys','return .5*step(.29,Metal)*(1.-Patina)
 rough=scalar('Roughness',.26,448)
 output(custom('Flake and mineral roughness','return lerp(max(.12,BaseRoughness-.106*(Tile.b-.337)),.914,Patina);',
               903,1,BaseRoughness=rough,Patina=cover,Tile=grain),prop.MP_ROUGHNESS)
+# Sun, sky and headlamps light the base and the varnish independently.
+# The finish is shared by painted panels, wheels and light emitters.
+output(custom('Clear coat coverage',
+    'return .88*smoothstep(.29,.43,Metal)*(1.-Patina)*smoothstep(.81,.93,Style.x);',
+    1070,1,Metal=metal,Patina=cover,Style=finish),prop.MP_CUSTOM_DATA0)
+output(custom('Varnish roughness','return lerp(.157,.69,Patina);',
+    1184,1,Patina=cover),prop.MP_CUSTOM_DATA1)
 glow=custom('Reflected strip lights',"""
 float3 r=reflect(-Eye,Norm);
 float rim=pow(1-saturate(dot(Eye,Norm)),4);
 float shine=Params.x*smoothstep(.29,.35,Metal);
 float3 light=ColorIn*Params.y;
-float3 sky=float3(.58,.78,1)*(smoothstep(-.16,.13,r.z)*.10+.08*saturate(r.z)+.35*rim);
-if(Params.z < .5) {
-  // Wide sky gradient, a cooler horizon and grazing reflection on clearcoat.
-  // Broad, filtered horizon. A high-frequency sine on the reflection
-  // vector produced travelling dents even across a perfectly flat door.
-  float ridge=.029*r.x-.044*r.y;
-  float canopy=smoothstep(-.05,.074,r.z+ridge)*(1.-smoothstep(.097,.284,r.z+ridge));
-  float bank=pow(1.-saturate(abs(r.z-.157)),9.);
-  float3 spec=sky*(1.-.526*canopy)+float3(.35,.372,.405)*(.189*bank+.113*rim);
-  float skyLine=1.-smoothstep(.012,.056,abs(r.z+ridge-.154));
-  return light+(spec+skyLine*float3(.054,.059,.071))*shine+ColorIn*.043;
-}
+// On the road the lit material receives the actual world lighting.
+if(Params.z < .5) return light;
 // Long industrial windows and two banks of overhead soft boxes.
 float3 p=Pos*0.01-float3(0,0,1500);
 float3 inv=(step(0.,r)*2.-1.)/max(.001,abs(r));

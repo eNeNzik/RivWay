@@ -1,4 +1,5 @@
 #include "TyreEffects.h"
+#include "WreckMotion.h"
 #include "VehicleContact.h"
 #include "Pavement.h"
 #include "RainCover.h"
@@ -261,32 +262,49 @@ void FTyreEffects::WreckFire(const RivWay::Motorist& Bot,const FVector& Eye,cons
     const FVector Base(P.x*100.,P.y*100.,Ground*100.);
     const double Range=FVector::Distance(Eye,Base);
     if(Range>24500.) return;
-    const double T=RivWay::Motorist::FireSeconds-Bot.FireLeft();
-    const double Fade=RivWay::Smooth((24500.-Range)/6700.)*RivWay::Smooth(Bot.FireLeft()/1.65);
+    const auto Burn=RivWay::WreckMotion::At(Bot.FireLeft());
+    const double T=Burn.age,Fade=RivWay::Smooth((24500.-Range)/6700.);
     const FVector Forward(std::cos(Bot.body.heading),std::sin(Bot.body.heading),0.);
     const FVector Side(-Forward.Y,Forward.X,0.);
-    const auto Vertical=(Up*Up.Z+Right*Right.Z).GetSafeNormal();
-    const auto Horizontal=Right*Up.Z-Up*Right.Z;
-    const double Phase=Bot.model*.71+P.x*.015;
+    const auto Vertical=(Up*Up.Z+Right*Right.Z).GetSafeNormal(.0001,Up);
+    const auto Horizontal=(Right*Up.Z-Up*Right.Z).GetSafeNormal(.0001,Right);
+    const double Phase=Bot.model*.71;
+    const double End=RivWay::WreckMotion::EngineEnd(Bot.model);
+    const double Height=Bot.model<RivWay::CarCount ? RivWay::Fleet[Bot.model].roof :
+        RivWay::CivilFleet[Bot.model-RivWay::CarCount].roof;
+    const double Strength=std::sqrt(Burn.flame);
+    const FVector Wind(57.,-23.,0.);
     for(int I=0;I<FireQuads;++I)
     {
-        const bool Smoke=I<16,Ember=I>=39;
+        const bool Smoke=I<18,Ember=I>=49;
         const double Seed=I*2.39996+Phase;
-        const double Age=std::fmod(T*(Smoke ? .43 : Ember ? .88 : 1.56+.25*std::sin(Seed))+I*.618034,1.);
-        const double Rise=Smoke ? 462.*Age : Ember ? 243.*Age : 99.*Age;
-        const double Drift=std::sin(Seed*3.21)*55.+Age*std::sin(Seed+T*4.)*24.;
-        const auto C=Base+Forward*(107.+67.*std::cos(Seed))+Side*Drift+
-            FVector(Rise*Age*.28,12.*std::sin(Seed+T)*Age,76.+Rise+(Smoke ? 69. : 0.));
-        const double Size=Smoke ? 73.+Age*142. : Ember ? 1.3 : (1.-Age*.48)*(37.+9.*std::cos(Seed));
-        const double Alpha=Fade*RivWay::Smooth(Age*6.)*RivWay::Smooth((1.-Age)*1.7);
-        FColor Ink=Smoke ? FColor(12,11,10) : FColor(255,uint8(157.-117.*Age),uint8(29.-28.*Age));
-        Ink.A=uint8(255.*Alpha*(Smoke ? .92 : Ember ? .89 : .86));
-        if(!Ink.A) continue;
-        const double Roll=.37*std::sin(T*2.+Seed);
-        const auto X=(Smoke ? Right*std::cos(Roll)+Up*std::sin(Roll) : Horizontal)*Size;
-        const auto Y=Smoke ? (Up*std::cos(Roll)-Right*std::sin(Roll))*Size :
-            (Vertical+Horizontal*Roll)*(Size*(Ember ? 3.8 : 1.94));
-        Quad(C-X-Y,C+X-Y,C+X+Y,C-X+Y,Ink,Smoke ? double(EKind::Smoke) : Ember ? double(EKind::Spark) : 32.);
+        const double Life=Smoke ? 2.4+.45*std::cos(Seed) : Ember ? .97 : .61+.17*std::sin(Seed);
+        const double Age=std::fmod(T/Life+I*.618034,1.);
+        const double Elapsed=Life*Age;
+        const double Spawn=RivWay::Smooth((T-Elapsed)/.21);
+        const double Envelope=Smoke ? Burn.smoke : Burn.flame;
+        const double Alpha=Fade*Envelope*Spawn*RivWay::Smooth(Age*6.)*RivWay::Smooth((1.-Age)*2.67);
+        if(Alpha<.005) continue;
+        const double Whirl=Seed+T*4.7;
+        const double Reach=Smoke ? 62. : 34.+36.*Strength;
+        const double Depth=Seed+std::sin(Whirl)*.19;
+        const double Rise=Smoke ? 197.*Elapsed : Ember ? (417.-174.*Elapsed)*Elapsed :
+            (46.+77.*Strength+26.*std::cos(Seed*5.))*Age;
+        const double H=FMath::Clamp(Height*51.,63.,94.);
+        const auto C=Base+Forward*(End*(123.+Reach*std::cos(Depth)))+
+            Side*(Reach*.81*std::sin(3.21*Seed)+Age*std::sin(Whirl)*21.)+
+            Wind*(Elapsed*Elapsed*.45)+FVector(0.,0.,H+Rise+(Smoke ? 74. : 0.));
+        const double Roll=.31*std::sin(Whirl)+.19*std::sin(Depth);
+        const double Size=Smoke ? 71.+Age*148. : Ember ? 1.25 :
+            (1.-Age*.49)*(31.+12.*std::cos(Seed))*(.53+.56*Strength);
+        const double Spin=Seed+.89*Elapsed;
+        const auto X=(Smoke ? Right*std::cos(Spin)+Up*std::sin(Spin) : Horizontal)*Size;
+        const auto Y=Smoke ? (Up*std::cos(Spin)-Right*std::sin(Spin))*Size :
+            (Vertical+Horizontal*Roll)*(Size*(Ember ? 3.6 : 1.72+.47*std::sin(Seed*1.47)));
+        FColor Ink=Ember ? FColor(255,uint8(174.-148.*Age),19) :
+            FColor(uint8(255.*Age),uint8(255.*Burn.flame*(1.-Age)),uint8(126.+125.*std::sin(Seed)));
+        Ink.A=uint8(255.*Alpha*(Smoke ? .87 : Ember ? .91 : .84));
+        Quad(C-X-Y,C+X-Y,C+X+Y,C-X+Y,Ink,Smoke ? 40. : Ember ? double(EKind::Spark) : 32.);
     }
 }
 
@@ -667,7 +685,7 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
             const auto& B=Game.bots[I];
             if(B.active && !Game.Concealed(B) && (B.Pos()-RivWay::Point{Local.x,Local.y}).length()<140)
                 Track(I+2,B.body,B.model,Dt,-1.,Intro && B.competitor ? .35 : 0.);
-            else Axles[I+2].Stop(!B.active && !B.Wreck());
+            else Axles[I+2].Stop(!B.active && !B.Retained());
         }
         Events.Observe(Game,Local,Friend,FriendModel,Dt,
             [&](const RivWay::ImpactFX::Strike& Impact){ Burst(Impact); });

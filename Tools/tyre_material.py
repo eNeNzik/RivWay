@@ -46,13 +46,25 @@ alpha = custom("Water spray, dust and debris", """
 float u=frac(UV.x);
 float2 q=float2(u,UV.y)*2.-1.;
 float2 width=fwidth(q);
+if(UV.x>39.5) {
+    float2 eddy=sin(5.4*q.yx+3.2*q+Tint.b*8.);
+    float2 billow=q+.18*eddy+.096*sin(q.yx*13.+eddy*2.1)+.034*sin(q*28.+eddy*5.);
+    float falloff=saturate(1.-dot(q,q));
+    float density=saturate(1.1-dot(billow,billow));
+    return OpacityIn*SurfaceFade*falloff*density*(.85+.15*eddy.x);
+}
 if(UV.x>31.5) {
-    // Shear the upper part of each flame and taper it into a wisp.
+    // Vertex colour encodes parcel age and phase. Distort the silhouette
+    // and its luminous core together, advecting detail from base to tip.
     float y=saturate(UV.y);
-    float x=q.x+.15*sin(9.*y+q.x*2.)+.072*sin(y*19.-q.x*5.);
-    float edge=abs(x)/(1.-y*.73)+.127*sin(q.x*12.+q.y*6.)+.08*sin(q.y*21.);
-    float plume=(1.-smoothstep(.24,1.,edge))*smoothstep(0.,.22,y)*(1.-smoothstep(.46,1.,y));
-    return OpacityIn*plume;
+    float phase=Tint.b*6.283;
+    float flow=10.*y-6.*Tint.r+phase;
+    float warp=sin(flow+q.x*2.2)+.48*sin(2.36*flow-q.x*4.6+phase);
+    float x=q.x+(.065+.108*y)*warp;
+    float edge=abs(x)/(.89-.64*y)+.101*sin(q.x*14.+flow)+.073*sin(2.3*flow);
+    float fadeY=smoothstep(.0,.19,y)*(1.-smoothstep(.49,1.,y));
+    return OpacityIn*lerp(.27,1.,SurfaceFade)*fadeY*
+        (1.-smoothstep(.91,1.,abs(q.x)))*(1.-smoothstep(.23,1.,edge));
 }
 if (UV.x>19.5 && UV.x<29.5) {
     float a=fwidth(q.x)+fwidth(q.y);
@@ -97,12 +109,22 @@ float noise=.83+curl+grit*.086*(1.-smoothstep(.05,.16,width.x+width.y));
 float plume=UV.x>5.5 ? (.54*fade+.46*lobes)*fade : (.81*fade+.19*lobes)*fade;
 return OpacityIn*SurfaceFade*plume*noise;
 """, 170, u.CustomMaterialOutputType.CMOT_FLOAT1, {
-    "UV": (uv, ""), "OpacityIn": (color, "A"), "SurfaceFade": (contact, "")})
+    "UV": (uv, ""), "OpacityIn": (color, "A"), "Tint": (color, ""), "SurfaceFade": (contact, "")})
 light = custom("Dust albedo and glowing sparks", """
+if(UV.x>39.5) {
+    float y=saturate(UV.y);
+    float heat=Tint.g*(1.-y);
+    return float3(.026,.024,.023)*(.63+.8*y)+heat*heat*float3(.68,.13,.011);
+}
 if(UV.x>31.5) {
     float y=saturate(UV.y);
-    float hot=saturate(1.-2.*abs(frac(UV.x)-.5)-.67*y);
-    return float3(4.9+hot*3., .26+hot*1.84, .019+hot*hot*.37)*(.41+.59*Tint.g);
+    float u=2.*frac(UV.x)-1.;
+    float phase=Tint.b*6.283;
+    float flow=10.*y-6.*Tint.r+phase;
+    float x=u+(.065+.108*y)*(sin(flow+u*2.2)+.48*sin(2.36*flow-u*4.6+phase));
+    float hot=saturate(1.3-abs(x)*1.74-.98*y-.72*Tint.r);
+    float3 amber=lerp(float3(1.41,.041,.003),float3(9.7,2.27,.076),hot);
+    return (amber+hot*hot*hot*float3(3.9,4.3,1.28))*(.63+.51*Tint.g);
 }
 if(UV.x>19.5) {
     float2 p=float2(frac(UV.x),UV.y)*2.-1.;

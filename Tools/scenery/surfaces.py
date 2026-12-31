@@ -1310,11 +1310,9 @@ def coach():
         float3 bounce=Tint*(.078+.245*fabric)*(.68+.32*Nrm.z);
         float3 sheen=lerp(.017,Tint,P.y);
         float polish=smoothstep(.29,.35,P.y)*pow(1.-P.x,2.);
-        if(Pos.z<140000.) {
-            float3 sky=float3(.51,.687,.897)*smoothstep(-.19,.28,r.z);
-            float3 spec=sky*(sheen*.38+rim*.214)*polish;
-            return light+Aux.y*(spec+bounce);
-        }
+        // Day and night illumination comes from the scene. Only bulbs
+        // and the instrument faces carry emission in the on-road mesh.
+        if(Pos.z<140000.) return light;
         // The overhead softboxes are reflected by alloy rims, trim and
         // metal controls. Rubber and upholstery keep diffuse lighting.
         float3 q=Pos*.01-float3(0,0,1500);

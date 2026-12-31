@@ -36,6 +36,7 @@ def clone_finish(source, name):
             if link:
                 connect(copies[link], copy, pin, output)
     for slot in (prop.MP_BASE_COLOR, prop.MP_METALLIC, prop.MP_ROUGHNESS, prop.MP_SPECULAR,
+                 prop.MP_CUSTOM_DATA0, prop.MP_CUSTOM_DATA1,
                  prop.MP_NORMAL, prop.MP_AMBIENT_OCCLUSION, prop.MP_EMISSIVE_COLOR, prop.MP_OPACITY):
         link = lib.get_material_property_input_node(source, slot)
         if link:
@@ -50,24 +51,50 @@ def clone_finish(source, name):
 dent = """
 float3 patches[6] = {HitA, HitB, HitC, HitD, HitE, HitF};
 float directions[6] = {AnglesA.x, AnglesA.y, AnglesA.z, AnglesB.x, AnglesB.y, AnglesB.z};
-float3 bend=0., gradient=0.;
+float shape[6] = {ShapeA, ShapeB, ShapeC, ShapeD, ShapeE, ShapeF};
+float3 bend=0.;
 float stress=0.;
 [unroll] for(int i=0;i<6;i++)
 {
     float depth=patches[i].z;
-    if(depth<=0.) continue;
+    float2 delta=P.xy-patches[i].xy;
+    if(depth<=0. || dot(delta,delta)>11500.) continue;
     float2 n=float2(cos(directions[i]),sin(directions[i]));
     float2 t=float2(-n.y,n.x);
-    float2 delta=P.xy-patches[i].xy;
-    float3 inv=rcp(float3(29.+depth*2.0,1.08*(32.+depth*3.2),23.+depth*1.9));
-    float3 d=float3(dot(delta,n),dot(delta,t),P.z-(46.+depth*.74))*inv;
-    float q=saturate(1.-dot(d,d));
-    float f=depth*q*q;
-    bend.xy-=n*f;
+    // See Car::ContactPatch::Shape. The old format has no contact plane.
+    uint info=(uint)round(shape[i]);
+    float h=info ? 24.+(info&63u) : 48.+depth*.57;
+    float width=info ? ((info>>6)&31u)*4. : 24.;
+    float drag=info ? (float(info>>11)-15.)/15. : 0.;
+    float along=dot(delta,t);
+    float inward=dot(delta,n);
+    float broad=saturate(width*.008);
+    float halfSpan=31.+2.6*depth+.19*width+abs(drag)*12.;
+    float v=(P.z-h)/(17.+1.86*depth+.05*width);
+    float u=(along-v*drag*6.)/halfSpan;
+    float z=inward/(34.+depth*2.7);
+    // The contact face flattens the panel between its ends. Ease out
+    // separately across and along the crease, without a circular rim.
+    u/=1.+.26*drag*clamp(u,-1.,1.);
+    float crease=v+.18*u*drag+.11*u*u+.05*u;
+    float section=crease*(1.+.16*u-.12*clamp(crease,-1.,1.));
+    float lateral=u*u*lerp(1.,u*u,.35+.54*broad);
+    float support=saturate(1.-lateral);
+    float band=saturate(1.-section*section-z*z);
+    float panel=support*support*(1.+.72*lateral);
+    float core=band*band*band*(1.+1.33*(1.-band));
+    float compression=1.-smoothstep(.0,.22+.19*broad,abs(crease));
+    float f=depth*panel*core*(.78+.22*compression);
+    // Metal gathers in short folds above and below the impact line.
+    // A glancing contact shifts the upper fold towards the trailing end.
+    float fold=1.-smoothstep(.0,.34,abs(section-.55-.18*u));
+    float lower=1.-smoothstep(.0,.27,abs(section+.59-.13*u));
+    float lip=depth*panel*band*(.091*fold*(1.-drag*u)+.051*lower);
+    bend.xy+=n*(lip-f)+t*(.19*drag*f);
+    bend.z+=f*(.21*crease-.055*drag*u);
     stress+=f;
-    float3 g=-4.*depth*q*d*inv;
-    gradient+=float3(n*g.x+t*g.y,g.z);
 }
+bend*=min(1.,11./max(.01,length(bend)));
 """
 
 
@@ -171,7 +198,10 @@ def build(folder, key):
         value = node('Custom', x, y, description=label, code=code, inputs=inputs,
                      output_type=u.CustomMaterialOutputType.CMOT_FLOAT3)
         for pin, link in links.items():
-            connect(link, value, pin)
+            if isinstance(link,tuple):
+                connect(link[0], value, pin, link[1])
+            else:
+                connect(link, value, pin)
         return value
 
     def transform(value, target, y):
@@ -185,8 +215,12 @@ def build(folder, key):
     for index, param in enumerate(indices):
         inputs[param] = node('VectorParameter', -1370, 1360 + index * 190, parameter_name='Dent' + param,
                              use_custom_primitive_data=True, primitive_data_index=index * 4)
+    # Alpha was unused on the six hit vectors. It carries the height,
+    # sliding direction and width of contact, leaving old assets at zero.
+    for hit in indices[:6]:
+        inputs['Shape'+hit[-1]] = (inputs[hit], 'A')
     moved = custom('Local crush', dent + """
-        return bend*min(1.,11./max(.01,length(bend)));
+        return bend;
     """, -920, 1340, **inputs)
     space = u.MaterialVectorCoordTransform
     world = transform(moved, space.TRANSFORM_WORLD, 1340)
@@ -221,8 +255,13 @@ def build(folder, key):
                 float chips=smoothstep(.82,4.7,stress)*smoothstep(.62,.94,stripe)*grain;
                 float3 coat=lerp((float3)Original,float3(.16,.139,.115),chips*.89);
                 float soot=sin(P.z*.181+cos(P.y*.14))*sin(.085*p.x+.75*sin(.46*P.z));
-                float ash=.021+.027*grain+.018*soot;
-                return lerp(coat,float3(ash,ash*.87,ash*.74),saturate(Burn.x*(1.45+.35*soot)));
+                // Carbon spreads from the engine bay. Both endpoints are
+                // exact even on the cooler side or under a mottled patch.
+                float nearFire=clamp(P.x*Burn.z*.0045,-1.,1.);
+                float t=saturate(Burn.x);
+                float carbon=saturate(t+t*(1.-t)*(.83*nearFire+.46*soot+.21));
+                float ash=.011+.015*grain+.009*soot;
+                return lerp(coat,float3(ash,ash*.87,ash*.74),carbon);
             ''' if base else 'return (float3)Original*(1.-saturate(Burn.x));')
             # Reconnect a named RGB pin when the original expression is
             # multi-output, such as a texture or a material function.
@@ -242,15 +281,27 @@ def build(folder, key):
             if pin:
                 connect(original, blend, 'Original', pin)
             assert lib.connect_material_property(blend, '', slot)
-    if key == 'Enamel':
-        # WPO does not bend the original normals. Differentiate the same
-        # surface so clearcoat reflections follow the indentation too.
-        slope = custom('Paint slope', dent + """
-            return gradient*min(1.,11./max(.01,stress));
-        """, -920, 1760, **inputs)
-        normal = custom('Bent clearcoat', 'return normalize(float3(Slope.xy, 1.));', -310, 1760,
-                        Slope=transform(slope, space.TRANSFORM_TANGENT, 1760))
-        assert lib.connect_material_property(normal, '', prop.MP_NORMAL)
+    if key in ('Enamel','Coach','Donor'):
+        # Differentiate the same deformed surface used by the vertex stage.
+        # Reorient in tangent space and retain leather, flake and trim detail.
+        original = lib.get_material_property_input_node(mat, prop.MP_NORMAL)
+        if original:
+            tilt = custom('Panel slope', dent + """
+                float3 before=cross(ddx(P),ddy(P));
+                float3 after=cross(ddx(P+bend),ddy(P+bend));
+                float3 rest=before*rsqrt(max(1.e-16,dot(before,before)));
+                float3 deformed=after*rsqrt(max(1.e-16,dot(after,after)));
+                return (deformed-rest)*saturate(stress*5.);
+            """, -920, 1760, **inputs)
+            side = custom('Surface winding', """
+                return normalize(cross(ddx(P),ddy(P))+float3(1.e-12,0.,0.));
+            """, -920, 1920, P=inputs['P'])
+            normal = custom('Bent panel', """
+                return normalize(Original+Tilt*sign(Rest.z));
+            """, -310, 1760, Original=original,
+                Tilt=transform(tilt,space.TRANSFORM_TANGENT,1760),
+                Rest=transform(side,space.TRANSFORM_TANGENT,1920))
+            assert lib.connect_material_property(normal, '', prop.MP_NORMAL)
 
     assert assets.save_loaded_asset(mat, False)
     assert lib.get_material_property_input_node(mat, prop.MP_WORLD_POSITION_OFFSET) == world

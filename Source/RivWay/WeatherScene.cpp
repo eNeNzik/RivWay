@@ -271,7 +271,7 @@ struct FHeadlights
         Nearby=0;
         if(Budget>0) for(int I=1;I<=RivWay::BotCount+1;++I)
         {
-            if(I<=RivWay::BotCount && Game.Run.bots[I-1].Wreck()) continue;
+            if(I<=RivWay::BotCount && Game.Run.bots[I-1].Retained()) continue;
             FVector L,R;
             FQuat Basis;
             if(!Game.Visuals->Headlamps(I,L,R,Basis)) continue;

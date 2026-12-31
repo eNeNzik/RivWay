@@ -65,7 +65,8 @@ void FRivGame::InspectScenery(APadCar& Car)
         if(Following.IsEmpty()) FPlatformMisc::RequestExit(false);
         else
         {
-            if(Reel==TEXT("Climate")) RestoreReviewWeather();
+            if(Reel==TEXT("Climate") || Reel==TEXT("BodyReview") || Reel==TEXT("BurnReview") ||
+               Reel==TEXT("BurnClip")) RestoreReviewWeather();
             Gallery=Following;
             ReplayFrame=0;
         }
@@ -1327,6 +1328,90 @@ void FRivGame::InspectScenery(APadCar& Car)
         if(Frame==Hold-6)
             UE_LOG(LogTemp,Display,TEXT("RivWay %s %s %s"),Fast ? TEXT("wheelpass") : TEXT("tracks"),
                 *Label,*Visuals->TrailSummary());
+    }
+    else if(Reel==TEXT("BodyReview"))
+    {
+        namespace W=RivWay::Weather;
+        static constexpr const TCHAR* Frames[]={
+            TEXT("StopWide"),TEXT("StopBoot"),TEXT("MetalDay"),TEXT("MetalNight"),
+            TEXT("FlankClean"),TEXT("FlankRail"),TEXT("FlankBumper"),TEXT("FlankSlide"),
+            TEXT("BeamSenna"),TEXT("BeamDivo"),TEXT("BeamF8"),TEXT("BeamUtopia")
+        };
+        if(Step>=int(std::size(Frames))) { End(); return; }
+        Label=Frames[Step];
+        bWeatherReview=true;
+        bWeatherSample=Frame==Hold-6;
+        Atmosphere={Step==3 ? W::Night : W::Afternoon,W::Clear};
+        WeatherStamp=Step==3 ? 192. : 63.;
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const auto ReviewRoad=Roadside(false)[0].lane.Ahead(108);
+            ReviewRoad.Ahead(-24).Place(Car.State,1.75);
+            auto& Subject=Run.bots[CivilCount];
+            Subject.lane=ReviewRoad;
+            ReviewRoad.Place(Subject.body,1.6);
+            static constexpr int Models[]={17,18,6,15};
+            Subject.model=Step>=8 ? Models[Step-8] : 1;
+            Subject.role=Step>=8 && Step!=10 ? Role::Patrol : Role::Racer;
+            Subject.paint=3;
+            Subject.health=Subject.Specs(Run.profile).armour;
+            Subject.active=Step>=2;
+            Subject.arrested=Step<2;
+            Subject.retired=Step<2 ? 1. : 0.;
+            const auto D=ReviewRoad.Dir();
+            if(Step>=5 && Step<=7)
+            {
+                const RivWay::Car::ContactPatch Print({.12,-.926},Step==5 ? .61 : .48,
+                    Step==5 ? .12 : .98,Step==7 ? .93 : 0.);
+                Subject.body.Dent(D.normal()*(-1.),.28,Print);
+                Subject.health*=.72;
+            }
+            const bool Close=Step>=8;
+            const bool Side=Step>=4 && Step<=7;
+            const auto Eye=Step==1 ? FVector(2.3,-2.23,.65) : Close ? FVector(3.85,-2.19,1.01) :
+                Side ? FVector(1.62,-2.63,1.05) : FVector(4.77,-4.51,1.6);
+            const auto Aim=Step==1 ? FVector(1.38,-.91,.36) : Close ? FVector(1.75,-.71,.57) :
+                Side ? FVector(.12,-.91,.54) : FVector(0.,0.,.62);
+            View(Subject.Pos(),D,ReviewRoad.Road().main(),Eye,Aim,Close ? 34. : Side ? 46. : 48.);
+        }
+        Run.clock=Frame/60.;
+    }
+    else if(Reel==TEXT("BurnReview") || Reel==TEXT("BurnClip"))
+    {
+        static constexpr double Times[]={0.,.36,.68,1.04,1.26,1.86,3.6,7.5,11.8,13.8,14.64,15.};
+        // For motion review, four consecutive 120-frame bursts at 30 Hz.
+        // Hold=150 leaves a warm-up period before each captured sequence.
+        const bool WreckMovie=Reel==TEXT("BurnClip");
+        if(Step>=(WreckMovie ? 4 : int(std::size(Times)))) { End(); return; }
+        Label=WreckMovie ? FString::Printf(TEXT("WreckClip%02d"),Step) : FString::Printf(TEXT("Burn%02d"),Step);
+        bWeatherReview=true;
+        bWeatherSample=Frame==Hold-6;
+        Atmosphere={RivWay::Weather::Afternoon,RivWay::Weather::Clear};
+        WeatherStamp=63.;
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const auto LaneSample=Roadside(false)[0].lane.Ahead(108);
+            LaneSample.Ahead(-24).Place(Car.State,1.75);
+            auto& WreckCar=Run.bots[CivilCount];
+            WreckCar.lane=LaneSample;
+            LaneSample.Place(WreckCar.body,1.6);
+            WreckCar.role=Role::Racer;
+            WreckCar.model=1;
+            WreckCar.paint=3;
+            WreckCar.active=false;
+            WreckCar.health=0.;
+            WreckCar.body.Dent(LaneSample.Dir().normal()*(-1.),.41,{.86,-.91});
+            View(WreckCar.Pos(),LaneSample.Dir(),LaneSample.Road().main(),
+                 FVector(4.82,-6.21,2.26),FVector(.06,-.13,1.03),47.);
+        }
+        const double WreckStamp=WreckMovie ?
+            Limit((120*Step+FMath::Clamp(Frame-Hold+125,0,119)-10)/30.,0.,Motorist::FireSeconds) : Times[Step];
+        Run.bots[CivilCount].retired=1.+Motorist::FireSeconds-WreckStamp;
+        Run.clock=WreckMovie ? WreckStamp : Frame/60.;
     }
     else if(Reel==TEXT("ContactReview"))
     {

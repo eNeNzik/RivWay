@@ -34,7 +34,7 @@ private:
     };
     FJet Jets[RivWay::BotCount+2]{};
     int Burning=0;
-    static constexpr int FireQuads=46;
+    static constexpr int FireQuads=60;
     void WreckFire(const RivWay::Motorist& Bot,const FVector& Eye,const FVector& Right,const FVector& Up);
     void Flames(const FVector& Eye,const FVector& Right,const FVector& Up,double Dt);
     // U selects an airborne sprite on M_TyreFX. M_Tread has its own UVs.

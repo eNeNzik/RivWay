@@ -213,10 +213,9 @@ return beam+float3(3.4,.055,.012)*tail*red*saturate(Pedal);
 float3 r=reflect(-V,N);
 float edge=pow(1.-saturate(abs(dot(N,V))),4.);
 float gloss=smoothstep(.005,.13,dot(Colour,float3(.213,.715,.072)));
-float horizon=smoothstep(-.058,.105,r.z);
-float band=1.-smoothstep(.014,.072,abs(r.z-.144));
-float3 sheen=float3(.49,.68,.92)*(.036+.155*horizon+.116*band+.31*edge);
-if(P.z>140000.){
+if(P.z<=140000.) return Beams;
+float3 sheen;
+{
     float3 p=P*.01-float3(0,0,1500);
     float3 t=(sign(r)*float3(14,12,9)-p)*sign(r)/max(.001,abs(r));
     float3 hit=p+r*max(0.,min(t.x,min(t.y,t.z)));
@@ -226,7 +225,7 @@ if(P.z>140000.){
     sheen=.035*float3(.61,.77,1.)+stripe*smoothstep(8.6,9.,hit.z)*float3(.62,.74,.88)
          +pane*float3(.44,.33,.24)*(.41+.59*smoothstep(.017,.06,abs(frac(.47*a)-.5)));
 }
-return Beams+Colour*(P.z>140000. ? .31 : .041)+sheen*(.22+.61*gloss)*(.56+edge)*(1.-.84*Soil);
+return Beams+Colour*.31+sheen*(.22+.61*gloss)*(.56+edge)*(1.-.84*Soil);
 """,Colour=coating,Beams=stop,Soil=params['Dirt'],N=node('PixelNormalWS',-950,1723),
                        V=node('CameraVectorWS',-950,1904),P=node('WorldPosition',-950,2066))
         output(reflection,mp.MP_EMISSIVE_COLOR)
