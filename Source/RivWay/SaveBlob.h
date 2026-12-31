@@ -417,7 +417,6 @@ private:
         for(int i=0;i<BotCount;++i)
         {
             const auto& b=s.bots[i];
-            // Reuse the reserved AI tech double. Older drivers stored zero.
             if(b.upgradeFloor!=0 && b.upgradeFloor!=1 && b.upgradeFloor!=3) return false;
             if(b.memory>60 || b.caution>60 || b.seen.length()>35000 || b.seenVelocity.length()>155) return false;
             if(!ValidLane(b.lane) || !ValidCar(b.body) || int(b.role)<0 || b.role>Role::Enforcer ||
@@ -562,6 +561,8 @@ public:
         if(version>=14 || handlingOnly) temp.HandlingData(f);
         if(version>=13 && !handlingOnly) temp.PostData(f);
         else if(!f.good || !temp.MigrateFleet(version)) return false;
+        // Before v15 this slot held an AI cooldown, even when it was 1 or 3.
+        if(version<15) for(auto& b:temp.run.bots) b.upgradeFloor=0;
         for(auto& career:temp.run.profile.careers)
         {
             if(version>=15)

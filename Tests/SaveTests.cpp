@@ -104,6 +104,16 @@ int main()
         assert(!Read(recovered,compact ? damaged.ForCloud() : damaged.Encode()));
         assert(Read(recovered,SaveHistoryFixture::Original15(saved,compact)));
         assert(recovered.Encode()==saved.Encode());
+        // The last AI cooldown must neither invalidate a v14 save nor grant upgrades.
+        auto timers=saved;
+        timers.run.bots[0].upgradeFloor=7.25;
+        timers.run.bots[1].upgradeFloor=1;
+        assert(Read(recovered,Fixtures::LegacyFleet(timers,compact,Fixtures::Layout::Original14)));
+        assert(recovered.Encode()==bytes);
+        assert(!Read(recovered,SaveHistoryFixture::Original15(timers,compact)));
+        timers.run.bots[0].upgradeFloor=3;
+        assert(Read(recovered,SaveHistoryFixture::Original15(timers,compact)));
+        assert(recovered.Encode()==timers.Encode());
     }
     assert(Read(recovered,bytes));
     assert(!recovered.Decode(bytes.data(),bytes.size(),124));
@@ -148,7 +158,9 @@ int main()
     static_assert(extras==162); // 1034 -> 1196 floating-point presence bits in the empty cloud fixture.
     for(int version:{10,11,12})
     {
-        auto legacy=Fixtures::LegacyFleet(saved);
+        auto timers=saved;
+        timers.run.bots[0].upgradeFloor=4.75;
+        auto legacy=Fixtures::LegacyFleet(timers);
         legacy.resize(legacy.size()-(version<12 ? 8*extras+10+BotCount : 0)-(version==10 ? 4 : 0));
         legacy[4]=static_cast<unsigned char>(version);
         const auto check=Archive::Check(legacy.data(),legacy.size()-4);
