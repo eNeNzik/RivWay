@@ -316,7 +316,8 @@ struct FRivAtmosphere
     UExponentialHeightFogComponent* Fog=nullptr;
     UPostProcessComponent* Post=nullptr;
     double Next=0.,Stamp=-1000.;
-    bool Outdoors=false,Reflect=false;
+    bool Outdoors=false;
+    int ReflectionLevel=0;
     explicit FRivAtmosphere(ARivPad& Pad)
     {
         Sun=Pad.FindComponentByClass<UDirectionalLightComponent>();
@@ -329,7 +330,7 @@ struct FRivAtmosphere
         Street.Read(Pad);
         ensureAlwaysMsgf(Particles.Batch.Mesh && Post && Sun && Fill && Fog,TEXT("Missing RivWay sky component"));
     }
-    void Illuminate(const RivSky::FPalette& Light,const RivWay::DriveLight::Scatter& Scatter,bool Wet)
+    void Illuminate(const RivSky::FPalette& Light,const RivWay::DriveLight::Scatter& Scatter,int Reflections)
     {
         Sun->SetWorldRotation(Light.Rotation);
         Sun->SetLightColor(Light.Key);
@@ -343,18 +344,21 @@ struct FRivAtmosphere
         Fill->SetLightColor(Light.Fill);
         Fog->SetFogInscatteringColor(Light.Haze);
         Fog->SetDirectionalInscatteringColor(Light.Forward);
-        if(Wet!=Reflect)
+        if(Reflections!=ReflectionLevel)
         {
-            Reflect=Wet;
+            ReflectionLevel=Reflections;
+            const bool Wet=Reflections>0;
             auto& Film=Post->Settings;
             Film.bOverride_ReflectionMethod=Wet;
             Film.ReflectionMethod=EReflectionMethod::ScreenSpace;
             Film.bOverride_ScreenSpaceReflectionIntensity=Wet;
             Film.bOverride_ScreenSpaceReflectionQuality=Wet;
             Film.bOverride_ScreenSpaceReflectionMaxRoughness=Wet;
-            Film.ScreenSpaceReflectionIntensity=71.f;
-            Film.ScreenSpaceReflectionQuality=54.f;
-            Film.ScreenSpaceReflectionMaxRoughness=.281f;
+            // Include the wet perimeter in the roughness fade so the
+            // reflected scene doesn't end in a hard line at the waterline.
+            Film.ScreenSpaceReflectionIntensity=100.f;
+            Film.ScreenSpaceReflectionQuality=Reflections==2 ? 78.f : 54.f;
+            Film.ScreenSpaceReflectionMaxRoughness=.387f;
         }
     }
 };
@@ -422,7 +426,7 @@ void ARivPad::UpdateWeather(const APadCar& Car,const APlayerController& Controll
         // Recapturing the sky light here would stall streaming on a long drive.
         Scene.Next=.061;
         if(Changed) ClimateTime=0.;
-        Scene.Illuminate(Palette,Scatter,W.pools>.17);
+        Scene.Illuminate(Palette,Scatter,W.pools>.17 ? ReflectionQuality : 0);
         if(ClearSky.IsValid() && CloudSky.IsValid())
             Scene.Fill->SetCubemapBlend(ClearSky.Get(),CloudSky.Get(),float(Scatter.skyMix));
         if(auto* Sky=SkyMaterial.Get())

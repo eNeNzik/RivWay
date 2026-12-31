@@ -53,7 +53,7 @@ RECIPES = {
         remove=[6,8,11,23,24,25,26,27,34],chrome=[7],piano=[1],steel=[10,21,35],ruby=[13,14,20],indicator=[32,33]),
     'F812': recipe(12,[4,18],[3],[16],[22,31],[],omit=[*range(8,12),*range(18,22)],
         remove=[1,10,12,13,14,26,27,28,30],piano=[5,6,8,11,29],cut=[7],chrome=[15],metal=[21,24],carbon=[25]),
-    'Charger': recipe(17,[1],[6,14],[10],[5],[20],remove=[0,16,17,18,19,21,22,23,24],
+    'Charger': recipe(17,[1],[6,14],[10,11],[5],[8,20],remove=[0,16,17,18,19,21,22,23,24],
         piano=[4,15],steel=[7,9],metal=[12],ruby=[13]),
     'Senna': recipe(None,[5],[7],[0],[11],[8],remove=[13,14,15,16,17,18,19],
         rubber=[1],metal=[4],steel=[3],carbon=[20],indicator=[6]),
@@ -100,7 +100,11 @@ def rs5_panels(points, triangles, attrs):
     if not np.array_equal(labels[glass_seeds],glass_seeds):
         return
     attrs[np.isin(regions,glass_seeds)]=1
-    attrs[np.isin(regions,[1518,2035])]=15
+    # The single atlas contains separate physical light guides, projector
+    # discs and rear lenses. Use the artist's islands under the clear cover.
+    attrs[np.isin(regions,[1518,2035])]=3
+    attrs[np.isin(regions,[7836,10468,7964,10596,7989,10621])]=4
+    attrs[np.isin(regions,[13344,13814,13514,13984,13222,13692])]=5
     attrs[np.isin(regions,[42156,42577,10767])]=13
 
 def raw(key):
@@ -180,9 +184,6 @@ def raw(key):
             x,y,z=pts.T
             attrs[(ids==87)&(z>21.91)&(x<-69.25)&(x>-72.63)&(z<22.435)]=1
             attrs[(ids==251)&(z<21.65)]=7
-        if key=='Charger':
-            attrs[ids==8]=7
-            attrs[ids==11]=7
         if key=='Octavia':
             pts=p[t].mean(1)
             attrs[(ids==19)&(pts[:,2]<.72)]=15
@@ -231,6 +232,16 @@ def fit(key):
         a[(a==1)&((pts[:,2]<.66)|(abs(pts[:,0])>1.62))]=2
     if key=='Senna':
         a[(a==4)&(p[t,0].mean(1)<0)]=3
+    if key=='F812':
+        # The LED chips and two projector bowls behind the separate front
+        # covers share chrome with the side mirrors and the rear badging.
+        px,py,pz=p[t].mean(1).T
+        a[(a==5)&(px>1.63)&(abs(py)>.62)&(pz>.61)]=4
+    if key=='Octavia':
+        # Keep the high-mounted stop lamp and activate the actual wagon
+        # corner lenses. The lower reflectors remain unlit ruby trim.
+        px,py,pz=p[t].mean(1).T
+        a[(a==15)&(px<-1.85)&(abs(py)>.54)&(pz>.66)]=3
     # The game draws both sides of a pane. A second, inward-facing copy
     # from a solidified Blender shell would apply the film twice.
     glazing=np.flatnonzero(a==1)

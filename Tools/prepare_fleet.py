@@ -13,7 +13,7 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import fleet
 from kit import Kit, V, X, Y, Z, init, fracture_frames
-from coach import Coach, FRAMES, finish, rubber, lamp, ice, carbon, steel, metal, cut, trim, tyre_half, seq, piano, mirror, ruby
+from coach import Coach, FRAMES, finish, rubber, carbon, steel, metal, cut, trim, tyre_half, seq, piano, mirror, ruby
 import cabin_upgrade
 from source_mesh import prepare, geometry, RECIPES, FINISHES
 
@@ -41,7 +41,7 @@ class BodyKit(Kit):
         return ob
 
 
-# Rear number plate heights, centre/outer exhausts, and lamp fallback
+# Rear number plate heights, centre/outer exhausts, and beam anchor
 # coordinates measured in the fitted body frame. Metres, +X forward.
 PINS={
     'Leaf':(.46,.503,.241,.653,.759,.694,.955),
@@ -49,7 +49,7 @@ PINS={
     'GT3':(.502,.12,.241,.701,.68,.644,.752),
     'Challenger':(.458,.601,.262,.637,.744,.546,.851),
     'M4':(.572,.499,.264,.703,.68,.682,.892),
-    'RS5':(.668,.639,.29,.674,.711,.693,.887),
+    'RS5':(.668,.639,.29,.607,.66,.693,.887),
     'Stingray':(.52,.699,.23,.744,.59,.729,.775),
     'Huayra':(.418,.092,.726,.762,.603,.703,.749),
     'M750':(.414,.305,.751,.706,.57,.727,.702),
@@ -57,8 +57,8 @@ PINS={
     'M5':(.813,.559,.281,.665,.711,.631,.892),
     'RS6':(.821,.707,.322,.668,.731,.679,.902),
     'ZR1':(.554,.117,.242,.716,.623,.635,.739),
-    'F812':(.545,.636,.258,.715,.738,.607,.806),
-    'Charger':(.54,.695,.277,.732,.69,.635,.918),
+    'F812':(.545,.636,.258,.724,.658,.607,.806),
+    'Charger':(.54,.695,.277,.623,.694,.635,.918),
     'Senna':(.354,.084,.707,.73,.554,.683,.632),
 }
 
@@ -148,32 +148,13 @@ def fittings(c,p,t,a):
             m.cylinder((plate-.012,y,height),.006,.005,steel,10,X)
     for side,tag in [(-1,'L'),(1,'R')]:
         m.socket('Exhaust'+tag,(-c.L+.049,side*pipe,z))
-        for prefix,sign,y,h,mat,index in [('Head',1,head,front,ice,4),('Tail',-1,tail,rear,lamp,3)]:
+        # The source mesh carries the light guides. Only the beam/FX
+        # sockets sit outside the lens, with no extra strip over the body.
+        for prefix,sign,y,h,index in [('Head',1,head,front,4),('Tail',-1,tail,rear,3)]:
+            lit=t[a==index]
+            assert np.any((p[lit,0].mean(1)*sign>1.) & (p[lit,1].mean(1)*side>.1)), (key,m.lod,prefix,tag)
             x=surface(sign,side*y,h)
             m.socket(prefix+tag,(x+sign*.013,side*y,h))
-            if key=='Charger' and prefix=='Head':
-                path=[]
-                for u,v in [(-.164,.04),(-.139,-.026),(-.103,-.049),
-                            (.106,-.049),(.151,-.028),(.169,.031)]:
-                    pos=side*(y+u)
-                    path.append((surface(sign,pos,h+v)+.009,pos,h+v))
-                m.tube(path,.009,ice,8)
-                continue
-            if key=='Octavia' and prefix=='Tail':
-                for offset in (-.061,.031):
-                    path=[]
-                    for u in seq(14,-.149,.089):
-                        pos=side*(y+u)
-                        level=h+offset+.03*u
-                        path.append((surface(sign,pos,level)-.006,pos,level))
-                    m.tube(path,.009,lamp,7)
-            if index not in a:
-                path=[]
-                for u in seq(c.steps(16,9,5,3),-1,1):
-                    lateral=side*(y+.115*u)
-                    level=h+(.035 if sign>0 else .012)*u
-                    path.append((surface(sign,lateral,level)+sign*.006,lateral,level))
-                m.tube(path,.011,mat,c.steps(9,6,5,4))
     if key in ('GT3','ZR1'):
         wing(c,tree)
     # Close the wheel tubs on the inner side. Calipers and steering pivots

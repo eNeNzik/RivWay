@@ -9,6 +9,31 @@ using namespace RivWay;
 int main()
 {
     using namespace RivWay::Breeze;
+    // Looking straight downwind used to turn the whole sand card edge-on.
+    // Verify both the narrow end and the broad side of a drifting lobe,
+    // including a complete orbit in both the chase and overhead cameras.
+    constexpr double length=3.1,width=.72,height=.31;
+    for(int pitch=-90;pitch<=90;pitch+=5)
+    {
+        const double s=std::sin(pitch*Pi/180.),c=std::cos(pitch*Pi/180.);
+        Point previousU{},previousV{};
+        for(int yaw=0;yaw<=360;++yaw)
+        {
+            const double x=std::cos(yaw*Pi/180.),y=std::sin(yaw*Pi/180.);
+            const Point along{-length*y,-length*s*x},across{width*x,-width*s*y},up{0.,height*c};
+            const DustFootprint f(along,across,up);
+            assert(f.u.x*f.v.y-f.v.x*f.u.y>=width*height-1.e-10);
+            if(yaw) assert((f.u-previousU).length()<.08 && (f.v-previousV).length()<.08);
+            previousU=f.u;
+            previousV=f.v;
+            for(Point axis:{Point{1.,0.},Point{0.,1.},Point{.6,.8}})
+            {
+                const auto projected=[&](Point v){ return v.dot(axis)*v.dot(axis); };
+                const double expected=projected(along)+projected(across)+projected(up);
+                assert(std::abs(projected(f.u)+projected(f.v)-expected)<1.e-10);
+            }
+        }
+    }
     for(int level=0;level<Graphics::Count;++level)
         assert(Graphics::GroundCover(level)==(level>=Graphics::High));
     for(int i=int(Prefab::Fir);i<=int(Prefab::Cypress);++i)

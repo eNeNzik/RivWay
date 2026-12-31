@@ -377,7 +377,9 @@ layer=lerp(layer,Pad.xy,Dress.y);
 float2 wear=Bond.xy*(.94-.38*Wet)*(1.-.793*Dress.y);
 fine=fine*(.789-.267*Dress.y)+layer*(.854-.489*gloss)*(1.-.734*Ink.a);
 float2 road=(fine+wear)*(1.-.83*Hardware.b)-slope;
-return normalize(float3(lerp(road*(1.-.224*Pool.x),road*.056+Pool.zw,Pool.y),1.));
+// Deep water levels the aggregate. Keep the shape of the painted line
+// visible under the water, without embossing it on the reflecting surface.
+return normalize(float3(lerp(road*(1.-.224*Pool.x),road*.013+Pool.zw,Pool.y),1.));
 """
 
 STONE=r"""

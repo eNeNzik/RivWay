@@ -122,16 +122,41 @@ float soaked=Film.x*zone*(1.-roof);
 float3 wall=cross(ddx(p),ddy(p));
 float pitch=length(wall.xy)/max(.0000001,abs(wall.z));
 float live=zone*Film.y*(1.-roof)*(1.-smoothstep(.036,.119,pitch));
-float2 q=p.xy*.991+1.6*(Pores.rg-.57);
-float a=sin(.96*q.x+.36*q.y+.458*sin(q.y*3.32));
-float b=sin(1.64*q.y-.91*q.x+.873*sin(1.97*q.x));
-float c=sin(2.84*q.y+.49*q.x+1.51*sin(q.x*.71));
-float hollows=.513+.128*a+.121*b+.052*c-.33*(Coarse.b-.5)-.207*(Tar.b-.466);
-float basin=hollows+.033*Track+.111*Cuts.r-.041*Ink.a;
+// One continuous surveyed height field across road sections. Broad
+// depressions collect connected sheets of water. Smaller pockets on their
+// skirts break up the shoreline. Do not displace it by individual stones.
 float2 span=fwidth(p.xy);
-float edge=.042+min(.143,dot(span,float2(.17,.17)));
-float threshold=1.042-.393*live;
-float pool=smoothstep(threshold-edge,threshold+edge,basin)*smoothstep(.081,.717,live);
+float footprint=max(span.x,span.y);
+[branch] if (live<.048) return float4(soaked,0.,0.,0.);
+float2 q=p.xy+.41*sin(p.yx*.83+.59*sin(p.xy*1.91));
+q=float2(.783*q.x+.622*q.y,.783*q.y-.622*q.x)*float2(.278,.194);
+float hollows=.512;
+float scale=.53;
+float frequency=.278;
+[unroll] for (int octave=0; octave<3; ++octave)
+{
+    // Independent integer cell hashes keep metre-scale variation even at
+    // the far side of the island. Interpolate the same shared corners.
+    uint2 id=asuint(int2(floor(q)));
+    uint4 h=(id.x+uint4(0,1,0,1))*1597334677u+(id.y+uint4(0,0,1,1))*3812015801u;
+    h=(h^(h>>16))*2246822519u;
+    h=(h^(h>>13))*3266489917u;
+    float4 z=float4(h>>8)*(1./16777216.);
+    float2 t=frac(q);
+    t=t*t*(3.-2.*t);
+    float depth=lerp(lerp(z.x,z.y,t.x),lerp(z.z,z.w,t.x),t.y);
+    hollows+=(depth-.5)*scale*(1.-smoothstep(.17,.72,frequency*footprint));
+    q=float2(1.91*q.x-1.47*q.y,1.47*q.x+1.91*q.y)+float2(15.81,43.34);
+    scale*=.56;
+    frequency*=2.41;
+}
+float basin=hollows+.036*Track+.063*Cuts.r-.023*Ink.a-.081*(Coarse.b-.5)
+            -.035*(Tar.b-.466)-.01*(Pores.g-.75);
+// The damp perimeter stays wider than the sparkly aggregate at all
+// distances. Grow both the wet shore and its smooth core as rain collects.
+float edge=.098+min(.121,footprint*.105);
+float threshold=.95-.32*live;
+float pool=smoothstep(threshold-edge,threshold+edge,basin)*smoothstep(.048,.695,live);
 pool*=1.-smoothstep(.05,.3,Metal.b);
 float2 ripple=0.;
 [branch] if (pool>.012 && Film.b>.01)
@@ -148,14 +173,15 @@ float2 ripple=0.;
     float range=r-age*.53;
     float front=(1.-smoothstep(.016,.081,abs(range)))*(1.-smoothstep(.017,.31,r));
     float wave=sin(range*71.)*front*(1.-smoothstep(.006,.064,max(span.x,span.y)));
-    ripple=wave*Film.b*.084*d/max(r,.001);
+    ripple=wave*Film.b*.046*d/max(r,.001);
 }
 return float4(soaked,pool,ripple);
 """
 
 ROAD_REFLECTION = r"""
-// Screen-space reflections provide buildings, trunks and nearby moving
-// vehicles. Fill missing rays with a low-frequency vault and soft glint.
+// The lit surface gets nearby objects via SSR and off-screen rays from the
+// HDR sky light. Keep the additive component small so reflected silhouettes
+// remain dark. No bright disc of a second sun under heavy clouds.
 // Road paint contains retroreflective glass beads. Return light in a narrow
 // lobe around the emitter. At a side view the lane markings are diffuse.
 float3 beads=0.;
@@ -176,15 +202,16 @@ float level2=dot(Aim,Aim);
     float3 chips=float3(.013,.016,.021)*(.49+.77*Grain.g);
     beads=(pigment*(.317+.253*Grain.r)+chips)*facing*beam*range*sqrt(level2)*(1.-.612*Pool.y);
 }
+float3 face=cross(ddx(P),ddy(P));
 [branch] if (Pool.y<.001) return beads;
-float3 n=normalize(cross(ddx(P),ddy(P)));
+float3 n=face*rsqrt(max(dot(face,face),1.e-16));
 float3 r=reflect(-V,n);
 float horizon=pow(1.-saturate(r.z),3.1);
 float fres=pow(1.-saturate(abs(dot(n,V))),3.7);
 float sun=saturate(dot(r,Solar));
 float3 vault=lerp(float3(.48,.62,.84),float3(.91,.88,.83),horizon);
 float3 glint=pow(sun,182.)*float3(1.,.673,.431);
-return beads+(vault*(.062+.17*fres)+glint*.78)*Tint*Pool.y;
+return beads+(vault*(.008+.024*fres)+glint*.068)*Tint*Pool.y;
 """
 
 # The angle of the raindrop itself is determined in 3D (wind - camera

@@ -14,6 +14,24 @@ inline Point Wind(Point p,double seconds)
            Prevailing.normal()*(.51*std::cos(.53*g)+.34*std::sin(a));
 }
 
+// Project three radius vectors of a dust volume into the plane facing
+// the observer. The symmetric square root of A*A' maps a unit disk onto
+// its silhouette without swapping the UV axes as the wind turns end-on.
+struct DustFootprint
+{
+    Point u,v;
+    DustFootprint(Point along,Point across,Point rise)
+    {
+        const double xx=along.x*along.x+across.x*across.x+rise.x*rise.x;
+        const double yy=along.y*along.y+across.y*across.y+rise.y*rise.y;
+        const double xy=along.x*along.y+across.x*across.y+rise.x*rise.y;
+        const double area=std::sqrt(std::max(0.,xx*yy-xy*xy));
+        const double divisor=std::sqrt(std::max(1.e-12,xx+yy+2.*area));
+        u={(xx+area)/divisor,xy/divisor};
+        v={xy/divisor,(yy+area)/divisor};
+    }
+};
+
 enum class Shed : unsigned char { None, Broad, Maple, Needle, Wing, Petal, Husk, Float };
 inline Shed Litter(Prefab plant,double choice)
 {

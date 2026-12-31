@@ -551,8 +551,8 @@ def pavement(name,map_name,tile):
             float level=lerp(.728,.479,saturate(wet+.28*seal));
             rough=lerp(max(rough,.711),level+.071*pore,saturate(.97*wet+.41*seal));
             float solid=clamp(lerp(rough,.431-.081*wet,Hardware.b),.32,.958);
-            float layer=lerp(solid,.411+pore*.33,Pool.x*.774);
-            return lerp(layer,.092+length(Pool.zw),Pool.y);
+            float layer=lerp(solid,.396+pore*.33,Pool.x*.812);
+            return lerp(layer,.052+length(Pool.zw),Pool.y);
         """,-412,1,Grit=orm,Tar=detail,Track=stripe,Wet=water,Cuts=cuts,Hardware=fittings,Ink=marks,
             Chip=chip,Pores=pores,Dress=coats,Repair=repair,Pool=pool,Course=mosaic))
         output('SPECULAR',custom('Thin moisture film and embedded glass',"""
@@ -560,7 +560,7 @@ def pavement(name,map_name,tile):
             float film=smoothstep(.21,.912,Wet+.45*(.71-Pores.g));
             float reflection=Pool.x*(.187+binder*.051+.093*film+.026*Ink.a);
             float solid=lerp(reflection*(1.-.68*Dress.y),.5,smoothstep(.12,.37,Hardware.b));
-            return lerp(max(solid,Pool.x*.15),.365,Pool.y);
+            return lerp(max(solid,Pool.x*.15),.42,Pool.y);
         """,1822,1,Track=stripe,Wet=water,Repair=repair,Cuts=cuts,Ink=marks,
             Hardware=fittings,Dress=coats,Pores=pores,Pool=pool))
         output('METALLIC',custom('Cast iron','return Hardware.b*.571;',1276,1,Hardware=fittings))
@@ -1654,14 +1654,18 @@ if 'CabinGlass' in TASK or 'Cars' in TASK:
         return .081+.919*pow(1.-c,2.32);
     """,-345,1,x=-912,Nrm=normal,V=eye)
     output('OPACITY',custom('Tint and anti-glare coating',"""
-        float glass=smoothstep(.2,.7,Kind.y);
-        float coating=lerp(.22*Kind.y,saturate(Tint)*.61,glass);
-        float opacity=.047+coating+(1.-coating)*Fres*(.28+.48*Kind.y);
+        // UV2 distinguishes window film from optical covers sharing this draw.
+        // Tint is the fraction of transmitted light blocked by the film.
+        // A fully closed film passes no cabin light, even at normal incidence.
+        float glass=step(.7,Kind.y);
+        float coating=lerp(.22*Kind.y,saturate(Tint),glass);
+        float base=.047+Fres*(.28+.48*Kind.y);
+        float opacity=lerp(base,1.,coating);
         // A second pane visible across the cabin mustn't paint its own
         // sky over the near one when Unreal changes the triangle order.
         // UV2 tags the single-layer meshes with outward glass normals.
         float farPane=step(.90,Kind.y)*step(Facing,0.)*(1.-Inside);
-        return min(.96,opacity)*lerp(1.,.37,Inside)*lerp(1.,.08,farPane);
+        return opacity*lerp(1.,.37,Inside*glass)*lerp(1.,.08*(1.-coating),farPane);
     """,84,1,Fres=angle,Kind=layer,Tint=film,Inside=inside,Facing=facing))
     output('EMISSIVE_COLOR',custom('Laminated glass and heated rear screen',"""
         float3 r=reflect(-V,normalize(Nrm));
@@ -1677,7 +1681,8 @@ if 'CabinGlass' in TASK or 'Cars' in TASK:
             float pane=smoothstep(1.97,2.24,hit.z)*(1.-smoothstep(4.4,4.67,hit.z));
             sky=.047*windows+grid*pane*float3(.54,.43,.32)+bar*smoothstep(8.6,9.,hit.z)*windows;
         }
-        float3 dye=lerp(float3(.032,.061,.084),float3(.008,.016,.021),saturate(Tint));
+        float film=step(.7,Kind.y)*saturate(Tint);
+        float3 dye=lerp(float3(.032,.061,.084),float3(.004,.007,.010),film);
         // Rear heater filaments. Fade at sub-pixel spacing. Lamp covers
         // use the same slot but carry a separate optical depth in UV2.
         float rear=smoothstep(48.,88.,-Body.x)*smoothstep(61.,87.,Body.z);
@@ -1686,7 +1691,8 @@ if 'CabinGlass' in TASK or 'Cars' in TASK:
         float trace=1.-smoothstep(.009,.009+aa,abs(frac(h)-.5));
         float wire=rear*trace*(1.-smoothstep(.12,.36,aa))*step(.65,Kind.y);
         float3 reflectance=sky*(.18+.82*Depth)*lerp(.58,1.,Kind.y);
-        return dye+lerp(reflectance,.01*reflectance,Inside)+wire*float3(.21,.094,.045);
+        reflectance*=1.-.62*film*(1.-Depth);
+        return dye+lerp(reflectance,.01*reflectance,Inside*step(.7,Kind.y))+wire*float3(.21,.094,.045);
     """,-183,Depth=angle,Kind=layer,World=pos,Body=body,Nrm=normal,V=eye,Tint=film,Inside=inside))
     finish()
 

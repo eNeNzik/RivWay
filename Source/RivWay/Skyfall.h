@@ -151,8 +151,10 @@ struct FField
     {
         const auto Along=Flow.GetSafeNormal2D();
         if(Along.IsNearlyZero()) return;
-        // The low veils lie on the sampled grade, rather than clipping
-        // through a crest. Tiny individual grains rise above their tops.
+        const auto Across=FVector::UpVector^Along;
+        // Overlapping low lobes travel with the wind. Give the tail its
+        // own height and sideways motion so driving through a gust has
+        // depth even when looking straight along the flow.
         const int Count=Quality>=2 ? 237 : 127;
         for(int I=0;I<Count;++I)
         {
@@ -162,19 +164,51 @@ struct FField
             const auto Deck=RivWay::Pavement::Mesh().Find(XY,Upper);
             if(!Deck || Roof.Shade(XY)>.1) continue;
             const double Phase=T*(1.67+.841*Seed.X)+Seed.Seed*33.;
-            const double Height=.104+.227*Seed.Z+.154*std::cos(Phase);
-            P.Z=Deck.height+FMath::Max(.069,Height);
+            P.Z=Deck.height+.23;
             double D=0.;
             const double Alpha=View.Visible(P,32.,D)*Strength;
             if(Alpha<.008) continue;
-            const auto Grade=RivWay::Gradient(XY,Upper);
-            const double Length=1.59+3.317*Seed.X;
-            const FVector U=FVector(Along.X,Along.Y,Along.X*Grade.x+Along.Y*Grade.y)*Length;
-            const double Width=(.236+.327*Seed.Y)*(.843+.15*std::sin(Phase));
-            const FVector V=FVector(Along.Y*.83,-Along.X*.83,1.)*Width;
-            const double Wind=.617+.344*std::sin(.72*Phase);
-            Piece(P,U,V,Tint({.845f,.542f,.291f},Bright+.43*ScatterLight(P),Alpha*Wind*.481),2);
-            ++Plumes;
+            const double Length=1.79+2.83*Seed.X;
+            const double Width=.42+.56*Seed.Y;
+            const double Lift=.24+.19*Seed.Z+.082*std::cos(Phase);
+            const double Wind=.73+.26*std::sin(.72*Phase);
+            const double Curl=std::sin(Phase*.87)*Width;
+            const int Before=Batch.Used;
+            const auto Lobe=[&](double Offset,double Side,double Height,double A,double B,double H,double Density)
+            {
+                FVector Centre=P+Along*Offset+Across*Side;
+                const RivWay::Point Site{Centre.X,Centre.Y};
+                const auto Bed=RivWay::Pavement::Mesh().Find(Site,Upper);
+                if(!Bed || Roof.Shade(Site)>.1) return;
+                Centre.Z=Bed.height+Height;
+                const auto Delta=Centre-View.Eye;
+                const double Depth=Delta.Dot(View.Front);
+                if(Depth<=.6) return;
+                const auto Sight=Delta.GetSafeNormal();
+                const auto Up=(Sight^View.Right).GetSafeNormal();
+                const auto Right=Up^Sight;
+                // A narrow shoulder seam can be almost vertical. A metre
+                // of airborne dust should not inherit that entire slope.
+                const auto Grade=Bed.surface->grade*(1./FMath::Max(1.,Bed.surface->grade.length()*2.));
+                const auto Project=[&](FVector Axis)
+                {
+                    Axis.Z=Axis.X*Grade.x+Axis.Y*Grade.y;
+                    return RivWay::Point{Axis.Dot(Right),Axis.Dot(Up)};
+                };
+                const RivWay::Breeze::DustFootprint Shape(Project(Along*A),Project(Across*B),
+                                                         {H*Right.Z,H*Up.Z});
+                const FVector U=Right*Shape.u.x+Up*Shape.u.y;
+                const FVector V=Right*Shape.v.x+Up*Shape.v.y;
+                const double Fade=RivWay::Smooth((Depth-.6)/1.65);
+                const auto Colour=Tint({.845f,.542f,.291f},Bright+.43*ScatterLight(Centre),
+                                       Alpha*Wind*Density*Fade);
+                Piece(Centre,U,V,Colour,2);
+            };
+            Lobe(.31*Length,.18*Curl,.64*Lift,.72*Length,.84*Width,.87*Lift,.395);
+            Lobe(-.32*Length,-.35*Curl,.84*Lift,.68*Length,Width,1.11*Lift,.31);
+            if(Quality>=2)
+                Lobe(-.63*Length,.59*Curl,1.66*Lift,.42*Length,.74*Width,1.42*Lift,.162);
+            if(Batch.Used>Before) ++Plumes;
         }
     }
 
