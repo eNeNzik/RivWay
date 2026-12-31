@@ -31,8 +31,10 @@ revuelto=task=='RevueltoAM'
 enhanced=task.split(' ',1)[0] in ('FleetAM','FleetGeometry','FleetImages','FleetFinalize')
 finalize=task.startswith('FleetFinalize')
 if enhanced:
-    models=task.split()[1:] or [name for name in roster if name!='Revuelto']
-    assert set(models)<=set(roster)-{'Revuelto'}
+    dense=os.environ.get('RIVWAY_DENSE_PANELS')=='1' and task.split()[0] in ('FleetGeometry','FleetFinalize')
+    eligible=roster if dense else [name for name in roster if name!='Revuelto']
+    models=task.split()[1:] or eligible
+    assert set(models)<=set(eligible)
     targets=[name+'AM' for name in models]
 only_previews=task=='Portraits' or '-RivWayPreviewsOnly' in u.SystemLibrary.get_command_line()
 only_previews=only_previews or task.startswith('FleetImages')
@@ -55,7 +57,7 @@ def portraits():
     if revuelto:
         images=[source/'RevueltoAM/T_RevueltoAM.png']
     if enhanced:
-        names=playable if finalize else models
+        names=models
         images=[source/'FleetAM'/('T_'+name+'AM.png') for name in names if name in playable and name!='Revuelto']
         if not images:
             return
@@ -179,6 +181,7 @@ def audit():
 
 if revuelto or (enhanced and not only_previews):
     checks=[name+'AM' for name in roster]+['WheelRevueltoAM'] if finalize else targets
+    scratch=u.DynamicMesh() if finalize and dense else None
     for name in checks:
         mesh=u.load_asset(dest+'/SM_'+name)
         assert mesh and editor.get_lod_count(mesh)==4
@@ -191,6 +194,18 @@ if revuelto or (enhanced and not only_previews):
         tris=[mesh.get_num_triangles(i) for i in range(4)]
         assert all(x>y>0 for x,y in zip(tris,tris[1:])),(name,tris)
         assert all(editor.get_num_uv_channels(mesh,i)>=3 for i in range(4)),name
+        if finalize and dense and not name.startswith('Wheel'):
+            folder=root/'Saved/Dense/Vehicles'
+            for index,count in enumerate(tris):
+                suffix=f'_LOD{index}' if index else ''
+                desc=json.loads((folder/f'SM_{name}{suffix}.json').read_text(encoding='utf-8'))
+                assert desc['tris']*.98<=count<=desc['tris'],(name,index,count,desc['tris'])
+                assert mesh.get_num_sections(index)==len(desc['slots']),(name,index)
+                check_pigment(mesh,index,scratch)
+                if index==0:
+                    for pin,expected in desc['sockets'].items():
+                        actual=mesh.find_socket(pin).get_editor_property('relative_location')
+                        assert all(abs(a-b)<.01 for a,b in zip(expected,(actual.x,actual.y,actual.z))),(name,pin)
         if finalize and not name.startswith('Wheel'):
             original=u.load_asset(dest+'/SM_'+name[:-2])
             for i in range(4):

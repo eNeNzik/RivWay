@@ -1,5 +1,6 @@
 """Read back exported vehicle FBXs in a fresh background Blender process."""
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -40,8 +41,16 @@ if __name__=='__main__':
     init()
     args=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
     playable=list(FRAMES)[:20]
-    targets=args or playable+['Wheel'+n for n in playable]
+    dense=os.environ.get('RIVWAY_DENSE_PANELS')=='1'
+    folder=OUT.parent/'Dense' if dense else OUT
+    default=[n+'AM' for n in FRAMES]+['WheelRevueltoAM'] if dense else playable+['Wheel'+n for n in playable]
+    targets=args or default
     for key in targets:
         for suffix in ('','_LOD1','_LOD2','_LOD3'):
-            check(OUT/'Vehicles'/('SM_'+key+suffix+'.fbx'))
+            file=folder/'Vehicles'/('SM_'+key+suffix+'.fbx')
+            if dense:
+                source=json.loads((OUT/'Vehicles'/file.with_suffix('.json').name).read_text())
+                info=json.loads(file.with_suffix('.json').read_text())
+                assert source.pop('tris')<=info.pop('tris') and source==info,file
+            check(file)
     print('RIVWAY FBX ROUND TRIP PASS',4*len(targets))

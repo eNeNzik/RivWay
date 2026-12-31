@@ -22,6 +22,7 @@ function Get-FleetKeys([string]$Header) {
 Push-Location -LiteralPath $root
 $oldTask = $env:RIVWAY_TASK
 $oldAssets = $env:RIVWAY_ASSETS
+$oldDense = $env:RIVWAY_DENSE_PANELS
 try {
     $game = @(Get-FleetKeys 'Garage.h')
     $traffic = @(Get-FleetKeys 'CivilFleet.h')
@@ -59,9 +60,15 @@ try {
         }
         & npm.cmd install --ignore-scripts --no-fund --no-audit --prefix $work meshoptimizer@0.25.0
         if ($LASTEXITCODE) { throw 'meshoptimizer setup failed' }
+        # Build original wheels and portraits first. Dense panels are a
+        # derived export and must never be read as their own input.
+        $env:RIVWAY_DENSE_PANELS = '0'
         & "$PSScriptRoot/Install-Revuelto.ps1" -Blender $Blender -Editor $Editor
         Invoke-FleetBlender 'prepare_fleet.py' @()
         Invoke-FleetBlender 'fleet_preview.py' (@('fleetam','gpu') + @($game | Where-Object { $_ -ne 'Revuelto' }))
+        Invoke-FleetBlender 'dense_panels.py' @()
+        $env:RIVWAY_DENSE_PANELS = '1'
+        Invoke-FleetBlender 'check_fbx_fleet.py' (@($all | ForEach-Object { $_ + 'AM' }) + 'WheelRevueltoAM')
         $env:RIVWAY_ASSETS = $root
         $env:RIVWAY_TASK = 'FleetFinalize'
         & $Editor "$root/RivWay.uproject" -run=pythonscript "-script=$PSScriptRoot/import_fleet.py" `
@@ -79,6 +86,7 @@ try {
     }
     Write-Output "RIVWAY FLEET PACK PASS $($packages.Count) packages"
 } finally {
+    $env:RIVWAY_DENSE_PANELS = $oldDense
     $env:RIVWAY_TASK = $oldTask
     $env:RIVWAY_ASSETS = $oldAssets
     Pop-Location

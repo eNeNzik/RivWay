@@ -11,6 +11,10 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import meshquality
 group, *only = os.environ['RIVWAY_TASK'].split()
 fleet = group=='Vehicles'
+if fleet and os.environ.get('RIVWAY_DENSE_PANELS')=='1':
+    # The second export tree holds AM bodies, never base cars or accessories.
+    assert only and all(name.endswith('AM') for name in only), (group,only)
+    source = root / 'Saved/Dense'
 out = '/Game/Models/Vehicles/Fleet' if fleet else '/Game/World/' + group
 
 def surface(slot):
