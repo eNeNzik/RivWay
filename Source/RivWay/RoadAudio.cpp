@@ -233,7 +233,8 @@ void Contacts(RivWay::SoundFrame& F,const RivWay::Car& Player,const FTyreEffects
         const auto Diff=Strike.origin-Point{Player.x,Player.y};
         const double Distance=Diff.length();
         if(Distance>98. || (Strike.upper!=Player.mainRoad && DeckRise(Strike.origin)>3.)) continue;
-        const float Gain=float(Smooth(1.-Distance/98.)/(1.+.065*Distance));
+        const double Rub=Strike.scrape ? Smooth((Strike.speed-.15)/1.12) : 1.;
+        const float Gain=float(Rub*Smooth(1.-Distance/98.)/(1.+.065*Distance));
         const float Side=float(Diff.dot(Right)/std::max(1.43,Distance));
         const float Energy=float(Limit(Strike.speed/(Strike.scrape ? 8. : 20.),.04,1.));
         F.mix.Add({Strike.material,Side,Gain,Energy,Strike.scrape,float(Strike.wet)});

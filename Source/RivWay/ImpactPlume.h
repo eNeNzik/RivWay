@@ -16,6 +16,9 @@ struct Plume
     Plume(Material material,double speed,bool scrape,double wet)
     {
         if(material==Material::None || !(speed>0.)) return;
+        // A slow brush produces friction audio before enough heat builds
+        // to throw sparks. Keep quiet manoeuvres free of large fragments.
+        if(scrape && speed<.58) return;
         water=std::clamp(wet,0.,1.);
         const double raw=std::clamp((speed-.9)/(scrape ? 8.4 : 25.5),0.,1.);
         energy=raw*raw*(3.-2.*raw);
@@ -25,7 +28,9 @@ struct Plume
         const double amount=scrape ? .06+.13*energy : .095+.905*energy;
         if(metal)
         {
-            const double heat=(steel ? 1. : .64)*(1.-.53*water);
+            const double ignition=scrape ? std::clamp((speed-.95)/.93,0.,1.) :
+                                         std::clamp((speed-3.4)/3.6,0.,1.);
+            const double heat=ignition*(steel ? 1. : .64)*(1.-.53*water);
             sparks=int((scrape ? 4.+13.*energy : 2.+59.*energy)*heat+.5);
             pulse=std::max(0.,energy-.08)*heat*(scrape ? .27 : .95);
             glass=body && !scrape && speed>=13.6;

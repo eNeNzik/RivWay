@@ -20,14 +20,19 @@ int main()
         assert(!dry.drops && wet.drops>0 && wet.dust<dry.dust);
         assert(!tap.glass && !rub.glass && dry.glass==(surface==Material::Bodywork));
         assert(wet.Count()<200 && dry.Count()<200);
-        if(metal) assert(wet.sparks<dry.sparks);
+        if(metal)
+        {
+            const FX::Plume slow(surface,.68,true,0.);
+            assert(wet.sparks<dry.sparks && !tap.sparks && !slow.sparks && rub.sparks>0);
+            assert(!FX::Plume(surface,.39,true,1.).Count());
+        }
         if(surface==Material::Sand) assert(!wet.chunks && dry.grains>60);
         if(surface==Material::Timber) assert(dry.chunks>40);
     }
     assert(!FX::Plume(Material::None,28.,false,1.).Count());
     assert(!FX::Plume(Material::Steel,0.,false,0.).Count());
     std::array<int,types> fitted{},verified{};
-    int scars=0;
+    int scars=0,rubs=0;
     constexpr double dt=1./60.;
     for(const auto& s:RoadsideContact::World().blocks)
     {
@@ -71,6 +76,34 @@ int main()
                 assert(std::abs(delta.dot(hit.rail->axis.normal())+hit.rail->width)<.046);
                 assert(hi.z-lo.z>.18 && hi.z-lo.z<.25);
             }
+            if(s.length>4. && !rubs) for(const double pace:{0.,.83,5.,-5.})
+            {
+                // Use a real rail and the actual silhouette at beam height.
+                const auto& outline=Body::Outline({0,false},s.height);
+                double half=0.;
+                for(auto node:outline.outline) half=std::max(half,std::abs(node.y));
+                const auto nose=face-n*(half+.002);
+                Car slider{nose.x,nose.y,s.axis.heading(),pace};
+                slider.mainRoad=s.upper;
+                slider.contact=true;
+                RoadSession run;
+                FX::Witnesses watch;
+                int seen=0;
+                for(int stepIndex=0;stepIndex<30;++stepIndex)
+                {
+                    watch.Observe(run,slider,nullptr,0,dt,[&](const auto& rub)
+                    {
+                        assert(rub.owner==0 && rub.peer==-1 && rub.scrape && rub.rail);
+                        assert(std::abs(rub.speed-.685)<.001);
+                        assert(rub.travel.dot(s.axis)*pace>0.);
+                        ++seen;
+                    });
+                    slider.x+=s.axis.x*pace*dt;
+                    slider.y+=s.axis.y*pace*dt;
+                }
+                if(std::abs(pace)<1.) assert(!seen);
+                else { assert(seen>=5 && seen<=7); ++rubs; }
+            }
             ++scars;
         }
         ++verified[k];
@@ -82,7 +115,7 @@ int main()
         if(fitted[i]>0) { ++staticTypes; assert(verified[i]>0); }
     }
     assert(staticTypes==7);
-    assert(scars>0);
+    assert(scars>0 && rubs==2);
     std::printf("Guardrail contact marks PASS | %d fitted metal faces\n",scars);
     int replaced=0;
     for(const auto& road:Roads()) for(int side:{-1,1})

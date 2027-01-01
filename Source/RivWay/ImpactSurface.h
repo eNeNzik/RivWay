@@ -283,13 +283,16 @@ struct Witnesses
             if(!o.car || history[i].wait>0.) continue;
             const auto& car=*o.car;
             const auto normal=std::max(o.change,car.railSpeed);
-            const bool scrape=car.contact && normal<3.3 && std::abs(car.speed)>10.;
+            // A glancing rub is audible in both directions even below the
+            // speed needed to chip paint. A parked car should stay quiet.
+            const auto slide=std::abs(car.speed);
+            const bool scrape=car.contact && normal<3.3 && slide>1.1;
             const bool solid=car.contact && (normal>2.2 || scrape || o.hit);
             if(!solid && !o.hit) continue;
             const auto force=std::max(normal,i==0 && start ? session.crash.force : 0.);
             Strike event;
             if(solid || (i==0 && start))
-                event=Road(car,o.chassis,o.incoming,scrape ? std::abs(car.speed)*.137 : std::max(2.5,force),scrape);
+                event=Road(car,o.chassis,o.incoming,scrape ? slide*.137 : std::max(2.5,force),scrape);
             int peer=-1;
             if(o.hit && !solid) for(int j=0;j<Slots;++j)
             {
