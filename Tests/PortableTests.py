@@ -38,7 +38,9 @@ with TemporaryDirectory() as folder:
     assert len(valid) == len(names) + len(tools["containers"])
     assert not any(tools["prefix"] + item in valid for item in private)
     rejected(stage, names + ["RivWay.exe"])
-    rejected(stage, [s for s in names if s != steam])
+    for required in (steam, "RivWay/Binaries/Win64/AudioCredits.txt", "RivWay/Binaries/Win64/VehicleCredits.txt"):
+        assert tools["prefix"] + required in valid
+        rejected(stage, [s for s in names if s != required])
     for bad in (*private, "RivWay/Binaries/Win64/../private.dll", "RivWay/Binaries/Win64/Saved/test.json"):
         rejected(stage, names + [bad])
     out = Path(folder) / "RivWay.zip"
@@ -52,4 +54,4 @@ with TemporaryDirectory() as folder:
         archive.writestr("unrelated.log", b"")
     rejected(verify, out, valid)
 
-print("Portable PASS: both executables, Steam API, containers, no user data, archive matches build")
+print("Portable PASS: both executables, Steam API, asset credits, containers, no user data, archive matches build")

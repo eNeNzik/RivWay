@@ -20,6 +20,8 @@ containers = {
 runtime = {
     "RivWay.exe",
     "RivWay/Binaries/Win64/RivWay.exe",
+    "RivWay/Binaries/Win64/AudioCredits.txt",
+    "RivWay/Binaries/Win64/VehicleCredits.txt",
     "Engine/Config/StagedBuild_RivWay.ini",
     "Engine/Content/Renderer/TessellationTable.bin",
     "Engine/Content/Slate/Cursor/invisible.cur",
