@@ -17,6 +17,9 @@ import struct
 
 ROOT = Path(__file__).resolve().parents[1] / 'Saved' / 'Tests'
 
+# The contact solver can report -0.00 at rest and negative speeds on rebound.
+KMH = r'kmh=(-?\d+(?:\.\d+)?)(?=\s|$)'
+
 PLACES = {
     'Fork': 'Розвилка', 'RedCut': 'Червоний каньйон', 'FirShoulder': 'Хвойний ліс',
     'ChalkBank': 'Скелястий схил', 'Meadow': 'Луки', 'Conifers': 'Сосни',
@@ -58,6 +61,10 @@ def primary_views(log, size, counts, *, fixed=100., floor=None):
     return views
 
 
+def race_pace(log, scene):
+    return re.findall(r'RivWay pace '+re.escape(scene)+r' index=(\d+) tick=(\d+) passed=(\d+) '+KMH, log)
+
+
 class Run:
     def __init__(self, name):
         if not re.fullmatch(r'[A-Za-z0-9_-]+', name):
@@ -80,7 +87,7 @@ class Run:
         self.drive = dict(re.findall(r'RivWay traverse (\w+) (x=\S+ y=\S+ model=\d+)', self.log))
         self.pose = dict(re.findall(r'RivWay detail frame (\w+) (error=\S+ heading=\S+)', self.log))
         self.race = {n: (int(frame), float(velocity)) for n, frame, velocity in re.findall(
-            r'RivWay burst (\w+) frame=(\d+) kmh=([\d.]+)', self.log)}
+            r'RivWay burst (\w+) frame=(\d+) '+KMH, self.log)}
         self.cards = {(int(f), int(s)): [float(x), float(y)] for f, s, x, y in re.findall(
             r'RivWay marker frame=(\d+) style=(\d+) native=\d+x\d+ x=([-\d.]+) y=([-\d.]+)', self.log)}
         gpu = re.search(r'RivWay GPU \| (.*?) RTX=', self.log)
@@ -122,7 +129,7 @@ class Run:
                 or '-RivWayGPULog' in self.log or '-RivWayMarkerAudit' in self.log):
             raise ValueError(self.name+' has debug captures or an invalid timing mode')
         finish = re.search(r'RivWay sign run '+scene+r' step=(\d+) race=(\d+) passed=(\d+) '
-                           r'gates=(\d+) kmh=([\d.]+) phase=3 crashes='+str(int(impact))+r'\b', self.log)
+                           r'gates=(\d+) '+KMH+r' phase=3 crashes='+str(int(impact))+r'\b', self.log)
         if not finish or finish[3] != finish[4] or int(finish[2]) != 1 or int(finish[3]) != route[0] or not route[1]-1 <= int(finish[1]) <= route[1]+2:
             raise ValueError(self.name+' did not finish the expected race')
         indices = [int(i) for i in re.findall(r'RivWay frame '+scene+r' index=(\d+)', self.log)]
@@ -161,7 +168,7 @@ class Run:
             metrics['weather'] = 'Ясний день'
         metrics['optimize'] = self.optimized
         metrics['race'] = [int(finish[i]) for i in (1,2,3)]
-        pace = re.findall(r'RivWay pace '+scene+r' index=(\d+) tick=(\d+) passed=(\d+) kmh=([\d.]+)', self.log)
+        pace = race_pace(self.log, scene)
         if self.hold >= 10413 and (not pace or int(finish[1]) != len(indices)):
             raise ValueError(self.name+' needs every step from start through finish')
         if pace:

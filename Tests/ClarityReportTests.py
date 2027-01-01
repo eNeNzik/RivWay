@@ -2,7 +2,8 @@
 from pathlib import Path
 from runpy import run_path
 
-views = run_path(str(Path(__file__).resolve().parents[1]/'Tools/clarity_report.py'))['primary_views']
+report = run_path(str(Path(__file__).resolve().parents[1]/'Tools/clarity_report.py'))
+views = report['primary_views']
 size = 2560, 1440
 counts = {'A': 5, 'B': 1}
 log = """RivWay opaque view 128x128
@@ -31,3 +32,15 @@ for good, bad in [('from=2', 'from=3'), ('from=2', 'from=1'), ('frames=2', 'fram
                   ('2123x1194', '2123x1200'), ('1920x1080', '1760x990'), ('2560x1440', '2704x1521')]:
     reject(log.replace(good, bad))
 print('Clarity report PASS | fixed, adaptive and 11 invalid or incomplete recordings')
+
+pace = report['race_pace']
+contact = """RivWay pace AfterContact index=9814 tick=6161 passed=24 kmh=0.08
+RivWay pace AfterContact index=9815 tick=6162 passed=24 kmh=-0.00
+RivWay pace AfterContact index=9816 tick=6163 passed=24 kmh=-0.21"""
+rows = pace(contact, 'AfterContact')
+assert [int(r[0]) for r in rows] == [9814, 9815, 9816]
+assert [float(r[3]) for r in rows] == [.08, 0., -.21]
+for invalid in ['-', '0.00.1', 'NaN', '--0.00', '12kmh']:
+    damaged = contact.replace('-0.00', invalid)
+    assert [int(r[0]) for r in pace(damaged, 'AfterContact')] == [9814, 9816]
+print('Race pace PASS | signed zero, recoil and malformed velocity records')

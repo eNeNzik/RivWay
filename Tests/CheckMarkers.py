@@ -57,7 +57,7 @@ class Capture:
                 assert .01<item.span<=1.,item
             self.cards[item.frame].append(item)
         self.shots={}
-        for name,tick,speed in re.findall(r'RivWay burst (\w+) frame=(\d+) kmh=([\d.]+)',log):
+        for name,tick,speed in re.findall(r'RivWay burst (\w+) frame=(\d+) kmh=(-?\d+(?:\.\d+)?)(?=\s|$)',log):
             assert name not in self.shots, name
             self.shots[name]=int(tick)
             self.speeds[name]=float(speed)

@@ -203,7 +203,7 @@ def race(path):
     log, _, _ = read(path)
     assert 'RivWay gallery RouteSigns PASS' in log
     captures = {name: (int(tick), float(speed)) for name, tick, speed in
-                re.findall(r'RivWay burst (\w+) frame=(\d+) kmh=([\d.]+)', log)}
+                re.findall(r'RivWay burst (\w+) frame=(\d+) kmh=(-?\d+(?:\.\d+)?)(?=\s|$)', log)}
     frames = {}
     for line in log.splitlines():
         if 'RivWay optics |' in line:
