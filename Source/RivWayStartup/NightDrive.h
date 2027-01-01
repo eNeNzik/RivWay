@@ -280,13 +280,13 @@ struct FNightDrive
         const bool Front=Side<0;
         const float Lane=Side*.266f;
         const V At=Road(Z,Lane);
-        const float Fit=FMath::Min(Scale.X,Scale.Y);
-        const V Unit=V(1,1)*((6.f+636.f*Z)*.00338f*Fit)/Scale;
+        // The bend moves the whole car. Scale both axes equally in screen
+        // pixels so the roof, wheels and lights stay aligned on every curve.
+        const V Aspect=Pixel/FMath::Max(Pixel.X,Pixel.Y);
+        const V Unit=Aspect*((6.f+636.f*Z)*.00338f);
         if(At.Y-Unit.Y*58>720.f) return;
-        const float Slope=(Road(Z+.002f,Lane).X-Road(Z-.002f,Lane).X)/1.136f;
-        const float Skew=FMath::Clamp(Slope*.16f,-.33f,.33f);
         const float Roof=Variant%2 ? -52.f : -48.f;
-        auto P=[&](float X,float Y){return At+V(X+Skew*(Y+6.f),Y)*Unit;};
+        auto P=[&](float X,float Y){return At+V(X,Y)*Unit;};
         auto Panel=[&](std::initializer_list<V> Outline,C Color){ Face(Outline,Color,Color); };
         const C Lamps=Front ? C(180,237,255) : C(255,49,30);
         const C GlowColor=Front ? C(60,180,255) : C(255,36,13);
@@ -309,7 +309,7 @@ struct FNightDrive
         for(float S:{-1.f,1.f})
         {
             const float Span=Z*(Front ? .245f : .155f);
-            const float Offset=Lane+S*.101f*Fit/Scale.X;
+            const float Offset=Lane+S*.101f*Aspect.X;
             for(int32 J=0;J<8;++J)
             {
                 const float A=J/8.f,B=(J+1)/8.f;
