@@ -7,7 +7,11 @@ bool roof=face.z>max(face.x,face.y);
 // Keep the long axis of the drip along gravity on the doors and tail.
 // Vary the spacing in the local domain so rows of drops never line up.
 float2 pane=roof ? Body.yx : (face.x>face.y ? Body.yz : Body.xz);
-float2 uv=(pane+.781*sin(.273*pane.yx+.07*pane))*.298;
+float2 warp=pane+.832*sin(.308*pane.yx+.089*pane);
+float2 uv=warp*.337;
+// Offset neighbours in both axes and skew the sampling grid. Keep its
+// footprint continuous for anti-aliasing at oblique camera angles.
+uv+=float2(.231*uv.y,-.164*uv.x);
 float px=max(length(ddx(uv)),length(ddy(uv)));
 float resolve=1.-smoothstep(.178,.442,px);
 [branch] if(resolve<.001) return float3(0.,0.,0.);
@@ -15,20 +19,39 @@ float2 cell=floor(uv);
 float3 h=frac(cell.xyx*float3(.1031,.11369,.13787));
 h+=dot(h,h.zyx+19.19);
 h=frac((h.xxy+h.yxx)*h.zyx);
-float level=Panel.x*(.58+.34*smoothstep(21.,83.,Body.z));
+float cluster=.5+.5*sin(.154*pane.x+.639*sin(.171*pane.y))*sin(.226*pane.y-.138*pane.x);
+float level=Panel.x*(.47+.33*smoothstep(21.,83.,Body.z))*(.71+.53*cluster);
 float occupied=smoothstep(h.z-.167,h.z+.157,level);
 float seed=frac(h.x*23.71+h.y*17.7);
-float radius=.063+.101*seed*seed+.026*level;
-float2 q=frac(uv)-(.187+.626*h.xy);
-float drag=roof ? .47*Panel.z : .32*seed;
-q.y*=1.-drag;
-q.x+=.117*q.y*(h.z-.5);
+float radius=.049+.109*seed*seed+.017*level;
+float2 q=frac(uv)-(.179+.642*h.xy);
+// Unskew the drop itself so gravity, rather than the grid, sets the
+// direction of each tail. The thicker beads leave a softer wake.
+q=float2(q.x-.231*q.y,q.y+.164*q.x)*.964;
+float drag=roof ? .49*Panel.z : .391*seed*seed;
+q.y*=1.-drag*smoothstep(-.145,.075,q.y);
+q.x+=.177*q.y*(h.z-.5);
 float r=length(q);
 float feather=clamp(px*.703,.032,.183);
 float rim=1.-smoothstep(radius-feather,radius+feather,r);
 float2 slope=clamp(q/radius,-1.,1.)*rim;
 float glint=1.-smoothstep(.013,.074+feather,length(q+float2(.57,-.38)*radius));
 float edge=saturate(.91-abs(.717-r/radius)*2.48);
-float sheen=glint*.741+edge*.234*saturate(.46+4.14*q.y)-.103*rim;
-float strength=resolve*occupied*saturate(Panel.x*3.);
-return float3(slope*.186,sheen)*strength;
+float sheen=glint*(.41+.24*seed)+edge*.203*saturate(.46+4.14*q.y)-.103*rim;
+slope*=occupied;
+sheen*=occupied;
+[branch] if(px<.168)
+{
+    // Fine condensation between larger beads is resolved only up close.
+    float2 fine=float2(1.804*uv.x+1.183*uv.y,1.804*uv.y-1.183*uv.x);
+    float3 k=frac(floor(fine.xyx)*float3(.1771,.1517,.1831));
+    k+=dot(k,k.yzx+17.77);
+    k=frac((k.xxy+k.zyx)*k.yxz);
+    float2 d=frac(fine)-(.194+.612*k.xy);
+    float haze=(1.-smoothstep(.064,.168,px))*smoothstep(k.z-.18,k.z+.19,level);
+    float micro=(1.-smoothstep(.034,.121+px*.74,length(d)))*haze;
+    sheen+=.22*micro;
+    slope+=d*(4.1*micro);
+}
+float strength=resolve*saturate(Panel.x*3.);
+return float3(slope*.165,sheen)*strength;
