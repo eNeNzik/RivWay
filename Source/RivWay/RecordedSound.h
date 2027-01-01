@@ -15,7 +15,7 @@ enum class Effect
 {
     RailHit,SteelPing,SteelDrag,Grind,Collision,Panel,Rattle,Glass,
     Rock,Pebbles,Plank,Splinters,Branch,Plastic,Thud,Dirt,
-    Tyre,Skid,Brake,Wail,Yelp,TwoTone,Horn,Beep,Shift,Release,
+    Tyre,Skid,Brake,Wail,Yelp,Piercer,Horn,Beep,Shift,Release,
     Burn,Crackle,Wrench,Service,Gust,Sand,Gale,Rain,Storm,WetRoad,Scrub,Gravel,SandRoad,Thunder,
     Puddle,Spatter,StartSix,StartBMW,StartV8,StartV10,Count
 };
@@ -62,7 +62,7 @@ public:
         constexpr const char* labels[]={
             "RailHit","SteelPing","SteelDrag","Grind","Collision","Panel","Rattle","Glass",
             "Rock","Pebbles","Plank","Splinters","Branch","Plastic","Thud","Dirt",
-            "Tyre","Skid","Brake","Wail","Yelp","TwoTone","Horn","Beep","Shift","Release",
+            "Tyre","Skid","Brake","Wail","Yelp","Piercer","Horn","Beep","Shift","Release",
             "Burn","Crackle","Wrench","Service","Gust","Sand","Gale","Rain","Storm",
             "WetRoad","Scrub","Gravel","SandRoad","Thunder",
             "Puddle","Spatter","StartSix","StartBMW","StartV8","StartV10"
@@ -109,6 +109,7 @@ struct Driver
     float pan=0,gain=0,doppler=1;
     float rpm=900,limit=7000,load=0,shift=0,run=0;
     float speed=0,slip=0,brake=0,dirt=0,sand=0,wet=0,siren=0,fire=0;
+    float hornFocus=.75f; // 1 when the patrol loudspeaker faces the listener.
     bool boost=false;
     float Priority() const { return gain*(.5f+run+slip+brake+.8f*fire+1.6f*siren); }
 };
@@ -235,6 +236,80 @@ struct Loop
     }
 };
 
+// Independent on each car. The outdoor wail carries over distance, the
+// faster yelp comes in close, and the piercer only sounds on a hard approach.
+// All timing is in audio samples, independent of render and network updates.
+struct PatrolSiren
+{
+    Loop wail,yelp,piercer;
+    Effect mode=Effect::Count;
+    int remaining=0,cooldown=0;
+    float offset=0;
+    bool passing=false;
+
+    void Mix(const Bank& bank,const Driver& d,Stereo* out,int n,bool active,float crowd,int& burstWait)
+    {
+        const bool on=active && d.siren>0;
+        if(!on)
+        {
+            mode=Effect::Count;
+            remaining=cooldown=0;
+            passing=false;
+            if(wail.gain==0 && yelp.gain==0 && piercer.gain==0) return;
+        }
+        const bool local=d.token==0;
+        const bool close=local || d.gain>.31f;
+        const bool rush=on && d.speed>16 && (local ? d.brake>.69f || d.slip>.61f :
+                                             d.gain>.48f && d.doppler>1.045f);
+        // Only one sharp call per approach, even when several units arrive together.
+        const bool chirp=rush && !passing && cooldown==0 && burstWait==0;
+        passing=rush;
+        const float pitch=std::clamp(d.doppler,.79f,1.23f)*(local ? 1.f : .978f+.042f*offset);
+        const float focus=local ? .55f : d.hornFocus;
+        const float level=on ? d.gain*d.siren*crowd*(local ? .82f : .56f+.13f*focus) : 0.f;
+        const float filter=.16f+(.27f+.31f*focus)*std::min(1.f,d.gain);
+        auto start=[&](Effect next,Loop& voice,float length,float position=0.f)
+        {
+            mode=next;
+            remaining=int(length*OutputRate);
+            // A rapid off/on must not reset a cursor while its tail is audible.
+            if(voice.gain==0) voice.cursor=position*bank.Get(next).frames;
+        };
+        if(chirp)
+        {
+            start(Effect::Piercer,piercer,.37f+.13f*offset);
+            cooldown=7*OutputRate;
+            burstWait=OutputRate;
+        }
+        while(n>0)
+        {
+            if(on && remaining==0)
+            {
+                if(mode==Effect::Count && !local && (!close || offset>.4f))
+                    start(Effect::Wail,wail,1.1f+4.1f*offset,.49f*offset);
+                else if(mode==Effect::Yelp || !close)
+                    start(Effect::Wail,wail,4.8f/pitch);
+                else
+                    start(Effect::Yelp,yelp,(local ? 1.90f : 1.27f+.94f*offset)/pitch,local ? 0.f : .081f*offset);
+            }
+            const int count=on ? std::min(n,remaining) : n;
+            auto layer=[&](Effect tone,Loop& loop,float scale)
+            {
+                if(mode==tone || loop.gain>0)
+                    loop.Mix(bank.Get(tone),out,count,mode==tone ? level*scale : 0.f,
+                             d.pan,pitch,filter,.00096f);
+            };
+            layer(Effect::Wail,wail,1.f);
+            layer(Effect::Yelp,yelp,.94f);
+            layer(Effect::Piercer,piercer,.83f);
+            out+=count;
+            n-=count;
+            if(on) remaining-=count;
+            cooldown=std::max(0,cooldown-count);
+        }
+    }
+};
+
 struct Event
 {
     Effect id=Effect::Count;
@@ -272,7 +347,8 @@ class Mixer
     struct CarVoice
     {
         Driver driver{};
-        Loop engine[Layers],rubber,braking,police,flame,cinders,loose,spray,dune;
+        Loop engine[Layers],rubber,braking,flame,cinders,loose,spray,dune;
+        PatrolSiren police;
         int release=0,horn=0,change=0;
         float phase=0,hz=0,pressure=0,balance=0;
         bool active=false;
@@ -283,12 +359,12 @@ class Mixer
     Event sounds[28]{};
     Loop wind,sand,gale,rain,downpour,drag,abrasion;
     float grit=0,gritSide=0,gritPitch=1,metal=0,metalSide=0,metalPitch=1;
-    int ringWait=0,brushWait=0;
+    int ringWait=0,brushWait=0,burstWait=0;
     ImpactFX::Material brush=ImpactFX::Material::None;
     Loop rockDust,sandDust;
     float rock=0,sandRub=0,rockSide=0,sandSide=0,rockPitch=1,sandPitch=1;
     float rainLevel=0,dustLevel=0,windLevel=0;
-    float tunnel=0;
+    float tunnel=0,patrolGain=1;
     uint32_t random=0x97e43f61;
     float Noise()
     {
@@ -402,10 +478,6 @@ class Mixer
         case None: break;
         }
     }
-    static Effect Siren(const Driver& d)
-    {
-        return !d.token || d.token%3==0 ? Effect::Wail : d.token%3==1 ? Effect::Yelp : Effect::TwoTone;
-    }
     void Assign(const Driver& d)
     {
         if(d.token<0 || d.model<0 || d.model>=Models) return;
@@ -429,7 +501,7 @@ class Mixer
             // Tyres in a convoy should not all play a phase-locked sample.
             // Scale offsets by each recording, including very short loops.
             auto seed=[&](Loop& loop,Effect fx){ loop.cursor=double(Noise())*bank->Get(fx).frames; };
-            seed(v.police,Siren(d));
+            v.police.offset=Noise();
             seed(v.rubber,Effect::Tyre);
             seed(v.braking,Effect::Brake);
             seed(v.flame,Effect::Burn);
@@ -520,8 +592,7 @@ class Mixer
         v.loose.Mix(bank->Get(Effect::Gravel),out,n,travel*.57f*d.dirt,pan,(.68f+.68f*speed)*doppler);
         v.spray.Mix(bank->Get(Effect::WetRoad),out,n,travel*.41f*d.wet,pan,(.69f+.54f*speed)*doppler);
         v.dune.Mix(bank->Get(Effect::SandRoad),out,n,travel*.45f*d.sand,pan,(.64f+.62f*speed)*doppler);
-        v.police.Mix(bank->Get(Siren(d)),out,n,a*d.siren*(local ? .75f : .66f),pan,
-                     doppler,.29f+.45f*std::min(1.f,d.gain),.00048f);
+        v.police.Mix(*bank,d,out,n,v.active,patrolGain,burstWait);
         v.flame.Mix(bank->Get(Effect::Burn),out,n,a*d.fire*.61f,pan,doppler*.81f);
         v.cinders.Mix(bank->Get(Effect::Crackle),out,n,a*d.fire*.57f,pan,doppler);
     }
@@ -535,6 +606,14 @@ public:
         for(auto& v:voices) v.active=false;
         Assign(scene.local);
         for(int i=0;i<scene.cars;++i) Assign(scene.traffic[i]);
+        // Share headroom between nearby units without ducking engines or tyres.
+        float policePower=0;
+        for(const auto& v:voices) if(v.active)
+        {
+            const float strength=v.driver.gain*v.driver.siren;
+            policePower+=strength*strength;
+        }
+        patrolGain=1.f/std::sqrt(std::max(1.f,policePower));
         for(int i=0;i<scene.hits;++i) Strike(scene.hit[i]);
         if(scene.start && scene.local.token==0 && scene.local.model!=26)
         {
@@ -580,6 +659,7 @@ public:
         sandRub=sandRub<.0001f ? 0.f : sandRub*release;
         brushWait=std::max(0,brushWait-n);
         ringWait=std::max(0,ringWait-n);
+        burstWait=std::max(0,burstWait-n);
         wind.Mix(bank->Get(Effect::Gust),out,n,.29f*windLevel,.19f,.76f+.26f*windLevel,.67f,.00016f);
         sand.Mix(bank->Get(Effect::Sand),out,n,.34f*dustLevel,-.24f,.81f+.27f*dustLevel,.8f,.00021f);
         gale.Mix(bank->Get(Effect::Gale),out,n,.35f*std::max(dustLevel,windLevel*windLevel),.13f,.87f,.7f,.00017f);

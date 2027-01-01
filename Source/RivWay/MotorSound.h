@@ -213,10 +213,17 @@ private:
     }
     double Emergency()
     {
-        Turn(sirenTime,.347);
-        const double freq=945-335*Wave(sirenTime)-39*Wave(2*sirenTime);
+        // Missing recordings: five quick sweeps and one slower asymmetric
+        // call, with continuous oscillator phase across the change of mode.
+        if(siren<.00001 && target.siren<=0) { sirenTime=wail=0; return 0.; }
+        const double t=sirenTime*6.7;
+        const double p=t<1.9 ? std::fmod(t,.38)/.38 : (t-1.9)/4.8;
+        const double rise=t<1.9 ? .49 : .42;
+        const double u=p<rise ? p/rise : (1.-p)/(1.-rise);
+        const double freq=665+(t<1.9 ? 890 : 1060)*u*(.81+.19*u);
+        Turn(sirenTime,doppler/6.7);
         Turn(wail,freq*doppler);
-        return siren*(.103*Wave(wail)+.033*Wave(wail*2)+.023*Wave(wail*3));
+        return siren*(.126*Wave(wail)+.019*Wave(wail*2)+.029*Wave(wail*3)+.011*Wave(wail*5));
     }
     double Transient(double white)
     {

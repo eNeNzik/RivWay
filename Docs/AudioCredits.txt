@@ -8,7 +8,9 @@ Creative Commons terms. The creators do not endorse this project.
 
 The profiles are interpretations. The recorded vehicle, generation, exhaust,
 engine or equipment may differ from the in-game vehicle. IDs follow takes.py.
-Some authored effects, such as the yelp siren, are synthesised.
+The wail comes from a stationary American police car. The yelp and piercer
+were recorded at a Whelen siren unit. Vehicle motion, filtering, timing and
+stereo position are applied by the game.
 The short starter and first rev on garage exit are shared by engine family
 and mixed with the individual rolling, idle and throttle tracks below.
 
@@ -96,9 +98,9 @@ Dirt              133783
 Tyre              71738
 Skid              71736
 Brake             715806
-Wail              746302
-Yelp              692524
-TwoTone           90014
+Wail              159753
+Yelp              157866
+Piercer           157868
 Horn              331542
 Beep              174841
 Shift             529222
@@ -147,11 +149,6 @@ by audible-edge
 https://freesound.org/people/audible-edge/sounds/71738/
 CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
 
-[90014] police siren perpignan.wav
-by thfc140491
-https://freesound.org/people/thfc140491/sounds/90014/
-CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
-
 [112075] Lambo idle and rev.mp3
 by cheesepuff
 https://freesound.org/people/cheesepuff/sounds/112075/
@@ -170,6 +167,21 @@ CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
 [151624] Clank Car Crash Collision
 by qubodup
 https://freesound.org/people/qubodup/sounds/151624/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[157866] Whelen Yelp.wav
+by Jefflix
+https://freesound.org/people/Jefflix/sounds/157866/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[157868] Whelen Piercer.wav
+by Jefflix
+https://freesound.org/people/Jefflix/sounds/157868/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[159753] MISC_Police_Siren_Wailer_Static_001.wav
+by conleec
+https://freesound.org/people/conleec/sounds/159753/
 CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
 
 [160443] Stop Engine.wav
@@ -372,11 +384,6 @@ by Elements-Library
 https://freesound.org/people/Elements-Library/sounds/683787/
 CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
 
-[692524] VEHSirn_Police Car Siren.Synthesized.Dry 1_EM.wav
-by newlocknew
-https://freesound.org/people/newlocknew/sounds/692524/
-CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
-
 [711565] Tuned 2023 Corvette Sting Ray in parking lot
 by Quold
 https://freesound.org/people/Quold/sounds/711565/
@@ -400,11 +407,6 @@ CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
 [726319] wind 8
 by ZIP.Creates
 https://freesound.org/people/ZIP.Creates/sounds/726319/
-CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
-
-[746302] Police Siren
-by TitanKaempfer
-https://freesound.org/people/TitanKaempfer/sounds/746302/
 CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
 
 [754778] Car Starting/Ignition On and Off with Idle - Front Side Mic

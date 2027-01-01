@@ -58,6 +58,79 @@ void Sanity(const Bank& clips)
     }
 }
 
+void Patrol(const Bank& clips)
+{
+    for(auto id:{Effect::Wail,Effect::Yelp,Effect::Piercer})
+    {
+        const auto& sample=clips.Get(id);
+        assert(sample.loop && sample.frames>WaveRate);
+        assert(std::abs(sample.At(0)-sample.At(sample.frames-1))<.09f);
+    }
+
+    PatrolSiren car,second;
+    int wait=0;
+    Driver d;
+    d.token=0; d.gain=1; d.siren=.57f; d.speed=31;
+    auto play=[&](int frames,bool active=true)
+    {
+        double energy=0;
+        while(frames>0)
+        {
+            Stereo buffer[128]{};
+            const int n=std::min(128,frames);
+            car.Mix(clips,d,buffer,n,active,1,wait);
+            wait=std::max(0,wait-n);
+            for(int k=0;k<n;++k)
+            {
+                assert(std::abs(buffer[k].left)<.7f && std::abs(buffer[k].right)<.7f);
+                energy+=buffer[k].left*buffer[k].left+buffer[k].right*buffer[k].right;
+            }
+            frames-=n;
+        }
+        return energy;
+    };
+    assert(play(OutputRate)>1 && car.mode==Effect::Yelp);
+    assert(play(OutputRate)>1 && car.mode==Effect::Wail);
+    d.brake=.88f;
+    play(128);
+    assert(car.mode==Effect::Piercer && wait>0);
+    // Simultaneous arrivals share a pause between sharp calls.
+    Stereo block[128]{};
+    Driver other=d;
+    other.token=2; other.doppler=1.1f;
+    second.Mix(clips,other,block,128,true,1,wait);
+    assert(second.mode!=Effect::Piercer);
+    play(OutputRate/2);
+    assert(car.mode==Effect::Yelp);
+    d.brake=0; play(OutputRate);
+    d.brake=1; play(128);
+    assert(!wait && car.mode!=Effect::Piercer);
+    play(6*OutputRate);
+    assert(car.mode!=Effect::Piercer); // Holding brake must not retrigger.
+    d.brake=0; play(128);
+    d.slip=.8f; play(128);
+    assert(car.mode==Effect::Piercer);
+    d.siren=0;
+    play(OutputRate/3);
+    assert(play(128)==0 && car.mode==Effect::Count);
+
+    // A distant car keeps its continuous wail, including across loop wraps.
+    d=other; d.gain=.16f; d.pan=-.75f;
+    for(int i=0;i<12;++i)
+    {
+        assert(play(OutputRate)>0 && car.mode==Effect::Wail);
+        assert(car.wail.pan<-.7f && car.yelp.gain==0);
+    }
+    d.gain=.75f; d.pan=.8f;
+    play(OutputRate/10);
+    assert(car.mode==Effect::Piercer && car.piercer.pan>.7f);
+    play(OutputRate/2);
+    assert(car.mode==Effect::Yelp);
+    // A vehicle evicted from the nearest group must fade even with its siren on.
+    assert(play(OutputRate/3,false)>0 && play(128,false)==0);
+    std::puts("Patrol PASS: wail, yelp, approach, cooldown, panning, loop and release");
+}
+
 void Traffic()
 {
     Scene a;
@@ -308,6 +381,7 @@ int main(int argc,char** argv)
     bytes[16]^=1;
     assert(bank.Bind(bytes.data(),bytes.size()));
     Sanity(bank);
+    Patrol(bank);
     Traffic();
     Events(bank);
     FILE* out=nullptr;
