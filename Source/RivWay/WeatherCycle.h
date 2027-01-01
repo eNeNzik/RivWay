@@ -140,6 +140,24 @@ struct Thunder
     }
 };
 
+// Adhesion on a moving panel and residual water from a wet road. The
+// car can emerge from a tunnel still wet without generating new rain there.
+struct PanelFilm
+{
+    double beads=0.,wind=0.;
+    void Advance(double dt,double rain,double road,double speed,bool continuous)
+    {
+        if(!(dt>0.)) return;
+        const double flow=Rise(speed,3.,66.);
+        const double target=std::clamp(rain*(1.-.28*flow)+.17*road*flow,0.,1.);
+        if(!continuous) { beads=target; wind=flow; return; }
+        const double rate=target>beads ? 1.73 : .079+.239*flow;
+        beads+=(target-beads)*(1.-std::exp(-dt*rate));
+        wind+=(flow-wind)*(1.-std::exp(-dt*1.38));
+        if(beads<.002 && target==0.) beads=0.;
+    }
+};
+
 struct System
 {
     double seconds=0.,film=0.,basin=0.,drift=0.;

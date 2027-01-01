@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "ProceduralMeshComponent.h"
 #include "TyreSurface.h"
+#include "WeatherCycle.h"
 #include "ImpactSurface.h"
 #include "BoostPlume.h"
 
@@ -18,6 +19,7 @@ public:
     {
         float Slip=0,Brake=0,Wet=0,Dirt=0,Sand=0;
     };
+    const RivWay::Weather::PanelFilm& Panel(int Index) const { return Axles[Index].Water; }
     const FRoadNoise& NoiseAt(int Index) const { return Axles[Index].Sound; }
     TConstArrayView<RivWay::ImpactFX::Strike> Contacts() const { return MakeArrayView(Hits,HitCount); }
     void Clear(bool Clean);
@@ -28,7 +30,7 @@ public:
     void Exhaust(int Index,const FTransform& Body,const FVector* Ports,const RivWay::Car& Car,
                  double Clock,bool Boost);
     void Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
-                const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight,int RemotePaint);
+                const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight,int RemotePaint,float FallingRain);
     const RivWay::WheelFX::Film& BodyFilm(int Index) const { return Axles[Index].Observer.film; }
 private:
     static constexpr int Segments=1024,Paths=336,Shards=512,Particles=Paths+Shards;
@@ -81,6 +83,7 @@ private:
     {
         RivWay::WheelFX::Observer Observer;
         FRoadNoise Sound;
+        RivWay::Weather::PanelFilm Water;
         FWheel Wheels[4];
         RivWay::Point Rear[2]{};
         bool Placed=false;
@@ -88,10 +91,12 @@ private:
         {
             Observer.Break(Clean);
             Sound={};
+            if(Clean) Water={};
             Placed=false;
             for(auto& Wheel:Wheels) { Wheel.Writing=false; Wheel.Delay=0; }
         }
     };
+    double Precipitation=0.;
     FAxle Axles[RivWay::BotCount+2]{};
     FTread Marks[Segments]{};
     FEmission Puffs[Particles]{};

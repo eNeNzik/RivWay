@@ -77,9 +77,12 @@ def vehicle_tile(name,norm,y):
 grain=vehicle_tile('Trim_ORM',False,1034)
 orange=vehicle_tile('Lacquer_N',True,1360)
 metal=scalar('Metallic',.42,335)
+water=vec('PanelWater',(0,1,0,1),1629)
+beads=custom('Pinned rain beads',Path(__file__).with_name('vehicle_rain.ush').read_text(encoding='utf-8'),
+             1633,3,-531,Panel=water,Body=local)
 output(custom('Lacquer peel under a clear top coat',"""
-return normalize(float3(Grain.xy*.18*smoothstep(.27,.4,Metal),1.));
-""",1353,Grain=orange,Metal=metal),prop.MP_NORMAL)
+return normalize(float3(Grain.xy*.18*smoothstep(.27,.4,Metal)+Beads.xy,1.));
+""",1353,Grain=orange,Metal=metal,Beads=beads),prop.MP_NORMAL)
 base=custom('Road livery',"""
 float2 pt=(Livery-.5)*600;
 float x=pt.x, y=abs(pt.y);
@@ -191,15 +194,19 @@ output(custom('Flake and mineral roughness','return lerp(max(.12,BaseRoughness-.
 output(custom('Clear coat coverage',
     'return .88*smoothstep(.29,.43,Metal)*(1.-Patina)*smoothstep(.81,.93,Style.x);',
     1070,1,Metal=metal,Patina=cover,Style=finish),prop.MP_CUSTOM_DATA0)
-output(custom('Varnish roughness','return lerp(.157,.69,Patina);',
-    1184,1,Patina=cover),prop.MP_CUSTOM_DATA1)
+output(custom('Varnish roughness','return lerp(lerp(.157,.093,Panel.r)+.119*abs(Beads.z),.69,Patina);',
+    1184,1,Patina=cover,Panel=water,Beads=beads),prop.MP_CUSTOM_DATA1)
 glow=custom('Reflected strip lights',"""
 float3 r=reflect(-Eye,Norm);
 float rim=pow(1-saturate(dot(Eye,Norm)),4);
 float shine=Params.x*smoothstep(.29,.35,Metal);
 float3 light=ColorIn*Params.y;
 // On the road the lit material receives the actual world lighting.
-if(Params.z < .5) return light;
+if(Params.z < .5) {
+    float a=saturate(Panel.r)*(.013+.051*rim)*saturate(.69+.65*r.z);
+    float drop=max(0.,Beads.z)*.241;
+    return light+float3(.612,.764,.92)*Panel.g*(a+drop);
+}
 // Long industrial windows and two banks of overhead soft boxes.
 float3 p=Pos*0.01-float3(0,0,1500);
 float3 inv=(step(0.,r)*2.-1.)/max(.001,abs(r));
@@ -239,7 +246,7 @@ reflections+=.12*warmth*pow(saturate(dot(r,normalize(float3(-.6,-.55,.3)))),8.0)
 float diffuse=.078+.123*saturate(Norm.z)+.176*saturate(dot(Norm,normalize(float3(.35,-.6,1))));
 float occlusion=.36+.64*smoothstep(.02,.75,p.z);
 return light+occlusion*(diffuse*ColorIn+(reflections*(.42+1.55*rim)+rim*float3(.16,.19,.23))*shine);
-""",-90,ColorIn=pigment,Params=finish,Eye=view,Norm=normal,Pos=loc,Metal=exposed)
+""",-90,ColorIn=pigment,Params=finish,Eye=view,Norm=normal,Pos=loc,Metal=exposed,Panel=water,Beads=beads)
 output(glow,prop.MP_EMISSIVE_COLOR)
 save()
 

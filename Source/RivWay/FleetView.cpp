@@ -490,6 +490,7 @@ class FRivMesh
     FVector Ports[2]{},Projectors[2]{};
     UMaterialInstanceDynamic *Enamel=nullptr,*Spokes=nullptr;
     int DirtLevel=0,SandLevel=0;
+    FLinearColor Water{0.f,1.f,0.f};
     UMaterialInstanceDynamic* Rear=nullptr;
     UMaterialInstanceDynamic* Glass=nullptr;
     UMaterialInstanceDynamic* Flashes[2]{};
@@ -740,14 +741,27 @@ public:
         Wear={};
         Enamel=Spokes=Glass=Rear=nullptr;
         DirtLevel=SandLevel=0;
+        Water=FLinearColor(0.f,1.f,0.f);
         Driver=Rider{};
         for(auto& Needle:Needles) Needle=nullptr;
         Last=-1;
     }
-    void Grime(const RivWay::WheelFX::Film& Coating)
+    void Grime(const FTyreEffects& Tracks,int Slot,float Light)
     {
         if(!Enamel || !Actor || Actor->IsHidden() || Studio || Wrecked) return;
         // Avoid unnecessary render commands for 27 instances on every frame.
+        const auto& Film=Tracks.Panel(Slot);
+        auto Quantise=[](double Value) { return FMath::RoundToInt(Value*64.)/64.f; };
+        const FLinearColor Wet(Quantise(Film.beads),Quantise(Light),
+                               Film.beads>.005 ? Quantise(Film.wind) : 0.f);
+        if(Wet!=Water)
+        {
+            Water=Wet;
+            static const FName Rain(TEXT("PanelWater"));
+            if(Glass) Glass->SetVectorParameterValue(Rain,Wet);
+            (BodyFinish ? BodyFinish : Enamel)->SetVectorParameterValue(Rain,Wet);
+        }
+        const auto& Coating=Tracks.BodyFilm(Slot);
         const int Deposit=FMath::RoundToInt(Coating.amount*128.);
         const int Mineral=Deposit ? FMath::RoundToInt(Coating.sand*32.) : 0;
         if(Deposit==DirtLevel && Mineral==SandLevel) return;
@@ -1792,10 +1806,10 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     {
         Tyres->Update(S,Player.State,Other,Other ? Player.Lobby->Style().model : 0,
                       Game.bWorldPaused ? 0 : Dt,!Room,BrakePressure,Game.RoadRain,Game.WorldLight,
-                      Other ? Player.Lobby->Style().paint : 0);
-        Models[0]->Grime(Tyres->BodyFilm(0));
-        Peer.Grime(Tyres->BodyFilm(1));
-        for(int I=0;I<RivWay::BotCount;++I) Models[I+1]->Grime(Tyres->BodyFilm(I+2));
+                      Other ? Player.Lobby->Style().paint : 0,Game.FallingRain);
+        Models[0]->Grime(*Tyres,0,Game.WorldLight);
+        Peer.Grime(*Tyres,1,Game.WorldLight);
+        for(int I=0;I<RivWay::BotCount;++I) Models[I+1]->Grime(*Tyres,I+2,Game.WorldLight);
     }
     BrakePressure=-1.;
 }

@@ -209,11 +209,16 @@ float3 beam=p.x>0. ? float3(.86,1.,1.18)*(1.73*ledBar+3.74*projector) :
 return beam+float3(3.4,.055,.012)*tail*red*saturate(Pedal);
 """,Tex=atlas,Pedal=params['Brake'],**lens)
         output(coating,mp.MP_BASE_COLOR)
+        rain=node('VectorParameter',-1100,2276,parameter_name='PanelWater',
+                  default_value=u.LinearColor(0.,1.,0.,1.))
+        beads=shader('Rain beads',2350,(root/'Tools/vehicle_rain.ush').read_text(encoding='utf-8'),
+                     Panel=rain,Body=local)
         reflection=shader('Lacquer strip reflections',258,"""
 float3 r=reflect(-V,N);
 float edge=pow(1.-saturate(abs(dot(N,V))),4.);
 float gloss=smoothstep(.005,.13,dot(Colour,float3(.213,.715,.072)));
-if(P.z<=140000.) return Beams;
+if(P.z<=140000.) return Beams+float3(.612,.764,.92)*Panel.g*
+    (Panel.r*(.013+.051*edge)*saturate(.69+.65*r.z)+max(0.,Beads.z)*.241);
 float3 sheen;
 {
     float3 p=P*.01-float3(0,0,1500);
@@ -227,19 +232,20 @@ float3 sheen;
 }
 return Beams+Colour*.31+sheen*(.22+.61*gloss)*(.56+edge)*(1.-.84*Soil);
 """,Colour=coating,Beams=stop,Soil=params['Dirt'],N=node('PixelNormalWS',-950,1723),
-                       V=node('CameraVectorWS',-950,1904),P=node('WorldPosition',-950,2066))
+                       V=node('CameraVectorWS',-950,1904),P=node('WorldPosition',-950,2066),
+                       Panel=rain,Beads=beads)
         output(reflection,mp.MP_EMISSIVE_COLOR)
         normal=node('TextureSampleParameter2D',-380,420,parameter_name='NormalMap',
                     texture=require('T_NormalGT3',u.Texture2D),
                     sampler_type=u.MaterialSamplerType.SAMPLERTYPE_NORMAL)
         output(shader('Retain scan relief without baked dents',596,
-                      'return normalize(float3(M.xy*.39,1.));',M=normal),mp.MP_NORMAL)
+                      'return normalize(float3(M.xy*.39+Beads.xy,1.));',M=normal,Beads=beads),mp.MP_NORMAL)
         packed=node('TextureSampleParameter2D',-780,750,parameter_name='SurfaceMap',
                     texture=require('T_ORMGT3',u.Texture2D),
                     sampler_type=u.MaterialSamplerType.SAMPLERTYPE_MASKS)
         finish=shader('Clear finish and road film',884,"""
-return float3(max(.41,Maps.r),lerp(.166+Maps.g*.19,.81,Soil),.13+Maps.b*.36);
-""",Maps=packed,Soil=params['Dirt'])
+return float3(max(.41,Maps.r),lerp(.166+Maps.g*.19-.057*Panel.r,.81,Soil),.13+Maps.b*.36);
+""",Maps=packed,Soil=params['Dirt'],Panel=rain)
         for index,prop in enumerate((mp.MP_AMBIENT_OCCLUSION,mp.MP_ROUGHNESS,mp.MP_METALLIC)):
             mask=node('ComponentMask',-370,740+150*index,r=index==0,g=index==1,b=index==2,a=False)
             wire(finish,mask)

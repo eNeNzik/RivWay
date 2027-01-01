@@ -1041,6 +1041,9 @@ void FRivGame::InspectScenery(APadCar& Car)
         {
             auto& P=Run.profile;
             P.ChangeCareer(false);
+            // Each shot has an independent weather history. Do not
+            // carry a wet roof or old tyre spray across a camera cut.
+            Visuals->ResetTrails();
             P.selected=Step<5 ? 4 : Step<8 ? 1 : 0;
             P.Current().owned=true;
             P.Current().paint=Fleet[P.selected].paint;

@@ -1650,6 +1650,9 @@ if 'CabinGlass' in TASK or 'Cars' in TASK:
     body=node('TransformPosition',-1434,859,transform_source_type=space.TRANSFORMPOSSOURCE_WORLD,
               transform_type=space.TRANSFORMPOSSOURCE_LOCAL)
     input_pin(pos,body,'')
+    rain=colour('PanelWater',(0,1,0,1),1126)
+    beads=custom('Screen rain',(ROOT/'Tools/vehicle_rain.ush').read_text(encoding='utf-8'),
+                 1350,3,x=-920,Panel=rain,Body=body)
     angle=custom('Optical path through the tinted pane',"""
         float c=saturate(abs(dot(Nrm,V)));
         return .081+.919*pow(1.-c,2.32);
@@ -1698,8 +1701,16 @@ if 'CabinGlass' in TASK or 'Cars' in TASK:
         float laminate=(1.-step(.9,Kind.y))*smoothstep(.86,1.,film)*(1.-Inside);
         float3 darkSky=float3(.024,.041,.067)*(.74+.38*saturate(V.z));
         reflectance=lerp(reflectance,darkSky,laminate);
+        // Keep the driver's view clear and match reflected daylight to
+        // the outside sky. Do not light the far pane through the cabin.
+        float outside=(1.-Inside)*step(0.,Facing)*step(.38,Kind.y);
+        float light=saturate(Panel.g);
+        reflectance*=lerp(.108,1.,light);
+        reflectance*=1.+.84*outside*Beads.z;
+        reflectance+=float3(.54,.69,.86)*outside*max(0.,Beads.z)*(.028+.439*light);
         return dye+lerp(reflectance,.01*reflectance,Inside*step(.7,Kind.y))+wire*float3(.21,.094,.045);
-    """,-183,Depth=angle,Kind=layer,World=pos,Body=body,Nrm=normal,V=eye,Tint=film,Inside=inside))
+    """,-183,Depth=angle,Kind=layer,World=pos,Body=body,Nrm=normal,V=eye,Tint=film,Inside=inside,
+                       Facing=facing,Beads=beads,Panel=rain))
     finish()
 
 if 'Studio' in TASK:

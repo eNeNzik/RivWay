@@ -85,6 +85,25 @@ int main()
     assert(cloud.current.rain<.001 && cloud.film>.1 && cloud.basin>.3);
     for(int i=0;i<30000;++i) cloud.Advance(.02,{Wx::Afternoon,Wx::Clear});
     assert(cloud.film<.001 && cloud.basin<.001);
+    // Water remains attached at a standstill. A roof stops new drops,
+    // driving clears them faster and a new vehicle starts from its own site.
+    Wx::PanelFilm body;
+    body.Advance(1./60.,1.,1.,0.,false);
+    assert(body.beads==1. && !body.wind);
+    Wx::PanelFilm fast=body;
+    for(int f=0;f<8*60;++f)
+    {
+        body.Advance(1./60.,0.,0.,0.,true);
+        fast.Advance(1./60.,0.,0.,75.,true);
+    }
+    assert(body.beads>.48 && fast.beads<.1 && fast.wind>.99);
+    fast.Advance(1./60.,0.,0.,0.,false);
+    assert(fast.beads==0. && !fast.wind);
+    fast.Advance(.02,0.,1.,70.,false);
+    assert(fast.beads>.1 && fast.beads<.2);
+    const double paused=fast.beads;
+    fast.Advance(0.,1.,1.,0.,true);
+    assert(fast.beads==paused);
     // Verify dry biomes, roof cutouts, the delayed single report and
     // continuity of the weather presets at real and low render rates.
     for(int fps:{16,60,144})

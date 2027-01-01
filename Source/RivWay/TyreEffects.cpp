@@ -357,12 +357,14 @@ void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt,
 {
     auto& Slot=Axles[Index];
     auto Path=Slot.Observer.Read(State,Model,Dt,Pedal,Index==0);
-    double Wetness=0.,WaterFilm=0.;
-    if(Wet>.006 && Path.speed>5.)
+    double Wetness=0.,WaterFilm=0.,Rainfall=0.;
+    if(Wet>.006 || Precipitation>.006)
     {
         const auto At=RivWay::Point{State.x,State.y};
         const auto Sky=RivWay::Weather::RainShare(RivWay::Ecology::Climate(At).arid);
-        WaterFilm=Wet*Sky*(1.-RivWay::Weather::Cover(At,State.mainRoad).Shade(At));
+        const double Exposure=Sky*(1.-RivWay::Weather::Cover(At,State.mainRoad).Shade(At));
+        Rainfall=Precipitation*Exposure;
+        WaterFilm=Wet*Exposure;
         Wetness=WaterFilm*RivWay::Smooth((Path.speed-5.)/23.);
         if(Wetness>.014 && Path.wheel[2].bed==RivWay::WheelFX::Cover::Void)
             for(int I=0;I<2;++I)
@@ -373,6 +375,7 @@ void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt,
                 Path.wheel[I+2]=RivWay::WheelFX::Sample(Wheel,State.mainRoad);
             }
     }
+    Slot.Water.Advance(Dt,Rainfall,WaterFilm,Path.speed,Path.continuous);
     const bool Burn=State.Burnout();
     const double Forced=Burn ? 1. : State.Drifting() ? .56 : Path.speed>=2. ? Skid : 0.;
     // The surface observer skips slow, steady traffic, including a moving
@@ -706,11 +709,12 @@ FString FTyreEffects::Summary() const
 }
 
 void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
-                          const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight,int RemotePaint)
+                          const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight,int RemotePaint,float FallingRain)
 {
     HitCount=0;
     if(!Mesh) return;
     Wet=Rain;
+    Precipitation=FallingRain;
     Light=Sunlight;
     if(!Visible)
     {

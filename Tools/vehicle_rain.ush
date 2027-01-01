@@ -1,0 +1,34 @@
+// The two intact and the two deformed finishes share the same droplet
+// field in body centimetres. xy = bead slope, z = reflected sky glint.
+// Panel = water retained on this car, diffuse daylight, slipstream.
+[branch] if (Panel.x < .006) return float3(0.,0.,0.);
+float3 face=abs(cross(ddx(Body.xyz),ddy(Body.xyz)));
+bool roof=face.z>max(face.x,face.y);
+// Keep the long axis of the drip along gravity on the doors and tail.
+// Vary the spacing in the local domain so rows of drops never line up.
+float2 pane=roof ? Body.yx : (face.x>face.y ? Body.yz : Body.xz);
+float2 uv=(pane+.781*sin(.273*pane.yx+.07*pane))*.298;
+float px=max(length(ddx(uv)),length(ddy(uv)));
+float resolve=1.-smoothstep(.178,.442,px);
+[branch] if(resolve<.001) return float3(0.,0.,0.);
+float2 cell=floor(uv);
+float3 h=frac(cell.xyx*float3(.1031,.11369,.13787));
+h+=dot(h,h.zyx+19.19);
+h=frac((h.xxy+h.yxx)*h.zyx);
+float level=Panel.x*(.58+.34*smoothstep(21.,83.,Body.z));
+float occupied=smoothstep(h.z-.167,h.z+.157,level);
+float seed=frac(h.x*23.71+h.y*17.7);
+float radius=.063+.101*seed*seed+.026*level;
+float2 q=frac(uv)-(.187+.626*h.xy);
+float drag=roof ? .47*Panel.z : .32*seed;
+q.y*=1.-drag;
+q.x+=.117*q.y*(h.z-.5);
+float r=length(q);
+float feather=clamp(px*.703,.032,.183);
+float rim=1.-smoothstep(radius-feather,radius+feather,r);
+float2 slope=clamp(q/radius,-1.,1.)*rim;
+float glint=1.-smoothstep(.013,.074+feather,length(q+float2(.57,-.38)*radius));
+float edge=saturate(.91-abs(.717-r/radius)*2.48);
+float sheen=glint*.741+edge*.234*saturate(.46+4.14*q.y)-.103*rim;
+float strength=resolve*occupied*saturate(Panel.x*3.);
+return float3(slope*.186,sheen)*strength;
