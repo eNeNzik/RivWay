@@ -1,4 +1,5 @@
 #include "../Source/RivWay/ImpactSurface.h"
+#include "../Source/RivWay/ImpactPlume.h"
 #include <cassert>
 #include <cstdio>
 using namespace RivWay;
@@ -7,6 +8,24 @@ int main()
 {
     namespace FX=RivWay::ImpactFX;
     constexpr int types=int(FX::Material::None);
+    using FX::Material;
+    for(int k=0;k<types;++k)
+    {
+        const auto surface=Material(k);
+        const bool metal=surface==Material::Steel || surface==Material::Bodywork;
+        const FX::Plume wet(surface,33.,false,.96),dry(surface,33.,false,0.);
+        const FX::Plume tap(surface,2.1,false,0.),rub(surface,5.,true,0.);
+        assert(dry.Count()>tap.Count() && tap.Count()>0 && dry.Count()>rub.Count());
+        assert((dry.sparks>0)==metal && (dry.pulse>0)==metal);
+        assert(!dry.drops && wet.drops>0 && wet.dust<dry.dust);
+        assert(!tap.glass && !rub.glass && dry.glass==(surface==Material::Bodywork));
+        assert(wet.Count()<200 && dry.Count()<200);
+        if(metal) assert(wet.sparks<dry.sparks);
+        if(surface==Material::Sand) assert(!wet.chunks && dry.grains>60);
+        if(surface==Material::Timber) assert(dry.chunks>40);
+    }
+    assert(!FX::Plume(Material::None,28.,false,1.).Count());
+    assert(!FX::Plume(Material::Steel,0.,false,0.).Count());
     std::array<int,types> fitted{},verified{};
     int scars=0;
     constexpr double dt=1./60.;
@@ -106,6 +125,7 @@ int main()
             watch.Observe(session,a,nullptr,0,dt,[&](auto impact)
             {
                 assert(impact.material==FX::Material::Bodywork);
+                assert(impact.owner==0 && impact.peer==2);
                 assert(impact.speed>45. && (impact.origin-pos).length()<1.);
                 ++count;
             });

@@ -17,6 +17,7 @@ struct Strike
     double height=0.,speed=0.;
     bool upper=false,scrape=false;
     const RoadsideContact::Solid* rail=nullptr; // Stable entry in the immutable world grid.
+    int owner=-1,peer=-1; // Same slots as Witnesses and the wheel observers.
     explicit operator bool() const { return material!=Material::None && speed>0.; }
 };
 
@@ -298,6 +299,8 @@ struct Witnesses
             }
             if(!event && o.hit && force>3.) event=Road(car,o.chassis,o.incoming,force,false);
             if(!event) continue;
+            event.owner=i;
+            event.peer=peer;
             emit(event);
             history[i].wait=event.scrape ? .083 : .169;
             if(peer>=0) history[peer].wait=.169;

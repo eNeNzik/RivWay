@@ -1,4 +1,5 @@
 #include "TyreEffects.h"
+#include "ImpactPlume.h"
 #include "WreckMotion.h"
 #include "VehicleContact.h"
 #include "Pavement.h"
@@ -499,16 +500,19 @@ void FTyreEffects::MarkRail(const RivWay::ImpactFX::Strike& Impact)
     ScarCount=FMath::Min(ScarCount+1,ScarLimit);
 }
 
-void FTyreEffects::Burst(const RivWay::ImpactFX::Strike& Impact)
+void FTyreEffects::Burst(const RivWay::ImpactFX::Strike& Impact,FColor Paint,FColor Other)
 {
     if(Impact.rail) MarkRail(Impact);
     using Material=RivWay::ImpactFX::Material;
     const auto Type=Impact.material;
     LastMaterial=int(Type);
-    const bool Metal=Type==Material::Steel || Type==Material::Bodywork;
-    const bool Loose=Type==Material::Sand || Type==Material::Foliage || Type==Material::Gravel;
-    const double Force=RivWay::Smooth((Impact.speed-1.4)/26.);
-    const double Power=Impact.scrape ? .364 : .54+.46*Force;
+    const bool Body=Type==Material::Bodywork;
+    const bool Sand=Type==Material::Sand,Green=Type==Material::Foliage;
+    const bool Wood=Type==Material::Timber,Stone=Type==Material::Masonry;
+    const double Damp=Wet>.006 ? Wet*RivWay::Weather::RainShare(RivWay::Ecology::Climate(Impact.origin).arid)*
+        (1.-RivWay::Weather::Cover(Impact.origin,Impact.upper).Shade(Impact.origin)) : 0.;
+    const RivWay::ImpactFX::Plume Fx(Type,Impact.speed,Impact.scrape,Damp);
+    const double Power=Fx.force;
     const FVector Point=FVector(Impact.origin.x,Impact.origin.y,
         RivWay::Pavement::Height(Impact.origin,Impact.upper))*100.;
     const FVector Source=Point+FVector(0.,0.,Impact.height*100.);
@@ -518,7 +522,7 @@ void FTyreEffects::Burst(const RivWay::ImpactFX::Strike& Impact)
     // Throw chips along the contacting face and back towards the lane.
     // Moving cars carry the burst with them. A fixed barrier does not.
     const auto Lateral=Tangent*(Incoming|Tangent);
-    const FVector Motion=(Type==Material::Bodywork ? Incoming : Lateral)*43.;
+    const FVector Motion=(Body ? Incoming : Lateral)*(Impact.scrape ? 25. : 42.);
     auto Scatter=[&](EKind Style,FColor Colour,double Radius,double Lifetime,double Alpha,double Lift)
     {
         auto& P=Puffs[Debris];
@@ -533,98 +537,131 @@ void FTyreEffects::Burst(const RivWay::ImpactFX::Strike& Impact)
         P.Life=Lifetime;
         P.Shade=Colour;
         P.Opacity=Alpha;
-        P.Centre=Source+Tangent*Noise.FRandRange(-14,14)-Normal*Noise.FRandRange(2,9)+
-                 FVector(0.,0.,Noise.FRandRange(-8,10));
-        P.Velocity=Motion*Noise.FRandRange(.31f,1.37f)+
-            (Tangent*Noise.FRandRange(-716,716)-Normal*Noise.FRandRange(98,537)+
-             FVector::UpVector*Noise.FRandRange(-91.f,float(Lift)))*Power;
-        // Direct the ejecta through the seam to either side instead of
-        // losing most of the burst inside the two corrected body shells.
-        if(Type==Material::Bodywork)
-        {
-            const float Sign=Noise.FRand()<.5f ? -1.f : 1.f;
-            P.Centre+=Tangent*(Sign*Noise.FRandRange(18,61));
-            P.Velocity+=Tangent*(Sign*Noise.FRandRange(362,844))*Power;
-            P.Velocity-=Normal*((P.Velocity|Normal)*.66);
-        }
-        if(Style==EKind::Spark)
-        {
-            P.Velocity.Z+=Noise.FRandRange(71,346)*Power;
-            if(Type==Material::Steel) P.Velocity+=Normal*(Noise.FRandRange(97,222)*Power);
-        }
+        // The contact normal points into the obstacle. Throw a fan along
+        // its face, allowing fine debris to clear the body before it falls.
+        const double Sign=Noise.FRand()<.5f ? -1. : 1.;
+        const double Spread=Noise.FRandRange(1,Body ? 23 : 11);
+        P.Centre=Source+Tangent*(Spread*Sign)-Normal*Noise.FRandRange(2,6)+
+                 FVector(0.,0.,Noise.FRandRange(-6,8));
+        const double Fast=Noise.FRand()<.68f ? 1. : .42;
+        const auto Across=Tangent*(Sign*Noise.FRandRange(674,1332)*(Body ? 1.24 : 1.));
+        const auto Bounce=Normal*Noise.FRandRange(31,Body ? 142 : 388);
+        P.Velocity=Motion*Noise.FRandRange(.24f,.93f)+
+            ((Across-Bounce)*Fast+FVector::UpVector*Noise.FRandRange(87.f,float(Lift)))*Power;
+        // A brief second wave of chips from the same fixed origin.
+        if(!Impact.scrape && Style!=EKind::Spark && Noise.FRand()<.36f)
+            P.Age=-Noise.FRandRange(.016f,.067f);
         return &P;
     };
-    if(Metal)
+    if(Fx.pulse>0.)
     {
-        const int Count=Impact.scrape ? 7 : 9+int(43.*Force);
-        for(int I=0;I<Count;++I)
+        auto* P=Scatter(EKind::Heat,FColor(255,146,41),14.+36.*Power,.104,Fx.pulse,100.);
+        P->Age=0.;
+        P->Velocity=Motion*.63;
+        P->Centre=Source-Normal*6.;
+    }
+    for(int I=0;I<Fx.sparks;++I)
+    {
+        const float Hot=Noise.FRand();
+        auto* Spark=Scatter(EKind::Spark,FColor(255,uint8(93+142*Hot),uint8(18+102*Hot)),
+            Noise.FRandRange(.61f,1.72f),(.09+Noise.FRandRange(.21f,.59f)*Power)*(1.-.38*Damp),.997,742.);
+        Spark->Velocity+=Tangent*Noise.FRandRange(-574,574)*Power;
+        if(I%5==0) Spark->Velocity.Z*=-.61;
+        else Spark->Velocity.Z+=Noise.FRandRange(68,234)*Power;
+        // A tearing seam keeps shedding hot swarf just behind the first
+        // fast shower. Maintain short contact even on a low frame rate.
+        if(!Impact.scrape && I%4==2)
         {
-            const float Hot=Noise.FRand();
-            auto* Spark=Scatter(EKind::Spark,FColor(255,uint8(85+129*Hot),uint8(13+71*Hot)),
-                       Noise.FRandRange(.714f,1.99f),Noise.FRandRange(.225f,.648f)*Power,.991,687.);
-            Spark->Velocity+=Tangent*Noise.FRandRange(-677,677)*Power;
+            Spark->Age=-Noise.FRandRange(.033f,.092f);
+            Spark->Velocity=Spark->Velocity*.65+Motion*.31;
+            Spark->Velocity.Z+=84.*Power;
         }
     }
-    const int Chunks=Impact.scrape ? (Metal ? 1 : 4) : 6+int((Metal ? 25. : 35.)*Force);
-    for(int I=0;I<Chunks;++I)
+    for(int I=0;I<Fx.flakes;++I)
+    {
+        const auto Dye=Body && (I%2) ? Other : Paint;
+        auto* P=Scatter(EKind::Enamel,Dye,Noise.FRandRange(1.3f,5.3f)*Power,
+            Noise.FRandRange(.48f,1.32f),.98,893.);
+        P->Spin*=1.79;
+    }
+    const FColor Earth=Sand ? FColor(226,166,88) : Wood ? FColor(184,135,81) : Green ?
+        FColor(129,141,66) : Stone ? FColor(173,164,145) : Type==Material::Gravel ?
+        FColor(139,102,68) : FColor(152,154,154);
+    for(int I=0;I<Fx.chunks;++I)
     {
         EKind Kind=EKind::Fragment;
-        FColor Dye(83,94,112);
-        double Size=Noise.FRandRange(1.67f,6.55f),Up=719.;
+        FColor Dye(87,98,117);
+        double Size=Noise.FRandRange(2.1f,7.35f),Up=942.;
         switch(Type)
         {
             case Material::Bodywork:
-                if(I%3) { Kind=EKind::Glass; Dye=FColor(131,186,212); }
-                else Size*=1.45;
+                if(Fx.glass && I%2) { Kind=EKind::Glass; Dye=FColor(166,217,235); }
+                else if(I%3) { Kind=EKind::Strip; Dye=FColor(52,58,63); Size*=1.47; }
                 break;
             case Material::Steel:
                 if(I%4==0) Dye=FColor(206,211,221);
                 break;
             case Material::Timber:
-                Kind=EKind::Splinter;
-                Size*=1.89;
-                Dye=I%3 ? FColor(181,116,67) : FColor(106,68,33);
+                Kind=I%3 ? EKind::Splinter : EKind::Fibre;
+                Size*=1.78;
+                Dye=I%3 ? (I%2 ? FColor(252,201,131) : FColor(174,96,53)) : FColor(128,79,45);
                 break;
             case Material::Polymer:
                 Kind=EKind::Strip;
-                Size*=1.41;
-                Dye=I%3 ? FColor(221,122,26) : FColor(41,46,54);
+                Size*=1.67;
+                Dye=I%3 ? (I%2 ? FColor(238,111,26) : FColor(244,202,39)) : FColor(34,39,46);
                 break;
             case Material::Foliage:
-                Kind=I%3 ? EKind::Leaf : EKind::Chip;
-                Dye=I%3 ? FColor(114,144,47) : FColor(97,63,36);
-                Size*=1.24;
-                Up=912.;
-                break;
-            case Material::Sand:
-                Kind=EKind::Chip;
-                Dye=FColor(211,162,87);
-                Size*=.625;
+                Kind=I%4 ? EKind::Leaf : EKind::Husk;
+                Dye=I%3 ? (I%2 ? FColor(146,173,56) : FColor(81,122,42)) : FColor(173,118,48);
+                Size*=1.39;
+                Up=1192.;
                 break;
             case Material::Gravel:
-                Kind=EKind::Chip;
-                Dye=FColor(128,104,72);
+                Kind=EKind::Spall;
+                Dye=I%2 ? Earth : FColor(92,77,61);
+                Size*=.79;
                 break;
             default:
-                Dye=I%3 ? FColor(126,116,102) : FColor(177,169,156);
+                Kind=EKind::Spall;
+                Dye=I%3 ? FColor(119,108,97) : FColor(200,191,170);
                 break;
         }
-        auto* P=Scatter(Kind,Dye,Size*Power,Noise.FRandRange(.71f,1.61f),.994,Up);
-        if(Kind==EKind::Leaf) P->Life*=1.29;
+        auto* P=Scatter(Kind,Dye,Size*Power,Noise.FRandRange(.72f,1.57f),.997,Up);
+        if(Kind==EKind::Leaf) { P->Life*=1.48; P->Spin*=.77; }
+        if(Wood && I%2)
+        {
+            P->Velocity.Z+=Power*234.;
+            P->Velocity-=Normal*((P->Velocity|Normal)*.72);
+        }
     }
-    if(Impact.scrape && Metal) return;
-    const int Clouds=Metal ? 2 : Loose ? 7 : 5;
-    const double Damp=Wet>.006 ? Wet*RivWay::Weather::RainShare(RivWay::Ecology::Climate(Impact.origin).arid)*
-        (1.-RivWay::Weather::Cover(Impact.origin,Impact.upper).Shade(Impact.origin)) : 0.;
-    for(int I=0;I<Clouds;++I)
+    for(int I=0;I<Fx.grains;++I)
     {
-        const auto Dye=Type==Material::Sand ? FColor(211,157,89) : Type==Material::Timber ?
-            FColor(178,141,92) : Loose ? FColor(126,101,64) : FColor(160,158,151);
-        auto* Smoke=Scatter(EKind::Shingle,Dye,Noise.FRandRange(24,61)*Power,
-            Noise.FRandRange(.49f,1.28f),Power*(Metal ? .21 : .693)*(1.-.59*Damp),421.);
-        Smoke->Spin*=.033;
-        Smoke->Velocity*=.423;
-        Smoke->Velocity.Z=FMath::Max(51.,Smoke->Velocity.Z);
+        const EKind Shape=Wood ? EKind::Fibre : Green ? EKind::Husk : EKind::Grit;
+        const FColor Tinting=(Wood || Green || Sand || Stone || I%3) ? Earth : FColor(52,48,40);
+        auto* P=Scatter(Shape,Tinting,Noise.FRandRange(1.1f,3.6f)*Power,
+                         Noise.FRandRange(.32f,.87f),.95,1021.);
+        if(I%3==0) P->Velocity.Z*=-.51;
+    }
+    for(int I=0;I<Fx.drops;++I)
+    {
+        auto* P=Scatter(EKind::Drop,FColor(197,226,243),Noise.FRandRange(.42f,1.21f),
+            Noise.FRandRange(.23f,.63f),.72,857.);
+        P->Centre.Z=I%3 ? Point.Z+4. : Source.Z;
+        P->Velocity.Z+=164.;
+    }
+    for(int I=0;I<Fx.clouds;++I)
+    {
+        const bool Floor=I%3==0;
+        const bool WetMist=Damp>.16 && I%2;
+        auto* P=Scatter(WetMist ? EKind::Mist : EKind::Powder,WetMist ? FColor(166,193,206) : Earth,
+            Noise.FRandRange(24,59)*Power,Noise.FRandRange(.43f,1.3f)*(Sand ? 1.42 : 1.),
+            WetMist ? .44*Damp : Fx.dust*(Floor ? .56 : Wood || Green ? .55 : .7),825.);
+        P->Spin*=.044;
+        P->Velocity*=Floor ? .83 : .57;
+        P->Velocity.Z=Floor ? 46. : FMath::Max(114.,P->Velocity.Z);
+        if(Floor) P->Centre.Z=Point.Z+8.;
+        P->Step=P->Velocity*.064;
     }
 }
 
@@ -657,10 +694,11 @@ FString FTyreEffects::Summary() const
     {
         ++Live;
         Sparks+=P.Kind==EKind::Spark;
-        Fragments+=P.Kind>=EKind::Fragment && P.Kind<=EKind::Strip;
-        SprayCount+=P.Kind==EKind::Mist;
-        DustCloud+=P.Kind==EKind::Sand || P.Kind==EKind::Loam || P.Kind==EKind::Shingle;
-        Chips+=P.Kind==EKind::Chaff || P.Kind==EKind::Chip;
+        Fragments+=(P.Kind>=EKind::Fragment && P.Kind<=EKind::Strip) || P.Kind==EKind::Enamel ||
+                   P.Kind==EKind::Spall || P.Kind==EKind::Fibre;
+        SprayCount+=P.Kind==EKind::Mist || P.Kind==EKind::Drop;
+        DustCloud+=P.Kind==EKind::Sand || P.Kind==EKind::Loam || P.Kind==EKind::Shingle || P.Kind==EKind::Powder;
+        Chips+=P.Kind==EKind::Chaff || P.Kind==EKind::Chip || P.Kind==EKind::Grit || P.Kind==EKind::Husk;
     }
     return FString::Printf(TEXT("rubber=%d ruts=%d particles=%d dust=%d debris=%d film=%.3f sand=%.3f bot=%.3f sparks=%d shards=%d spray=%d material=%d jets=%d railmarks=%d"),
         Rubber,Ruts,Live,DustCloud,Chips,BodyFilm(0).amount,BodyFilm(0).sand,BodyFilm(2).amount,
@@ -668,7 +706,7 @@ FString FTyreEffects::Summary() const
 }
 
 void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
-                          const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight)
+                          const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight,int RemotePaint)
 {
     HitCount=0;
     if(!Mesh) return;
@@ -702,11 +740,20 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
                 Track(I+2,B.body,B.model,Dt,-1.,Intro && B.competitor ? .35 : 0.);
             else Axles[I+2].Stop(!B.active && !B.Retained());
         }
+        auto Enamel=[&](int Index)
+        {
+            const bool Bot=Index>=2;
+            const bool Police=Bot ? Game.bots[Index-2].Cop() : Game.profile.police;
+            if(Police) return FColor(208,222,233);
+            const int Id=Bot ? Game.bots[Index-2].paint : Index==1 ? RemotePaint : Game.profile.Current().paint;
+            const auto Colour=RivWay::Paints[FMath::Clamp(Id,0,RivWay::PaintCount-1)];
+            return FColor(uint8(Colour>>16),uint8(Colour>>8),uint8(Colour));
+        };
         Events.Observe(Game,Local,Friend,FriendModel,Dt,
             [&](const RivWay::ImpactFX::Strike& Impact)
             {
                 if(HitCount<int(UE_ARRAY_COUNT(Hits))) Hits[HitCount++]=Impact;
-                Burst(Impact);
+                Burst(Impact,Enamel(Impact.owner),Enamel(Impact.peer));
             });
     }
     for(auto& Axle:Axles) Axle.Placed=false;
@@ -722,22 +769,26 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
     {
         if(P.Age>=P.Life) continue;
         P.Age+=Dt;
-        if(P.Age>=P.Life) continue;
+        if(P.Age<0. || P.Age>=P.Life) continue;
+        const double Elapsed=FMath::Min(Dt,P.Age);
         const double Age=P.Age/P.Life;
-        const bool Shard=P.Kind>=EKind::Fragment && P.Kind<=EKind::Strip;
-        const bool Grain=P.Kind==EKind::Chip || P.Kind==EKind::Chaff || Shard;
+        const bool Shard=(P.Kind>=EKind::Fragment && P.Kind<=EKind::Strip) || P.Kind==EKind::Enamel ||
+                         P.Kind==EKind::Spall || P.Kind==EKind::Fibre || P.Kind==EKind::Husk;
+        const bool Drop=P.Kind==EKind::Drop;
+        const bool Grain=P.Kind==EKind::Chip || P.Kind==EKind::Chaff || P.Kind==EKind::Grit || Drop || Shard;
         const bool Spark=P.Kind==EKind::Spark;
         if(Grain || Spark)
         {
-            const bool Flutter=P.Kind==EKind::Chaff || P.Kind==EKind::Leaf;
-            P.Velocity.Z-=(Flutter ? 513. : 981.)*Dt;
+            const bool Flutter=P.Kind==EKind::Chaff || P.Kind==EKind::Leaf || P.Kind==EKind::Husk;
+            if(Spark || Drop || P.Kind==EKind::Grit) P.Velocity*=std::exp(-Elapsed*(Drop ? 2.21 : 1.28));
+            P.Velocity.Z-=(Flutter ? 513. : 981.)*Elapsed;
             if(Flutter)
             {
-                P.Velocity*=std::exp(-Dt*2.13);
-                P.Velocity.Y+=std::sin(P.Angle+P.Spin*P.Age)*Dt*446.;
+                P.Velocity*=std::exp(-Elapsed*2.13);
+                P.Velocity.Y+=std::sin(P.Angle+P.Spin*P.Age)*Elapsed*446.;
             }
-            const auto Location=P.Centre+P.Velocity*Dt;
-            if((Spark || Shard) && Location.Z<P.Base+36.)
+            const auto Location=P.Centre+P.Velocity*Elapsed;
+            if((Spark || Shard || Drop || P.Kind==EKind::Grit) && Location.Z<P.Base+36.)
             {
                 const auto Patch=RivWay::Pavement::Mesh().Find({Location.X*.01,Location.Y*.01},P.Upper);
                 if(Patch) P.Base=Patch.height*100.;
@@ -749,7 +800,14 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
                 {
                     ++P.Bounces;
                     P.Centre.Z=P.Base+1.2;
-                    P.Velocity*=.574;
+                    const double Rebound=Spark ? .74 : P.Kind==EKind::Spall ? .53 : .47;
+                    P.Velocity*=Rebound;
+                    if(Spark)
+                    {
+                        P.Velocity.Z-=142.;
+                        P.Size*=.81;
+                        P.Opacity*=.87;
+                    }
                     P.Velocity.Z*=-.679;
                     P.Spin*=-.43;
                 }
@@ -758,8 +816,8 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
         }
         else
         {
-            const double Drag=std::exp(-Dt*(P.Kind==EKind::Smoke ? 1.72 : 2.29));
-            P.Centre+=P.Velocity*(Dt*(1.+Drag)*.5);
+            const double Drag=std::exp(-Elapsed*(P.Kind==EKind::Smoke ? 1.72 : 2.29));
+            P.Centre+=P.Velocity*(Elapsed*(1.+Drag)*.5);
             P.Velocity*=Drag;
         }
         const auto C=P.Centre;
@@ -769,10 +827,10 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
         P.Shade.A=uint8(255*P.Opacity*Near*(1.-RivWay::Smooth(Age)));
         if(!P.Shade.A) continue;
         FVector X,Y;
-        if(Spark)
+        if(Spark || Drop)
         {
             X=(P.Velocity^View.GetUnitAxis(EAxis::X)).GetSafeNormal()*P.Size;
-            Y=P.Velocity*(.012+.009*(1.-Age));
+            Y=P.Velocity*(Drop ? .0054 : .006+.011*(1.-Age));
         }
         else
         {
@@ -780,7 +838,8 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
             const double Angle=P.Angle+P.Age*P.Spin;
             const double Cos=std::cos(Angle)*Size,Sin=std::sin(Angle)*Size;
             X=Right*Cos+Up*Sin;
-            const double Aspect=P.Kind==EKind::Splinter ? .221 : P.Kind==EKind::Strip ? .485 :
+            const double Aspect=P.Kind==EKind::Fibre ? .137 : P.Kind==EKind::Husk ? .311 :
+                P.Kind==EKind::Splinter ? .228 : P.Kind==EKind::Strip ? .485 :
                 P.Kind==EKind::Chaff ? .26 : Grain ? .71 : .93;
             Y=(Up*Cos-Right*Sin)*Aspect;
             if(Shard)
@@ -803,7 +862,11 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
             }
         }
         FColor Shade=P.Shade;
-        if(Spark)
+        if(P.Kind==EKind::Heat)
+        {
+            Shade.A=uint8(Shade.A*(1.-Age)*(1.-Age));
+        }
+        else if(Spark)
         {
             // The hot white core turns gold, then cools to a red cinder.
             Shade.G=uint8(Shade.G*(1.-.85*Age));
@@ -814,7 +877,7 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
             const double Brilliance=Shard && P.Kind==EKind::Glass ?
                 1.+1.38*RivWay::Smooth((std::cos(P.Angle+P.Spin*P.Age)-.786)*4.69) :
                 Shard ? .724+.243*std::sin(P.Angle+P.Spin*P.Age) : 1.;
-            const double Gain=Light*Brilliance;
+            const double Gain=(P.Kind>=EKind::Enamel ? .14+.86*Light : Light)*Brilliance;
             Shade.R=uint8(FMath::Min(255.,Shade.R*Gain));
             Shade.G=uint8(FMath::Min(255.,Shade.G*Gain));
             Shade.B=uint8(FMath::Min(255.,Shade.B*Gain));

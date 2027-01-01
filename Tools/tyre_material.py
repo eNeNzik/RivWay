@@ -46,6 +46,48 @@ alpha = custom("Water spray, dust and debris", """
 float u=frac(UV.x);
 float2 q=float2(u,UV.y)*2.-1.;
 float2 width=fwidth(q);
+if (UV.x>41.5) {
+    // 42 contact glow, 44 flaked finish, 46 water filament, 48 grit,
+    // 50 loose powder, 52 wood fibres, 54 plant husk, 56 broken stone.
+    float a=clamp(.34*(width.x+width.y),.032,.42);
+    if (UV.x<43.5) {
+        float r2=dot(q,q);
+        return OpacityIn*saturate(1.-r2)*exp2(-6.5*r2)*lerp(.38,1.,SurfaceFade);
+    }
+    if (UV.x<45.5) {
+        float d=max(abs(q.x+.35*q.y)-.78,abs(q.y-.12*q.x)-.61);
+        d=max(d,.79*q.x+.66*q.y-.59);
+        return OpacityIn*(1.-smoothstep(-a,a,d));
+    }
+    if (UV.x<47.5) {
+        float radius=abs(q.x)*lerp(2.9,1.2,UV.y);
+        return OpacityIn*saturate(1.-radius*radius)*saturate(1.-q.y*q.y);
+    }
+    if (UV.x<49.5) {
+        float d=max(abs(q.x-.31*q.y)-.67,abs(q.y+.19*q.x)-.72);
+        return OpacityIn*(1.-smoothstep(-a,a,d));
+    }
+    if (UV.x<51.5) {
+        float2 g=q+float2(.614,-.337)*Tint.r;
+        float2 tide=sin(g.yx*4.7+g*3.1+Tint.gb*5.21);
+        float2 r=q+.16*tide+.084*sin(g*12.3+tide.yx*2.8);
+        float2 grain=sin(27.*r+1.9*sin(15.*g.yx));
+        float detail=grain.x*grain.y*(1.-smoothstep(.09,.23,a));
+        float opacity=saturate(1.-dot(r,r))*saturate(1.-dot(q,q));
+        return OpacityIn*opacity*(.82+.1*tide.x+.096*detail)*lerp(.13,1.,SurfaceFade);
+    }
+    if (UV.x<53.5) {
+        float fibre=abs(q.y+.29*q.x+.053*sin(q.x*14.));
+        return OpacityIn*(1.-smoothstep(-a,a,fibre+.49*abs(q.x)-.79));
+    }
+    if (UV.x<55.5) {
+        float edge=abs(q.y+.24*sin(q.x*3.7))+q.x*q.x-.78;
+        return OpacityIn*(1.-smoothstep(-a,a,edge));
+    }
+    float d=max(max(abs(q.x+.32*q.y)-.74,abs(q.y-.13*q.x)-.79),
+                max(.39*q.x-q.y-.66,q.x+.62*q.y-.93));
+    return OpacityIn*(1.-smoothstep(-a,a,d+.052*sin(12.8*q.x+3.4*q.y)));
+}
 if(UV.x>39.5) {
     float2 eddy=sin(5.4*q.yx+3.2*q+Tint.b*8.);
     float2 billow=q+.18*eddy+.096*sin(q.yx*13.+eddy*2.1)+.034*sin(q*28.+eddy*5.);
@@ -93,7 +135,10 @@ if (UV.x>29.5) {
     return OpacityIn*SurfaceFade*saturate(mist)*saturate(mist)*curl;
 }
 float fade=saturate(1.-dot(q,q));
-if (UV.x>3.5 && UV.x<5.5) return OpacityIn*fade;
+if (UV.x>3.5 && UV.x<5.5) {
+    float strip=abs(q.x)*(1.11+.97*UV.y);
+    return OpacityIn*saturate(1.-strip*strip)*saturate(1.-q.y*q.y)*(.48+.52*(1.-UV.y));
+}
 if (UV.x>11.5 && UV.x<15.5) {
     // Wind-blown dry blades, or angular grains and gravel.
     float cut=UV.x>13.5 ? abs(q.y+.25*sin(4.*q.x))+.48*abs(q.x) :
@@ -111,6 +156,21 @@ return OpacityIn*SurfaceFade*plume*noise;
 """, 170, u.CustomMaterialOutputType.CMOT_FLOAT1, {
     "UV": (uv, ""), "OpacityIn": (color, "A"), "Tint": (color, ""), "SurfaceFade": (contact, "")})
 light = custom("Dust albedo and glowing sparks", """
+if (UV.x>41.5) {
+    float2 p=float2(frac(UV.x),UV.y)*2.-1.;
+    if (UV.x<43.5) return Tint*(1.8+4.2*exp2(-29.*dot(p,p)));
+    if (UV.x<45.5) {
+        float edge=1.-smoothstep(.025,.14,abs(p.x+.35*p.y-.63));
+        return Tint*(.41+.32*step(.07,p.x+p.y))+.41*edge;
+    }
+    if (UV.x<47.5) return Tint*(.44+1.12*saturate(.91-p.y-p.x*p.x));
+    if (UV.x<49.5) return Tint*(.56+.33*step(.1,p.y-.49*p.x));
+    if (UV.x<51.5) return Tint*(.52-.095*p.y+.083*p.x);
+    if (UV.x<53.5) return Tint*(.5+.22*sin(19.*p.y+2.*p.x)+.1*p.x);
+    if (UV.x<55.5) return Tint*(.46+.31*abs(p.y)+.22*p.x);
+    float facet=step(-.12,p.x+.34*p.y)+step(.14,p.y-.71*p.x);
+    return Tint*(.26+.33*facet);
+}
 if(UV.x>39.5) {
     float y=saturate(UV.y);
     float heat=Tint.g*(1.-y);
@@ -138,7 +198,7 @@ if(UV.x>19.5) {
 }
 if(UV.x>3.5 && UV.x<5.5) {
     float core=1.-smoothstep(.015,.312,abs(frac(UV.x)-.5));
-    return Tint*(5.72+7.14*core);
+    return Tint*(4.38+8.71*core)+float3(2.6,1.21,.63)*core*core*(1.-UV.y);
 }
 float2 q=float2(frac(UV.x),UV.y)*2.-1.;
 if(UV.x>11.5 && UV.x<15.5) return Tint*(.21+.33*saturate(.44+q.y-.41*q.x));

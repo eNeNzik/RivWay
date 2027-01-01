@@ -28,10 +28,10 @@ public:
     void Exhaust(int Index,const FTransform& Body,const FVector* Ports,const RivWay::Car& Car,
                  double Clock,bool Boost);
     void Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
-                const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight);
+                const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight,int RemotePaint);
     const RivWay::WheelFX::Film& BodyFilm(int Index) const { return Axles[Index].Observer.film; }
 private:
-    static constexpr int Segments=1024,Paths=336,Shards=256,Particles=Paths+Shards;
+    static constexpr int Segments=1024,Paths=336,Shards=512,Particles=Paths+Shards;
     static constexpr int JetQuads=2*(RivWay::BoostPlume::Parcels+RivWay::BoostPlume::Sparks+2);
     struct FJet
     {
@@ -49,7 +49,8 @@ private:
     enum class EKind : uint8
     {
         Rubber=0, Smoke=2, Spark=4, Sand=6, Loam=8, Shingle=10,
-        Chip=12, Chaff=14, Haze=16, Rut=18, Fragment=20, Splinter=22, Glass=24, Leaf=26, Strip=28, Mist=30
+        Chip=12, Chaff=14, Haze=16, Rut=18, Fragment=20, Splinter=22, Glass=24, Leaf=26, Strip=28, Mist=30,
+        Heat=42, Enamel=44, Drop=46, Grit=48, Powder=50, Fibre=52, Husk=54, Spall=56
     };
     struct FTread
     {
@@ -124,6 +125,6 @@ private:
                RivWay::Point Across,double Alpha,bool Main,double Moisture);
     void Spray(const RivWay::WheelFX::Trace& Path,int Wheel,double Velocity,double Smoke,
                double Dirt,double Haze,double Water,bool Grit,const FVector& Step);
-    void Burst(const RivWay::ImpactFX::Strike& Impact);
+    void Burst(const RivWay::ImpactFX::Strike& Impact,FColor Paint,FColor Other);
     void Quad(FVector A,FVector B,FVector C,FVector D,FColor Color,double X,double Y=0,double H=1);
 };
