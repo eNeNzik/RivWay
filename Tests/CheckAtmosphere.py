@@ -1,5 +1,7 @@
 """Check in-engine VFX telemetry, including performance settings.
-Run on logs from Tracks (240 frames), WheelPass (144 frames) and/or Wildlife (192 frames).
+Run on logs from Tracks (240 frames), WheelPass (144 frames), Wildlife (192 frames)
+and/or Climate+Strikes (162 frames). Supply both dry and wet Strikes captures
+(-RivWayWeather=1 and =3) to compare collisions under different conditions.
 """
 from argparse import ArgumentParser
 from pathlib import Path
@@ -139,13 +141,26 @@ def climate(log):
     # Meter and terrain are evaluated in the same frame as the weather
     # marker. A combined reel may also contain unrelated camera stations.
     scene = None
-    samples = {}
+    samples, fronts, pending = {}, {}, {}
     for line in log.splitlines():
         meter = re.search(r'RivWay meter (\w+) ', line)
         if meter:
             scene = meter[1]
-        if scene and 'RivWay weather |' in line:
-            samples[scene] = {k: float(v) for k, v in re.findall(r'(\w+)=(-?[\d.]+)', line)}
+        if 'RivWay front |' in line or 'RivWay weather |' in line:
+            kind = 'front' if 'RivWay front |' in line else 'weather'
+            row = {k: float(v) for k, v in re.findall(r'(\w+)=(-?[\d.]+)', line)}
+            pending[kind] = row
+            if scene:
+                (fronts if kind == 'front' else samples)[scene] = row
+        # Also accept a normal gallery run without the meter. Use the
+        # terminal capture, which follows the camera's weather sample.
+        shot = re.search(r'Tracing Screenshot "(\w+)"', line)
+        if shot and 'weather' in pending:
+            samples[shot[1]] = pending['weather']
+            if 'front' in pending:
+                fronts[shot[1]] = pending['front']
+            pending.clear()
+            scene = None
     assert 'RivWay gallery Climate PASS' in log
     links = re.search(r'RivWay sky bindings \| dome=1 road=(\d+) water=(\d+) foliage=(\d+)', log)
     assert links and min(map(int, links.groups())) > 0, 'Missing dynamic material binding'
@@ -181,6 +196,29 @@ def climate(log):
     assert samples['BayRain']['roof'] == 1 and samples['BayRain']['rain'] > .8
     tunnel = samples['InsideBore']
     assert tunnel['roof'] == tunnel['lamp'] == 1 and tunnel['drops'] == tunnel['spray'] == 0
+    if 'Drizzle' in samples or fronts:
+        assert fronts and all(name in fronts for name in samples), 'Missing weather-front telemetry'
+        assert 0 < samples['Drizzle']['rain'] < .56 and samples['Drizzle']['drops'] > 0
+        for name in ('StormFront', 'FastRain', 'NightStorm'):
+            wet, air = samples[name], fronts[name]
+            assert wet['rain'] > .6 and air['storm'] > .5 and air['mist'] > 0, (name, wet, air)
+            assert not air['grit'] and not wet['sand'], (name, wet, air)
+        assert fronts['StormFront']['fog'] > fronts['Drizzle']['fog'] > fronts['ClearValley']['fog']
+        for name in ('Anvil', 'CloudLight'):
+            assert fronts[name]['flash'] > .12, (name, fronts[name])
+        for name in ('DustFront', 'Grit', 'BlowingSand', 'FastDust'):
+            dry, air = samples[name], fronts[name]
+            assert air['loft'] > .4 and air['grit'] > 0 and dry['sand'] > 0, (name, dry, air)
+            assert dry['rain'] == dry['pools'] == dry['spray'] == dry['drops'] == 0, (name, dry)
+        bore = samples['BoreStorm']
+        assert bore['roof'] == 1 and bore['drops'] == bore['spray'] == fronts['BoreStorm']['mist'] == 0
+        print('Fronts PASS | drizzle, lightning, wet tunnels and airborne desert grit')
+    if 'PoolWake' in samples or 'DryWake' in samples:
+        wheel = measurements(log, 'crossing')
+        wet, dry = wheel['PoolWake'], wheel['DryWake']
+        assert wet['pool'] > 0 and wet['spray'] >= wet['pool'] and wet['beads'] > .65, wet
+        assert dry['pool'] == dry['spray'] == dry['beads'] == 0, dry
+        print('Puddle crossing PASS | wet wake and independent dry paint at the same position')
     print('Climate PASS | dry desert, pollen, shelters, headlights, wet pavement,',
           'leaves and straw' if detailed else 'reduced particle field')
 
@@ -193,15 +231,57 @@ def strikes(log):
         s = samples[name]
         assert s['material'] == coating, (name, s)
         if name in ('EarthBank', 'SandBank'):
-            assert s['debris'] > 0 and s['dust'] > 0 and s['shards'] == 0, (name, s)
+            assert s['debris'] > 0 and s['dust'] > 0, (name, s)
+            # Gravel throws solid pebbles as well as dust. Dunes only
+            # eject fine grains and powder.
+            assert (s['shards'] > 0) == (name == 'EarthBank'), (name, s)
         else:
             assert s['shards'] > 0, (name, s)
         assert (s['sparks'] > 0) == (coating < 2), (name, s)
+    assert samples['SteelRail']['railmarks'] and not samples['TwoCars']['railmarks']
+    assert samples['TwoCars']['shards'] > samples['SteelRail']['shards']
+    assert samples['Timber']['shards'] > samples['Masonry']['shards']
     # A work crew covered a timber fence with concrete. The contact geometry
     # has not moved but the particles must match the currently visible face.
     s = samples['WorkZone']
     assert s['material'] == 2 and s['shards'] > 0 and s['sparks'] == 0, s
     print('Strikes PASS | eight materials, including concrete over a replaced timber run')
+
+    return samples
+
+
+def compare_impacts(dry, wet):
+    """Rain cools sparks and dampens loose dust without removing the solid fragments."""
+    for name in ('SteelRail', 'TwoCars', 'Masonry', 'Timber', 'EarthBank', 'CrashDrum'):
+        a, b = dry[name], wet[name]
+        assert b['spray'] > a['spray'] == 0 and b['beads'] > .6, (name, a, b)
+        assert a['dust'] > b['dust'] and b['shards'] > 0, (name, a, b)
+        if name in ('SteelRail', 'TwoCars'):
+            assert 0 < b['sparks'] < a['sparks'], (name, a, b)
+    assert wet['SandBank']['spray'] == wet['SandBank']['beads'] == 0
+    print('Wet impacts PASS | spray, fewer sparks, less dust and a dry desert')
+
+
+def panel_images(folder):
+    """Check the uninterrupted copper paint ahead of the tail lamp. A
+    material can retain the previous wet-state value despite dry telemetry."""
+    import numpy as np
+    from PIL import Image
+
+    def highlights(name):
+        with Image.open(folder / (name + '.png')) as shot:
+            w, h = shot.size
+            assert w >= 1280 and abs(w / h - 16 / 9) < .002, shot.size
+            panel = np.asarray(shot.convert('L'), dtype=np.float32)[
+                round(.414*h):round(.474*h), round(.563*w):round(.605*w)]
+            centre = panel[2:-2, 2:-2]
+            neighbours = .25 * (panel[:-4, 2:-2] + panel[4:, 2:-2] +
+                                panel[2:-2, :-4] + panel[2:-2, 4:])
+            return float((centre - neighbours > 12.).mean())
+
+    wet, dry = highlights('PoolWake'), highlights('DryWake')
+    assert wet > .005 and dry < .25 * wet, ('missing or stale rain beads', wet, dry)
+    print(f'Panel PASS | highlights in wet patch {wet:.2%}, dry patch {dry:.2%}')
 
 
 def weather_images(folder):
@@ -212,6 +292,7 @@ def weather_images(folder):
         with Image.open(folder / (name + '.png')) as file:
             assert file.size == (1920, 1080), name
             return np.asarray(file.convert('RGB'), dtype=np.float32)
+    panel_images(folder)
     day, rain, night = map(frame, ('ClearValley', 'Downpour', 'HarvestMoon'))
     assert day.mean() > rain.mean() + 5. > night.mean() + 12.
     assert night.mean() > 6. and np.quantile(night, .997) > 64.
@@ -234,6 +315,7 @@ def main():
     args.add_argument('--wildlife-views', type=Path, help='Wildlife folder with bird close-ups')
     args.add_argument('--weather-views', type=Path, help='Combined Climate+Strikes at 1080p')
     selected = args.parse_args()
+    dry = wet = None
     for path in selected.logs:
         log = path.read_text(encoding='utf-8', errors='replace')
         assert not re.search(r'(Ensure condition failed:|LogOutputDevice: Error:|Shader compilation failures|'
@@ -242,13 +324,20 @@ def main():
         if 'RivWay gallery Climate PASS' in log:
             climate(log)
         if 'RivWay strike ' in log:
-            strikes(log)
+            impacts = strikes(log)
+            beads = impacts['SteelRail'].get('beads')
+            if beads == 0.:
+                dry = impacts
+            elif beads is not None and beads > .6:
+                wet = impacts
         if 'RivWay wheelpass ' in log:
             wheelpass(log)
         if 'RivWay tracks ' in log:
             tracks(log)
         if 'RivWay airborne ' in log:
             wildlife(log)
+    if dry and wet:
+        compare_impacts(dry, wet)
     if selected.weather_views:
         weather_images(selected.weather_views)
     if selected.tread_views:
