@@ -6,6 +6,7 @@ using namespace RivWay;
 int main()
 {
     namespace Wx=RivWay::Weather;
+    static_assert(Wx::Variable==0 && Wx::Clear==1 && Wx::Windy==2 && Wx::Showers==3);
     Wx::Choice invalid{777,-5};
     invalid.Validate();
     assert(invalid==Wx::Choice{});
@@ -84,6 +85,68 @@ int main()
     assert(cloud.current.rain<.001 && cloud.film>.1 && cloud.basin>.3);
     for(int i=0;i<30000;++i) cloud.Advance(.02,{Wx::Afternoon,Wx::Clear});
     assert(cloud.film<.001 && cloud.basin<.001);
+    // Verify dry biomes, roof cutouts, the delayed single report and
+    // continuity of the weather presets at real and low render rates.
+    for(int fps:{16,60,144})
+    {
+        Wx::System air;
+        Wx::Thunder echo;
+        const Wx::Choice storm{Wx::Afternoon,Wx::Thunderstorm};
+        air.Reset(0.,storm);
+        int claps=0;
+        double brightest=0.;
+        const double dt=1./fps;
+        for(int i=0;i<107*fps;++i)
+        {
+            air.Advance(dt,storm);
+            const auto over=air.Sample(0.);
+            const auto dry=air.Sample(.76);
+            assert(over.rain>.79 && over.storm>.77 && over.loft==0.);
+            assert(!dry.rain && !dry.flash && !dry.storm && !dry.wet && !dry.pools);
+            assert(over.flash>=0. && over.flash<=1.);
+            brightest=std::max(brightest,over.flash);
+            if(echo.Advance(air.seconds,dt,over)>0.)
+            {
+                ++claps;
+                const double elapsed=air.seconds-over.discharge;
+                assert(std::abs(elapsed-over.distance/343.)<dt+.0001);
+                assert(!over.flash);
+            }
+            const double before=echo.delay;
+            assert(echo.Advance(air.seconds,0.,over)==0. && echo.delay==before);
+        }
+        assert(claps==4 && brightest>.65);
+        air.Reset(7.,storm);
+        echo={};
+        for(int f=0;f<10*fps;++f)
+        {
+            air.Advance(dt,storm);
+            assert(echo.Advance(air.seconds,dt,air.Sample(0.))==0.);
+        }
+    }
+    for(int mode=0;mode<Wx::ForecastCount;++mode)
+    {
+        Wx::System air;
+        const Wx::Choice preset{Wx::Night,mode};
+        air.Reset(0.,preset);
+        double peak=0.,minimum=2.;
+        for(int i=0;i<9000;++i)
+        {
+            air.Advance(.1,preset);
+            const auto wetland=air.Sample(0.);
+            const auto desertAir=air.Sample(.99);
+            assert(!wetland.sand && !wetland.loft && !desertAir.rain && !desertAir.pools);
+            assert(!air.Sample(0.,1.).rain);
+            assert(desertAir.loft<=1. && desertAir.loft>=0.);
+            if(mode==Wx::Drizzle) assert(wetland.rain>.12 && wetland.rain<.33 && wetland.pools<.5);
+            if(mode==Wx::Sandstorm) assert(wetland.rain==0. && !wetland.storm);
+            peak=std::max(peak,desertAir.loft);
+            minimum=std::min(minimum,desertAir.loft);
+        }
+        if(mode==Wx::Variable || mode==Wx::Sandstorm) assert(peak>.81 && peak-minimum>.31);
+        if(mode==Wx::Windy) assert(peak>.25 && peak<.51);
+        if(mode==Wx::Clear) assert(!peak);
+    }
     std::printf("RivWay weather PASS | frames=%d daylight=%d desert=%d farms=%d mountains=%d tunnel=%d canopies=%d\n",
         frames,daylight,desert,fields,alpine,bores,int(ServiceBays().size()));
 }

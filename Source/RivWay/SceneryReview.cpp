@@ -1016,7 +1016,18 @@ void FRivGame::InspectScenery(APadCar& Car)
             {TEXT("InsideBore"),{0,0},1,W::Afternoon,W::Showers,153.},
             {TEXT("CommandSunrise"),{772,756},1,W::Morning,W::Clear,87.},
             {TEXT("Sodium"),{1088,196},1,W::Night,W::Clear,88.},
-            {TEXT("LampRain"),{316,654},-1,W::Night,W::Showers,139.}
+            {TEXT("LampRain"),{316,654},-1,W::Night,W::Showers,139.},
+            {TEXT("Drizzle"),{1171,563},1,W::Afternoon,W::Drizzle,45.},
+            {TEXT("StormFront"),{1171,563},1,W::Afternoon,W::Thunderstorm,43.},
+            {TEXT("CloudLight"),{1171,563},1,W::Night,W::Thunderstorm,29.},
+            {TEXT("DustFront"),{1088,196},1,W::Afternoon,W::Sandstorm,43.},
+            {TEXT("Grit"),{1088,196},1,W::Afternoon,W::Sandstorm,39.},
+            {TEXT("BlowingSand"),{1088,196},-1,W::Sundown,W::Sandstorm,32.},
+            {TEXT("Anvil"),{1171,563},1,W::Afternoon,W::Thunderstorm,57.},
+            {TEXT("FastRain"),{1171,563},1,W::Afternoon,W::Thunderstorm,42.},
+            {TEXT("FastDust"),{1088,196},1,W::Afternoon,W::Sandstorm,41.},
+            {TEXT("NightStorm"),{1171,563},1,W::Night,W::Thunderstorm,44.},
+            {TEXT("BoreStorm"),{0,0},1,W::Afternoon,W::Thunderstorm,157.}
         };
         if(Step>=int(std::size(Shots))) { End(); return; }
         const auto& S=Shots[Step];
@@ -1024,7 +1035,8 @@ void FRivGame::InspectScenery(APadCar& Car)
         bWeatherReview=true;
         bWeatherSample=Frame==Hold-6;
         Atmosphere={S.Period,S.Forecast};
-        WeatherStamp=S.Stamp;
+        const bool LitCell=Step==24 || Step==28;
+        WeatherStamp=S.Stamp+(LitCell ? .18-(Hold-5)/60. : 0.);
         if(Frame==0)
         {
             auto& P=Run.profile;
@@ -1044,23 +1056,33 @@ void FRivGame::InspectScenery(APadCar& Car)
             Road=Nearest(Bay.origin);
             D=Bay.forward;
         }
-        if(Step==18) for(const auto& T:Roads()) if(T.tunnel()==6)
+        if(Step==18 || Step==32) for(const auto& T:Roads()) if(T.tunnel()==6)
         {
             At=(T.a+T.b)*.5;
             Road=Nearest(At);
             D=T.dir;
             if(Nearest(At-D*12.).segment->tunnel()) break;
         }
-        const bool Low=Step==11 || Step==12;
-        const bool Vault=Step>=13 && Step<=16;
+        const bool Low=Step==11 || Step==12 || Step==26;
+        const bool Vault=(Step>=13 && Step<=16) || Step==28;
+        const bool Moving=Step==29 || Step==30;
+        if(Moving)
+        {
+            // The same terminal camera position as the static frame.
+            // Follow the surveyed centreline at 216 km/h.
+            Road=Nearest(Road.centre+D*double(Frame-(Hold-6)));
+            D=Road.dir*S.Side;
+            At=Road.centre+D.normal()*2.48;
+        }
         if(Vault)
         {
             const auto Sun=W::Illumination::At(W::Hour(S.Stamp,S.Period));
-            const auto Yaw=(Sun.azimuth+(Step==14 ? 182. : 4.))*Pi/180.;
+            const auto Yaw=Step==28 ? std::fmod(S.Stamp*.151,2.*Pi) :
+                (Sun.azimuth+(Step==14 ? 182. : 4.))*Pi/180.;
             D={std::cos(Yaw),std::sin(Yaw)};
         }
         const auto Pos=Low || Vault ? At-D*15. : At;
-        Car.State={Pos.x,Pos.y,D.heading()};
+        Car.State={Pos.x,Pos.y,D.heading(),Moving ? 60. : 0.};
         Car.State.mainRoad=Road.main();
         if(Low) View(At,D,Road.main(),{-3.53,.26,.289},{4.8,1.83,.514},72.);
         else if(Vault)

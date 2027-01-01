@@ -961,7 +961,8 @@ void Dash::Settings()
     const TCHAR* Looks[]={RIV_TEXT("Вимкнено"),RIV_TEXT("Природна"),RIV_TEXT("Кінематографічна")};
     static_assert(UE_ARRAY_COUNT(Looks)==RivWay::DriveLight::Looks);
     const TCHAR* Periods[]={RIV_TEXT("Автоматично"),RIV_TEXT("Ранок"),RIV_TEXT("День"),RIV_TEXT("Захід сонця"),RIV_TEXT("Ніч")};
-    const TCHAR* Forecasts[]={RIV_TEXT("Автоматично"),RIV_TEXT("Ясно"),RIV_TEXT("Вітер"),RIV_TEXT("Дощ")};
+    const TCHAR* Forecasts[]={RIV_TEXT("Автоматично"),RIV_TEXT("Ясно"),RIV_TEXT("Вітер"),RIV_TEXT("Дощ"),
+        RIV_TEXT("Мряка"),RIV_TEXT("Гроза"),RIV_TEXT("Піщана буря")};
     static_assert(UE_ARRAY_COUNT(Periods)==RivWay::Weather::PeriodCount &&
                   UE_ARRAY_COUNT(Forecasts)==RivWay::Weather::ForecastCount);
     const TCHAR* Languages[]={RIV_TEXT("Українська"),TEXT("English"),RIV_TEXT("Русский")};

@@ -1354,15 +1354,17 @@ def glazing():
 
 def weather_particles():
     material('Squall',False,True)
-    configure(mat,blend_mode=u.BlendMode.BLEND_TRANSLUCENT,shading_model=u.MaterialShadingModel.MSM_UNLIT)
+    configure(mat,blend_mode=u.BlendMode.BLEND_TRANSLUCENT,shading_model=u.MaterialShadingModel.MSM_UNLIT,
+              enable_responsive_aa=True)
     vertex=node('VertexColor',-1630,-414)
     coords=uv(0,212)
     softness=node('DepthFade',-1170,594,fade_distance_default=17.,opacity_default=1.)
     profile=custom('Rain, saltation, chaff and windblown petals',weather_material.DRIFT,-147,2,x=-990,
-                   Alpha=(vertex,'A'),UV=coords,Seconds=node('Time',-1557,448))
+                   Alpha=(vertex,'A'),UV=coords,Seconds=scalar('SquallClock',0.,448))
     output('EMISSIVE_COLOR',custom('Refraction and glints','return Tint*Mask.y;',-323,Tint=vertex,Mask=profile))
     output('OPACITY',custom('Feather at the depth buffer',"""
-        return Mask.x*(UV.x>1.5 && UV.x<3.5 ? 1. : Feather);
+        bool splash=(UV.x>1.5 && UV.x<3.5) || (UV.x>15.5 && UV.x<17.5);
+        return Mask.x*(splash ? 1. : Feather);
     """,42,1,UV=coords,Mask=profile,Feather=softness))
     finish()
 
@@ -1407,7 +1409,8 @@ def cloudscape():
                     sampler_type=u.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
     output('EMISSIVE_COLOR',custom('Sun track, moon, cold front and drifting banks',weather_material.DOME,
         -182,FairSky=probe('Clear',1521),GreySky=probe('Cloud',1721),V=view,Sun=light,SkyTint=sky,Bank=deck,Thin=wisps,Low=cloud,Seconds=clock,
-        Arc=colour('SkyArc',(1,0,0,1),953),Air=colour('SkyAir',(0,0,0,1),1231)))
+        Arc=colour('SkyArc',(1,0,0,1),953),Air=colour('SkyAir',(0,0,0,1),1231),
+        Front=colour('WeatherCell',(0,0,0,1),1930),Bearing=scalar('FlashBearing',0.,2121)))
     finish()
 
 def waterways():

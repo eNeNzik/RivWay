@@ -46,7 +46,7 @@ struct FField
 {
     RivFlight::FBatch Batch;
     TArray<FCell> Field;
-    FVector Travel{},Last{},Speed{};
+    FVector Travel{},RainShift{},SandShift{},Last{},Speed{};
     FVector Emitter{},Direction{};
     double Power=0.;
     void LowBeam(FVector From,FVector Aim)
@@ -66,7 +66,7 @@ struct FField
         return Power*RivWay::Smooth(1.-Edge)*RivWay::Smooth((39.-Ahead)*.048);
     }
     bool Ready=false;
-    int Drops=0,Plumes=0,Chaff=0,Leaves=0,Motes=0,Rings=0;
+    int Drops=0,Plumes=0,Chaff=0,Leaves=0,Motes=0,Rings=0,Mist=0,Grit=0;
 
     void Init(AActor& Owner,UMaterialInterface* Mat)
     {
@@ -79,7 +79,7 @@ struct FField
     void Reset()
     {
         if(Batch.Drawing) Batch.Upload();
-        Travel=Speed=FVector::ZeroVector;
+        Travel=RainShift=SandShift=Speed=FVector::ZeroVector;
         Ready=false;
     }
     static FColor Tint(FLinearColor Dye,double Brightness,double Alpha)
@@ -93,9 +93,12 @@ struct FField
         Batch.Face(Centre-U-V,Centre+U-V,Centre+U+V,Centre-U+V,C,Shape);
     }
     void Rain(const FLens& View,const RivWay::Weather::Cover& Roof,double Strength,
-              double T,FVector Flow,double Bright,int Quality,bool Upper)
+              double T,FVector Flow,double Bright,int Quality,bool Upper,double Storm)
     {
-        const int Count=Quality>=2 ? 3600 : Quality==1 ? 2472 : 1684;
+        const int Count=Quality>=2 ? 4016 : Quality==1 ? 2712 : 1752;
+        const double Size=.54+.46*Strength;
+        const double Shear=.814*(1.+1.7*Storm);
+        const double SpeedRatio=RivWay::Weather::Rise(Speed.Size(),28.,99.);
         // Two volumes: fine spray near the windscreen, longer streaks
         // further away. Speed affects direction, never the drop density.
         for(int I=0;I<Count;++I)
@@ -105,24 +108,28 @@ struct FField
             if(Amount<.009) continue;
             const bool Far=I%5<2;
             const double Radius=Far ? 32. : 13.;
-            const double Fall=10.8+Seed.Speed*8.4;
-            const FVector P=Seed.Place(View.Eye,Travel*.714-FVector(0.,0.,T*Fall),Radius*2.01,Far ? 21. : 12.);
+            // Drop velocity is constant over the seed's flight. Multiplying
+            // the absolute time by the *current* wind gives random jumps.
+            const double Fall=7.4+Seed.Speed*5.32;
+            const FVector P=Seed.Place(View.Eye,RainShift-FVector(0.,0.,T*Fall),Radius*2.01,Far ? 21. : 12.);
             double Distance=0.;
             double A=View.Visible(P,Radius,Distance)*Amount;
             if(A<.012) continue;
             if(Far) A*=RivWay::Smooth((Distance-7.)/6.);
             A*=1.-Roof.Shade({P.X,P.Y});
             if(A<.012) continue;
-            const FVector Tail=(Speed+FVector(0.,0.,Fall)-Flow*.714)*(.0041+.004*Seed.Z);
+            const double Shutter=(.0059+.0072*Seed.Z)*Size*(1.-.51*SpeedRatio);
+            const auto Relative=Speed+FVector(0.,0.,Fall)-Flow*Shear;
+            const FVector Tail=(Relative*Shutter).GetClampedToMaxSize(.47);
             FVector Aside=FVector::CrossProduct(Tail,P-View.Eye).GetSafeNormal();
-            const double W=FMath::Clamp(Distance*.001083,.0077,.034);
-            const double Opacity=(.211+.189*Seed.X)*A*(Far ? .569 : 1.)*
-                FMath::Clamp(.173/FMath::Max(.023,Tail.Length()),.54,1.);
+            const double W=FMath::Clamp(Distance*.00123,.0052,.039)*(.69+.52*Seed.Speed);
             const double Beam=ScatterLight(P);
-            Piece(P,Aside*W,Tail,Tint({.631f,.752f,.882f},Bright+.713*Beam,Opacity*(1.+Beam*.32)),0);
+            const double Opacity=(.221+.227*Seed.X)*A*(Far ? .693 : 1.)*
+                FMath::Clamp(.223/FMath::Max(.023,Tail.Length()),.57,1.)*(1.+Beam*.28);
+            Piece(P,Aside*W,Tail,Tint({.681f,.788f,.922f},Bright+.73*Beam,Opacity),0);
             ++Drops;
         }
-        for(int I=0;I<(Quality>=2 ? 296 : 159);++I)
+        for(int I=0;I<(Quality>=2 ? 421 : 186);++I)
         {
             const auto& Seed=Field[3816-I];
             const double Age=FMath::Frac(T*(1.93+Seed.Speed)+Seed.Seed);
@@ -136,18 +143,47 @@ struct FField
             double Range=0.;
             const double Alpha=View.Visible(P,16.,Range)*Strength*(1.-Age/.39);
             if(Alpha<.019) continue;
-            const double Radius=.038+.342*Age;
-            const auto Grade=RivWay::Gradient(XY,Upper);
+            const double Radius=(.018+.34*Age)*(.68+.64*Seed.Y)*Size;
+            const auto Grade=Ground.surface->grade;
             Piece(P,FVector(1.,0.,Grade.x)*Radius,FVector(0.,1.,Grade.y)*Radius,
-                  Tint({.62f,.74f,.88f},Bright+.52*ScatterLight(P),.487*Alpha),1);
-            if(Seed.X<.61) Piece(P+FVector::UpVector*.039,View.Right*.023,View.Up*.052,
-                                 Tint({.71f,.812f,.936f},Bright+.67*ScatterLight(P),.641*Alpha),3);
+                  Tint({.62f,.74f,.88f},Bright+.52*ScatterLight(P),.56*Alpha),1);
+            if(Age<.165 && Seed.X<.78)
+            {
+                const double Horizon=Age/.165;
+                const double Height=(.016+.046*std::sin(Horizon*RivWay::Weather::Pi))*Size;
+                const auto Ink=Tint({.71f,.812f,.936f},Bright+.67*ScatterLight(P),.91*Alpha);
+                Piece(P+FVector::UpVector*Height,View.Right*(.032+Radius*.68),FVector::UpVector*Height,Ink,8);
+            }
             ++Rings;
+        }
+        if(Strength<.3) return;
+        // Spray hanging above the asphalt, broken into local veils in
+        // the headlight cones. The actual deck determines the lower edge.
+        for(int I=0;I<(Quality>=2 ? 119 : 58);++I)
+        {
+            const auto& Seed=Field[3743+I];
+            FVector P=Seed.Place(View.Eye,Travel*(.36+.33*Seed.Speed),69.,1.);
+            const RivWay::Point XY{P.X,P.Y};
+            if((P-View.Eye).Dot(View.Front)<3. || Roof.Shade(XY)>.01) continue;
+            const auto Ground=RivWay::Pavement::Mesh().Find(XY,Upper);
+            if(!Ground) continue;
+            const double Height=.22+.57*Seed.Z+.165*Storm;
+            P.Z=Ground.height+Height*.75;
+            double D=0.;
+            const double Seen=View.Visible(P,34.,D);
+            const double Fog=Seen*RivWay::Weather::Rise(D,4.,11.);
+            if(Fog<.001) continue;
+            const double Lit=ScatterLight(P);
+            const double Thickness=(.107+.099*Seed.Speed+.098*Storm)*
+                Fog*RivWay::Weather::Rise(Strength,.3,.95)*(.82+.17*std::cos(T*1.25+Seed.X*45.));
+            Piece(P,View.Right*(2.+1.5*Seed.Y),FVector::UpVector*Height,
+                  Tint({.57f,.69f,.81f},.73*Bright+.745*Lit,Thickness),9);
+            ++Mist;
         }
     }
 
     void Sand(const FLens& View,const RivWay::Weather::Cover& Roof,double Strength,
-              double T,FVector Flow,double Bright,int Quality,bool Upper)
+              double T,FVector Flow,double Bright,int Quality,bool Upper,double Loft)
     {
         const auto Along=Flow.GetSafeNormal2D();
         if(Along.IsNearlyZero()) return;
@@ -155,11 +191,12 @@ struct FField
         // Overlapping low lobes travel with the wind. Give the tail its
         // own height and sideways motion so driving through a gust has
         // depth even when looking straight along the flow.
-        const int Count=Quality>=2 ? 237 : 127;
+        const int Count=Quality>=2 ? 348 : 177;
         for(int I=0;I<Count;++I)
         {
             const auto& Seed=Field[I];
-            FVector P=Seed.Place(View.Eye,Travel*(1.82+.918*Seed.Speed),65.,1.);
+            FVector P=Seed.Place(View.Eye,SandShift*(1.613+.851*Seed.Speed),65.,1.);
+            if((P-View.Eye).Dot(View.Front)<-.9) continue;
             const RivWay::Point XY{P.X,P.Y};
             const auto Deck=RivWay::Pavement::Mesh().Find(XY,Upper);
             if(!Deck || Roof.Shade(XY)>.1) continue;
@@ -168,10 +205,10 @@ struct FField
             double D=0.;
             const double Alpha=View.Visible(P,32.,D)*Strength;
             if(Alpha<.008) continue;
-            const double Length=1.79+2.83*Seed.X;
+            const double Length=1.912+2.83*Seed.X+Loft*1.432;
             const double Width=.42+.56*Seed.Y;
-            const double Lift=.24+.19*Seed.Z+.082*std::cos(Phase);
-            const double Wind=.73+.26*std::sin(.72*Phase);
+            const double Lift=.142+.247*Seed.Z+.071*std::cos(Phase)+Loft*(.271+.26*Seed.Y);
+            const double Wind=.687+.268*std::sin(.72*Phase)+.41*Loft;
             const double Curl=std::sin(Phase*.87)*Width;
             const int Before=Batch.Used;
             const auto Lobe=[&](double Offset,double Side,double Height,double A,double B,double H,double Density)
@@ -200,7 +237,7 @@ struct FField
                 const FVector U=Right*Shape.u.x+Up*Shape.u.y;
                 const FVector V=Right*Shape.v.x+Up*Shape.v.y;
                 const double Fade=RivWay::Smooth((Depth-.6)/1.65);
-                const auto Colour=Tint({.845f,.542f,.291f},Bright+.43*ScatterLight(Centre),
+                const auto Colour=Tint({.872f,.563f,.302f},Bright+.45*ScatterLight(Centre),
                                        Alpha*Wind*Density*Fade);
                 Piece(Centre,U,V,Colour,2);
             };
@@ -208,7 +245,46 @@ struct FField
             Lobe(-.32*Length,-.35*Curl,.84*Lift,.68*Length,Width,1.11*Lift,.31);
             if(Quality>=2)
                 Lobe(-.63*Length,.59*Curl,1.66*Lift,.42*Length,.74*Width,1.42*Lift,.162);
+            if(Loft>.07)
+                Lobe(-.8*Length,-.43*Curl,2.37*Lift,.77*Length,1.29*Width,2.03*Lift,Loft*.216);
             if(Batch.Used>Before) ++Plumes;
+        }
+        // Individual grains hop just over the roadside film. Keep a
+        // separate, slower layer of airborne fines above an advancing gust.
+        for(int I=0;I<(Quality>=2 ? 618 : 275);++I)
+        {
+            const auto& Seed=Field[438+I];
+            const bool High=I%7==0;
+            if(High && Loft<.015) continue;
+            const double Width=High ? 91. : 28.;
+            const double Drift=High ? .573+.358*Seed.X : 1.64+.74*Seed.Seed;
+            FVector P=Seed.Place(View.Eye,SandShift*Drift,Width,1.);
+            const RivWay::Point XY{P.X,P.Y};
+            if((P-View.Eye).Dot(View.Front)<.71 || Roof.Shade(XY)>.01) continue;
+            const auto Ground=RivWay::Pavement::Mesh().Find(XY,Upper);
+            if(!Ground) continue;
+            const double Hop=FMath::Frac(T*(2.8+2.2*Seed.Speed)+Seed.Z*17.);
+            const double Lift=High ? 1.26+Seed.Y*2.3 :
+                .029+Hop*(1.-Hop)*(.38+Loft*1.17)*(.74+Seed.Speed);
+            P.Z=Ground.height+Lift;
+            double D=0.;
+            const double A=View.Visible(P,Width*.49,D)*Strength;
+            if(A<.01) continue;
+            const double Lit=Bright+.57*ScatterLight(P);
+            if(High)
+            {
+                Piece(P,View.Right*(4.+Seed.X*6.),FVector::UpVector*(1.+Seed.Z*2.56),
+                      Tint({.795f,.476f,.238f},Lit,A*Loft*(.15+.22*Seed.Seed)),9);
+                ++Mist;
+            }
+            else
+            {
+                const auto Motion=Flow*(1.+Loft*1.23)*Drift-Speed+FVector::UpVector*(2.48*(.5-Hop));
+                const FVector X=(Motion^(P-View.Eye)).GetSafeNormal()*(.004+.006*Seed.Y);
+                const FVector Y=(Motion*.0048).GetClampedToMaxSize(.143);
+                Piece(P,X,Y,Tint({.91f,.601f,.276f},Lit,A*(.39+.46*Seed.X)),10);
+                ++Grit;
+            }
         }
     }
 
@@ -286,13 +362,15 @@ struct FField
         const auto Wind=RivWay::Breeze::Wind({Last.X,Last.Y},Time)*(W.gust*Strength);
         const FVector Flow(Wind.x,Wind.y,0.);
         Travel+=Flow*Dt;
-        Drops=Plumes=Chaff=Leaves=Motes=Rings=0;
+        RainShift+=Flow*(Dt*.814*(1.+1.7*W.storm));
+        SandShift+=Flow*(Dt*(1.+1.23*W.loft));
+        Drops=Plumes=Chaff=Leaves=Motes=Rings=Mist=Grit=0;
         if(!Roof.tunnel)
         {
             const double Day=W.sun.daylight;
             const double Bright=(.107+.891*Day)*(1.-.44*W.cloud);
-            if(W.rain>.005) Rain(View,Roof,W.rain,Time,Flow,.305+.79*Bright,Quality,Upper);
-            if(W.sand*Strength>.009) Sand(View,Roof,W.sand*Strength,Time,Flow,Bright,Quality,Upper);
+            if(W.rain>.005) Rain(View,Roof,W.rain,Time,Flow,.335+.823*Bright+.37*W.flash,Quality,Upper,W.storm);
+            if(W.sand*Strength>.009) Sand(View,Roof,W.sand*Strength,Time,Flow,Bright,Quality,Upper,W.loft);
             // Windborne litter and insects hug the canopy. Do not follow
             // the flyover camera into the sky like a screen-space layer.
             const double Height=View.Eye.Z-RivWay::Surface({View.Eye.X,View.Eye.Y},Upper);

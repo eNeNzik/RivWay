@@ -66,12 +66,12 @@ struct Scatter
         const double overcast=w.cloud,water=w.rain;
         const double dust=w.sand,twilight=w.sun.gold;
         skyMix=Weather::Rise(overcast,.075,.945);
-        angle=1.45+twilight*.64+overcast*2.91;
-        penumbra=.37+.62*overcast+.18*twilight;
-        fog=.64+.205*water+.079*dust+.074*twilight;
-        phase=.48-.21*water-.057*dust;
-        street=.086+.41*water+.106*overcast;
-        beam=.36+.73*water+.24*dust+.14*overcast;
+        angle=1.45+twilight*.64+overcast*2.91+1.29*w.loft;
+        penumbra=.37+.62*overcast+.18*twilight+.42*w.loft;
+        fog=.64+.205*water+.079*dust+.074*twilight+.163*w.loft+.067*w.storm;
+        phase=.48-.21*water-.057*dust+.16*w.loft;
+        street=.086+.41*water+.106*overcast+.27*w.loft;
+        beam=.36+.73*water+.24*dust+.14*overcast+.38*w.loft+.21*w.storm;
         contact=.65-.24*overcast;
     }
 };

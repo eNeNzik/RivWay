@@ -58,7 +58,7 @@ struct FPalette
         const double Low=Farm*Gold*(1.-Cloud);
         const FLinearColor Dusk=Mix({1.f,.369f,.143f},{1.f,.621f,.407f},S.dawn);
         const FLinearColor Noon(1.f,.865f,.715f);
-        const FLinearColor Ice(.443f,.609f,1.f);
+        const FLinearColor Ice(.516f,.693f,1.f);
         Solar=Channel(FRotator(S.elevation,S.azimuth,0.).Vector());
         Arc=FLinearColor(float(Day),float(Gold),float(S.dawn));
         Air=FLinearColor(float(Cloud),float(W.sand),float(W.rain));
@@ -69,20 +69,34 @@ struct FPalette
         // direct light. Headlamp throw is independent of this exposure.
         const double Height=RivWay::Weather::Rise(S.elevation,-1.7,28.);
         const double Sun=RivWay::Weather::Rise(S.elevation,-5.,.04)*(1.723+3.617*Height);
-        Direct=float((Sun+.471*S.moon)*(1.-.919*Cloud));
+        // Cool skylight retains dark paint detail at night. Overcast
+        // light stays diffuse. Windblown sand selectively absorbs blue.
+        const double Screen=1.-.63*W.loft;
+        Direct=float((Sun+.708*S.moon)*(1.-.925*Cloud)*Screen);
         Key=Mix(Mix(Mix(Ice,Noon,Day),Dusk,Gold),{.702f,.815f,.942f},Cloud*.718);
-        Ambient=float((.371+.927*Day)*(1.-.16*Gold)*(1.-.148*Cloud));
-        Fill=Mix(Mix(Mix({.448f,.586f,.962f},FLinearColor::White,Day),
+        Key=Mix(Key,{1.f,.694f,.405f},.61*W.loft*Day);
+        Ambient=float((.607+.664*Day)*(1.-.154*Gold)*(1.-.156*Cloud)*
+                      (1.-.223*W.storm-.154*W.loft)+W.flash*(.167+.211*Day));
+        Fill=Mix(Mix(Mix({.58f,.721f,.932f},FLinearColor::White,Day),
                      {.893f,.631f,.601f},Gold),{.636f,.707f,.83f},Cloud*.418);
-        Haze=Mix({.027f,.044f,.093f},{.328f,.48f,.593f},Day);
+        Fill=Mix(Fill,{1.f,.759f,.524f},W.loft*.71*Day);
+        Fill=Mix(Fill,{.611f,.774f,.996f},W.flash*.42);
+        Haze=Mix({.029f,.051f,.107f},{.285f,.412f,.539f},Day);
         Haze=Mix(Haze,Mix({.542f,.266f,.175f},{.513f,.397f,.379f},S.dawn),Gold*.812);
         Haze=Mix(Haze,Mix({.038f,.056f,.093f},{.292f,.346f,.401f},Day),Cloud);
         Haze=Mix(Haze,{.694f,.473f,.258f},W.sand*Day*.416);
+        Haze=Mix(Haze,Mix({.102f,.085f,.071f},{.549f,.311f,.138f},Day),W.loft*.947);
+        Haze=Mix(Haze,Mix({.019f,.034f,.069f},{.15f,.2f,.271f},Day),W.storm*.68);
+        Haze+=FLinearColor(.07f,.097f,.18f,0.f)*float(W.flash*(.39+.61*Day));
         Forward=Mix(Mix({.07f,.104f,.211f},{.43f,.31f,.187f},Day),Dusk,Gold*.741);
         Forward*=float(1.-Cloud*.847);
-        Reflected=Mix({.089f,.131f,.234f},FLinearColor::White,Day);
+        Reflected=Mix({.115f,.161f,.26f},FLinearColor::White,Day);
         Reflected=Mix(Reflected,{.866f,.429f,.239f},Gold*.93)*float(1.-.561*Cloud);
-        Density=float(1.+.974*Cloud+.621*W.rain+.219*Gold+.249*W.sand+.388*Low);
+        Reflected=Mix(Reflected,{.79f,.447f,.205f},W.loft*Day*.757);
+        Reflected*=float(1.+.73*W.flash-.27*W.storm);
+        // Low-lying airborne matter builds more rapidly than high cloud.
+        Density=float(.918+.955*Cloud+.72*W.rain+.253*Gold+.318*W.sand+.388*Low+
+                      3.78*W.loft+1.46*W.storm);
     }
 };
 
@@ -308,6 +322,7 @@ struct FHeadlights
 struct FRivAtmosphere
 {
     RivWay::Weather::System Model;
+    RivWay::Weather::Thunder Echo;
     RivSky::FField Particles;
     RivSky::FHeadlights Beams;
     RivSky::FStreetLights Street;
@@ -315,6 +330,7 @@ struct FRivAtmosphere
     USkyLightComponent* Fill=nullptr;
     UExponentialHeightFogComponent* Fog=nullptr;
     UPostProcessComponent* Post=nullptr;
+    UMaterialInstanceDynamic* Airborne=nullptr;
     double Next=0.,Stamp=-1000.;
     bool Outdoors=false;
     int ReflectionLevel=0;
@@ -326,6 +342,7 @@ struct FRivAtmosphere
         Post=Pad.FindComponentByClass<UPostProcessComponent>();
         auto* Shader=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Squall.M_Squall"));
         Particles.Init(Pad,Shader);
+        if(Particles.Batch.Mesh) Airborne=Particles.Batch.Mesh->CreateDynamicMaterialInstance(0);
         Beams.Build(Pad);
         Street.Read(Pad);
         ensureAlwaysMsgf(Particles.Batch.Mesh && Post && Sun && Fill && Fog,TEXT("Missing RivWay sky component"));
@@ -370,6 +387,8 @@ void ARivPad::UpdateWeather(const APadCar& Car,const APlayerController& Controll
     // Stable daytime reference for galleries that measure unrelated assets.
     const bool Fixed=(Game.bDemo || Game.bCheck || Game.bCapture) && !Game.bWeatherReview;
     const bool Outside=!Game.InGarage() && !Fixed;
+    Game.ThunderSound=0.f;
+    if(!Outside) Game.RainSound=Game.WindSound=Game.SandSound=Game.TunnelSound=0.f;
     const int Look=Game.InGarage() ? int(RivWay::DriveLight::Neutral) : Game.ColourLook;
     if(!Outside && (!WeatherScene || !WeatherScene->Outdoors))
     {
@@ -408,24 +427,29 @@ void ARivPad::UpdateWeather(const APadCar& Car,const APlayerController& Controll
         }
         Climate.Advance(Dt,Game.Atmosphere);
     }
-    const auto W=Outside ? Climate.Sample(Zone.arid) : RivWay::Weather::Conditions{};
+    auto W=Outside ? Climate.Sample(Zone.arid) : RivWay::Weather::Conditions{};
+    if(WindScale<=0.f) W.loft=W.sand=0.;
     const RivSky::FPalette Palette(W,Zone.grain);
     const RivWay::DriveLight::Scatter Scatter(W);
     RivSky::Colour(SceneFilm->Settings,W,Look);
     FogMultiplier=Palette.Density;
-    Game.WorldLight=float((.161+.839*W.sun.daylight)*(1.-.371*W.cloud));
+    Game.WorldLight=float((.225+.775*W.sun.daylight)*(1.-.371*W.cloud)*(1.-.223*W.storm-.277*W.loft)
+                          +.18*W.flash);
     // Let each vehicle test its own canopy and rain shadow. Residual
     // water on the tarmac still lifts behind tyres as the sky clears.
     Game.RoadRain=Outside ? float(.31*Climate.current.rain+.42*Climate.film+.27*Climate.basin) : 0.f;
     const float Exposure=Outside ? float(1.-Roof.Shade(Here)) : 0.f;
     Game.RainSound=Exposure*float(W.rain);
     Game.WindSound=Exposure*float(RivWay::Weather::Rise(W.gust,.51,1.84));
-    Game.SandSound=Exposure*float(W.sand);
+    Game.SandSound=Exposure*float(.547*W.sand+.453*W.loft);
+    if(Changed) Scene.Echo={};
+    Game.ThunderSound=float(Scene.Echo.Advance(Climate.seconds,Dt,W)*RivWay::Weather::RainShare(Zone.arid))*
+                      (.367f+.633f*Exposure);
     Game.TunnelSound=Outside && Roof.tunnel ? 1.f : 0.f;
     AirFlow=Outside ? float(FMath::Clamp(W.gust,.252,1.76)) : 1.f;
     Scene.Next-=Dt;
     Scene.Outdoors=Outside;
-    if(Scene.Next<=0. || Changed)
+    if(Scene.Next<=0. || Changed || W.flash>.003)
     {
         // Update the atmosphere at a slower rate than particle movement.
         // Recapturing the sky light here would stall streaming on a long drive.
@@ -439,6 +463,9 @@ void ARivPad::UpdateWeather(const APadCar& Car,const APlayerController& Controll
             Sky->SetVectorParameterValue(TEXT("Solar"),Palette.Solar);
             Sky->SetVectorParameterValue(TEXT("SkyArc"),Palette.Arc);
             Sky->SetVectorParameterValue(TEXT("SkyAir"),Palette.Air);
+            Sky->SetVectorParameterValue(TEXT("WeatherCell"),
+                FLinearColor(float(W.loft),float(W.storm),float(W.flash)));
+            Sky->SetScalarParameterValue(TEXT("FlashBearing"),float(W.bearing));
         }
         const FLinearColor Road(float(W.wet),float(W.pools),float(W.rain));
         for(auto& Surface:RoadMaterials) if(auto* Mat=Surface.Get())
@@ -462,8 +489,8 @@ void ARivPad::UpdateWeather(const APadCar& Car,const APlayerController& Controll
     if(W.rain>.007 && W.pools>.003)
         for(auto& Surface:RoadMaterials) if(auto* Mat=Surface.Get())
             Mat->SetScalarParameterValue(TEXT("StormClock"),float(Climate.seconds));
-    const double Lighting=FMath::Max3(1.-RivWay::Weather::Rise(W.sun.elevation,-1.6,9.2),W.rain*.44,
-                                       Roof.tunnel ? .84 : 0.);
+    const double Lighting=FMath::Max3(1.-RivWay::Weather::Rise(W.sun.elevation,-1.6,9.2),W.rain*.44+W.storm*.265,
+                                       Roof.tunnel ? .84 : W.loft*.726);
     const bool WasOn=Scene.Beams.On;
     Scene.Beams.Aim(Car,Outside && !Game.Run.crash.Active() ? Lighting : 0.,Scatter,W.rain);
     if(WasOn || Scene.Beams.On)
@@ -479,11 +506,14 @@ void ARivPad::UpdateWeather(const APadCar& Car,const APlayerController& Controll
     const double Lamps=1.-RivWay::Weather::Rise(W.sun.elevation,.1,9.3);
     Scene.Street.Update(*this,Eye*100.,float(Lamps),float(Scatter.street),Quality,Dt,Changed);
     auto& Field=Scene.Particles;
+    if(Scene.Airborne && Outside) Scene.Airborne->SetScalarParameterValue(TEXT("SquallClock"),float(Climate.seconds));
     Field.LowBeam(Scene.Beams.Source,Scene.Beams.On ? Scene.Beams.Axis : FVector::ZeroVector);
     if(!Outside) Field.Reset();
     else Field.Paint(RivSky::FLens(Eye,Front),Roof,Zone,W,Dt,Climate.seconds,WindScale,Quality,Upper);
     if(Game.bWeatherSample)
     {
+        UE_LOG(LogTemp,Display,TEXT("RivWay front | mode=%d cloud=%.3f storm=%.3f loft=%.3f flash=%.3f fog=%.3f mist=%d grit=%d"),
+            Climate.choice.forecast,W.cloud,W.storm,W.loft,W.flash,Palette.Density,Field.Mist,Field.Grit);
         UE_LOG(LogTemp,Display,TEXT("RivWay lighting | blend=%.3f sun=%.2f soft=%.2f fog=%.3f sockets=%d intensity=%.2f beam=%.3f traffic=%d grade=%d"),
             Scatter.skyMix,Scatter.angle,Scatter.penumbra,Scatter.fog,int(Scene.Beams.Anchored),
             Scene.Beams.On ? Scene.Beams.Lamps[0]->Intensity : 0.f,Scene.Beams.On ? Scatter.beam : 0.,
