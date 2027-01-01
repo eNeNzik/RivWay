@@ -1,4 +1,5 @@
 #include "RoadGame.h"
+#include "RoadAudio.h"
 #include "VehicleContact.h"
 #include "PadGameMode.h"
 #include "Scenery.h"
@@ -61,6 +62,7 @@ void FRivGame::InspectScenery(APadCar& Car)
     bWeatherSample=bWeatherReview && Frame==Hold-6;
     WindPlate=-1;
     auto End=[&] {
+        if(ReplaysRace() && Audio) { Audio->Stop(); Audio.Reset(); }
         UE_LOG(LogTemp,Display,TEXT("RivWay gallery %s PASS | views=%d"),*Reel,Step-ReviewOffset);
         if(Following.IsEmpty()) FPlatformMisc::RequestExit(false);
         else
@@ -118,7 +120,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         // and the actual finish with the extra time that the crash costs.
         const FPass Contacts[]={
             {TEXT("OncomingHit"),1,6105}, {TEXT("AfterContact"),1,7301},
-            {TEXT("WallHit"),1,6138}
+            {TEXT("WallHit"),1,6138}, {TEXT("Rejoined"),1,6340}
         };
         const bool ContactRun=Reel==TEXT("RaceContact");
         if(Step>=int(ContactRun ? std::size(Contacts) : std::size(Shots))) { ReviewDriver.Reset(); End(); return; }
@@ -180,10 +182,12 @@ void FRivGame::InspectScenery(APadCar& Car)
                     *Label,PilotBot.frame,Run.event,Run.cleared,Run.Mission().gates,Car.State.speed*3.6,
                     int(Run.phase),PilotBot.crashes);
                 const bool Finish=Label==TEXT("LinePassed") || Label==TEXT("AfterContact");
+                const bool InCrash=Label==TEXT("OncomingHit") || Label==TEXT("WallHit");
                 const bool Complete=PilotBot.done && Run.phase==Phase::Results &&
                     Run.Mission().gates>0 && Run.cleared==Run.Mission().gates && !Run.result.busted;
                 if((Finish && (!Complete || PilotBot.frame!=Sample.Tick)) ||
-                   (ContactRun && !Finish && !Run.crash.Active()) ||
+                   (ContactRun && !Finish && (Run.crash.Active()!=InCrash ||
+                       Run.phase!=Phase::Running || PilotBot.frame!=Sample.Tick)) ||
                    ((Finish || ContactRun) && PilotBot.crashes!=int(ContactRun)))
                 {
                     UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | unexpected race state at %s"),*Label);
@@ -2726,7 +2730,9 @@ void FRivGame::InspectScenery(APadCar& Car)
         FParse::Param(FCommandLine::Get(),TEXT("RivWayWheelPair"));
     int32 Burst=0;
     FParse::Value(FCommandLine::Get(),TEXT("RivWayBurst="),Burst);
-    Burst=FMath::Clamp(Burst,0,FMath::Min(120,Hold-6));
+    // Six seconds for the lead-in, both hits, the cut and the return to driving.
+    const int MaxBurst=Label==TEXT("Rejoined") ? 360 : 120;
+    Burst=FMath::Clamp(Burst,0,FMath::Min(MaxBurst,Hold-6));
     const int Gap=Hold-6-Frame;
     if(WheelStart || Gap==0 || (Gap>0 && Gap<Burst))
     {

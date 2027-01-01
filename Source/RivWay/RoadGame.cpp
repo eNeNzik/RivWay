@@ -211,6 +211,12 @@ void FRivGame::Open(APadCar& Car,bool Capture)
         Audio=MakeShared<FRivAudio>();
         Audio->Start(Car,TestAudio,Music);
     }
+    else if(bDemo && ReplaysRace() && FParse::Param(FCommandLine::Get(),TEXT("RivWayRaceMix")) &&
+            FParse::Param(FCommandLine::Get(),TEXT("unattended")) && !Gallery.Contains(TEXT("+")))
+    {
+        Audio=MakeShared<FRivAudio>();
+        Audio->StartReplay(Car,FParse::Param(FCommandLine::Get(),TEXT("RivWayRaceMusic")),Music);
+    }
     Car.SyncPose();
     Visuals->Update(Car,*this,0);
     UE_LOG(LogTemp,Display,TEXT("RivWay garage | cars=%d events=%d bots=%d assets=%d"),

@@ -39,6 +39,8 @@ static void Replay(ScenarioBot::Passing line)
             if(bot.frame>=6130) assert(lens.height>180. && lens.height>raw.height+125.);
             lastHeight=lens.height;
         }
+        if(crash && bot.frame==6340)
+            assert(bot.crashes==1 && lastGate>=24 && !session.crash.Active() && session.phase==Phase::Running);
         observer.Observe(session,bot.player,nullptr,0,1./bot.frequency,[&](const FX::Strike& hit)
         {
             if(hit.owner!=0 && hit.peer!=0) return;

@@ -174,6 +174,11 @@ def main():
     target=OUT/(args.name+'Views')
     target.mkdir(exist_ok=True)
     if not args.report:
+        if 'RivWayRaceMix' in args.option:
+            sound=root/'Saved'/'RivWayRace.wav'
+            if 'RivWay race audio |' not in log or not sound.is_file() or sound.stat().st_mtime_ns<start_ns:
+                sys.exit('Missing or stale race audio.')
+            shutil.copy2(sound,target/'RivWayRace.wav')
         images=[s['scene'] for s in records]
         burst=re.findall(r'RivWay burst (\w+_b\d+) frame=',log)
         if burst:

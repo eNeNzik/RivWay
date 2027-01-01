@@ -36,11 +36,13 @@ private:
 struct FRivAudio
 {
     void Start(APadCar& Car,bool SilentProbe,const RivWay::Radio::Settings& Settings);
+    void StartReplay(APadCar& Car,bool Score,const RivWay::Radio::Settings& Settings);
     void Update(FRivGame& Game,const APadCar& Car,double Dt);
     void Stop();
     bool Playing() const;
     static bool Verify(APadCar& Car);
 private:
+    TSharedPtr<struct FRivRaceMix> Take;
     TWeakObjectPtr<URivMotorWave> Wave;
     TWeakObjectPtr<UAudioComponent> Component;
     bool bProbe=false,bReady=false,bDriving=false,bCrash=false,bGarage=false;

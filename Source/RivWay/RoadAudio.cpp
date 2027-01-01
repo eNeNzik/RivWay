@@ -6,6 +6,8 @@
 #include "TyreEffects.h"
 #include "SharedRoad.h"
 #include "Components/AudioComponent.h"
+#include "Audio.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/ScopeLock.h"
 #include "Decoders/VorbisAudioInfo.h"
@@ -130,6 +132,62 @@ int32 URivMotorWave::OnGeneratePCMAudio(TArray<uint8>& OutAudio,int32 NumSamples
     Rendered.Increment();
     return NumSamples;
 }
+// Render the same callback as the audio device, on the deterministic
+// 60 Hz replay clock. No device, microphone or wall-clock sampling.
+// A single WAVE write after the run keeps PNG I/O out of the sound.
+struct FRivRaceMix
+{
+    TStrongObjectPtr<URivMotorWave> Source;
+    TArray<uint8> PCM,Block;
+    bool bScore=false;
+    int PeakTraffic=0;
+    int Frame=0;
+
+    void Write(const RivWay::SoundFrame& Control)
+    {
+        constexpr int Samples=RivWay::MotorSound::Rate/60;
+        static_assert(Samples*60==RivWay::MotorSound::Rate);
+        Source->OnGeneratePCMAudio(Block,2*Samples);
+        PCM.Append(Block);
+        PeakTraffic=FMath::Max(PeakTraffic,Control.mix.cars);
+        for(int Index=0;Index<Control.mix.hits;++Index)
+        {
+            const auto& Hit=Control.mix.hit[Index];
+            if(!Hit.scrape && Hit.gain>.5f)
+            {
+                UE_LOG(LogTemp,Display,TEXT("RivWay mix hit frame=%d sample=%d material=%d gain=%.3f wet=%.3f pan=%.3f"),
+                       Frame,Frame*Samples,int(Hit.type),Hit.gain,Hit.wet,Hit.pan);
+            }
+        }
+        ++Frame;
+    }
+    void Save() const
+    {
+        TArray<uint8> WaveFile;
+        SerializeWaveFile(WaveFile,PCM.GetData(),PCM.Num(),2,RivWay::MotorSound::Rate);
+        const FString Name=FPaths::ProjectSavedDir()/TEXT("RivWayRace.wav");
+        if(PCM.IsEmpty() || !FFileHelper::SaveArrayToFile(WaveFile,*Name))
+        {
+            UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | could not save race audio"));
+            return;
+        }
+        UE_LOG(LogTemp,Display,TEXT("RivWay race audio | frames=%d samples=%d traffic=%d track=%d"),
+               Frame,PCM.Num()/4,PeakTraffic,Source->Track());
+    }
+};
+
+void FRivAudio::StartReplay(APadCar& Car,bool Score,const RivWay::Radio::Settings& Settings)
+{
+    TrafficGears.SetNum(RivWay::BotCount+2);
+    Take=MakeShared<FRivRaceMix>();
+    Take->bScore=Score;
+    Take->Source.Reset(NewObject<URivMotorWave>(&Car));
+    Wave=Take->Source.Get();
+    auto Initial=Settings;
+    Initial.enabled&=Score;
+    Wave->Prepare(Initial);
+}
+
 void FRivAudio::Start(APadCar& Car,bool SilentProbe,const RivWay::Radio::Settings& Settings)
 {
     bProbe=SilentProbe;
@@ -147,6 +205,7 @@ void FRivAudio::Start(APadCar& Car,bool SilentProbe,const RivWay::Radio::Setting
 }
 void FRivAudio::Stop()
 {
+    if(Take) { Take->Save(); Take.Reset(); }
     if(Component.IsValid()) Component->Stop();
     Component.Reset();
     Wave.Reset();
@@ -365,7 +424,7 @@ void FRivAudio::Update(FRivGame& Game,const APadCar& Car,double Dt)
     bCrash=Crashed;
     Radio::Request Music;
     Music.prefs=Game.Music;
-    Music.prefs.enabled&=!bProbe;
+    Music.prefs.enabled&=!bProbe && (!Take || Take->bScore);
     Music.menu=!Driving;
     Music.chase=!Game.InGarage() && Session.Pursuing() && Session.phase!=Phase::Results;
     Music.duck=Driving ? (Crashed ? 1. : Limit(Session.hitFlash*2.,0.,1.)) : 0.;
@@ -373,6 +432,7 @@ void FRivAudio::Update(FRivGame& Game,const APadCar& Car,double Dt)
         Music.preview=Game.Row-2;
     Game.PlayingTrack=Wave->Track();
     Wave->Submit(F,Music);
+    if(Take) Take->Write(F);
 }
 bool FRivAudio::Verify(APadCar& Car)
 {

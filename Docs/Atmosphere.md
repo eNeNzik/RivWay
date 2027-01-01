@@ -149,6 +149,10 @@ $hits = @('--reel','RaceContact@0x1+RaceContact@2x1','--detail','3','--size','19
 python -I Tools/bench_graphics.py RaceDry @hits --option RivWayWeather=1
 python -I Tools/bench_graphics.py RaceWet @hits --option RivWayWeather=5
 python -I Tests/CheckAtmosphere.py Saved/Tests/RaceDry.log Saved/Tests/RaceWet.log
+$sound = @('--reel','RaceContact@3x1','--frames','480','--option','NoSteam','--option','benchmark','--option','fps=60','--option','RivWayRaceMix','--option','RivWayTimeOfDay=2','--option','RivWayWeatherTime=151')
+python -I Tools/bench_graphics.py MixDry @build @sound --option RivWayWeather=1
+python -I Tools/bench_graphics.py MixWet @build @sound --option RivWayWeather=5
+python -I Tests/CheckAtmosphere.py Saved/Tests/MixDry.log Saved/Tests/MixWet.log
 python -I Tools/bench_graphics.py Rubber --reel Tracks --frames 240 --detail 3 --percent 0
 python -I Tools/bench_graphics.py Air --reel Wildlife --frames 192 --detail 3 --percent 0
 python -I Tools/bench_graphics.py Fast --reel WheelPass --frames 144 --detail 3 --percent 0
@@ -161,6 +165,10 @@ python -I Tests/CheckAtmosphere.py Saved/Tests/Rubber.log Saved/Tests/Air.log Sa
 Для `--tread-views` потрібен окремий проїзд `Traverse@33x2` при 60 кроках симуляції за секунду. Слід на кадрі `Route3_26` залишає бот. Якщо почати проїзд раніше, його траєкторія зміниться. Тест звіряє яскравість 180 поперечних перерізів сліду з асфальтом з обох боків і виявляє розриви.
 
 У серії `RaceContact` тестовий водій зі швидкості понад 200 км/год потрапляє в аварію на зустрічній смузі. Перша серія з 12 кадрів охоплює зіткнення з авто, друга — удар об парапет за 0,55 с. Перевірка зіставляє типи матеріалів, іскри та бризки, відстежує зміну ракурсу за самими знімками. У денному проїзді перевіряється, що парапет не затуляє передню частину авто в момент удару і через вісім кадрів після нього. Камера піднімається по дузі з урахуванням реальної довжини секцій та рівня дороги. Уламки кузова ще можуть бути в кадрі під час другого удару. Запис серії PNG сповільнює відтворення. Для [вимірювання FPS за гонку](Graphics.md) використай окремий проїзд без `RivWayBurst`.
+
+У тесті `RaceContact@3x1` з параметром `RivWayRaceMix` мікшер обробляє 800 стереосемплів на кожний крок симуляції. Частота запису становить 48 кГц. У файлах `Saved/Tests/MixDryViews/RivWayRace.wav` і `Saved/Tests/MixWetViews/RivWayRace.wav` можна прослухати двигуни, рух машин довкола та обидва удари. Скрипт перевіряє стереоканали, кількість семплів та крок, на якому кожен контакт потрапив у мікшер. Додай `--option RivWayRaceMusic`, щоб почути й музику.
+
+Для синхронного відео можна додати `--option RivWayBurst=360` до одного проїзду. При 480 кроках перший кадр `Rejoined_b359` відповідає кроку 115 (нумерація з нуля), останній `Rejoined` — кроку 474. Потрібні семпли від 92 000 включно до 380 000 невключно. Режим діє лише в тестовому проїзді. Запис іде безпосередньо з мікшера. Мікрофон та системний звук не використовуються.
 
 `WheelPass` показує гонщика й патруль збоку на швидкості 82 м/с. Порівняй кожен прямий проїзд із заносом. На асфальті пил залишається слабким, під час заносу додається дим уздовж траєкторії коліс. З `--wheel-views` тест порівнює яскравість асфальту у 27 перерізах шлейфа та в контрольній смузі поза ним. Біля самої камери частинки в повітрі поступово стають прозорими. Для перевірки кадрів потрібні Pillow і NumPy.
 

@@ -4,6 +4,7 @@ and/or Climate+Strikes (162 frames). Supply both dry and wet Strikes captures
 (-RivWayWeather=1 and =3) to compare collisions under different conditions.
 RaceContact@0x1+RaceContact@2x1 covers both hits during one real race.
 Use --option RivWayBurst=12 at 60 Hz for its camera check.
+RaceContact@3x1 with --option RivWayRaceMix also checks stereo and timing.
 """
 from argparse import ArgumentParser
 from pathlib import Path
@@ -269,12 +270,51 @@ def compare_impacts(dry, wet):
     print('Wet impacts PASS | spray, fewer sparks, less dust and a dry desert')
 
 
+def race_audio(log, path):
+    """Use the raw callback output, without an audio device or the user's profile."""
+    import wave
+    import numpy as np
+    report = re.search(r'RivWay race audio \| frames=(\d+) samples=(\d+) traffic=(\d+) track=(-?\d+)', log)
+    assert report, 'Missing game mix'
+    frames, samples, traffic, track = map(int, report.groups())
+    assert samples == 800*frames and 1 <= traffic <= 7, report.groups()
+    if '-RivWayRaceMusic' in log:
+        assert 0 <= track < 13, track
+    else:
+        assert track == -1, track
+    with wave.open(str(path), 'rb') as data:
+        assert data.getnchannels() == 2 and data.getsampwidth() == 2 and data.getframerate() == 48000
+        assert data.getnframes() == samples, data.getnframes()
+        pcm = np.frombuffer(data.readframes(samples), '<i2').reshape(frames, 800, 2).astype(float)/32768
+    assert .02 < np.abs(pcm).max() < 1. and np.std(pcm[:,:,0]-pcm[:,:,1]) > .0005
+    strikes = [(int(a), int(b), int(c), float(d)) for a,b,c,d in re.findall(
+        r'RivWay mix hit frame=(\d+) sample=(\d+) material=(\d+) gain=[\d.]+ wet=([\d.]+)', log)]
+    # The final pose occurs at hold-6. The two impact poses precede it
+    # by 243 and 210 simulation ticks respectively.
+    for tick, material in [(6097,1),(6130,2)]:
+        index = frames-6-(6340-tick)
+        wet = [w for f,s,m,w in strikes if f == index and s == 800*f and m == material]
+        assert wet and index >= 0, (tick, index, strikes)
+        assert np.std(pcm[index:index+5]) > .008, (tick,'inaudible contact')
+        if '-RivWayWeather=5' in log:
+            assert max(wet) > .6, (tick, wet)
+        if '-RivWayWeather=1' in log:
+            assert max(wet) < .1, (tick, wet)
+    print(f'Race audio PASS | {frames} frames, {samples} stereo samples, {traffic} traffic voices, track {track}')
+
+
 def race_contact(log, folder):
     """A normal oncoming collision is followed by a moving hit on masonry."""
     hits = measurements(log, 'race contact')
     phases = measurements(log, 'sign run')
     assert 'RivWay gallery RaceContact PASS' in log
-    assert hits and set(hits) <= {'OncomingHit', 'WallHit', 'AfterContact'}, hits.keys()
+    assert hits and set(hits) <= {'OncomingHit', 'WallHit', 'AfterContact', 'Rejoined'}, hits.keys()
+    if 'Rejoined' in hits:
+        pose = phases['Rejoined']
+        assert pose['step'] == 6340 and pose['phase'] == 2 and pose['crashes'] == 1, pose
+        assert pose['gates'] == 27 and pose['passed'] >= 24 and pose['kmh'] > 0, pose
+        if '-RivWayRaceMix' in log:
+            race_audio(log, folder / 'RivWayRace.wav')
     if 'AfterContact' in hits:
         end = phases['AfterContact']
         assert end['passed'] == end['gates'] == 27 and end['crashes'] == 1, end
