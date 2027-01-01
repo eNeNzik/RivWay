@@ -1579,7 +1579,13 @@ void FFleetView::Introduction(APadCar& Player,const FRivGame& Game)
     if(S.countdown>.82 || (Game.CameraMode==3 && !Game.bLookBack))
     {
         bArrivalBlend=false;
-        if(PC->GetViewTarget()!=Camera) PC->SetViewTarget(Camera);
+        if(!bArrivalEntry && PC->GetViewTarget()!=Camera)
+        {
+            // The live chase boom can be pointing into a bend at entry.
+            // Follow its moving pose until the pan has taken over.
+            PC->SetViewTargetWithBlend(Camera,.52f,VTBlend_Cubic,0.f,false);
+        }
+        bArrivalEntry=true;
     }
     else if(!bArrivalBlend)
     {
@@ -1753,7 +1759,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
 {
     if(!Camera) return;
     const auto& S=Game.Run;
-    if(S.phase!=RivWay::Phase::Intro) bArrivalPack=bArrivalBlend=false;
+    if(S.phase!=RivWay::Phase::Intro) bArrivalPack=bArrivalBlend=bArrivalEntry=false;
     CheckFraming(Player,Game);
     Tint=S.profile.settings.tint;
     const int Detail=Game.Picture().distance;

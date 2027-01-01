@@ -118,6 +118,30 @@ static void CoastingStart()
     }
 }
 
+static void TurningStart()
+{
+    for(int hz:{30,60,120}) for(int sign:{-1,1})
+    {
+        RoadSession s;
+        Car car;
+        s.Depart(0,StartLine(1),car);
+        car.steer=.39*sign; car.yawRate=.56*sign; car.slip=-.11*sign; car.speed=12.;
+        const auto from=car;
+        assert(s.StartEvent(1,car));
+        assert(car.heading==from.heading && car.steer==from.steer && car.slip==from.slip);
+        for(int i=0;i<hz*8 && s.phase==Phase::Intro;++i)
+        {
+            const auto previous=car;
+            s.Drive(car,1./hz,1,sign,false,false,s.profile.Specs().tune);
+            assert(std::abs(std::remainder(car.heading-previous.heading,2*Pi))<.65/hz);
+            assert((Point{car.x,car.y}-Point{previous.x,previous.y}).length()<=12.01/hz);
+            assert(std::abs(car.yawRate)<=std::abs(previous.yawRate)+1.e-7);
+        }
+        assert(s.phase==Phase::Running && std::abs(car.yawRate)<.001 && std::abs(car.slip)<.001);
+    }
+    std::puts("Turning start PASS: both locks at 30/60/120 Hz, continuous pose and yaw");
+}
+
 static void ContestedStart()
 {
     for(bool collision:{false,true})
@@ -217,6 +241,7 @@ int main()
 {
     TrafficAtStart();
     CoastingStart();
+    TurningStart();
     ContestedStart();
     BlockedArrival();
     RoadSession s;

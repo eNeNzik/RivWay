@@ -171,7 +171,11 @@ void PhysicsRun(int id,int slot)
                 if(t.remaining<=0 || Trap::Aircraft(i) || Trap::Barrier(i)) continue;
                 avoid(t.pos,Trap::Cruiser(i) ? 2.6 : t.Radius());
             }
-            for(const auto& b:s.bots) if(b.active && b.Cop()) avoid(b.Pos(),1.);
+            // A wreck keeps sliding after a takedown. Pass the shell and
+            // slower traffic as well as police, including on the next bend.
+            for(const auto& b:s.bots)
+                if(b.Retained() || (b.active && (b.Cop() || b.body.speed<car.speed-5.)))
+                    avoid(b.Pos(),1.);
             // Aim for the designated breakaway lane, including on a broad
             // carriageway where the exit can be more than 3.5 m off centre.
             if(s.traps[3].remaining && s.traps[6].remaining)

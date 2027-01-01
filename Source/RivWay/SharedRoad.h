@@ -74,7 +74,7 @@ struct TrafficPose
             model>=CarCount+(role==0 ? CivilModels : 0)) return false;
         if(flags&128)
         {
-            if((flags&1) || std::abs(speed)>8.1) return false;
+            if((flags&1) || std::abs(speed)>((flags&64) ? 8.1 : Motorist::WreckSpeed+.1)) return false;
             if(flags&64)
             {
                 if(hp<0 || role!=uint8_t(Role::Racer) || slot>=CivilCount+RivalCount)
@@ -101,7 +101,7 @@ struct TrafficPose
             b.body={}; b.nitro=0.;
             b.intervening=b.emergency=false;
         }
-        else if(dt>0)
+        else if(dt>0 && !(flags&128))
         {
             const double yaw=std::remainder(heading-b.body.heading,2*Pi)*a;
             const double axle=AxleSpacing(model);
@@ -112,7 +112,7 @@ struct TrafficPose
         b.body.x+=(x-b.body.x)*a; b.body.y+=(y-b.body.y)*a;
         b.body.heading=std::remainder(b.body.heading+std::remainder(heading-b.body.heading,2*Pi)*a,2*Pi);
         b.body.speed=speed; b.body.mainRoad=(flags&16)!=0;
-        b.body.wheelAngle=std::remainder(b.body.wheelAngle+speed*dt/RollingRadius(model),2*Pi);
+        if(!(flags&128)) b.body.wheelAngle=std::remainder(b.body.wheelAngle+speed*dt/RollingRadius(model),2*Pi);
         b.progress=progress; b.health=hp;
         b.role=Role(role); b.model=model; b.paint=paint;
         b.active=(flags&1)!=0; b.competitor=(flags&2)!=0; b.chasing=(flags&4)!=0; b.finished=(flags&8)!=0;

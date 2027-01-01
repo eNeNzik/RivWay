@@ -310,6 +310,7 @@ struct Motorist
     bool arrested=false,intervening=false;
     // One second of reserved time keeps the cold chassis in the traffic pool.
     static constexpr double FireSeconds=15.;
+    static constexpr double WreckSpeed=28.; // passive slide only, m/s
     bool Retained() const { return !active && retired>0 && (arrested || health<=0); }
     bool Impounded() const { return Retained() && arrested; }
     bool Wreck() const { return Retained() && !arrested; }

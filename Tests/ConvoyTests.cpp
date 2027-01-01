@@ -227,6 +227,18 @@ static void GuestWreck()
     bot.body.speed=-5.;
     frame=TrafficPose::Pack(bot);
     assert(frame.Valid(CivilCount));
+    for(float sign:{-1.f,1.f})
+    {
+        frame.speed=sign*float(Motorist::WreckSpeed);
+        assert(frame.Valid(CivilCount));
+        const auto lock=bot.body.steer,wheel=bot.body.wheelAngle;
+        frame.heading+=.05f;
+        frame.Apply(bot,.02,true);
+        assert(bot.Wreck() && bot.body.speed==frame.speed && bot.body.steer==lock && bot.body.wheelAngle==wheel);
+        frame.speed+=sign;
+        assert(!frame.Valid(CivilCount));
+    }
+    frame.flags|=64; // An impounded vehicle still cannot slide this fast.
     frame.speed=-9.;
     assert(!frame.Valid(CivilCount));
     std::puts("Guest PASS: wreck lock, reset ignored, host SP preserved and interpolated steering");

@@ -102,11 +102,13 @@ void RoadSession::Arrival(Car& player,double dt,const Car* guest)
     const double side=(previous-centre).dot(normal);
     if(dt>0. && !crash.Active())
     {
-        // Coast from the actual entry pose. Only the current wheel angle
-        // and residual angular momentum can turn the car during the pan.
-        const auto tune=profile.Specs().tune;
-        const double yawRate=tune.TurnRate(player.speed,player.steer);
-        player.yawRate+=(yawRate-player.yawRate)*(1.-std::exp(-7.*dt));
+        // Unwind the rack before slowing down. Reapplying the held steering
+        // lock at low speed used to tighten the turn into the passing lane.
+        const double entry=IntroDuration-countdown;
+        const double rack=profile.Specs().tune.TurnRate(player.speed,player.steer);
+        const double response=std::exp(-10.*entry);
+        const double yawRate=Limit(rack,-.56,.56)*response;
+        player.yawRate+=(yawRate-player.yawRate)*(1.-std::exp(-11.*dt));
         const double yaw=Limit(player.yawRate,-1.5,1.5)*dt*Smooth(std::abs(player.speed)/2.);
         // Ease into a walking pace while the camera pans. A stationary
         // driver stays parked, and patrol impacts still change the motion.
@@ -115,7 +117,7 @@ void RoadSession::Arrival(Car& player,double dt,const Car* guest)
         player.speed=crawl+(old-crawl)*std::exp(-1.35*dt);
         player.heading=std::remainder(player.heading+yaw,2.*Pi);
         player.slip*=std::exp(-5.*dt);
-        player.steer=Approach(player.steer,0.,dt*1.7);
+        player.steer=Approach(player.steer*std::exp(-7.*dt),0.,dt*.18);
         player.driftSide=Approach(player.driftSide,0.,dt*4.);
         player.lateralG*=std::exp(-8.*dt);
         player.longitudinalG*=std::exp(-8.*dt);
@@ -560,6 +562,9 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel,
         if(d>164. || d<.1 || delta.dot(b.body.Direction())<.76*d) continue;
         if(t.spikes)
         {
+            // A commuter needs longer to recognise a low strip. React only
+            // inside a plausible sight range and with room left to steer.
+            if(civil && (d>42. || d<7.+b.body.speed*1.05)) continue;
             if(!t.Armed() || d<6.+b.body.speed*.56 || (t.main!=b.body.mainRoad && DeckRise(t.pos)>3.1)) continue;
             bool blind=false;
             const double eye=Pavement::Height(b.Pos(),b.body.mainRoad)+1.12;
@@ -780,7 +785,10 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
                 shell.heading=std::remainder(shell.heading+yaw,2.*Pi);
                 shell.slip=std::remainder(shell.slip-yaw,2.*Pi);
                 shell.yawRate=Approach(shell.yawRate,0.,dt*(2.3+3.*std::abs(shell.yawRate)));
-                shell.speed=Approach(before,0.,dt*(6.2+2.1*std::abs(before)));
+                // Scrub on the locked wheels. At speed the wreck glides on
+                // its incoming vector, independently of the direction it faces.
+                const double drag=6.2+2.1*std::min(5.,std::abs(before))+.003*before*before;
+                shell.speed=Approach(before,0.,dt*drag);
                 shell.railSpeed=shell.scrapeWear=0.;
                 Project(b,route,b.Pos()+course*((before+shell.speed)*.5*dt),nullptr,0,dt);
                 if(!shell.speed) shell.slip=0.;
@@ -1113,7 +1121,8 @@ void RoadSession::Shift(Motorist& b,Point separation,Point impulse,double rotati
         if(impulse.dot(impulse)>1.) b.body.driftSide=0;
         if(b.Retained())
         {
-            b.body.speed=Limit(b.body.speed,-8.,8.);
+            const double maxSlide=b.Wreck() ? Motorist::WreckSpeed : 8.;
+            b.body.speed=Limit(b.body.speed,-maxSlide,maxSlide);
             b.body.yawRate=Limit(b.body.yawRate,-1.6,1.6);
         }
         else b.body.speed=Limit(b.body.speed,-TrafficReverse,b.role==Role::Civilian ? CivilMax : b.Specs(profile).top/3.6);

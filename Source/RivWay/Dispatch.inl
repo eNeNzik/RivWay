@@ -93,7 +93,8 @@ void RoadSession::Pressure(Point origin,int level,int source,Car* driver,bool ma
         {
             // Reuse the same envelope as a car-to-wreck collision so
             // the wreck is still a valid traffic snapshot on the peer.
-            b.body.speed=Limit(b.body.speed,-8.,8.);
+            const double maxSlide=b.Wreck() ? Motorist::WreckSpeed : 8.;
+            b.body.speed=Limit(b.body.speed,-maxSlide,maxSlide);
             b.body.yawRate=Limit(b.body.yawRate,-1.6,1.6);
             continue;
         }

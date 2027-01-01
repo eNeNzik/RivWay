@@ -530,6 +530,36 @@ static void RamGeometry()
     for(int i=0;i<60;++i) s.Tick(1./60,c);
     assert((shell.Pos()-settled).length()<1.e-6);
 }
+static void WreckGlide()
+{
+    for(int hz:{30,60,120})
+    {
+        RoadSession s;
+        Car c;
+        s.Begin(0,c); Empty(s);
+        c={pad.x-50.,pad.y,0,0};
+        Place(s,CivilCount,{pad.x,pad.y,0,50.});
+        auto& wreck=s.bots[CivilCount];
+        wreck.model=1; wreck.role=Role::Racer;
+        wreck.body.yawRate=1.2;
+        wreck.health=1.;
+        s.traps[0]={pad,28.,1,false,true};
+        s.Dispatch(.04,c);
+        assert(wreck.Wreck() && wreck.body.speed>20.);
+        const auto start=wreck.Pos();
+        for(int frame=0;frame<hz*3;++frame) s.Tick(1./hz,c);
+        const Point delta=wreck.Pos()-start;
+        assert(delta.x>12. && delta.x<30. && std::abs(delta.y)<1.5);
+        assert(!wreck.body.speed && std::abs(wreck.body.heading)>.07);
+        Place(s,0,{pad.x,pad.y,0,16.});
+        s.bots[0].health=300.;
+        s.traps={};
+        c={pad.x-4.,pad.y,0.,105.};
+        s.Tick(.005,c);
+        assert(s.bots[0].Wreck() && !s.unbanked);
+        std::printf("Glide PASS: %d Hz, %.2f m, free shell, civilian wreck\n",hz,delta.x);
+    }
+}
 static void RollingContact()
 {
     for(int hz:{30,60,120})
@@ -906,6 +936,7 @@ int main()
     BodyWear();
     RamGeometry();
     RollingContact();
+    WreckGlide();
     std::setvbuf(stdout,nullptr,_IONBF,0);
     Boxes(); MeasuredContact(); Boundary(); RailPressure(); Scene(0); Scene(2); CrashDynamics(); Traffic(); Wrecks(); Strikes();
 }

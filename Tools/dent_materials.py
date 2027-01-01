@@ -114,6 +114,34 @@ bend*=min(1.,31./max(.01,length(bend)));
 """
 
 
+# Differentiate a C2-continuous reconstruction instead of the piecewise
+# linear vertex field. Four bilinear taps per Z slice reproduce a separable
+# cubic B-spline on the existing grid. Clamp inside each slice of the atlas.
+shading_field = """
+    float3 base=floor(g), t=g-base, q=1.-t;
+    float3 a=q*q*q/6.;
+    float3 b=(4.-6.*t*t+3.*t*t*t)/6.;
+    float3 c=(4.-6.*q*q+3.*q*q*q)/6.;
+    float3 d=t*t*t/6.;
+    float2 leftWeight=a.xy+b.xy;
+    float2 at0=clamp(base.xy-a.xy/leftWeight,0.,float2(72.,32.));
+    float2 at1=clamp(base.xy+1.+d.xy/(c.xy+d.xy),0.,float2(72.,32.));
+    float4 zWeights=float4(a.z,b.z,c.z,d.z);
+    float4 field=0.;
+    [unroll] for(int layer=0;layer<4;++layer)
+    {
+        float2 origin=float2(.5,.5+33.*clamp(base.z+layer-1.,0.,24.));
+        float2 texel=1./float2(73.,825.);
+        float4 p00=Texture2DSampleLevel(PanelGrid,PanelGridSampler,(origin+at0)*texel,0.);
+        float4 p10=Texture2DSampleLevel(PanelGrid,PanelGridSampler,(origin+float2(at1.x,at0.y))*texel,0.);
+        float4 p01=Texture2DSampleLevel(PanelGrid,PanelGridSampler,(origin+float2(at0.x,at1.y))*texel,0.);
+        float4 p11=Texture2DSampleLevel(PanelGrid,PanelGridSampler,(origin+at1)*texel,0.);
+        field+=lerp(lerp(p11,p01,leftWeight.x),lerp(p10,p00,leftWeight.x),leftWeight.y)*zWeights[layer];
+    }
+    field*=255.;
+"""
+slope = dent[:dent.index('    float2 uv=(float2(g.x')] + shading_field + dent[dent.index('    // Retain the fine folds'):]
+
 # Local centimetres keep all shards fixed to the car across LOD changes.
 # UV2 distinguishes the lamp covers in the shared glass slot. Burn.y is
 # the per-wreck seed. The three outputs are edge light, holes and soot.
@@ -181,6 +209,9 @@ def build(folder, key):
                  and str(expr.get_editor_property('parameter_name')) == 'PanelGrid']
         assert len(grids) == 1 and grids[0] in lib.get_inputs_for_material_expression(mat, crush[0])
         assert grids[0].get_editor_property('sampler_type') == u.MaterialSamplerType.SAMPLERTYPE_MASKS
+        if key != 'CabinGlass':
+            assert any(isinstance(expr, u.MaterialExpressionCustom)
+                       and slope in expr.get_editor_property('code') for expr in nodes), name
         if key == 'CabinGlass':
             for slot in (source, mat):
                 assert slot.get_editor_property('output_translucent_velocity')
@@ -323,12 +354,12 @@ def build(folder, key):
         # Reorient in tangent space and retain leather, flake and trim detail.
         original = lib.get_material_property_input_node(mat, prop.MP_NORMAL)
         if original:
-            tilt = custom('Panel slope', dent + """
+            tilt = custom('Panel slope', slope + """
                 float3 before=cross(ddx(P),ddy(P));
                 float3 after=cross(ddx(P+bend),ddy(P+bend));
                 float3 rest=before*rsqrt(max(1.e-16,dot(before,before)));
                 float3 deformed=after*rsqrt(max(1.e-16,dot(after,after)));
-                return (deformed-rest)*smoothstep(.04,.85,stress);
+                return (deformed-rest)*smoothstep(.06,1.5,stress);
             """, -920, 1760, **inputs)
             side = custom('Surface winding', """
                 return normalize(cross(ddx(P),ddy(P))+float3(1.e-12,0.,0.));
@@ -353,5 +384,6 @@ else:
     if '-DonorDentsOnly' not in u.SystemLibrary.get_command_line():
         build(fleet, 'Enamel')
         build(surfaces, 'Coach')
-        build(surfaces, 'CabinGlass')
+        if '-PaintDentsOnly' not in u.SystemLibrary.get_command_line():
+            build(surfaces, 'CabinGlass')
     build('/Game/Models/Vehicles/Donors', 'Donor')

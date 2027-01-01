@@ -52,7 +52,7 @@ private:
     TStrongObjectPtr<UStaticMesh> Showroom,CommandPost;
     TArray<TSharedPtr<FRivMesh>> Models;
     ACameraActor* Camera=nullptr;
-    bool bArrivalBlend=false;
+    bool bArrivalBlend=false,bArrivalEntry=false;
     bool bArrivalPack=false;
     AActor* Hangar=nullptr;
     class UStaticMeshComponent* WorkshopSet=nullptr;

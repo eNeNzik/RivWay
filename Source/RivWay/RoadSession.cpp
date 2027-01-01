@@ -557,6 +557,10 @@ void RoadSession::Hit(int i,double amount,double seconds,bool credit)
     auto& b=bots[i];
     if(!b.active || b.finished) return;
     b.stun=std::max(seconds,b.stun);
+    // Keep the same baseline durability and minor scrapes. A major crash
+    // can total a commuter even if the player has a fully upgraded car.
+    if(b.role==Role::Civilian && seconds>0.)
+        amount*=1.+2.8*Smooth((amount-22.)/66.);
     b.health=std::max(0.,b.health-amount*(seconds>0 ? balance.damage : 1.));
     if(b.Cop()) b.lock=0;
     if(b.health<=0) Retire(i,false,credit);
@@ -571,7 +575,10 @@ void RoadSession::Retire(int i,bool detained,bool credit)
     b.active=false;
     b.arrested=detained;
     if(detained) b.body.steer=0.;
-    b.body.speed=detained ? 0. : Limit(b.body.speed*.32,-8.,8.);
+    // Keep more of the post-contact momentum in a high-speed wreck.
+    // A parked car nudged at walking pace still stops within a few metres.
+    const double inertia=.32+.29*Smooth((std::abs(b.body.speed)-14.)/29.);
+    b.body.speed=detained ? 0. : Limit(b.body.speed*inertia,-Motorist::WreckSpeed,Motorist::WreckSpeed);
     b.body.yawRate=detained ? 0. : Limit(b.body.yawRate,-1.6,1.6);
     b.body.burnout=false;
     if(!b.body.speed) b.body.slip=0.;
