@@ -49,7 +49,10 @@ struct ScenarioBot
             freeRoute.Build(Lane::Under(player),9000,15);
     }
     void Fail(const char* why) { done=true; error=why; }
-    void Drive()
+    // The traffic stress suite deliberately keeps its wide passes. For the
+    // timed camera replay, stay in a clear lane beside parallel traffic.
+    enum class Passing { Wide, HoldClearLane };
+    void Drive(Passing line=Passing::Wide)
     {
         if(done) return;
         const double dt=1./frequency;
@@ -136,6 +139,11 @@ struct ScenarioBot
                         const auto reference=route.At(s+std::max(0.,along));
                         const double side=(b.Pos()-reference.Centre()).dot(reference.Dir().normal());
                         if(std::abs(side)>4.4 || (reference.Road().main()!=b.body.mainRoad && DeckRise(before)>3)) continue;
+                        // A car running beside us can already have a full lane of
+                        // clearance. Swerving away hides the oncoming car from
+                        // the nearest-obstacle check and puts us in its path.
+                        if(line==Passing::HoldClearLane && !oncoming && std::abs(side)>2.85 && along<8. &&
+                           b.body.Direction().dot(reference.Dir())>.93) continue;
                         closest=along;
                         // A patrol can weave across the centreline during a pass. Keep the
                         // chosen side until the patrol moves halfway into that lane.

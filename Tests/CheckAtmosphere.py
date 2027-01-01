@@ -2,6 +2,8 @@
 Run on logs from Tracks (240 frames), WheelPass (144 frames), Wildlife (192 frames)
 and/or Climate+Strikes (162 frames). Supply both dry and wet Strikes captures
 (-RivWayWeather=1 and =3) to compare collisions under different conditions.
+RaceContact@0x1+RaceContact@2x1 covers both hits during one real race.
+Use --option RivWayBurst=12 at 60 Hz for its camera check.
 """
 from argparse import ArgumentParser
 from pathlib import Path
@@ -267,6 +269,63 @@ def compare_impacts(dry, wet):
     print('Wet impacts PASS | spray, fewer sparks, less dust and a dry desert')
 
 
+def race_contact(log, folder):
+    """A normal oncoming collision is followed by a moving hit on masonry."""
+    hits = measurements(log, 'race contact')
+    phases = measurements(log, 'sign run')
+    assert 'RivWay gallery RaceContact PASS' in log
+    assert hits and set(hits) <= {'OncomingHit', 'WallHit', 'AfterContact'}, hits.keys()
+    if 'AfterContact' in hits:
+        end = phases['AfterContact']
+        assert end['passed'] == end['gates'] == 27 and end['crashes'] == 1, end
+        assert end['step'] == 7301 and end['phase'] == 3, end
+    for label, step, material in [('OncomingHit', 6105, 1), ('WallHit', 6138, 2)]:
+        if label not in hits:
+            continue
+        p, result = hits[label], phases[label]
+        assert result['step'] == step and result['crashes'] == 1 and result['phase'] == 2, result
+        assert result['passed'] == 24 and result['gates'] == 27, result
+        assert p['material'] == material and p['shards'] > 0, p
+        if material == 1:
+            assert p['sparks'] and not p['railmarks'], p
+        if p['beads'] > .6:
+            assert p['spray'] > 0, p
+    if 'OncomingHit' in hits and 'RivWay burst OncomingHit_b011 ' in log:
+        import numpy as np
+        from PIL import Image
+        # Particle telemetry alone cannot prove the live lens followed the
+        # car. A fixed inspection lens at the origin only sees the road bed.
+        sequence = measurements(log, 'burst')
+        keys = [f'OncomingHit_b{i:03d}' for i in range(11, 0, -1)] + ['OncomingHit']
+        times = [sequence[key]['frame'] for key in keys]
+        assert np.all(np.diff(times) == 1), times
+        assert sequence[keys[0]]['kmh'] > 200 and sequence[keys[-1]]['kmh'] < 90, sequence
+        def crop(name):
+            with Image.open(folder / (name + '.png')) as shot:
+                w, h = shot.size
+                return np.asarray(shot.convert('RGB').crop((w//5, h//5, 4*w//5, 4*h//5)), dtype=np.float32)
+        before, after = crop(keys[0]), crop(keys[-1])
+        change = np.abs(after-before).mean()
+        assert change > 6 and after.std() > 12, ('Check the crash camera', change, after.std())
+        print(f'Race camera PASS | moving view through the crash, 12 frames, mean change {change:.1f}')
+    if 'WallHit' in hits and 'RivWay burst WallHit_b011 ' in log and '-RivWayTimeOfDay=2' in log:
+        import numpy as np
+        from PIL import Image
+        # In this daylight fixture the orange car is pointing screen right.
+        # The old low shot still moved but the parapet filled the foreground.
+        paint = []
+        for key in ('WallHit_b008', 'WallHit'):
+            with Image.open(folder / (key + '.png')) as shot:
+                w, h = shot.size
+                nose = shot.convert('RGB').crop((w//2, h//4, 3*w//4, 3*h//4))
+                r, g, b = np.asarray(nose, dtype=np.float32).transpose(2, 0, 1)
+                paint.append(((r>85) & (r>1.48*g) & (r>1.62*b)).mean())
+        assert min(paint) > .045, ('Check the crash camera at the parapet', paint)
+        print(f'Parapet PASS | visible nose at contact and after it, minimum orange area {min(paint):.1%}')
+    print('RaceContact PASS |', ', '.join(hits))
+    return hits
+
+
 def panel_images(folder):
     """Check the uninterrupted copper paint ahead of the tail lamp. A
     material can retain the previous wet-state value despite dry telemetry."""
@@ -321,11 +380,12 @@ def main():
     args.add_argument('--weather-views', type=Path, help='Combined Climate+Strikes at 1080p')
     selected = args.parse_args()
     dry = wet = None
+    race_dry = race_wet = None
     for path in selected.logs:
         log = path.read_text(encoding='utf-8', errors='replace')
         assert not re.search(r'(Ensure condition failed:|LogOutputDevice: Error:|Shader compilation failures|'
                              r'Failed to compile Material|RivWay gallery FAIL|Fatal error:)', log), path
-        assert any('RivWay '+key+' ' in log for key in ('tracks', 'airborne', 'wheelpass', 'weather', 'strike')), path
+        assert any('RivWay '+key+' ' in log for key in ('tracks', 'airborne', 'wheelpass', 'weather', 'strike', 'race contact')), path
         if 'RivWay gallery Climate PASS' in log:
             climate(log)
         if 'RivWay strike ' in log:
@@ -335,12 +395,24 @@ def main():
                 dry = impacts
             elif beads is not None and beads > .6:
                 wet = impacts
+        if 'RivWay race contact ' in log:
+            race = race_contact(log, path.with_name(path.stem + 'Views'))
+            if 'OncomingHit' in race:
+                car = race['OncomingHit']
+                if car['beads'] == 0.:
+                    race_dry = car
+                elif car['beads'] > .6:
+                    race_wet = car
         if 'RivWay wheelpass ' in log:
             wheelpass(log)
         if 'RivWay tracks ' in log:
             tracks(log)
         if 'RivWay airborne ' in log:
             wildlife(log)
+    if race_dry and race_wet:
+        assert 0 < race_wet['sparks'] < race_dry['sparks']
+        assert race_wet['spray'] > race_dry['spray'] == 0
+        print('Wet race contact PASS | reduced spark count and more spray')
     if dry and wet:
         compare_impacts(dry, wet)
     if selected.weather_views:

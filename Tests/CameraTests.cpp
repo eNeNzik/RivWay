@@ -166,6 +166,30 @@ int main()
         assert(std::abs(follow.yaw)<.001 && std::abs(follow.roll)<.001);
         assert(std::abs(follow.eye.y)<.001 && std::abs(follow.fov-74.)<.001);
     }
+    {
+        // A fitted barrier is absent from the renderer's visibility trace.
+        // Only lift the shot when its sight line approaches a real span.
+        using namespace RoadsideContact;
+        RoadsideContact::Grid grid;
+        const Point car=CityHub;
+        const double aim=Surface(car,true)+.64;
+        const CameraRig::Shot lens{{650.,0.},5.,-3.,72.};
+        auto frame=[&](CameraRig::Shot shot) { return CameraRig::ClearVerge(shot,car,true,aim,grid); };
+        auto wall=[&](Point at, bool upper) {
+            grid.Add(Solid{car+at,{0.,1.},2.,.27,1.20,upper,PartKind::Wall});
+        };
+        wall({3.,0.},false); // Lower carriageway.
+        wall({-1.,0.},true);
+        wall({3.,5.},true); // A finite end leaves a real opening.
+        assert(DeckRise(car)>3.1 && frame(lens).height==lens.height);
+        wall({3.,0.},true);
+        const auto high=frame(lens);
+        assert(high.roll==lens.roll && high.fov==lens.fov && high.offset.y==0.);
+        assert(high.height>180. && high.offset.x>400.);
+        assert(std::abs(std::hypot(high.offset.x,high.height)-std::hypot(lens.offset.x,lens.height))<1.e-6);
+        assert(aim+high.height/high.offset.x*2.73>Surface(car+Point{3.,0.},true)+1.20);
+        assert(CameraRig::ClearVerge(lens,car,true,aim+4.,grid).height==lens.height);
+    }
     CrashShot shot;
     shot.force=65;
     for(bool tracking:{false,true})

@@ -114,7 +114,7 @@ $timing = @('--option','RivWayTimings','--option','RivWayRasterAudit')
 $day = @('--option','RivWayTimeOfDay=2','--option','RivWayWeather=1')
 $rain = @('--option','RivWayTimeOfDay=4','--option','RivWayWeather=3')
 $adaptive = @('--detail','4','--option','RivWayAA=1','--option','RivWayDistance=3','--option','RivWayShadows=3','--option','RivWayWater=2','--option','RivWayFilter=2','--option','RivWayFrames=0','--option','RivWayReflex=1','--option','RivWayScale=7')
-$lap = $timing + @('--reel','RouteSigns@6x1','--frames','10353')
+$lap = $timing + @('--reel','RouteSigns@6x1','--frames','10413')
 python -I Tools/bench_graphics.py LightAutoRun @package @adaptive @timing @day --size 1920x1080 --reel RoadViews+Rolling+Traverse --frames 210
 python -I Tools/bench_graphics.py LightWetAutoRun @package @adaptive @timing @rain --size 1920x1080 --reel RoadViews+Rolling+Traverse --frames 210
 python -I Tests/CheckDriveLight.py --scaling Saved/Tests/DecAfterRun.log Saved/Tests/LightAutoRun.log
@@ -145,6 +145,10 @@ $options = @('--detail','3','--size','1920x1080','--percent','100','--frames','1
 python -I Tools/bench_graphics.py Weather --reel Weather+Climate+Strikes @options
 python -I Tools/bench_graphics.py WetStrikes --reel Strikes @options --option RivWayWeather=3 --option RivWayWeatherTime=151
 python -I Tests/CheckAtmosphere.py Saved/Tests/Weather.log Saved/Tests/WetStrikes.log --weather-views Saved/Tests/WeatherViews
+$hits = @('--reel','RaceContact@0x1+RaceContact@2x1','--detail','3','--size','1920x1080','--percent','100','--frames','180','--option','NoSteam','--option','benchmark','--option','fps=60','--option','RivWayBurst=12','--option','RivWayTimeOfDay=2','--option','RivWayWeatherTime=151')
+python -I Tools/bench_graphics.py RaceDry @hits --option RivWayWeather=1
+python -I Tools/bench_graphics.py RaceWet @hits --option RivWayWeather=5
+python -I Tests/CheckAtmosphere.py Saved/Tests/RaceDry.log Saved/Tests/RaceWet.log
 python -I Tools/bench_graphics.py Rubber --reel Tracks --frames 240 --detail 3 --percent 0
 python -I Tools/bench_graphics.py Air --reel Wildlife --frames 192 --detail 3 --percent 0
 python -I Tools/bench_graphics.py Fast --reel WheelPass --frames 144 --detail 3 --percent 0
@@ -155,6 +159,8 @@ python -I Tests/CheckAtmosphere.py Saved/Tests/Rubber.log Saved/Tests/Air.log Sa
 `Climate` перевіряє однакові ракурси вдень, під час дощу й уночі, зокрема за примусового дощу над піском. Дев’ять ракурсів `Strikes` охоплюють вісім типів матеріалу й окрему ділянку дорожніх робіт. Для порівняння сухих і мокрих ударів передай обидва журнали одному запуску `CheckAtmosphere.py`. Додатково скрипт перевіряє краплі на зображеннях `PoolWake` і `DryWake`. Для окремого перегляду в русі використай `--reel Traverse --option RivWayTimeOfDay=4 --option RivWayWeather=3`. Для обох параметрів нуль означає автоматичний режим, інші числа відповідають порядку в таблиці. `RivWayWeatherTime` задає секунди від початку добового циклу. Ці параметри командного рядка діють лише в ізольованих тестах.
 
 Для `--tread-views` потрібен окремий проїзд `Traverse@33x2` при 60 кроках симуляції за секунду. Слід на кадрі `Route3_26` залишає бот. Якщо почати проїзд раніше, його траєкторія зміниться. Тест звіряє яскравість 180 поперечних перерізів сліду з асфальтом з обох боків і виявляє розриви.
+
+У серії `RaceContact` тестовий водій зі швидкості понад 200 км/год потрапляє в аварію на зустрічній смузі. Перша серія з 12 кадрів охоплює зіткнення з авто, друга — удар об парапет за 0,55 с. Перевірка зіставляє типи матеріалів, іскри та бризки, відстежує зміну ракурсу за самими знімками. У денному проїзді перевіряється, що парапет не затуляє передню частину авто в момент удару і через вісім кадрів після нього. Камера піднімається по дузі з урахуванням реальної довжини секцій та рівня дороги. Уламки кузова ще можуть бути в кадрі під час другого удару. Запис серії PNG сповільнює відтворення. Для [вимірювання FPS за гонку](Graphics.md) використай окремий проїзд без `RivWayBurst`.
 
 `WheelPass` показує гонщика й патруль збоку на швидкості 82 м/с. Порівняй кожен прямий проїзд із заносом. На асфальті пил залишається слабким, під час заносу додається дим уздовж траєкторії коліс. З `--wheel-views` тест порівнює яскравість асфальту у 27 перерізах шлейфа та в контрольній смузі поза ним. Біля самої камери частинки в повітрі поступово стають прозорими. Для перевірки кадрів потрібні Pillow і NumPy.
 

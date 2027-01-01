@@ -100,7 +100,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         ShotFov=37.;
         Label=FString::Printf(TEXT("Revuelto%s%d"),Step<3 ? TEXT("Side") : TEXT("Screen"),Run.profile.settings.tint);
     }
-    else if(Reel==TEXT("RouteSigns"))
+    else if(Reel==TEXT("RouteSigns") || Reel==TEXT("RaceContact"))
     {
         // Rewind the normal driving bot, including opponents, from the
         // starting grid. Never force a gate count or a finish result.
@@ -109,12 +109,20 @@ void FRivGame::InspectScenery(APadCar& Car)
             {TEXT("GateRush"),1,834}, {TEXT("LastRush"),76,8346},
             {TEXT("GateFar"),1,1584}, {TEXT("FastBend"),24,942},
             {TEXT("GateHold"),1,834,true}, {TEXT("LastHold"),76,8346,true},
-            {TEXT("LinePassed"),1,6896}, {TEXT("GateClose"),1,2052},
+            {TEXT("LinePassed"),1,6936}, {TEXT("GateClose"),1,2052},
             {TEXT("StartBoard"),-1,0}, {TEXT("RepairTag"),-2,0}, {TEXT("HomeTag"),-3,0},
             {TEXT("DepthHide"),1,834,true}, {TEXT("DepthEdge"),1,834,true}, {TEXT("DepthOpen"),1,834,true}
         };
-        if(Step>=int(std::size(Shots))) { ReviewDriver.Reset(); End(); return; }
-        const auto& Sample=Shots[Step];
+        // Replay the same live grid with the stress driver's wide pass.
+        // The oncoming car hits its nose at tick 6097. Also cover recovery
+        // and the actual finish with the extra time that the crash costs.
+        const FPass Contacts[]={
+            {TEXT("OncomingHit"),1,6105}, {TEXT("AfterContact"),1,7301},
+            {TEXT("WallHit"),1,6138}
+        };
+        const bool ContactRun=Reel==TEXT("RaceContact");
+        if(Step>=int(ContactRun ? std::size(Contacts) : std::size(Shots))) { ReviewDriver.Reset(); End(); return; }
+        const auto& Sample=ContactRun ? Contacts[Step] : Shots[Step];
         Label=Sample.Name;
         if(Frame==0)
         {
@@ -146,7 +154,9 @@ void FRivGame::InspectScenery(APadCar& Car)
         {
             auto& PilotBot=*ReviewDriver;
             const int SampleFrame=FMath::Max(0,Sample.Tick+(Sample.Stopped ? 0 : Offset));
-            while(PilotBot.frame<SampleFrame && !PilotBot.done) PilotBot.Drive();
+            const auto Line=!ContactRun && Sample.Pilot==1 ?
+                ScenarioBot::Passing::HoldClearLane : ScenarioBot::Passing::Wide;
+            while(PilotBot.frame<SampleFrame && !PilotBot.done) PilotBot.Drive(Line);
             if(PilotBot.error)
             {
                 UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | PilotBot %s"),ANSI_TO_TCHAR(PilotBot.error));
@@ -169,6 +179,19 @@ void FRivGame::InspectScenery(APadCar& Car)
                 UE_LOG(LogTemp,Display,TEXT("RivWay sign run %s step=%d race=%d passed=%d gates=%d kmh=%.2f phase=%d crashes=%d"),
                     *Label,PilotBot.frame,Run.event,Run.cleared,Run.Mission().gates,Car.State.speed*3.6,
                     int(Run.phase),PilotBot.crashes);
+                const bool Finish=Label==TEXT("LinePassed") || Label==TEXT("AfterContact");
+                const bool Complete=PilotBot.done && Run.phase==Phase::Results &&
+                    Run.Mission().gates>0 && Run.cleared==Run.Mission().gates && !Run.result.busted;
+                if((Finish && (!Complete || PilotBot.frame!=Sample.Tick)) ||
+                   (ContactRun && !Finish && !Run.crash.Active()) ||
+                   ((Finish || ContactRun) && PilotBot.crashes!=int(ContactRun)))
+                {
+                    UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | unexpected race state at %s"),*Label);
+                    FPlatformMisc::RequestExit(false);
+                    return;
+                }
+                if(ContactRun)
+                    UE_LOG(LogTemp,Display,TEXT("RivWay race contact %s %s"),*Label,*Visuals->TrailSummary());
             }
         }
         else
@@ -2659,7 +2682,7 @@ void FRivGame::InspectScenery(APadCar& Car)
     if(FParse::Param(FCommandLine::Get(),TEXT("RivWayMeter")))
     {
         static FRivFrameMeter Meter;
-        const int32 TickIndex=ReviewDriver && Reel==TEXT("RouteSigns") ? ReviewDriver->frame : -1;
+        const int32 TickIndex=ReviewDriver && ReplaysRace() ? ReviewDriver->frame : -1;
         Meter.Record(Label,Frame,Hold,{TickIndex,int32(Run.cleared),Car.State.speed*3.6});
         if(Frame==Hold-6)
         {

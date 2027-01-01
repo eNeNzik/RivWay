@@ -112,6 +112,18 @@ def capture(args,root):
     if code:
         raise SystemExit(f'RivWay exited with {code}. See {args.name}.log')
 
+def check_finish(records,log):
+    # Older galleries marked the screenshot series complete even if the
+    # benchmark driver was still racing or had already lost the event.
+    for record in records:
+        label=record['scene']
+        if label not in ('LinePassed','AfterContact'):
+            continue
+        states=re.findall(r'RivWay sign run '+label+r' step=\d+ race=1 passed=(\d+) gates=(\d+) '
+                          r'kmh=[\d.]+ phase=3 crashes=(\d+)\b',log)
+        if len(states)!=1 or states[0][0]!=states[0][1] or int(states[0][1])<=0 or int(states[0][2])!=int(label=='AfterContact'):
+            raise ValueError(f'{label} did not complete the expected race. Check the gates, result and crash count.')
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('name')
@@ -155,6 +167,7 @@ def main():
              'LogOutputDevice: Error:','GPU Crashed','Shader compilation failures')
     if not records or any(message in log for message in invalid) or ' FG=1' in log:
         sys.exit(f'Check {args.name}.log before interpreting measurements.')
+    check_finish(records,log)
     for reel in args.reel.split('+'):
         if 'RivWay gallery '+reel.split('@')[0]+' PASS' not in log:
             sys.exit(f'Incomplete {reel}. Check {args.name}.log.')

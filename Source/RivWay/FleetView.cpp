@@ -1539,8 +1539,9 @@ FTransform FFleetView::Accident(APadCar& Player,const FRivGame& Game)
     const FTransform Body(Tilt.Quaternion()*Source.GetRotation(),
         Source.GetLocation()+Centre-Tilt.RotateVector(Source.GetRotation().RotateVector(Pivot)));
 
-    const auto View=RivWay::CameraRig::Track(Shot,Player.State.heading);
     const FVector AimPoint=Source.GetLocation()+Centre;
+    const auto View=RivWay::CameraRig::ClearVerge(RivWay::CameraRig::Track(Shot,Player.State.heading),
+        {AimPoint.X*.01,AimPoint.Y*.01},Player.State.mainRoad,AimPoint.Z*.01);
     FVector Eye=AimPoint+FVector(View.offset.x,View.offset.y,View.height);
     const double GroundZ=RivWay::Pavement::Height({Eye.X*.01,Eye.Y*.01},Player.State.mainRoad)*100;
     Eye.Z=FMath::Max(GroundZ+47.,Eye.Z);

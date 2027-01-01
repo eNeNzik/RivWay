@@ -111,19 +111,21 @@ class Run:
     def full_race(self, expected_gpu):
         # Retain archived nine-gate captures alongside the extended circuit.
         # One third of each recording warms the renderer, six frames go to I/O.
-        route = {3723: (9, 2474), 10353: (27, 6894)}.get(self.hold)
-        scene = 'LinePassed'
+        route = {3723: (9, 2474), 10353: (27, 6894), 10413: (27, 6936), 10960: (27, 7301)}.get(self.hold)
+        impact = self.hold == 10960
+        scene = 'AfterContact' if impact else 'LinePassed'
+        replay = 'RaceContact' if impact else 'RouteSigns'
         if not route or list(self.rows) != [scene] or self.gpu != expected_gpu:
             raise ValueError(self.name+' needs the full race on the same GPU')
-        if ('RivWay gallery RouteSigns PASS' not in self.log
+        if (f'RivWay gallery {replay} PASS' not in self.log
                 or ' FG=0' not in self.log or '-RivWayBurst=' in self.log
                 or '-RivWayGPULog' in self.log or '-RivWayMarkerAudit' in self.log):
             raise ValueError(self.name+' has debug captures or an invalid timing mode')
-        finish = re.search(r'RivWay sign run LinePassed step=(\d+) race=(\d+) passed=(\d+) '
-                           r'gates=(\d+) kmh=([\d.]+) phase=3 crashes=0\b', self.log)
+        finish = re.search(r'RivWay sign run '+scene+r' step=(\d+) race=(\d+) passed=(\d+) '
+                           r'gates=(\d+) kmh=([\d.]+) phase=3 crashes='+str(int(impact))+r'\b', self.log)
         if not finish or finish[3] != finish[4] or int(finish[2]) != 1 or int(finish[3]) != route[0] or not route[1]-1 <= int(finish[1]) <= route[1]+2:
             raise ValueError(self.name+' did not finish the expected race')
-        indices = [int(i) for i in re.findall(r'RivWay frame LinePassed index=(\d+)', self.log)]
+        indices = [int(i) for i in re.findall(r'RivWay frame '+scene+r' index=(\d+)', self.log)]
         if indices != list(range(self.hold//3+1, self.hold-5)):
             raise ValueError(self.name+' has a missing, reordered or repeated frame')
         row = self.rows[scene]
@@ -139,14 +141,19 @@ class Run:
         metrics['resolution'] = '×'.join(map(str, self.size))
         metrics['aa'] = self.method([scene])+' '+str(round(float(row['primary'])))+'%'
         if 'FG=0 adaptive=1' in self.log:
-            limits = re.search(r'RivWay resolve LinePassed .*?adaptive=2 floor=(\d+) ceiling=100 budget=16\.67', self.log)
+            limits = re.search(r'RivWay resolve '+scene+r' .*?adaptive=2 floor=(\d+) ceiling=100 budget=16\.67', self.log)
             if not limits or self.method([scene]) != 'TSR' or float(row['primary']) != 100:
                 raise ValueError(self.name+' needs a verified adaptive TSR profile')
             sizes = primary_views(self.log, self.size, {scene:len(samples)}, floor=int(limits[1]))[scene]
             metrics['scales'] = [round(x*100/self.size[0], 1) for x, y in sizes]
             limits = [min(metrics['scales']), max(metrics['scales'])]
             metrics['aa'] = 'TSR · Авто '+('–'.join(f'{x:g}' for x in sorted(set(limits))))+'%'
-        if '-RivWayTimeOfDay=4' in self.log and '-RivWayWeather=3' in self.log:
+        if '-RivWayTimeOfDay=4' in self.log and '-RivWayWeather=5' in self.log:
+            if not (re.search(r'RivWay front \| mode=5 .*?storm=([1-9]|0\.[1-9])', self.log)
+                    and re.search(r'RivWay weather \| .*?alt=-[\d.]+ .*?rain=(?:0\.[89]\d+|1\.0+) .*?lamp=1', self.log)):
+                raise ValueError(self.name+' has no confirmed storm and headlights at the finish')
+            metrics['weather'] = 'Нічна гроза'
+        elif '-RivWayTimeOfDay=4' in self.log and '-RivWayWeather=3' in self.log:
             if not re.search(r'RivWay weather \| .*?alt=-[\d.]+ .*?rain=(?:0\.9\d+|1\.0+) .*?lamp=1', self.log):
                 raise ValueError(self.name+' has no confirmed rainy night at the finish')
             metrics['weather'] = 'Нічна злива'
@@ -154,7 +161,9 @@ class Run:
             metrics['weather'] = 'Ясний день'
         metrics['optimize'] = self.optimized
         metrics['race'] = [int(finish[i]) for i in (1,2,3)]
-        pace = re.findall(r'RivWay pace LinePassed index=(\d+) tick=(\d+) passed=(\d+) kmh=([\d.]+)', self.log)
+        pace = re.findall(r'RivWay pace '+scene+r' index=(\d+) tick=(\d+) passed=(\d+) kmh=([\d.]+)', self.log)
+        if self.hold >= 10413 and (not pace or int(finish[1]) != len(indices)):
+            raise ValueError(self.name+' needs every step from start through finish')
         if pace:
             if ([int(frame) for frame, *_ in pace] != indices
                     or any(int(tick) != min(j+1, int(finish[1])) for j, (_,tick,_,_) in enumerate(pace))):
@@ -633,7 +642,7 @@ td span{color:#82979f}tr.active td{background:#172927}
  <span class="subtitle"><span style="color:#fcc887">┄ 16,67 мс</span>　·　<span style="color:var(--hi)">━ Середнє за 60 кадрів</span></span>
 </div>
 <div class="trace"><canvas id="graph" aria-label="Час кожного кадру вздовж маршруту і середнє за 60 кадрів"></canvas>
-<input id="cursor" type="range" min="0" max="6895" aria-label="Кадр у заїзді"></div>
+<input id="cursor" type="range" min="0" max="6935" aria-label="Кадр у заїзді"></div>
 <div id="readout" role="status"></div>
 <p id="speed"></p>
 <p class="subtitle">Перетягніть курсор над графіком або скористайтеся стрілками. Сірі піки показують окремі кадри. Для порівняння в усіх прогонах бот робить один крок симуляції на кадр. Час рендерингу виміряно без обмеження до 60 FPS, генерації кадрів і серійного запису зображень.</p>
@@ -807,7 +816,7 @@ if __name__ == '__main__':
     p.add_argument('--small')
     p.add_argument('--desktop', nargs=2, metavar=('BEFORE', 'AFTER'))
     p.add_argument('--motion', nargs=2, metavar=('LOW','HIGH'))
-    p.add_argument('--race', action='append', default=[], help='Full RouteSigns@6x1 timed drive with --frames 10353')
+    p.add_argument('--race', action='append', default=[], help='Timed RouteSigns@6x1 drive with --frames 10413 or RaceContact@1x1 with --frames 10960')
     p.add_argument('--out')
     args = p.parse_args()
     if args.night and not args.scaling:

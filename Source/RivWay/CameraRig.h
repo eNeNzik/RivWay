@@ -1,5 +1,6 @@
 #pragma once
 #include "RoadSession.h"
+#include "RoadContact.h"
 
 namespace RivWay::CameraRig
 {
@@ -142,6 +143,55 @@ inline Shot Track(const CrashShot& crash,double heading)
             side ? 132.-slide*76. : -40.+117.*pull,
             crash.side*(side ? -2. : 6.*(1.-pull)),
             side ? 63. : 68.+11.*pull};
+}
+
+// The parapets and dividers are drawn in batches outside UE's trace scene.
+// Sweep a widening sight line over the same finite spans that received
+// the hit. Solve for pitch, preserving azimuth, lens and subject distance.
+inline Shot ClearVerge(Shot view,Point centre,bool upper,double aimZ,
+                       const RoadsideContact::Grid& grid=RoadsideContact::World())
+{
+    const Point ray=view.offset*.01;
+    const double reach=ray.length();
+    if(reach<.01) return view;
+    const double slope=view.height*.01/reach;
+    double pitch=slope;
+    const int steps=int(std::ceil(reach/.25));
+    grid.Visit(centre,centre+ray,[&](const RoadsideContact::Solid& s) {
+        using enum RoadsideContact::PartKind;
+        if(s.kind==Curb || s.kind==Island) return;
+        if(s.upper!=upper && DeckRise(centre)>3.1) return;
+        const auto n=s.axis.normal();
+        const auto delta=centre-s.middle;
+        const double x=delta.dot(s.axis),y=delta.dot(n);
+        const double dx=ray.dot(s.axis),dy=ray.dot(n);
+        if(std::abs(x) > s.length+std::abs(dx)+2.25 ||
+           std::abs(y) > s.width+std::abs(dy)+2.25) return;
+        // The bank contour marks the very toe of a rising face.
+        const double height=s.kind==Bank ? 1.55 : s.height;
+        for(int i=1;i<=steps;++i)
+        {
+            const double t=double(i)/steps;
+            const double u=x+t*dx,v=y+t*dy;
+            const double gap=s.Round() ? std::sqrt(u*u+v*v)-s.width :
+                std::max(std::abs(u)-s.length,std::abs(v)-s.width);
+            // Ease up before the lens reaches the rail. Keep this cone
+            // narrow at the subject so spans behind the car have no effect.
+            const double margin=.30+1.95*t;
+            if(gap>=margin) continue;
+            const double blend=Smooth((margin-gap)/(margin-.20));
+            const auto foot=s.middle+s.axis*Limit(u,-s.length,s.length);
+            const double top=Surface(foot,s.upper)+height+.83+.48*(1.-t);
+            const double rise=(top-aimZ)/std::max(.65,t*reach);
+            pitch=std::max(pitch,slope+(rise-slope)*blend);
+        }
+    });
+    if(pitch>slope)
+    {
+        view.offset=view.offset*std::sqrt((1.+slope*slope)/(1.+pitch*pitch));
+        view.height=view.offset.length()*pitch;
+    }
+    return view;
 }
 
 // The 1/r projection dominates this small allowance for distant legibility.

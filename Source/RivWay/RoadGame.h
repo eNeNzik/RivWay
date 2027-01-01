@@ -135,14 +135,18 @@ struct FRivGame
     FString Gallery;
     // Fixed inspection cameras supply their own view before the camera
     // manager ticks. Driving replays and cockpit tours use the live lens.
+    bool ReplaysRace() const
+    {
+        return Gallery.StartsWith(TEXT("RouteSigns")) || Gallery.StartsWith(TEXT("RaceContact"));
+    }
     bool UsesShotCamera() const
     {
         return !Gallery.IsEmpty() && !Gallery.StartsWith(TEXT("Cabins")) &&
-            (bInspectDepth || !Gallery.StartsWith(TEXT("RouteSigns")));
+            (bInspectDepth || !ReplaysRace());
     }
     bool ShowsInstruments() const
     {
-        return Gallery.IsEmpty() || Gallery.StartsWith(TEXT("Traverse")) || Gallery.StartsWith(TEXT("RouteSigns"));
+        return Gallery.IsEmpty() || Gallery.StartsWith(TEXT("Traverse")) || ReplaysRace();
     }
     int WindPlate=-1;
     bool WindSample=false;
