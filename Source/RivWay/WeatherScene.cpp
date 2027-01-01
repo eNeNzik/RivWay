@@ -417,6 +417,11 @@ void ARivPad::UpdateWeather(const APadCar& Car,const APlayerController& Controll
     // Let each vehicle test its own canopy and rain shadow. Residual
     // water on the tarmac still lifts behind tyres as the sky clears.
     Game.RoadRain=Outside ? float(.31*Climate.current.rain+.42*Climate.film+.27*Climate.basin) : 0.f;
+    const float Exposure=Outside ? float(1.-Roof.Shade(Here)) : 0.f;
+    Game.RainSound=Exposure*float(W.rain);
+    Game.WindSound=Exposure*float(RivWay::Weather::Rise(W.gust,.51,1.84));
+    Game.SandSound=Exposure*float(W.sand);
+    Game.TunnelSound=Outside && Roof.tunnel ? 1.f : 0.f;
     AirFlow=Outside ? float(FMath::Clamp(W.gust,.252,1.76)) : 1.f;
     Scene.Next-=Dt;
     Scene.Outdoors=Outside;

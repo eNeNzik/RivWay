@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include "RecordedSound.h"
 
 namespace RivWay
 {
@@ -16,30 +17,35 @@ struct SoundFrame
     double tone=1;
     // Peaks and impulses survive two or more game updates per audio block.
     double impact=0;
+    Field::Scene mix;
     bool click=false,open=false,gate=false,repair=false;
     void Merge(const SoundFrame& next)
     {
         const auto last=*this;
         *this=next;
+        mix.MergeEvents(last.mix);
         impact=std::max(last.impact,next.impact);
         click|=last.click; open|=last.open; gate|=last.gate; repair|=last.repair;
     }
     void ClearEvents()
     {
         impact=0;
+        mix.ClearEvents();
         click=open=gate=repair=false;
     }
 };
 
-// A continuous four-stroke pulse train, filtered road noise and short
-// material transients. No samples are loaded and no sound repeats on a loop.
+// Field recordings carry the timbre. A quiet, phase-continuous firing
+// component follows exact RPM through gear changes and covers a missing bank.
 class MotorSound
 {
 public:
-    static constexpr int Rate=48000;
+    static constexpr int Rate=Field::OutputRate;
+    void Connect(const Field::Bank& bank) { recorded.Connect(bank); }
     void Feed(const SoundFrame& next)
     {
         target=next;
+        recorded.Feed(next.mix,next.repair);
         if(next.impact>0)
         {
             hit=std::max(hit,next.impact);
@@ -63,6 +69,26 @@ public:
     }
     void Render(int16_t* out,int frames)
     {
+        constexpr int Block=128;
+        while(frames>0)
+        {
+            const int n=std::min(frames,Block);
+            Field::Stereo stereo[Block]{};
+            recorded.Render(stereo,n);
+            RenderBlock(out,n,stereo);
+            out+=2*n;
+            frames-=n;
+        }
+    }
+private:
+    Field::Mixer recorded;
+    // Short, decorrelated wall reflections. The music never enters this bus.
+    Field::Stereo reflections[3109]{};
+    int echo=0;
+    float reverb=0;
+    void RenderBlock(int16_t* out,int frames,const Field::Stereo* stereo)
+    {
+        const bool sampled=recorded.Ready();
         for(int i=0;i<frames;++i)
         {
             Follow();
@@ -72,22 +98,28 @@ public:
             rush+=(width-rush)*.08;
             wobble+=(white-wobble)*.003;
             jitter+=(width-jitter)*.00063;
-            const auto body=Powertrain(white)+Tyres(white)+Transient(white);
+            const auto body=Powertrain(white)*(target.mix.local.model==26 ? 0. : sampled ? .36 : 1.)+
+                            Tyres(white)*(sampled ? .47 : 1.)+Transient(white);
             const auto wind=speed*speed*.000009;
             const auto air=wind*(.85*rumble+grit*.6+white*.075);
             const auto thrust=boost*(.115*grit+.009*white+.31*rumble+.028*Wave(cycle*11));
             const double passNoise=pass*(.23*rumble+.112*grit+.022*white);
-            const double emergency=Emergency();
+            const double emergency=sampled ? 0. : Emergency();
             const double centre=body+thrust+air+emergency+passNoise;
             const double sides=(rush*.44+width*.038)*(wind+.12*boost+slip*.076+pass*.17)
                                +passNoise*passSide*.84+emergency*side*.63;
             Ease(left,centre-sides,.74);
             Ease(right,centre+sides,.74);
-            out[2*i]=PCM(left);
-            out[2*i+1]=PCM(right);
+            const float a=float(left)+stereo[i].left,b=float(right)+stereo[i].right;
+            reverb+=(recorded.Enclosure()-reverb)*.00016f;
+            auto& delayed=reflections[echo];
+            const float l=reflections[(echo+911)%3109].right,r=delayed.left;
+            delayed={a+.34f*l,b+.31f*r};
+            if(++echo==3109) echo=0;
+            out[2*i]=PCM(a+.29f*l*reverb);
+            out[2*i+1]=PCM(b+.31f*r*reverb);
         }
     }
-private:
     static constexpr double Tau=6.283185307179586;
     SoundFrame target;
     uint32_t seed=0x731489f5;

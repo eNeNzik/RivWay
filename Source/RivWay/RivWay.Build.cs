@@ -13,6 +13,9 @@ public class RivWay : ModuleRules
         PrivateDependencyModuleNames.Add("RivWayRaster");
         PrivateDependencyModuleNames.AddRange(new [] { "AudioExtensions", "VorbisAudioDecoder" });
         RuntimeDependencies.Add("$(ProjectDir)/Content/Audio/Radio/*.ogg", StagedFileType.UFS);
+        RuntimeDependencies.Add("$(ProjectDir)/Content/Audio/Driving.rwa", StagedFileType.UFS);
+        RuntimeDependencies.Add("$(TargetOutputDir)/AudioCredits.txt",
+            System.IO.Path.Combine(ModuleDirectory, "../../Docs/AudioCredits.txt"), StagedFileType.NonUFS);
         PrivateDependencyModuleNames.Add("ProceduralMeshComponent");
         PrivateDependencyModuleNames.AddRange(new [] { "MeshDescription", "StaticMeshDescription" });
         PrivateDependencyModuleNames.Add("OnlineSubsystem");

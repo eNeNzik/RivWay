@@ -2,6 +2,9 @@
 
 #include "RoadGame.h"
 #include "PadGameMode.h"
+#include "FleetView.h"
+#include "TyreEffects.h"
+#include "SharedRoad.h"
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/ScopeLock.h"
@@ -23,11 +26,21 @@ struct FRivScore
         FVorbisAudioInfo Decoder;
         int Samples=0;
     };
+    TArray<uint8> Tape;
+    RivWay::Field::Bank Clips;
     FStream Streams[RivWay::Radio::Count];
     RivWay::Radio::Player Player;
     int Loaded=0;
     FRivScore()
     {
+        static_assert(RivWay::Field::Models==RivWay::CarCount+RivWay::CivilModels);
+        if(FFileHelper::LoadFileToArray(Tape,*(FPaths::ProjectContentDir()/TEXT("Audio/Driving.rwa"))) &&
+           Clips.Bind(Tape.GetData(),Tape.Num()))
+        {
+            UE_LOG(LogTemp,Display,TEXT("RivWay recordings | cars=%d effects=%d bytes=%d"),
+                   RivWay::Field::Models,RivWay::Field::Count,Tape.Num());
+        }
+        else UE_LOG(LogTemp,Warning,TEXT("RivWay recordings unavailable, using procedural motor"));
         LoadVorbisLibraries();
         int Bytes=0;
         for(int Id=0;Id<RivWay::Radio::Count;++Id)
@@ -58,7 +71,7 @@ struct FRivScore
     }
     bool Verify()
     {
-        if(Loaded!=RivWay::Radio::Count) return false;
+        if(Loaded!=RivWay::Radio::Count || !Clips.Ready()) return false;
         for(int I=0;I<Loaded;++I)
         {
             int16 Block[2048]{};
@@ -87,6 +100,7 @@ void URivMotorWave::Prepare(const RivWay::Radio::Settings& Settings)
     NextSong.prefs=Settings;
     NextSong.menu=true;
     Score=MakeShared<FRivScore,ESPMode::ThreadSafe>();
+    Motor.Connect(Score->Clips);
 }
 void URivMotorWave::Submit(const RivWay::SoundFrame& Frame,const RivWay::Radio::Request& Music)
 {
@@ -119,6 +133,7 @@ int32 URivMotorWave::OnGeneratePCMAudio(TArray<uint8>& OutAudio,int32 NumSamples
 void FRivAudio::Start(APadCar& Car,bool SilentProbe,const RivWay::Radio::Settings& Settings)
 {
     bProbe=SilentProbe;
+    TrafficGears.SetNum(RivWay::BotCount+2);
     Wave=NewObject<URivMotorWave>(&Car);
     auto Initial=Settings;
     Initial.enabled&=!bProbe;
@@ -142,28 +157,85 @@ bool FRivAudio::Playing() const
 }
 namespace
 {
-void MixTraffic(RivWay::SoundFrame& F,const RivWay::Car& Player,const RivWay::Car& Other,bool Siren)
+void Wheels(RivWay::Field::Driver& D,const FTyreEffects* Source)
+{
+    if(!Source) return;
+    const auto& Contact=Source->NoiseAt(D.token);
+    D.slip=FMath::Max(D.slip,Contact.Slip);
+    D.brake=Contact.Brake;
+    D.wet=FMath::Clamp(Contact.Wet,0.f,1.f);
+    D.dirt=Contact.Dirt;
+    D.sand=Contact.Sand;
+}
+
+void MixTraffic(RivWay::SoundFrame& F,const RivWay::Car& Player,const RivWay::Car& Other,
+                RivWay::Field::Driver D,RivWay::Field::Transmission& Gear,double Top,double Dt,
+                const FTyreEffects* Tyres=nullptr)
 {
     using namespace RivWay;
     const Point Origin{Player.x,Player.y};
     const Point Delta=Point{Other.x,Other.y}-Origin;
     const double Distance=Delta.length();
-    if(Distance>(Siren ? 260. : 36.)) return;
-    if(Other.mainRoad!=Player.mainRoad && DeckRise(Origin+Delta*.5)>4.) return;
+    if(Distance>(D.siren>0 ? 260. : 110.) ||
+       (Other.mainRoad!=Player.mainRoad && DeckRise(Origin+Delta*.5)>4.))
+    {
+        Gear={};
+        return;
+    }
     const Point Unit=Delta*(1./std::max(1.,Distance));
     const Point Relative=Player.Direction()*Player.speed-Other.Direction()*Other.speed;
     const double Side=Unit.dot(Point{-std::sin(Player.heading),std::cos(Player.heading)});
     const double Amount=Limit(Relative.length()/67.,0.,1.)*Smooth(1.-Distance/36.);
     if(Amount>F.pass) { F.pass=Amount; F.passSide=Side; }
-    if(!Siren) return;
-    const double Gain=Smooth(1.-Distance/260.)/(1.+Distance*.016);
-    if(Gain<=F.siren) return;
-    F.siren=Gain;
-    F.side=Side;
-    F.doppler=Limit(1.+Relative.dot(Unit)/400.,.79,1.23);
+    D.pan=float(Side);
+    D.speed=float(std::abs(Other.speed));
+    D.doppler=float(Limit(1.+Relative.dot(Unit)/400.,.79,1.23));
+    D.load=float(Limit(.13+.87*Other.longitudinalG+.25*D.boost+.19*Other.Drifting()+.004*D.speed,0.,1.));
+    D.slip=float(Limit(std::abs(Other.slip)*2.05-.12,0.,1.)*Smooth((D.speed-5.)/10.));
+    D.limit=D.model<CarCount ? float(Fleet[D.model].redline) : D.model==29 ? 4500.f : 6100.f;
+    D.cylinders=D.model<CarCount ? Fleet[D.model].cylinders : D.model==24 ? 6 : 4;
+    Wheels(D,Tyres);
+    Gear.Update(D,Dt,Top);
+    const double NearGain=Smooth(1.-Distance/110.)/(1.+Distance*.071);
+    const double SirenGain=Smooth(1.-Distance/260.)/(1.+Distance*.016);
+    D.gain=float(D.siren>0 ? SirenGain : NearGain);
+    if(D.siren>0)
+    {
+        if(SirenGain>F.siren)
+        {
+            F.siren=SirenGain;
+            F.side=Side;
+            F.doppler=D.doppler;
+        }
+        const float Attenuation=float(NearGain/std::max(.0001,SirenGain));
+        D.run*=Attenuation;
+        D.brake*=Attenuation;
+        D.slip*=Attenuation;
+        D.dirt*=Attenuation;
+        D.sand*=Attenuation;
+        D.wet*=Attenuation;
+    }
+    F.mix.Add(D);
+}
+
+void Contacts(RivWay::SoundFrame& F,const RivWay::Car& Player,const FTyreEffects* Source)
+{
+    if(!Source) return;
+    using namespace RivWay;
+    const Point Right{-std::sin(Player.heading),std::cos(Player.heading)};
+    for(const auto& Strike:Source->Contacts())
+    {
+        const auto Diff=Strike.origin-Point{Player.x,Player.y};
+        const double Distance=Diff.length();
+        if(Distance>98. || (Strike.upper!=Player.mainRoad && DeckRise(Strike.origin)>3.)) continue;
+        const float Gain=float(Smooth(1.-Distance/98.)/(1.+.065*Distance));
+        const float Side=float(Diff.dot(Right)/std::max(1.43,Distance));
+        const float Energy=float(Limit(Strike.speed/(Strike.scrape ? 8. : 20.),.04,1.));
+        F.mix.Add({Strike.material,Side,Gain,Energy,Strike.scrape});
+    }
 }
 }
-void FRivAudio::Update(FRivGame& Game,const APadCar& Car)
+void FRivAudio::Update(FRivGame& Game,const APadCar& Car,double Dt)
 {
     if(!Wave.IsValid()) return;
     using namespace RivWay;
@@ -201,15 +273,66 @@ void FRivAudio::Update(FRivGame& Game,const APadCar& Car)
         if(!Crashed && State.Burnout()) { F.load=.9; F.slip=.88; }
         if(Session.profile.police && (Game.bLights || Session.suspects || (Session.RacePolice() && Session.phase==Phase::Running)))
             F.siren=.57;
-        for(const auto& Bot:Session.bots)
-            if(Bot.active) MixTraffic(F,State,Bot.body,Bot.Cop() && Bot.Responding());
-        if(Car.Lobby)
-            if(const auto* Other=Car.Lobby->Other()) MixTraffic(F,State,*Other,false);
+        const auto* Tyres=Game.Visuals ? Game.Visuals->TyreEffects() : nullptr;
+        auto& Local=F.mix.local;
+        Local.token=0;
+        Local.model=Session.profile.selected;
+        Local.gain=1;
+        Local.run=float(F.engine);
+        Local.rpm=float(F.rpm);
+        Local.limit=float(CarSpec.redline);
+        Local.pan=0;
+        Local.load=float(F.load);
+        Local.shift=float(F.shift);
+        Local.speed=float(F.speed);
+        Local.slip=float(F.slip);
+        Local.boost=F.boost>0.;
+        Local.siren=float(F.siren);
+        Wheels(Local,Tyres);
+        F.mix.rain=Game.RainSound;
+        F.mix.sand=Game.SandSound;
+        F.mix.wind=Game.WindSound;
+        F.mix.enclosure=Game.TunnelSound;
+        F.mix.rumble=Game.ThunderSound;
+        Game.ThunderSound=0;
+        Contacts(F,State,Tyres);
+        for(int I=0;I<BotCount;++I)
+        {
+            const auto& Bot=Session.bots[I];
+            auto& Gear=TrafficGears[I+2];
+            if((!Bot.active && Bot.FireLeft()<=0.) || Session.Concealed(Bot))
+            {
+                Gear={};
+                continue;
+            }
+            Field::Driver D;
+            D.token=I+2;
+            D.model=Bot.model;
+            D.run=Bot.active ? (Bot.role==Role::Civilian ? .82f : 1.f) : 0.f;
+            D.fire=float(Smooth(Bot.FireLeft()/2.));
+            D.siren=Bot.active && Bot.Cop() && Bot.Responding() ? 1.f : 0.f;
+            D.boost=Bot.active && Bot.boosting;
+            const double Top=Bot.model<CarCount ? Bot.Specs(Session.profile).top : Bot.model==29 ? 118. : 185.;
+            MixTraffic(F,State,Bot.body,D,Gear,Top,Dt,Tyres);
+        }
+        if(const auto* Other=Car.Lobby ? Car.Lobby->Other() : nullptr)
+        {
+            Field::Driver D;
+            D.token=1;
+            D.model=Car.Lobby->Style().model;
+            D.run=1;
+            D.boost=Car.Lobby->FriendBoost();
+            D.siren=Session.profile.police && Car.Lobby->FriendLights() ? 1.f : 0.f;
+            MixTraffic(F,State,*Other,D,TrafficGears[1],Fleet[D.model].top,Dt,Tyres);
+        }
+        else TrafficGears[1]={};
         if(SameEvent)
         {
             if(Crashed && !bCrash) F.impact=1;
             else if(!Crashed && Session.hitFlash>0 && (Session.hitFlash>LastFlash || Session.health<LastLife))
                 F.impact=Limit(.12+(LastLife-Session.health)*.013,.09,.9);
+            for(int H=0;H<F.mix.hits && !Crashed;++H)
+                if(F.mix.hit[H].scrape && F.mix.hit[H].gain>.68f) F.impact=0.;
             F.repair=Session.ServiceWait()>LastService;
         }
     }
@@ -242,19 +365,32 @@ bool FRivAudio::Verify(APadCar& Car)
     Listener.x=Listener.y=Listener.heading=0;
     Listener.speed=46;
     Police.x=6; Police.y=7; Police.speed=-10;
-    MixTraffic(F,Listener,Police,true);
+    RivWay::Field::Transmission Gear;
+    RivWay::Field::Driver Patrol;
+    Patrol.token=2; Patrol.model=11; Patrol.siren=Patrol.run=1;
+    MixTraffic(F,Listener,Police,Patrol,Gear,305.,1./60.);
+    if(F.mix.cars!=1 || F.mix.traffic[0].model!=11 || F.mix.traffic[0].pan<=0) return false;
     if(F.pass<.1 || F.side<=0 || F.siren<.4 || F.doppler<=1) return false;
     F.engine=F.volume=1;
     F.rpm=4650; F.slip=.6;
+    F.mix.local.token=0;
+    F.mix.local.gain=F.mix.local.run=1;
+    F.mix.local.rpm=4650;
+    F.mix.Add({RivWay::ImpactFX::Material::Steel,.7f,.5f,.45f,true});
     auto* Probe=NewObject<URivMotorWave>(&Car);
-    Probe->Submit(F);
+    RivWay::Radio::Settings Silent;
+    Silent.enabled=false;
+    Probe->Prepare(Silent);
+    RivWay::Radio::Request Request;
+    Request.prefs=Silent;
+    Probe->Submit(F,Request);
     int16 Stereo[1024]{};
     auto Pull=[&](){ return Probe->GeneratePCMData(reinterpret_cast<uint8*>(Stereo),1024)==int32(sizeof(Stereo)); };
     if(!Pull()) return false;
     bool Heard=false;
     for(int I=0;I<1024;I+=2) Heard|=Stereo[I]!=0 && Stereo[I]!=Stereo[I+1];
     F.volume=0;
-    Probe->Submit(F);
+    Probe->Submit(F,Request);
     for(int I=0;I<16;++I) if(!Pull()) return false;
     for(const auto Sample:Stereo) if(Sample!=0) return false;
     auto TestScore=MakeUnique<FRivScore>();

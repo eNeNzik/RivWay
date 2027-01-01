@@ -12,6 +12,14 @@ class UMaterialInterface;
 class FTyreEffects
 {
 public:
+    // Collected by the same observer that places sparks and wheel spray.
+    // Read on the game thread only, for the current update.
+    struct FRoadNoise
+    {
+        float Slip=0,Brake=0,Wet=0,Dirt=0,Sand=0;
+    };
+    const FRoadNoise& NoiseAt(int Index) const { return Axles[Index].Sound; }
+    TConstArrayView<RivWay::ImpactFX::Strike> Contacts() const { return MakeArrayView(Hits,HitCount); }
     void Clear(bool Clean);
     FString Summary() const;
     bool HasTracks() const { return Writing && LocalMarks; }
@@ -71,12 +79,14 @@ private:
     struct FAxle
     {
         RivWay::WheelFX::Observer Observer;
+        FRoadNoise Sound;
         FWheel Wheels[4];
         RivWay::Point Rear[2]{};
         bool Placed=false;
         void Stop(bool Clean)
         {
             Observer.Break(Clean);
+            Sound={};
             Placed=false;
             for(auto& Wheel:Wheels) { Wheel.Writing=false; Wheel.Delay=0; }
         }
@@ -102,6 +112,8 @@ private:
     double Wet=0.,Light=1.;
     int LastMaterial=-1;
     RivWay::ImpactFX::Witnesses Events;
+    RivWay::ImpactFX::Strike Hits[RivWay::ImpactFX::Witnesses::Slots]{};
+    int HitCount=0;
     FRandomStream Noise{481516};
     UProceduralMeshComponent* Mesh=nullptr;
     TArray<FVector> Points;

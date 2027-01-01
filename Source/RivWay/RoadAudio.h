@@ -36,7 +36,7 @@ private:
 struct FRivAudio
 {
     void Start(APadCar& Car,bool SilentProbe,const RivWay::Radio::Settings& Settings);
-    void Update(FRivGame& Game,const APadCar& Car);
+    void Update(FRivGame& Game,const APadCar& Car,double Dt);
     void Stop();
     bool Playing() const;
     static bool Verify(APadCar& Car);
@@ -46,5 +46,6 @@ private:
     bool bProbe=false,bReady=false,bDriving=false,bCrash=false;
     int LastPage=-1,LastEvent=-1,LastGate=0,LastDialog=0;
     int LastFocus[9]{};
+    TArray<RivWay::Field::Transmission> TrafficGears;
     double LastLife=0,LastService=0,LastFlash=0;
 };

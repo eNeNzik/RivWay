@@ -1533,10 +1533,10 @@ void FRivGame::Tick(APadCar& Car,APadHud* Hud,APlayerController* PC,float Dt)
     CourseMarkers.Update(Run,Dt,OnRoad(),Solo.IsValid());
     if(Page==PageId::Road || (Online && !InGarage()))
         Dials.Update(Dt,Car.State,Run.profile,Run.nitro,Run.health,Run.unbanked,Run.cleared,Run.noticeTime,Run.DriftMetres());
-    if(Audio) Audio->Update(*this,Car);
     if(Storage && !Solo) Storage->Tick(*this,Car,Dt);
     Car.SyncPose();
     Visuals->Update(Car,*this,Dt);
+    if(Audio) Audio->Update(*this,Car,Dt);
 }
 
 void FRivGame::Showcase(APadCar& Car)

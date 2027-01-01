@@ -90,6 +90,7 @@ struct FRivGame
     double WeatherStamp=-1.;
     bool bWeatherReview=false,bWeatherSample=false;
     float RoadRain=0.f,WorldLight=1.f;
+    float RainSound=0.f,WindSound=0.f,SandSound=0.f,ThunderSound=0.f,TunnelSound=0.f;
     RivWay::RoadSession Run;
     int GraphicsMode() const { return Display.Mode(Run.profile.settings.graphics); }
     RivWay::Graphics::Options Picture() const { return Display.Active(Run.profile.settings.graphics); }

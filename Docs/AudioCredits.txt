@@ -1,0 +1,551 @@
+RivWay | Driving sound credits
+
+RivWay uses edited excerpts of field recordings and sound effects. Processing
+includes cropping, filtering, DC removal, peak control, resampling, spectral
+equalisation, loop joins, retiming, layering and spatial mixing. All changes
+are for RivWay. The links below identify each source, author and applicable
+Creative Commons terms. The creators do not endorse this project.
+
+The profiles are interpretations. The recorded vehicle, generation, exhaust,
+engine or equipment may differ from the in-game vehicle. IDs follow takes.py.
+Some authored effects, such as the yelp siren, are synthesised.
+
+In-game vehicle        Recording sources in idle / mid / load order
+--------------------------------------------------------------------------
+Dodge Challenger R/T   Dodge Challenger SRT
+                       760645 / 760645 / 760645
+BMW M4 Competition     BMW M4 Competition
+                       wc120 / wc120 / wc120
+Porsche 911 GT3        Porsche 911 / 911 GT3 (992) with modified exhaust
+                       772802 / wc505 / 772802
+Audi RS 5              Audi RS5 and RS5 with modified exhaust
+                       wc70 / wc70 / wc71
+Corvette Stingray      Corvette Stingray, including a tuned 2023 example
+                       711565 / wc161 / wc161
+Huayra Roadster BC     Pagani Huayra
+                       wc480 / wc480 / wc480
+Ferrari F8 Tributo     Ferrari F8 Tributo
+                       wc239 / wc239 / wc239
+McLaren 750S           McLaren 720S, modified exhaust
+                       wc401 / wc401 / wc401
+Chiron Super Sport     Bugatti Chiron
+                       wc142 / wc142 / wc142
+Revuelto               Lamborghini Murciélago / Aventador SVJ with modified exhaust
+                       112075 / wc331 / wc331
+Charger Scat Pack      Challenger SRT and older Charger V8 recordings
+                       760645 / 652466 / 325102
+BMW M5 Competition     BMW M5 (F90)
+                       wc128 / wc128 / wc128
+Panamera Turbo S       Panamera Turbo S and Panamera Turbo (971)
+                       wc545 / wc543 / wc543
+Audi RS 6              Audi RS6 with modified exhaust and Audi V8
+                       wc72 / wc72 / 339703
+Corvette ZR1           C6 Corvette, C5 Corvette and Corvette Stingray
+                       712593 / 360451 / wc161
+Pagani Utopia          Pagani Huayra, separate excerpts
+                       wc480 / wc480 / wc480
+812 Competizione       Ferrari 812 Superfast
+                       wc222 / wc222 / wc222
+McLaren Senna          McLaren 765LT with modified exhaust
+                       wc404 / wc404 / wc404
+Bugatti Divo           Bugatti Chiron, separate excerpts
+                       wc142 / wc142 / wc142
+Huracán STO            Huracán EVO Spyder and Huracán Performante
+                       564375 / wc346 / 564375
+Corolla XLE            Toyota Corolla 2.0 / CE96
+                       160443 / 713002 / 713002
+Clio V                 Clio IV RS Trophy
+                       wc547 / wc547 / wc547
+Octavia Combi          Octavia TDI and Octavia drive-by
+                       827862 / wc613 / wc613
+Maverick Hybrid        Electric mode of a hybrid and Ford Maverick
+                       477825 / 628353 / 628353
+E 450                  Mercedes-Benz E 53 AMG (W213)
+                       wc426 / wc426 / wc426
+CR-V Hybrid            Electric mode of a hybrid, Honda family V6 VTEC and Accord
+                       477825 / 755997 / wc283
+Nissan Leaf Plus       Nissan Leaf, interior with pedestrian warning
+                       512492 / 512492 / 512492
+Golf 1.4 TSI           Golf V 1.6 FSI
+                       425869 / 425869 / 425869
+Kia Soul               Kia Rio
+                       485375 / 485375 / 485375
+ЗАЗ-968М               Air-cooled VW Beetle from 1961 and 1974
+                       544344 / 331707 / 331707
+
+Effects and ambience
+--------------------
+RailHit           151624
+SteelPing         182349
+SteelDrag         534853
+Grind             182349
+Collision         592388
+Panel             332058
+Rattle            587443
+Glass             330800
+Rock              30012
+Pebbles           843547
+Plank             178658
+Splinters         138030
+Branch            379211
+Plastic           762424
+Thud              683787
+Dirt              133783
+Tyre              71738
+Skid              71736
+Brake             715806
+Wail              746302
+Yelp              692524
+TwoTone           90014
+Horn              331542
+Beep              174841
+Shift             529222
+Release           659544
+Burn              17138
+Crackle           363091
+Wrench            349398
+Service           397932
+Gust              726319
+Sand              446950
+Gale              573289
+Rain              435665
+Storm             344464
+WetRoad           768514
+Scrub             516663
+Gravel            341069
+SandRoad          877159
+Thunder           251634
+
+Recordings from Freesound and Wikimedia Commons
+-----------------------------------------------
+
+[17138] lg fire2.wav
+by lgarrett
+https://freesound.org/people/lgarrett/sounds/17138/
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[30012] stone_on_stone_impact_loud5.aif
+by thanvannispen
+https://freesound.org/people/thanvannispen/sounds/30012/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[71736] Chrysler LHS tire squeal 01 (04-25-2009).wav
+by audible-edge
+https://freesound.org/people/audible-edge/sounds/71736/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[71738] Chrysler LHS tire squeal 03 (04-25-2009).wav
+by audible-edge
+https://freesound.org/people/audible-edge/sounds/71738/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[90014] police siren perpignan.wav
+by thfc140491
+https://freesound.org/people/thfc140491/sounds/90014/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[112075] Lambo idle and rev.mp3
+by cheesepuff
+https://freesound.org/people/cheesepuff/sounds/112075/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[133783] IMPACT GRAVIER
+by Julien Nicolas
+https://freesound.org/people/Julien Nicolas/sounds/133783/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[138030] Breaking little pieces of wood
+by AMTR
+https://freesound.org/people/AMTR/sounds/138030/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[151624] Clank Car Crash Collision
+by qubodup
+https://freesound.org/people/qubodup/sounds/151624/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[160443] Stop Engine.wav
+by henrique85n
+https://freesound.org/people/henrique85n/sounds/160443/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[174841] MITSUBISHI IMIEV electric car HORN SHORT.wav
+by jakobthiesen
+https://freesound.org/people/jakobthiesen/sounds/174841/
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[178658] Breaking wood
+by jorickhoofd
+https://freesound.org/people/jorickhoofd/sounds/178658/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[182349] metal_scrape02.wav
+by Claire.H
+https://freesound.org/people/Claire.H/sounds/182349/
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[251634] NYC Rain 4 E- thunder rumble.
+by bmlake
+https://freesound.org/people/bmlake/sounds/251634/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[325102] Henkilöauto, ajoa, Dodge Charger / A car, door, start, fast speeding up with tyres screeching, then driving on asphalt, variable speed, slow down, engine shut down, door, interior, Dodge Charger 471 V8
+by YleArkisto
+https://freesound.org/people/YleArkisto/sounds/325102/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[330800] Shattering Glass (Small)
+by Czarcazas
+https://freesound.org/people/Czarcazas/sounds/330800/
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[331542] 2013 Dodge Charger Car Horn .wav
+by jmpeeples
+https://freesound.org/people/jmpeeples/sounds/331542/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[331707] auto, '74 vw bug, ext, contact mic on hood, idle, revs, accelerate, drive on tarmac road, various speeds.wav
+by be_a_hero_not_a_patriot
+https://freesound.org/people/be_a_hero_not_a_patriot/sounds/331707/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[332058] Collision
+by qubodup
+https://freesound.org/people/qubodup/sounds/332058/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[339703] Audi V8 Acceleration Sound
+by FFKoenigsegg20012017
+https://freesound.org/people/FFKoenigsegg20012017/sounds/339703/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[341069] gravel road
+by seth-m
+https://freesound.org/people/seth-m/sounds/341069/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[344464] Hard Rain in Moving Car.wav
+by eRobb4
+https://freesound.org/people/eRobb4/sounds/344464/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[349398] Air Impact Wrench
+by sevenbsb
+https://freesound.org/people/sevenbsb/sounds/349398/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[360451] Corvette C5 INOX 2001.flac
+by Galarne
+https://freesound.org/people/Galarne/sounds/360451/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[363091] Fire Crackle with Roaring Chimney
+by TheWoodlandNomad
+https://freesound.org/people/TheWoodlandNomad/sounds/363091/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[379211] breaking of a branch
+by 13F_Panska_Petruzelova_Anna
+https://freesound.org/people/13F_Panska_Petruzelova_Anna/sounds/379211/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[397932] Impact wrench in the open air
+by jacekksiazek
+https://freesound.org/people/jacekksiazek/sounds/397932/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[425869] Volkswagen Golf V 1.6 FSI engine reverse mono.wav
+by Soundholder
+https://freesound.org/people/Soundholder/sounds/425869/
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[435665] Rain From Car Interior Loop 1.wav
+by mirkosukovic
+https://freesound.org/people/mirkosukovic/sounds/435665/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[446950] Sand blown by the wind
+by Lonofi
+https://freesound.org/people/Lonofi/sounds/446950/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[477825] inside car 50 km asphalt electric most 190710_0056.wav
+by klankbeeld
+https://freesound.org/people/klankbeeld/sounds/477825/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[485375] Car Start 2.wav
+by lighteningjimmy88
+https://freesound.org/people/lighteningjimmy88/sounds/485375/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[512492] Nissan Leaf INT put into gear and drive various speeds .wav
+by martian
+https://freesound.org/people/martian/sounds/512492/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[516663] Driving on Gravel Interior.wav
+by _tyler7687
+https://freesound.org/people/_tyler7687/sounds/516663/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[529222] Gear Shift - Park Reverse Drive - Interior Honda.wav
+by UnplugTheFridge
+https://freesound.org/people/UnplugTheFridge/sounds/529222/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[534853] MetalScrape_4.wav
+by deerlord
+https://freesound.org/people/deerlord/sounds/534853/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[544344] Volkswagen Beetle 1961.wav
+by klankbeeld
+https://freesound.org/people/klankbeeld/sounds/544344/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[564375] Lamborghini Sounds
+by JaimeLopes
+https://freesound.org/people/JaimeLopes/sounds/564375/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[573289] 210523_1598_FR_StrongWind.wav
+by kevp888
+https://freesound.org/people/kevp888/sounds/573289/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[587443] Scrap metal dropping / crashing
+by SamsterBirdies
+https://freesound.org/people/SamsterBirdies/sounds/587443/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[592388] Car Crash (with Glass)
+by magnuswaker
+https://freesound.org/people/magnuswaker/sounds/592388/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[628353] Starting Ford Maverick
+by Urkki69
+https://freesound.org/people/Urkki69/sounds/628353/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[652466] Charger 1969 driving
+by chandie
+https://freesound.org/people/chandie/sounds/652466/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[659544] Turbo Spooling and Blow Off.WAV
+by EwanPenman11
+https://freesound.org/people/EwanPenman11/sounds/659544/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[683787] Hard Impact on Gravel
+by Elements-Library
+https://freesound.org/people/Elements-Library/sounds/683787/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[692524] VEHSirn_Police Car Siren.Synthesized.Dry 1_EM.wav
+by newlocknew
+https://freesound.org/people/newlocknew/sounds/692524/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[711565] Tuned 2023 Corvette Sting Ray in parking lot
+by Quold
+https://freesound.org/people/Quold/sounds/711565/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[712593] Big Cam C6 Corvette
+by Angel_soto
+https://freesound.org/people/Angel_soto/sounds/712593/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[713002] Toyota Corolla CE96 Reversing and parking
+by Tharii314
+https://freesound.org/people/Tharii314/sounds/713002/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[715806] Car_data_(heavy braking)
+by IlpoTervamäki
+https://freesound.org/people/IlpoTervamäki/sounds/715806/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[726319] wind 8
+by ZIP.Creates
+https://freesound.org/people/ZIP.Creates/sounds/726319/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[746302] Police Siren
+by TitanKaempfer
+https://freesound.org/people/TitanKaempfer/sounds/746302/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[755997] Car Accelerating Slowly and Decelerating 2 (Engine and Exhaust Mix)
+by EvanBoyerman
+https://freesound.org/people/EvanBoyerman/sounds/755997/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[760645] Dodge Challenger SRT
+by JorisDJN
+https://freesound.org/people/JorisDJN/sounds/760645/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[762424] quick crunch of empty plastic water bottle - 1
+by FOSSarts
+https://freesound.org/people/FOSSarts/sounds/762424/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[768514] car driving on wet road
+by tymur_hryhorian
+https://freesound.org/people/tymur_hryhorian/sounds/768514/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[772802] vehicle car porsche 911 revving engine motor boxer
+by jerry.berumen
+https://freesound.org/people/jerry.berumen/sounds/772802/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
+[827862] skoda_tdi_idle.wav
+by Mihacappy
+https://freesound.org/people/Mihacappy/sounds/827862/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[843547] ROCK_IMPACT_GALETS_OUTDOORS_260128 48
+by kevinklang
+https://freesound.org/people/kevinklang/sounds/843547/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[877159] Driving On Gravel
+by adamdavidsmith
+https://freesound.org/people/adamdavidsmith/sounds/877159/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[wc70] Audi RS5 - engine and exhaust sound
+by AUTOMA
+https://commons.wikimedia.org/wiki/File:Audi_RS5_-_engine_and_exhaust_sound_(YouTube_zutCYP9wAqs).opus
+https://www.youtube.com/watch?v=zutCYP9wAqs
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc71] Audi RS5 with Armytrix exhaust - engine and exhaust sound
+by ARMYTRIX OFFICIAL SECOND CHANNEL
+https://commons.wikimedia.org/wiki/File:Audi_RS5_with_Armytrix_exhaust_-_engine_and_exhaust_sound_(YouTube_aq1XXLDCMsc).opus
+https://www.youtube.com/watch?v=aq1XXLDCMsc
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc72] Audi Rs6 with MTM exhaust - engine and exhaust sound
+by Hi_5
+https://commons.wikimedia.org/wiki/File:Audi_Rs6_with_MTM_exhaust_-_engine_and_exhaust_sound_(YouTube_r7XhE-i6kuw).opus
+https://www.youtube.com/watch?v=r7XhE-i6kuw
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc120] BMW M4 Competition - engine and exhaust sound
+by LA VLOGS
+https://commons.wikimedia.org/wiki/File:BMW_M4_Competition_-_engine_and_exhaust_sound_(YouTube_cURoZmhp53c).opus
+https://www.youtube.com/watch?v=cURoZmhp53c
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc128] BMW M5 F90 - engine and exhaust sound
+by mjrk.39
+https://commons.wikimedia.org/wiki/File:BMW_M5_F90_-_engine_and_exhaust_sound_(YouTube_GMtRzIc0tP4).opus
+https://www.youtube.com/watch?v=GMtRzIc0tP4
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc142] Bugatti Chiron - engine and exhaust sound
+by aTOz
+https://commons.wikimedia.org/wiki/File:Bugatti_Chiron_-_engine_and_exhaust_sound_(YouTube_BtBU0O3j_ZE).opus
+https://www.youtube.com/watch?v=BtBU0O3j_ZE
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc161] Chevrolet Corvette Stingray - engine and exhaust sound
+by Gripforce Clutches
+https://commons.wikimedia.org/wiki/File:Chevrolet_Corvette_Stingray_-_engine_and_exhaust_sound_(YouTube_TiObDdbrbOs).opus
+https://www.youtube.com/watch?v=TiObDdbrbOs
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc222] Ferrari 812 Superfast - engine and exhaust sound
+by Hungarian Supercar Spotters
+https://commons.wikimedia.org/wiki/File:Ferrari_812_Superfast_-_engine_and_exhaust_sound_(YouTube_UbQ5e4z5WXc).opus
+https://www.youtube.com/watch?v=UbQ5e4z5WXc
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc239] Ferrari F8 Tributo - engine and exhaust sound
+by FiExhaust
+https://commons.wikimedia.org/wiki/File:Ferrari_F8_Tributo_-_engine_and_exhaust_sound_(YouTube_c-4R7yiua98).opus
+https://www.youtube.com/watch?v=c-4R7yiua98
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc283] Honda Accord - engine and exhaust sound
+by djindoe
+https://commons.wikimedia.org/wiki/File:Honda_Accord_-_engine_and_exhaust_sound_(YouTube_rO67a1hqacY).opus
+https://www.youtube.com/watch?v=rO67a1hqacY
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc331] Lamborghini Aventador SVJ with Fi Exhaust - engine and exhaust sound
+by FiExhaust
+https://commons.wikimedia.org/wiki/File:Lamborghini_Aventador_SVJ_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_NCbywZoYDKE).opus
+https://www.youtube.com/watch?v=NCbywZoYDKE
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc346] Lamborghini Huracán Performante with Fi Exhaust system - engine and exhaust sound
+by FiExhaust
+https://commons.wikimedia.org/wiki/File:Lamborghini_Hurac%C3%A1n_Performante_with_Fi_Exhaust_system_-_engine_and_exhaust_sound_(YouTube_p4F3h9Q5Lpo).opus
+https://www.youtube.com/watch?v=p4F3h9Q5Lpo
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc401] McLaren 720S with Fi Exhaust - engine and exhaust sound
+by FiExhaust
+https://commons.wikimedia.org/wiki/File:McLaren_720S_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_ijLY6Tl8ex0).opus
+https://www.youtube.com/watch?v=ijLY6Tl8ex0
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc404] McLaren 765LT with Fi Exhaust - engine and exhaust sound
+by FiExhaust
+https://commons.wikimedia.org/wiki/File:McLaren_765LT_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_oBSbWk46miI).opus
+https://www.youtube.com/watch?v=oBSbWk46miI
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc426] Mercedes-Benz E 53 AMG (W213) with Fi Exhaust - engine and exhaust sound (YouTube- dB4XDRMv0A).opus
+by FiExhaust
+https://commons.wikimedia.org/wiki/File:Mercedes-Benz_E_53_AMG_(W213)_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube-_dB4XDRMv0A).opus
+https://www.youtube.com/watch?v=_dB4XDRMv0A
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc480] Pagani Huayra - engine and exhaust sound
+by TvdL Films
+https://commons.wikimedia.org/wiki/File:Pagani_Huayra_-_engine_and_exhaust_sound_(YouTube_FbglaI_pVV8).opus
+https://www.youtube.com/watch?v=FbglaI_pVV8
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc505] Porsche 911 GT3 (992) with Fi Exhaust - engine and exhaust sound
+by CARSMANIA
+https://commons.wikimedia.org/wiki/File:Porsche_911_GT3_(992)_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_-ZK8A1PT-4k).opus
+https://www.youtube.com/watch?v=-ZK8A1PT-4k
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc543] Porsche Panamera Turbo (971) - engine and exhaust sound
+by Calvin MotorSport
+https://commons.wikimedia.org/wiki/File:Porsche_Panamera_Turbo_(971)_-_engine_and_exhaust_sound_(YouTube_wc0z7ntNhtY).opus
+https://www.youtube.com/watch?v=wc0z7ntNhtY
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc545] Porsche Panamera Turbo S - engine and exhaust sound
+by RF TURBO GARAGE
+https://commons.wikimedia.org/wiki/File:Porsche_Panamera_Turbo_S_-_engine_and_exhaust_sound_(YouTube_o4tdSAnqLaM).opus
+https://www.youtube.com/watch?v=o4tdSAnqLaM
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc547] Renault Clio IV RS Trophy - engine and exhaust sound
+by Calvin MotorSport
+https://commons.wikimedia.org/wiki/File:Renault_Clio_IV_RS_Trophy_-_engine_and_exhaust_sound_(YouTube_hNI_zoxQ0qo).opus
+https://www.youtube.com/watch?v=hNI_zoxQ0qo
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+[wc613] Škoda Octavia - engine and exhaust sound
+by Acoustikarium
+https://commons.wikimedia.org/wiki/File:%C5%A0koda_Octavia_-_engine_and_exhaust_sound_(YouTube_FhTMFcVZuWI).opus
+https://www.youtube.com/watch?v=FhTMFcVZuWI
+CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
+
+Radio
+-----
+Thirteen original instrumental tracks generated for RivWay with Sound.
+Edited, level-matched and sequenced in RivWay. No third-party songs are used.

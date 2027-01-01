@@ -3,12 +3,12 @@
 #include "VehicleContact.h"
 #include "Terrain.h"
 #include "Wayside.h"
+#include "ContactMaterial.h"
 
 namespace RivWay::ImpactFX
 {
 // Presentation only. Read corrected poses and the same solids as the road
 // solver, never apply an impulse or write to the replicated session.
-enum class Material { Steel, Bodywork, Masonry, Timber, Gravel, Foliage, Sand, Polymer, None };
 
 struct Strike
 {

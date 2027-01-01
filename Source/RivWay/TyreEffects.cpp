@@ -379,6 +379,19 @@ void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt,
     if(Slot.Placed && (Forced>0. || Path.slide>0.))
         for(int I=0;I<2;++I)
             Path.wheel[I+2]=RivWay::WheelFX::Sample(Slot.Rear[I],State.mainRoad);
+    Slot.Sound={float(FMath::Max(Forced,Path.slide)),float(Path.drag),float(WaterFilm)};
+    int Surfaces=0;
+    for(const auto& Bed:Path.wheel)
+    {
+        if(Bed.bed!=RivWay::WheelFX::Cover::Void) ++Surfaces;
+        if(Bed.bed==RivWay::WheelFX::Cover::Sand) ++Slot.Sound.Sand;
+        else if(Bed.Loose()) ++Slot.Sound.Dirt;
+    }
+    if(Surfaces)
+    {
+        Slot.Sound.Dirt/=float(Surfaces);
+        Slot.Sound.Sand/=float(Surfaces);
+    }
     for(int I=0;I<4;++I)
     {
         auto& Tire=Slot.Wheels[I];
@@ -617,6 +630,7 @@ void FTyreEffects::Burst(const RivWay::ImpactFX::Strike& Impact)
 
 void FTyreEffects::Clear(bool Clean)
 {
+    HitCount=0;
     if(ScarCount && Clean)
     {
         Guardrail->ClearAllMeshSections();
@@ -656,6 +670,7 @@ FString FTyreEffects::Summary() const
 void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
                           const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight)
 {
+    HitCount=0;
     if(!Mesh) return;
     Wet=Rain;
     Light=Sunlight;
@@ -688,7 +703,11 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
             else Axles[I+2].Stop(!B.active && !B.Retained());
         }
         Events.Observe(Game,Local,Friend,FriendModel,Dt,
-            [&](const RivWay::ImpactFX::Strike& Impact){ Burst(Impact); });
+            [&](const RivWay::ImpactFX::Strike& Impact)
+            {
+                if(HitCount<int(UE_ARRAY_COUNT(Hits))) Hits[HitCount++]=Impact;
+                Burst(Impact);
+            });
     }
     for(auto& Axle:Axles) Axle.Placed=false;
     for(int I=0;I<ScarCount;++I)

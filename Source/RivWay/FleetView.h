@@ -27,6 +27,7 @@ public:
     bool GatePanel(int Index,FVector& Centre,double& Height,double& Aspect) const;
     bool Headlamps(int Index,FVector& Left,FVector& Right,FQuat& Rotation) const;
     bool Skidding() const;
+    const class FTyreEffects* TyreEffects() const { return Tyres.Get(); }
     void ResetTrails();
     FString TrailSummary() const;
     void Brakes(int Gas,double Pedal,bool Hand,double Speed)
