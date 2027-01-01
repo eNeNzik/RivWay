@@ -27,7 +27,7 @@ int Count(const Trace& trace,Cover cover)
 
 void Puddles()
 {
-    int full=0,drying=0;
+    int full=0,drying=0,rings=0;
     for(int i=-60;i<60;++i) for(int j=-56;j<56;++j)
     {
         const Point p{i*.28,j*.23};
@@ -36,6 +36,29 @@ void Puddles()
         assert(Pool(p,1.,.12)==0. && Pool(p,1.,.087)<=water);
         assert(water>=Pool(p,.58,0.));
         full+=water>.42;
+        Patch wet{p,0.,Cover::Asphalt};
+        const auto pool=Drop(wet,1.,1.,.029,.85);
+        const auto film=Drop(wet,0.,1.,.029,.85);
+        assert(pool.ring>=0. && pool.ring<=water && !film.ring);
+        assert(!Drop(wet,1.,0.,.02,.85).crown);
+        assert(pool.bead>=film.bead && pool.crown>=film.crown-.005);
+        if(water>.42)
+        {
+            assert(pool.ring>.34 && pool.height>film.height && pool.bead>film.bead);
+            ++rings;
+        }
+        wet.slope=.13;
+        assert(!Drop(wet,1.,1.,.05,.85).ring);
+        wet.bed=Cover::Gravel;
+        wet.slope=0.;
+        const auto grit=Drop(wet,1.,1.,.029,.85);
+        assert(!grit.ring && !grit.bead && grit.crown>0. && grit.crown<film.crown);
+        for(double age:{.0,.016,.041,.092,.153,.171,.172})
+        {
+            const auto m=Drop({p,0.,Cover::Asphalt},1.,1.,age,1.);
+            assert(m.height<=.031 && m.width<=.05 && m.bead<=.036 && m.radius<=.119);
+            if(age>=.171) assert(!m.height && !m.crown && !m.bead && m.ring<.001);
+        }
         drying+=Pool(p,.58,0.)>.42;
     }
     assert(full>1100 && full<7800 && drying>10 && drying<full);
@@ -70,6 +93,8 @@ void Puddles()
         }
     }
     assert(least>10 && most-least<=5);
+    assert(rings==full && rings>0);
+    std::printf("Rain contacts PASS | wet pavement, draining slopes, gravel and ballistic droplets\n");
     std::printf("Puddles: %d wet cores, %d drying, %d..%d splashes in 432 m at 16-144 Hz\n",full,drying,least,most);
 }
 

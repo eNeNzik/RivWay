@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RainCover.h"
+#include "TyreSurface.h"
 #include "RivFlight.h"
 
 // World-space weather. A deterministic cloud of points repeats outside the
@@ -93,7 +94,7 @@ struct FField
         Batch.Face(Centre-U-V,Centre+U-V,Centre+U+V,Centre-U+V,C,Shape);
     }
     void Rain(const FLens& View,const RivWay::Weather::Cover& Roof,double Strength,
-              double T,FVector Flow,double Bright,int Quality,bool Upper,double Storm)
+              double T,FVector Flow,double Bright,int Quality,bool Upper,double Storm,double Fill)
     {
         const int Count=Quality>=2 ? 4016 : Quality==1 ? 2712 : 1752;
         const double Size=.54+.46*Strength;
@@ -132,29 +133,54 @@ struct FField
         for(int I=0;I<(Quality>=2 ? 421 : 186);++I)
         {
             const auto& Seed=Field[3816-I];
-            const double Age=FMath::Frac(T*(1.93+Seed.Speed)+Seed.Seed);
-            if(Age>.39) continue;
+            const double Rate=1.93+Seed.Speed;
+            const double Age=FMath::Frac(T*Rate+Seed.Seed)/Rate;
+            if(Age>=.172) continue;
             FVector P=Seed.Place(View.Eye,{},33.,1.);
             const RivWay::Point XY{P.X,P.Y};
             if(Roof.Shade(XY)>.1) continue;
             const auto Ground=RivWay::Pavement::Mesh().Find(XY,Upper);
             if(!Ground) continue;
-            P.Z=Ground.height+.016;
+            P.Z=Ground.height+.006;
             double Range=0.;
-            const double Alpha=View.Visible(P,16.,Range)*Strength*(1.-Age/.39);
+            const double Alpha=View.Visible(P,16.,Range)*Strength;
             if(Alpha<.019) continue;
-            const double Radius=(.018+.34*Age)*(.68+.64*Seed.Y)*Size;
             const auto Grade=Ground.surface->grade;
-            Piece(P,FVector(1.,0.,Grade.x)*Radius,FVector(0.,1.,Grade.y)*Radius,
-                  Tint({.62f,.74f,.88f},Bright+.52*ScatterLight(P),.56*Alpha),1);
-            if(Age<.165 && Seed.X<.78)
+            using RivWay::WheelFX::Cover;
+            const bool Loose=Ground.surface->kind==RivWay::Pavement::Kind::Gravel;
+            const auto Mark=RivWay::WheelFX::Drop({XY,Ground.height,Loose ? Cover::Gravel : Cover::Asphalt,
+                Grade.length()},Fill,Strength,Age,Seed.Z);
+            const double Light=Bright+.57*ScatterLight(P);
+            bool Hit=false;
+            if(Mark.ring*Alpha>.018)
             {
-                const double Horizon=Age/.165;
-                const double Height=(.016+.046*std::sin(Horizon*RivWay::Weather::Pi))*Size;
-                const auto Ink=Tint({.71f,.812f,.936f},Bright+.67*ScatterLight(P),.91*Alpha);
-                Piece(P+FVector::UpVector*Height,View.Right*(.032+Radius*.68),FVector::UpVector*Height,Ink,8);
+                Piece(P,FVector(1.,0.,Grade.x)*Mark.radius,FVector(0.,1.,Grade.y)*Mark.radius,
+                      Tint({.62f,.74f,.88f},Light,.55*Alpha*Mark.ring),1);
+                Hit=true;
             }
-            ++Rings;
+            if(Mark.crown*Alpha>.018)
+            {
+                const auto Dye=Loose ? FLinearColor(.57f,.514f,.429f) : FLinearColor(.704f,.806f,.92f);
+                const auto Ink=Tint(Dye,Light,.78*Alpha*Mark.crown);
+                const auto Side=View.Right*Mark.width;
+                const FVector Rise=FVector::UpVector*Mark.height+
+                    (Flow*.082+View.Right*(Seed.X-.5))*Mark.height;
+                Piece(P+Rise,FVector(Side.X,Side.Y,Side.X*Grade.x+Side.Y*Grade.y),Rise,Ink,8);
+                Hit=true;
+            }
+            if(Quality>=2 && Mark.bead>.002 && Range<10.)
+            {
+                // Displace in world space, not towards the viewer. The
+                // floor follows the local slope even on a banked corner.
+                const double Angle=6.28318530718*Seed.X;
+                const FVector Kick=FVector(std::cos(Angle),std::sin(Angle),0.)*Mark.drift+Flow*(Age*Age*.21);
+                const auto Spot=P+Kick+FVector::UpVector*(Mark.bead+Kick.X*Grade.x+Kick.Y*Grade.y);
+                const double Fade=RivWay::Smooth((10.-Range)*.4)*RivWay::Smooth(Mark.bead/.011);
+                const double R=.0027+.0021*Seed.Y;
+                Piece(Spot,View.Right*R,View.Up*(R*1.32),Tint({.8f,.879f,.96f},Light,.69*Alpha*Fade),0);
+                Hit=true;
+            }
+            Rings+=int(Hit);
         }
         if(Strength<.3) return;
         // Spray hanging above the asphalt, broken into local veils in
@@ -369,7 +395,7 @@ struct FField
         {
             const double Day=W.sun.daylight;
             const double Bright=(.107+.891*Day)*(1.-.44*W.cloud);
-            if(W.rain>.005) Rain(View,Roof,W.rain,Time,Flow,.335+.823*Bright+.37*W.flash,Quality,Upper,W.storm);
+            if(W.rain>.005) Rain(View,Roof,W.rain,Time,Flow,.335+.823*Bright+.37*W.flash,Quality,Upper,W.storm,W.pools);
             if(W.sand*Strength>.009) Sand(View,Roof,W.sand*Strength,Time,Flow,Bright,Quality,Upper,W.loft);
             // Windborne litter and insects hug the canopy. Do not follow
             // the flyover camera into the sky like a screen-space layer.

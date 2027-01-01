@@ -67,6 +67,43 @@ inline double Pool(Point p,double fill,double slope)
     return Smooth((depth-.852+.376*live)/.196)*Smooth((live-.048)/.647);
 }
 
+// A raindrop and a tyre refer to the same water depth. Rings need
+// standing water. A hard film throws a low crown and porous ground
+// absorbs most of the impact. All extents are in metres.
+struct RainContact
+{
+    double ring=0.,radius=0.,crown=0.,width=0.,height=0.,bead=0.,drift=0.;
+};
+
+inline RainContact Drop(const Patch& patch,double fill,double strength,double seconds,double seed)
+{
+    RainContact mark;
+    if(patch.bed==Cover::Void || strength<=0. || seconds<0. || seconds>=.172) return mark;
+    const bool loose=patch.Loose();
+    const double depth=loose ? 0. : Pool(patch.centre,fill,patch.slope);
+    const double size=(.55+.45*strength)*(.65+.47*seed);
+    const double spread=Smooth(seconds/.172);
+    mark.radius=(.009+.097*std::sqrt(spread))*size;
+    mark.ring=depth*(1.-spread)*Smooth(seconds/.014);
+    const double life=seconds/((.043+.055*depth)*size);
+    if(life<1.)
+    {
+        const double rise=4.*life*(1.-life);
+        mark.crown=(loose ? .22 : .52+.39*depth)*rise*(1.-.47*life);
+        mark.width=(.009+.022*std::sqrt(life))*(loose ? .61 : 1.+.41*depth)*size;
+        mark.height=(loose ? .005 : .011+.016*depth)*rise*size;
+    }
+    // A separate droplet arcs back to the road after the sheet has
+    // collapsed. Keep the trajectory continuous across changing cameras.
+    if(!loose && seed>.38)
+    {
+        const double launch=(.43+.31*depth)*size;
+        mark.bead=std::max(0.,seconds*(launch-4.905*seconds));
+        mark.drift=(.382+.35*seed)*seconds;
+    }
+    return mark;
+}
+
 struct Ripple
 {
     Point at{};
