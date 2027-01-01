@@ -412,7 +412,10 @@ struct Survey
         // A wrong-way driver may be boxed in by a third car. Give them
         // priority to reverse first, then make space ourselves if safe.
         if(letPass || (stopNow && civil) || (holdRight && !makeRoom && v<3. && self.waiting<5.)) return {self.lateral,0,0};
-        const bool retreat=self.held<0;
+        // An impact can push a reversing civilian forward and break its
+        // queue. Do not reapply the old reverse throttle before it has
+        // stopped and checked the space behind it again.
+        const bool retreat=self.held<0 && (!civil || self.waiting>=1.);
         const double stopDistance=std::max(0.,-v)*.18+v*v/(2*brake);
         if((retreat || (self.waiting>(civil ? 1.65 : .8) && v>=0 && v<.25)) &&
            frontRoom<(retreat ? (civil ? 7.4 : 11.8) : makeRoom ? 6.9 : 4.65) && backRoom>stopDistance+1.25 &&

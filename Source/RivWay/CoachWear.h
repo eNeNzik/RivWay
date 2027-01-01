@@ -145,7 +145,24 @@ struct History
 struct Surface
 {
     float data[36]{};
+    Surface()=default;
+    // The GPU gets one group of fine creases. The CPU lattice consumes
+    // every group using the same layout, including the rebound phase.
+    Surface(const Car& car,int first)
+    {
+        if(!car.wearRevision) return;
+        for(int slot=0;slot<Car::DetailContacts;++slot)
+        {
+            const auto& d=car.impressions[first+slot];
+            data[slot*4]=d.x*100.f;
+            data[slot*4+1]=d.y*100.f;
+            data[slot*4+2]=d.depth;
+            data[slot*4+3]=float(d.shape);
+            data[24+slot/3*4+slot%3]=d.angle;
+        }
+    }
     Surface(const Car& car,const History& wear,int model,const Panel (*panels)[2],float scorch)
+        :Surface(car,0)
     {
         auto put=[&](int i,float x,float y,float depth,float angle)
         {
@@ -154,16 +171,7 @@ struct Surface
             data[i*4+2]=depth;
             data[24+i/3*4+i%3]=angle;
         };
-        if(car.wearRevision)
-        {
-            int slot=0;
-            for(const auto& d:car.impressions)
-            {
-                data[slot*4+3]=float(d.shape);
-                put(slot++,d.x*100.f,d.y*100.f,d.depth,d.angle);
-            }
-        }
-        else if(car.dents)
+        if(!car.wearRevision && car.dents)
         {
             const Dents legacy(model,wear.depth,panels);
             for(int panel=0;panel<3;++panel) for(int flank=0;flank<2;++flank)

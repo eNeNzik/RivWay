@@ -131,7 +131,7 @@ public:
         if(fired) ticks=54;
         return fired;
     }
-    // BGRA, 0.625 mm per code. At rest the shader skips the texture entirely.
+    // Raw spring displacement, 0.625 mm per code, for the solver check.
     void Encode(unsigned char* pixels) const
     {
         auto byte=[](float v) {return static_cast<unsigned char>(std::clamp(128.5f+16.f*v,0.f,255.f));};
@@ -139,6 +139,122 @@ public:
         {
             const auto p=Offset(i);
             pixels[4*i]=byte(p.z);pixels[4*i+1]=byte(p.y);pixels[4*i+2]=byte(p.x);pixels[4*i+3]=255;
+        }
+    }
+};
+
+// Permanent part of the same 8 cm lattice. Store its rest pose as a
+// packed displacement map, separate from the short-lived spring velocities.
+// Rebuild only on a new hit, an LOD/actor replacement, restoration or repair.
+class PanelShape
+{
+    using Grid=PanelLattice;
+    using Vec=Grid::Vec;
+    std::vector<unsigned char> rest;
+    static_assert(Car::MaxContacts%Car::DetailContacts==0);
+    std::array<Surface,Car::MaxContacts/Car::DetailContacts-1> extra{};
+
+    static float Cap(float q) { const float t=std::max(0.f,1.f-q); return t*t; }
+    static void Press(std::vector<Vec>& nodes,float px,float py,float depth,float angle,unsigned info)
+    {
+        if(depth<=0.f) return;
+        const float nx=std::cos(angle),ny=std::sin(angle);
+        const float h=info ? 24.f+float(info&63u) : 48.f+.57f*depth;
+        const float drag=info ? (float(info>>11)-15.f)/15.f : 0.f;
+        const float width=info ? float((info>>6)&31u)*4.f : 24.f;
+        const float span=35.f+depth*3.1f+.24f*width+std::abs(drag)*16.f;
+        const float tall=23.f+2.1f*depth+.07f*width;
+        // The low-frequency bend reaches beyond the gap between panels.
+        // Limit through-thickness travel so the far door stays straight.
+        const float reach=span+58.f+.17f*width;
+        const float thickness=76.f+depth*2.4f;
+        const float lift=tall+54.f;
+        const float rx=std::abs(ny)*reach+std::abs(nx)*thickness;
+        const float ry=std::abs(nx)*reach+std::abs(ny)*thickness;
+        auto cell=[](float v,int origin,int count) {
+            return std::clamp(int(std::round(v/Grid::Spacing))+origin,0,count-1);
+        };
+        const int x0=cell(px-rx,Grid::X/2,Grid::X),x1=cell(px+rx,Grid::X/2,Grid::X);
+        const int y0=cell(py-ry,Grid::Y/2,Grid::Y),y1=cell(py+ry,Grid::Y/2,Grid::Y);
+        const int z0=cell(h-lift,1,Grid::Z),z1=cell(h+lift,1,Grid::Z);
+        for(int y=y0;y<=y1;++y) for(int x=x0;x<=x1;++x)
+        {
+            const float dx=(x-Grid::X/2)*Grid::Spacing-px,dy=(y-Grid::Y/2)*Grid::Spacing-py;
+            const float across=dx*nx+dy*ny,along=dy*nx-dx*ny;
+            const float r=across/thickness,t=along/reach;
+            if(r*r+t*t>=1.f) continue;
+            for(int z=z0;z<=z1;++z)
+            {
+                const float dz=(z-1)*Grid::Spacing-h;
+                const float k=dz/lift;
+                const float bow=Cap(t*t+k*k+r*r);
+                if(bow<=0.f) continue;
+                // Offset the crease along a sliding contact. The upper and
+                // lower lips turn back out where the sheet gathers.
+                const float u=(along-.26f*drag*dz)/span;
+                const float v=dz/tall+.21f*drag*u+.14f*u*u+.075f*u;
+                const float line=Cap(u*u)*Cap(1.8f*r*r);
+                const float crush=line*Cap(v*v);
+                const float upper=v-.81f-.18f*u,lower=v+.87f-.15f*u;
+                const float lip=line*(.26f*Cap(upper*upper*5.f)+.18f*Cap(lower*lower*5.f));
+                const float load=depth*(.62f*bow+.92f*crush-lip);
+                const float pull=depth*(.14f*drag*crush-.065f*t*bow);
+                const float fold=depth*(.24f*v*crush+.13f*k*bow-.23f*lip);
+                auto& n=nodes[Grid::Index(x,y,z)];
+                n=n+Vec{-nx*load-ny*pull,-ny*load+nx*pull,fold};
+            }
+        }
+    }
+public:
+    void Reset() { rest.clear(); extra={}; }
+    bool Loaded() const { return !rest.empty(); }
+    void Form(const Car& car,const Surface& surface,Grid* recoil=nullptr)
+    {
+        std::vector<Vec> nodes;
+        auto add=[&](float x,float y,float d,float angle,unsigned shape) {
+            if(d<=0.f) return;
+            if(nodes.empty()) nodes.resize(Grid::Count);
+            Press(nodes,x,y,d,angle,shape);
+        };
+        auto group=[&](const Surface& contacts) {
+            const auto& s=contacts.data;
+            for(int i=0;i<Car::DetailContacts;++i)
+                add(s[4*i],s[4*i+1],s[4*i+2],s[24+4*(i/3)+i%3],unsigned(s[4*i+3]));
+        };
+        group(surface);
+        int first=Car::DetailContacts;
+        for(auto& previous:extra)
+        {
+            const Surface next(car,first);
+            if(recoil) recoil->Strike(previous.data,next.data);
+            group(next);
+            previous=next;
+            first+=Car::DetailContacts;
+        }
+        if(nodes.empty()) { Reset(); return; }
+        rest.resize(Grid::Count*4);
+        for(int i=0;i<Grid::Count;++i)
+        {
+            const auto n=nodes[i];
+            const float energy=n.x*n.x+n.y*n.y+n.z*n.z;
+            // Soft stop at 15 cm, with no discontinuity when two blows overlap.
+            const float gain=8.f/std::sqrt(1.f+energy/225.f);
+            auto byte=[gain](float v){return static_cast<unsigned char>(128.5f+gain*v);};
+            rest[4*i]=byte(n.z); rest[4*i+1]=byte(n.y); rest[4*i+2]=byte(n.x);
+            rest[4*i+3]=static_cast<unsigned char>(std::min(255.f,std::sqrt(energy)*16.f+.5f));
+        }
+    }
+    void Encode(const Grid& springs,unsigned char* pixels) const
+    {
+        if(!springs.Active()) { std::copy(rest.begin(),rest.end(),pixels); return; }
+        for(int i=0;i<Grid::Count;++i)
+        {
+            const auto flex=springs.Offset(i);
+            auto byte=[&](int channel,float value) {
+                return static_cast<unsigned char>(std::clamp(rest[4*i+channel]+8.f*value+.5f,0.f,255.f));
+            };
+            pixels[4*i]=byte(0,flex.z); pixels[4*i+1]=byte(1,flex.y);
+            pixels[4*i+2]=byte(2,flex.x); pixels[4*i+3]=rest[4*i+3];
         }
     }
 };

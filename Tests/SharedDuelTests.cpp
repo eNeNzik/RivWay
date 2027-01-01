@@ -35,7 +35,7 @@ struct Session
     void Send()
     {
         const auto wire=server.SendWorld(s,a,false);
-        const auto objects=server.SendObjects(s);
+        const auto objects=server.SendObjects(s,a);
         assert(client.ReadObjects(objects));
         assert(client.ReadWorld(wire));
         assert(!client.ReadWorld(wire) && !client.ReadObjects(objects));
@@ -164,7 +164,7 @@ void Objects()
     police.quarry=CivilCount+2; police.nitro=1.;
     s.traps[5]={{-52,76},17.2,2,true,true};
     const auto dropped=host.SendWorld(s,scene.a,false);
-    const auto stale=host.SendObjects(s);
+    const auto stale=host.SendObjects(s,scene.a);
     scene.Send();
     assert(!client.ReadWorld(dropped) && !client.ReadObjects(stale));
     const auto& mirror=scene.t.bots.back();
@@ -176,7 +176,7 @@ void Objects()
     assert(scene.t.traps.back().pos.x==-52 && scene.t.traps.back().spikes);
     assert(std::abs(client.SceneTime(.04)-738.625)<.16);
     assert(client.objects.wind.flock[2].life==10 && client.objects.wind.x==93.f);
-    auto corrupt=host.SendObjects(s);
+    auto corrupt=host.SendObjects(s,scene.a);
     corrupt.sequence+=1;
     corrupt.cars[0].dents=65535;
     assert(!client.ReadObjects(corrupt));
@@ -188,7 +188,7 @@ void Objects()
     assert(!client.ReadObjects(corrupt));
     s.traps={}; police.body.dents=0;
     const auto update=host.SendWorld(s,scene.a,false);
-    assert(client.ReadWorld(update) && client.ReadObjects(host.SendObjects(s)));
+    assert(client.ReadWorld(update) && client.ReadObjects(host.SendObjects(s,scene.a)));
     client.GuestStep(scene.t,scene.b,{},.016);
     assert(!mirror.body.dents && !scene.t.traps.back().remaining);
 }
@@ -212,6 +212,50 @@ void Garage()
     scene.Send();
     assert(!host.parked && !scene.client.parked && NearbyGarage(scene.b)==10);
 }
+void SharedPanels()
+{
+    Session scene;
+    auto& host=scene.server;
+    auto& guest=host.pair.other;
+    auto& traffic=scene.s.bots[0];
+    traffic.active=true; traffic.model=CarCount; traffic.role=Role::Civilian;
+    scene.start.Ahead(20.).Place(traffic.body,2.);
+    auto hit=[](Car& car,double sign) {
+        const auto normal=car.Direction().normal()*sign;
+        for(int i=0;i<12;++i)
+            car.Dent(normal,.23,Car::ContactPatch({-1.6+i*.29,.91*sign},.56,.4,-.45));
+    };
+    hit(scene.a,1.);
+    hit(guest,-1.);
+    hit(traffic.body,1.);
+    for(int frame=0;frame<4;++frame)
+    {
+        host.time+=.033;
+        scene.Send();
+    }
+    const auto check=[](const Car& src,const Car& dst) {
+        assert(src.wearRevision==12 && src.wearRevision==dst.wearRevision && src.dents==dst.dents);
+        for(int i=0;i<12;++i)
+        {
+            const auto& a=src.impressions[i];
+            const auto& b=dst.impressions[i];
+            assert(std::abs(a.x-b.x)<.016 && std::abs(a.y-b.y)<.008 && std::abs(a.depth-b.depth)<.022);
+            assert(std::abs(a.angle-b.angle)<.013 && a.shape==b.shape);
+        }
+    };
+    const auto& mirrored=scene.t.bots[0].body;
+    check(scene.a,scene.client.pair.other);
+    check(guest,scene.b);
+    check(traffic.body,mirrored);
+    auto packet=host.SendObjects(scene.s,scene.a);
+    assert(packet.Valid());
+    packet.visitor.loads[0].depth=255;
+    assert(!packet.Valid());
+    scene.a.Repair(); guest.Repair(); traffic.body.Repair();
+    for(int i=0;i<6;++i){host.time+=.033; scene.Send();}
+    assert(!mirrored.wearRevision && !scene.b.wearRevision && !scene.client.pair.other.wearRevision);
+    assert(!mirrored.impressions[11].depth && !scene.b.impressions[1].depth);
+}
 void LateObjects()
 {
     Session scene;
@@ -228,7 +272,7 @@ void LateObjects()
     server.time+=.033;
     racer.body.dents=0x39f;
     assert(client.ReadWorld(server.SendWorld(scene.s,scene.a,false)));
-    const auto delayed=server.SendObjects(scene.s);
+    const auto delayed=server.SendObjects(scene.s,scene.a);
     // The slot is now a fresh instance of the very same car model.
     server.time+=.033;
     racer.body.dents=0;
@@ -239,7 +283,7 @@ void LateObjects()
     assert(!mirror.body.dents && (racer.Pos()-mirror.Pos()).length()<.01);
     // A matching packet still applies even if the next one was lost.
     racer.body.dents=0x22;
-    const auto update=server.SendObjects(scene.s);
+    const auto update=server.SendObjects(scene.s,scene.a);
     server.time+=.033;
     assert(client.ReadWorld(server.SendWorld(scene.s,scene.a,false)));
     assert(client.ReadObjects(update));
@@ -412,7 +456,7 @@ void SharedArrival()
             if(n%2==0)
             {
                 assert(client.ReadWorld(owner.SendWorld(run,leader,false)));
-                assert(client.ReadObjects(owner.SendObjects(run)));
+                assert(client.ReadObjects(owner.SendObjects(run,leader)));
                 client.GuestStep(mirror,guest,{},2*dt);
                 assert(mirror.phase==run.phase);
             }
@@ -476,6 +520,7 @@ int main()
     Objects();
     Garage();
     LateObjects();
+    SharedPanels();
     SeparateRoads();
     GuestChallenge();
     SharedShortcut();

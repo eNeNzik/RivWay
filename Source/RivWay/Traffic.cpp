@@ -1020,7 +1020,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
             b.nitro=std::min(spec.nitro,b.nitro+Nitrous::DriftRefill*dt);
         if(car.railSpeed>4 && b.impact<=0)
         {
-            car.Dent(car.railNormal,Contact::Damage(car.railSpeed)*balance.damage/spec.armour,car.railLocal);
+            car.Dent(car.railNormal,Contact::SheetLoad(car.railSpeed,Contact::Damage(car.railSpeed)*balance.damage/spec.armour),car.railLocal);
             Hit(i,Contact::Damage(car.railSpeed),.12,false);
             b.impact=.6;
         }
@@ -1095,9 +1095,9 @@ void RoadSession::SeparateTraffic(double dt)
                 const double split=Contact::Split(first,second,a.Retained(),b.Retained());
                 const double share=second.mass/(first.mass+second.mass);
                 const auto push=hit.Correction();
-                const auto impulse=hit.Impulse(first,second,a.active && b.active);
-                Shift(a,push*(-split),impulse*(-split),hit.Rotation(first,second,impulse*(-split)));
-                Shift(b,push*(1-split),impulse*(1-split),hit.Rotation(second,first,impulse*(1-split)));
+                const auto response=hit.Resolve(first,second,split,a.active && b.active);
+                Shift(a,push*(-split),response.first,response.turnA);
+                Shift(b,push*(1-split),response.second,response.turnB);
                 if(hit.closing>1.5)
                 {
                     const bool civilian=a.role==Role::Civilian || b.role==Role::Civilian;
@@ -1113,22 +1113,22 @@ void RoadSession::SeparateTraffic(double dt)
                         b.body.Dent(hit.normal*(-1.),hit.Crush(),Contact::Patch(second,first,hit.normal*(-1.)));
                         b.impact=.45;
                     }
-                    if(a.active && a.impact<=0 && ram!=1)
+                    if(a.active && a.impact<=0)
                     {
                         // Racer slots precede all patrol slots. A takedown
                         // by the player's supporting officer counts for the team.
                         const bool assist=phase!=Phase::Results && profile.police && b.active && b.Cop() && b.quarry==i;
                         const auto before=a.health;
-                        Hit(i,Contact::VehicleDamage(hit.closing,share,ram,civilian,hit.Broadside(first,second,ram)),.18,assist);
-                        a.body.Dent(hit.normal,(before-a.health)/a.Specs(profile).armour,Contact::Patch(first,second,hit.normal));
-                        a.impact=.9;
+                        if(ram!=1) Hit(i,Contact::VehicleDamage(hit.closing,share,ram,civilian,hit.Broadside(first,second,ram)),.18,assist);
+                        a.body.Dent(hit.normal,hit.Crush((before-a.health)/a.Specs(profile).armour,ram==1),Contact::Patch(first,second,hit.normal));
+                        if(ram!=1) a.impact=.9;
                     }
-                    if(b.active && b.impact<=0 && ram!=-1)
+                    if(b.active && b.impact<=0)
                     {
                         const auto before=b.health;
-                        Hit(j,Contact::VehicleDamage(hit.closing,1.-share,ram,civilian,hit.Broadside(first,second,ram)),.18,false);
-                        b.body.Dent(hit.normal*(-1.),(before-b.health)/b.Specs(profile).armour,Contact::Patch(second,first,hit.normal*(-1.)));
-                        b.impact=.9;
+                        if(ram!=-1) Hit(j,Contact::VehicleDamage(hit.closing,1.-share,ram,civilian,hit.Broadside(first,second,ram)),.18,false);
+                        b.body.Dent(hit.normal*(-1.),hit.Crush((before-b.health)/b.Specs(profile).armour,ram==-1),Contact::Patch(second,first,hit.normal*(-1.)));
+                        if(ram!=-1) b.impact=.9;
                     }
                     if(!a.active) break;
                 }

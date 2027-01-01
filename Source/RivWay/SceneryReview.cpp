@@ -111,16 +111,16 @@ void FRivGame::InspectScenery(APadCar& Car)
             {TEXT("GateRush"),1,834}, {TEXT("LastRush"),76,8346},
             {TEXT("GateFar"),1,1584}, {TEXT("FastBend"),24,942},
             {TEXT("GateHold"),1,834,true}, {TEXT("LastHold"),76,8346,true},
-            {TEXT("LinePassed"),1,6936}, {TEXT("GateClose"),1,2052},
+            {TEXT("LinePassed"),1,6932}, {TEXT("GateClose"),1,2052},
             {TEXT("StartBoard"),-1,0}, {TEXT("RepairTag"),-2,0}, {TEXT("HomeTag"),-3,0},
             {TEXT("DepthHide"),1,834,true}, {TEXT("DepthEdge"),1,834,true}, {TEXT("DepthOpen"),1,834,true}
         };
-        // Replay the same live grid with the stress driver's wide pass.
-        // The oncoming car hits its nose at tick 6097. Also cover recovery
+        // Replay the same live grid with the close passing line.
+        // The oncoming car hits its nose at tick 6162. Also cover recovery
         // and the actual finish with the extra time that the crash costs.
         const FPass Contacts[]={
-            {TEXT("OncomingHit"),1,6105}, {TEXT("AfterContact"),1,7301},
-            {TEXT("WallHit"),1,6138}, {TEXT("Rejoined"),1,6340}
+            {TEXT("OncomingHit"),1,6170}, {TEXT("AfterContact"),1,7381},
+            {TEXT("WallHit"),1,6197}, {TEXT("Rejoined"),1,6405}
         };
         const bool ContactRun=Reel==TEXT("RaceContact");
         if(Step>=int(ContactRun ? std::size(Contacts) : std::size(Shots))) { ReviewDriver.Reset(); End(); return; }
@@ -156,7 +156,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         {
             auto& PilotBot=*ReviewDriver;
             const int SampleFrame=FMath::Max(0,Sample.Tick+(Sample.Stopped ? 0 : Offset));
-            const auto PassingMode=!ContactRun && Sample.Pilot==1 ?
+            const auto PassingMode=ContactRun ? ScenarioBot::Passing::ContactReview : Sample.Pilot==1 ?
                 ScenarioBot::Passing::HoldClearLane : ScenarioBot::Passing::Wide;
             while(PilotBot.frame<SampleFrame && !PilotBot.done) PilotBot.Drive(PassingMode);
             if(PilotBot.error)

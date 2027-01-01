@@ -190,7 +190,10 @@ struct Car
         float x=0,y=0,depth=0,angle=0;
         uint16_t shape=0;
     };
-    std::array<Impression,6> impressions{};
+    // Sparse loads for the deformation lattice. Only the first six also
+    // have analytic sub-cell creases in the material.
+    static constexpr int DetailContacts=6,MaxContacts=24;
+    std::array<Impression,MaxContacts> impressions{};
     unsigned wearRevision=0;
     void Repair() { dents=0; impressions={}; wearRevision=0; }
     void Dent(Point toward,double severity,ContactPatch patch=Point{})
@@ -200,18 +203,20 @@ struct Car
         const double along=toward.dot(front),side=toward.dot(front.normal());
         if(patch.dot(patch)>.1)
         {
-            // Merge overlapping blows; preserve the six strongest separate
-            // impressions. Even a severe first blow cannot crush an entire end.
+            // Combine energy at nearby strikes, keeping distinct loads across
+            // the doors, pillars and ends, including different impact heights.
             Impression* slot=&impressions.front();
-            const auto depth=float(Limit(.78+9.75*std::sqrt(severity),.85,7.55));
+            const auto depth=float(Limit(.55+11.6*std::sqrt(severity),.85,7.55));
             double shortest=.24*.24;
             bool merge=false;
             for(auto& stamp:impressions)
             {
                 const auto delta=Point{stamp.x,stamp.y}-patch;
-                if(stamp.depth>0. && delta.dot(delta)<shortest)
+                const double dz=stamp.shape ? patch.height-.01*(24+(stamp.shape&63)) : 0.;
+                const double distance=delta.dot(delta)+dz*dz;
+                if(stamp.depth>0. && distance<shortest)
                 {
-                    slot=&stamp; shortest=delta.dot(delta); merge=true;
+                    slot=&stamp; shortest=distance; merge=true;
                 }
                 else if(!merge && stamp.depth<slot->depth) slot=&stamp;
             }
@@ -299,7 +304,14 @@ struct Car
             slip=0.;
         }
         if(std::abs(speed*std::sin(slip))<std::min(.45,.003+.03*std::abs(speed)) && std::abs(yawRate)<.12)
+        {
+            // Take out the last few cm of tyre scrub when grip returns.
+            // Otherwise Corner converts the remaining lateral velocity to a
+            // steering input, while AI drivers simply damp it away.
+            speed*=std::cos(slip);
+            slip=0.;
             impactTime=0.;
+        }
     }
 
     void Recover(const RoadHit& hit)

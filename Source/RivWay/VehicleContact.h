@@ -158,6 +158,7 @@ struct Contact
     }
     static constexpr double RamStrength=3.;
     static constexpr double RamDamageScale=.70;
+    static constexpr double SideScale=.50;
     static double VehicleDamage(double closing,double share,int ram,bool civilian=false,bool broadside=false)
     {
         const double delta=std::max(0.,closing*share);
@@ -169,7 +170,7 @@ struct Contact
             // A door has less crush space than the longitudinal rails.
             // Scale damage independently from the physical impulse.
             const double base=RamStrength*RamDamageScale*(.146*delta*delta+.95*delta);
-            return broadside ? base*1.75+1.4*std::min(7.,delta) : base;
+            return broadside ? SideScale*(base*1.75+1.4*std::min(7.,delta)) : base;
         }
         return Damage(closing,share)+.32*delta;
     }
@@ -312,7 +313,13 @@ struct Contact
         ApplyImpulse(c,impulse,rotation);
         c.Confine(.001,chassis,delta,false);
     }
-    double Crush() const { return Limit((closing-1.5)*.017,0.,.60); }
+    // A successful ram protects the attacker's HP, not its bodywork.
+    // Use approach speed so visible crushing does not depend on scoring.
+    static double SheetLoad(double speed,double loss=0.,bool striker=false)
+    {
+        return std::max(loss,Limit((speed-1.5)*.017,0.,.60)*(striker ? .52 : 1.));
+    }
+    double Crush(double loss=0.,bool striker=false) const { return SheetLoad(closing,loss,striker); }
     Point Impulse(const ContactBody& a,const ContactBody& b,bool powered=true) const
     {
         // Scale only the extra kick of a ram. Multiplying the underlying
@@ -327,6 +334,34 @@ struct Contact
         const double friction=std::min((.17+.28*Smooth(std::abs(slip)/14.))*closing,4.6);
         return normal*(closing+separation)+tangent*Limit(.52*slip,-friction,friction);
     }
+    // Tyres and the buckling side absorb half of a broadside. Remove
+    // rebound first, then take the remaining closing speed off the striker.
+    // Simply halving both impulses leaves the cars closing and the solver
+    // would deliver the same hit again on the next pass.
+    struct Response
+    {
+        Point first,second;
+        double turnA,turnB;
+    };
+    Response Resolve(const ContactBody& a,const ContactBody& b,double split,bool powered=true) const
+    {
+        const auto impulse=Impulse(a,b,powered);
+        const auto first=impulse*(-split),second=impulse*(1.-split);
+        Response result{first,second,Rotation(a,b,first),Rotation(b,a,second)};
+        const int ram=Rammer(a,b);
+        if(!Broadside(a,b,ram)) return result;
+        const bool fromA=ram>0;
+        const double transferred=impulse.dot(normal);
+        const double received=transferred*(fromA ? 1.-split : split)*SideScale;
+        const double rebound=std::max(0.,transferred-closing)*SideScale;
+        const double braking=closing+rebound-received;
+        // Keep tangential friction independent of the side kick.
+        result.first=first+normal*(transferred*split-(fromA ? braking : received));
+        result.second=second+normal*((fromA ? received : braking)-transferred*(1.-split));
+        result.turnA*=SideScale;
+        result.turnB*=SideScale;
+        return result;
+    }
     static bool PairImpact(Car& a,int first,Car& b,int second,double dt,Contact* impact=nullptr,
                            bool patrolA=false,bool patrolB=false)
     {
@@ -336,10 +371,10 @@ struct Contact
         if(!hit) return false;
         const double split=two.mass/(one.mass+two.mass);
         const auto push=hit.Correction();
-        const auto impulse=hit.Impulse(one,two);
+        const auto response=hit.Resolve(one,two,split);
         if(impact) *impact=hit;
-        PushDriver(a,push*(-split),impulse*(-split),hit.Rotation(one,two,impulse*(-split)),{first,patrolA});
-        PushDriver(b,push*(1-split),impulse*(1-split),hit.Rotation(two,one,impulse*(1-split)),{second,patrolB});
+        PushDriver(a,push*(-split),response.first,response.turnA,{first,patrolA});
+        PushDriver(b,push*(1-split),response.second,response.turnB,{second,patrolB});
         for(int i=0;i<3;++i)
         {
             const auto rest=Sweep(ContactBody(a,first,patrolA),ContactBody(b,second,patrolB),0);

@@ -6,6 +6,10 @@ namespace RivWay
 {
 struct SaveHistoryFixture
 {
+    static Archive::Bytes Contact21(SaveBlob& old,bool compact)
+    {
+        return compact ? old.Cloud(21) : old.Write(nullptr,21);
+    }
     static Archive::Bytes Contact20(SaveBlob& old,bool compact)
     {
         return compact ? old.Cloud(20) : old.Write(nullptr,20);

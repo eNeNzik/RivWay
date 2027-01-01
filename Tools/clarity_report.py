@@ -118,8 +118,8 @@ class Run:
     def full_race(self, expected_gpu):
         # Retain archived nine-gate captures alongside the extended circuit.
         # One third of each recording warms the renderer, six frames go to I/O.
-        route = {3723: (9, 2474), 10353: (27, 6894), 10413: (27, 6936), 10960: (27, 7301)}.get(self.hold)
-        impact = self.hold == 10960
+        route = {3723: (9, 2474), 10353: (27, 6894), 10407: (27, 6932), 11080: (27, 7381)}.get(self.hold)
+        impact = self.hold == 11080
         scene = 'AfterContact' if impact else 'LinePassed'
         replay = 'RaceContact' if impact else 'RouteSigns'
         if not route or list(self.rows) != [scene] or self.gpu != expected_gpu:
@@ -169,7 +169,7 @@ class Run:
         metrics['optimize'] = self.optimized
         metrics['race'] = [int(finish[i]) for i in (1,2,3)]
         pace = race_pace(self.log, scene)
-        if self.hold >= 10413 and (not pace or int(finish[1]) != len(indices)):
+        if self.hold >= 10407 and (not pace or int(finish[1]) != len(indices)):
             raise ValueError(self.name+' needs every step from start through finish')
         if pace:
             if ([int(frame) for frame, *_ in pace] != indices
@@ -823,7 +823,7 @@ if __name__ == '__main__':
     p.add_argument('--small')
     p.add_argument('--desktop', nargs=2, metavar=('BEFORE', 'AFTER'))
     p.add_argument('--motion', nargs=2, metavar=('LOW','HIGH'))
-    p.add_argument('--race', action='append', default=[], help='Timed RouteSigns@6x1 drive with --frames 10413 or RaceContact@1x1 with --frames 10960')
+    p.add_argument('--race', action='append', default=[], help='Timed RouteSigns@6x1 drive with --frames 10407 or RaceContact@1x1 with --frames 11080')
     p.add_argument('--out')
     args = p.parse_args()
     if args.night and not args.scaling:

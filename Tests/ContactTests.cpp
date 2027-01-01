@@ -265,15 +265,22 @@ static void ContactResponse()
                 assert(rival.body.speed>driver.speed+5. && rival.body.speed<driver.speed+5.6 && driver.speed<39.);
             }
         }
-        // Diagonal impact on a parked car must carry the full lateral
-        // impulse. The bumper cannot reset either car's steering or yaw.
+        // The tyre reaction dissipates half the lateral shove against
+        // a parked car. Account for it without losing tangent momentum.
         Car first{pad.x,pad.y,0.,28.},second{pad.x+3.,pad.y,Pi*.5,0.};
         first.steer=.14;
         const ContactBody a(first,0),b(second,1);
         const auto total=a.velocity*a.mass+b.velocity*b.mass;
         assert(Contact::PairImpact(first,0,second,1,dt));
         const auto after=first.Direction()*(first.speed*a.mass)+second.Direction()*(second.speed*b.mass);
-        assert((after-total).length()<1.e-5 && second.speed>6.);
+        const auto side=Contact::Sweep(a,b,dt);
+        const auto raw=side.Impulse(a,b);
+        const double expected=.5*raw.dot(side.normal)*a.mass/(a.mass+b.mass);
+        assert(std::abs((after-total).dot(side.normal.normal()))<1.e-5);
+        assert(after.dot(side.normal)<total.dot(side.normal));
+        assert(std::abs((second.Direction()*second.speed).dot(side.normal)-expected)<1.e-5);
+        assert((second.Direction()*second.speed-first.Direction()*first.speed).dot(side.normal)>=-1.e-6);
+        assert(second.speed>6.);
         assert(first.heading==0. && first.steer==.14 && second.heading==Pi*.5);
         second.Update(dt,0,0,false,BuildPerformance(1,{}).tune);
         assert(std::abs(second.heading-Pi*.5)<2.5*dt);
@@ -462,6 +469,7 @@ static void Strikes()
         s.boosting=boost;
         s.Tick(.005,car);
         assert(rival.impact>0 && (s.health<s.profile.Specs().armour)==civilian);
+        assert(car.wearRevision && rival.body.wearRevision);
         assert(rival.active && rival.health>0 && rival.health<armour);
         if(civilian) assert(!s.unbanked && !s.lastAward);
         else
@@ -563,7 +571,25 @@ static void RollingContact()
     assert(hit.Rammer(a,b)==1 && hit.Classify(a,b)==Contact::Strike::Side);
     const Contact reverse{{0.,-1.},.01,6.};
     assert(reverse.Rammer(b,a)==-1 && reverse.Broadside(b,a,-1));
-    assert(Contact::VehicleDamage(6.,.5,1,false,true)>1.75*Contact::VehicleDamage(6.,.5,1));
+    // Swapping owner or simulation order cannot change the shove or torque.
+    for(int model=0;model<BodyCount;++model) for(double speed:{4.,12.,24.,36.})
+    for(double sign:{-1.,1.})
+    {
+        const ContactBody attacker({.8,-3.*sign,sign*Pi/2.,speed},0);
+        const ContactBody victim({0.,0.,0.,26.},model);
+        const Contact ab{{0.,sign},.02,speed},ba{{0.,-sign},.02,speed};
+        const double split=Contact::Split(attacker,victim);
+        const auto impact=ab.Resolve(attacker,victim,split);
+        const auto swap=ba.Resolve(victim,attacker,1.-split);
+        assert((impact.first-swap.second).length()<1.e-8 && (impact.second-swap.first).length()<1.e-8);
+        assert(std::abs(impact.turnA-swap.turnB)<1.e-8 && std::abs(impact.turnB-swap.turnA)<1.e-8);
+        const auto raw=ab.Impulse(attacker,victim)*(1.-split);
+        assert(std::abs(impact.second.dot(ab.normal)-.5*raw.dot(ab.normal))<1.e-8);
+        assert(std::abs(impact.turnB-.5*ab.Rotation(victim,attacker,raw))<1.e-8);
+        assert((impact.second-impact.first).dot(ab.normal)>=speed-1.e-8);
+    }
+    const double fullSide=1.75*Contact::VehicleDamage(6.,.5,1)+1.4*3.;
+    assert(std::abs(Contact::VehicleDamage(6.,.5,1,false,true)-.5*fullSide)<1.e-8);
     assert(Contact::VehicleDamage(6.,.5,1,true,true)==Contact::VehicleDamage(6.,.5,0,true));
 }
 
@@ -802,6 +828,18 @@ static void ElasticPanels()
         body.Encode(pixels.data());
         assert(std::abs((pixels[4*centre+1]-128)/16.f-start)<=.032f);
         assert(pixels[4*opposite]==128 && pixels[4*opposite+2]==128);
+        CoachWear::PanelShape shell;
+        shell.Form(vehicle,dent);
+        assert(shell.Loaded());
+        shell.Encode(Grid{},pixels.data());
+        const auto settled=pixels;
+        const auto inward=[&](int node){ return (128-pixels[4*node+1])*side/8.; };
+        assert(inward(centre)>7. && inward(centre)<12. && pixels[4*centre+3]>120);
+        assert(inward(centre+11)>.25 && inward(centre+11)<inward(centre+4));
+        assert(inward(centre+7*Grid::Layer)>.25 && !inward(opposite));
+        assert(!pixels[4*opposite+3]);
+        shell.Encode(body,pixels.data());
+        assert(inward(centre)>1. && inward(centre)<7.);
         Grid quick=body,slow=body;
         for(int n=0;n<8;n++) quick.Advance(1./120.);
         for(int n=0;n<2;n++) slow.Advance(1./30.);
@@ -812,6 +850,8 @@ static void ElasticPanels()
         assert(std::abs(body.Offset(centre).y)<.05f);
         body.Advance(.08);
         assert(!body.Active() && body.Offset(centre).y==0);
+        shell.Encode(body,pixels.data());
+        assert(pixels==settled);
         assert(!body.Strike(dent.data,dent.data));
         vehicle.Dent({1.,0.},.21,Car::ContactPatch({HalfLengthCm[model]*.01,0.},.56,.86,.65));
         history.Update(vehicle,.43);
@@ -828,6 +868,26 @@ static void ElasticPanels()
         assert(body.Advance(1.) && !body.Active());
         body.Encode(pixels.data());
         assert(pixels[4*centre+1]==128 && pixels[4*nose+2]==128);
+        // Fill the shader's six high-frequency contact slots, then strike
+        // the tail. Its shape must survive rebuilding the whole surface.
+        for(int i=0;i<4;++i)
+            vehicle.Dent({0.,-side},.3,Car::ContactPatch({i*.55-.8,-width*side},.56,.35,0.));
+        vehicle.Dent({-1.,0.},.27,Car::ContactPatch({-HalfLengthCm[model]*.01,0.},.56,.6,0.));
+        assert(vehicle.impressions[6].depth>4.);
+        history.Update(vehicle,.26);
+        const CoachWear::Surface battered(vehicle,history,model,nullptr,0.f);
+        shell.Form(vehicle,battered,&body);
+        assert(body.Active() && body.Advance(.6) && !body.Active());
+        shell.Form(vehicle,battered,&body);
+        assert(!body.Active());
+        shell.Encode(body,pixels.data());
+        const int tail=nose-2*int(std::round(HalfLengthCm[model]/Grid::Spacing));
+        assert(pixels[4*tail+2]>168 && pixels[4*nose+2]<88 && inward(centre)>7.);
+        assert(inward(opposite)<-5.);
+        vehicle.Repair();
+        history.Update(vehicle,1.);
+        shell.Form(vehicle,CoachWear::Surface(vehicle,history,model,nullptr,0.f));
+        assert(!shell.Loaded());
     }
     std::printf("Elastic panels PASS: %d bodies, door and nose, rebound, 30/60/120 Hz, map encoding, repair\n",BodyCount);
 }

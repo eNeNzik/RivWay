@@ -4,7 +4,7 @@ and/or Climate+Strikes (162 frames). Supply both dry and wet Strikes captures
 (-RivWayWeather=1 and =3) to compare collisions under different conditions.
 RaceContact@0x1+RaceContact@2x1 covers both hits during one real race.
 Use --option RivWayBurst=12 at 60 Hz for its camera check.
-RaceContact@3x1 (480 frames) and RaceContact@1x1 (10960 frames) with
+RaceContact@3x1 (480 frames) and RaceContact@1x1 (11080 frames) with
 --option RivWayRaceMix also check stereo and timing.
 """
 from argparse import ArgumentParser
@@ -293,13 +293,13 @@ def race_audio(log, path, last_tick):
     # Simulation ticks start at 1. PCM blocks and render frames start at 0.
     # The final pose is at hold - 6 in both the recovery and finish captures.
     offset = frames - 6 - int(last_tick)
-    if last_tick == 7301 and frames == 10960:
+    if last_tick == 7381 and frames == 11080:
         assert np.std(pcm[offset+1:frames-5], axis=(1,2)).min() > .0008, 'Missing audio during race'
         if '-RivWayTimings' in log:
             ticks = re.findall(r'RivWay pace AfterContact index=(\d+) tick=(\d+)', log)
             assert len(ticks) == last_tick
             assert all(int(f) == offset+t and int(i) == t for t,(f,i) in enumerate(ticks, 1))
-    for tick, material in [(6097,1),(6130,2)]:
+    for tick, material in [(6162,1),(6189,2)]:
         index = offset+tick
         contacts = [(w,p) for f,s,m,w,p in strikes if f == index and s == 800*f and m == material]
         assert contacts and index >= 0, (tick, index, strikes)
@@ -330,16 +330,16 @@ def race_contact(log, folder):
     assert hits and set(hits) <= {'OncomingHit', 'WallHit', 'AfterContact', 'Rejoined'}, hits.keys()
     if 'Rejoined' in hits:
         pose = phases['Rejoined']
-        assert pose['step'] == 6340 and pose['phase'] == 2 and pose['crashes'] == 1, pose
+        assert pose['step'] == 6405 and pose['phase'] == 2 and pose['crashes'] == 1, pose
         assert pose['gates'] == 27 and pose['passed'] >= 24 and pose['kmh'] > 0, pose
     if 'AfterContact' in hits:
         end = phases['AfterContact']
         assert end['passed'] == end['gates'] == 27 and end['crashes'] == 1, end
-        assert end['step'] == 7301 and end['phase'] == 3, end
+        assert end['step'] == 7381 and end['phase'] == 3, end
     if '-RivWayRaceMix' in log:
         assert len(hits) == 1 and set(hits) <= {'Rejoined', 'AfterContact'}, hits.keys()
         race_audio(log, folder / 'RivWayRace.wav', phases[next(iter(hits))]['step'])
-    for label, step, material in [('OncomingHit', 6105, 1), ('WallHit', 6138, 2)]:
+    for label, step, material in [('OncomingHit', 6170, 1), ('WallHit', 6197, 2)]:
         if label not in hits:
             continue
         p, result = hits[label], phases[label]

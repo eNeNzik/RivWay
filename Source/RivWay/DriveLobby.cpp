@@ -288,7 +288,7 @@ struct FDriveLobby::FImpl
         if(Host)
         {
             Send(Convoy.SendWorld(Run,Car,Pause));
-            Send(Convoy.SendObjects(Run));
+            Send(Convoy.SendObjects(Run,Car));
         }
         else Send(Convoy.SendKeys(Run,Car,Keys));
     }

@@ -114,7 +114,7 @@ $timing = @('--option','RivWayTimings','--option','RivWayRasterAudit')
 $day = @('--option','RivWayTimeOfDay=2','--option','RivWayWeather=1')
 $rain = @('--option','RivWayTimeOfDay=4','--option','RivWayWeather=3')
 $adaptive = @('--detail','4','--option','RivWayAA=1','--option','RivWayDistance=3','--option','RivWayShadows=3','--option','RivWayWater=2','--option','RivWayFilter=2','--option','RivWayFrames=0','--option','RivWayReflex=1','--option','RivWayScale=7')
-$lap = $timing + @('--reel','RouteSigns@6x1','--frames','10413')
+$lap = $timing + @('--reel','RouteSigns@6x1','--frames','10407')
 python -I Tools/bench_graphics.py LightAutoRun @package @adaptive @timing @day --size 1920x1080 --reel RoadViews+Rolling+Traverse --frames 210
 python -I Tools/bench_graphics.py LightWetAutoRun @package @adaptive @timing @rain --size 1920x1080 --reel RoadViews+Rolling+Traverse --frames 210
 python -I Tests/CheckDriveLight.py --scaling Saved/Tests/DecAfterRun.log Saved/Tests/LightAutoRun.log
@@ -134,7 +134,7 @@ python -I Tests/CheckMarkers.py Saved/Tests/LightNative.log --compare Saved/Test
 python -I Tools/clarity_report.py --lighting DecBefore DecAfter --optics LightOff LightFilm LightTraffic --scaling LightAutoRun --night LightWetAutoRun --marker-scale LightNative LightScaled --canopy LightNoGroves LightGroves --race LightLap --race LightLapAuto --race LightLapQHD --race LightLapWet
 ```
 
-Для кожного `--race` звіт перевіряє порядок 6 896 кадрів, проїзд через усі 27 точок і швидкість на кожному кроці. Клацни рядок таблиці, щоб змінити заїзд на графіку. Пересувай повзунок графіка, щоб звірити час кадру, швидкість і масштаб сцени в одному місці.
+Для кожного `--race` звіт перевіряє порядок 6 932 кадрів, проїзд через усі 27 точок і швидкість на кожному кроці. Клацни рядок таблиці, щоб змінити заїзд на графіку. Пересувай повзунок графіка, щоб звірити час кадру, швидкість і масштаб сцени в одному місці.
 
 ## Перевірка частинок
 
@@ -168,7 +168,7 @@ python -I Tests/CheckAtmosphere.py Saved/Tests/Rubber.log Saved/Tests/Air.log Sa
 
 У тесті `RaceContact@3x1` з параметром `RivWayRaceMix` мікшер обробляє 800 стереосемплів на кожний крок симуляції. Частота запису становить 48 кГц. У файлах `Saved/Tests/MixDryViews/RivWayRace.wav` і `Saved/Tests/MixWetViews/RivWayRace.wav` можна прослухати двигуни, рух машин довкола та обидва удари. Скрипт перевіряє стереоканали, кількість семплів та крок, на якому кожен контакт потрапив у мікшер. Додай `--option RivWayRaceMusic`, щоб почути й музику.
 
-Щоб перевірити мікшер за всю гонку, вибери `--reel RaceContact@1x1 --frames 10960 --option RivWayTimings --option RivWayRaceMix --option RivWayRaceMusic`. Передай журнал у `Tests/CheckAtmosphere.py`. У цьому проїзді обидва удари припадають на кадри 9 750 і 9 783 з урахуванням прогріву. Перевірка зіставляє кроки симуляції з блоками звуку, виявляє пропуски під час гонки й перевіряє напрямок кожного удару. Звуковий пристрій під час такого виміру вимкнений, обчислення мікшера відбувається синхронно з кожним кроком.
+Щоб перевірити мікшер за всю гонку, вибери `--reel RaceContact@1x1 --frames 11080 --option RivWayTimings --option RivWayRaceMix --option RivWayRaceMusic`. Передай журнал у `Tests/CheckAtmosphere.py`. У цьому проїзді обидва удари припадають на кадри 9 855 і 9 882 з урахуванням прогріву. Перевірка зіставляє кроки симуляції з блоками звуку, виявляє пропуски під час гонки й перевіряє напрямок кожного удару. Звуковий пристрій під час такого виміру вимкнений, обчислення мікшера відбувається синхронно з кожним кроком.
 
 Для синхронного відео можна додати `--option RivWayBurst=360` до одного проїзду. При 480 кроках перший кадр `Rejoined_b359` відповідає кроку 115 (нумерація з нуля), останній `Rejoined` — кроку 474. Потрібні семпли від 92 000 включно до 380 000 невключно. Режим діє лише в тестовому проїзді. Запис іде безпосередньо з мікшера. Мікрофон та системний звук не використовуються.
 

@@ -472,6 +472,7 @@ class FRivMesh
     double LastFlexTime=-1.;
     unsigned LastImpact=0;
     RivWay::CoachWear::PanelLattice Springs;
+    RivWay::CoachWear::PanelShape RestShape;
     TStrongObjectPtr<UTexture2D> FlexMap;
     RivWay::WreckMotion Burn;
     FTransform LooseOrigin;
@@ -732,6 +733,7 @@ public:
             FMemory::Memzero(LastSkin,sizeof(LastSkin));
         }
         FlexMap.Reset();
+        RestShape.Reset();
         Wrecked=Deformed=false;
         Clamps[0]=Clamps[1]=nullptr;
         Burn={};
@@ -953,7 +955,7 @@ public:
                       "Update PanelGrid sampling in Tools/dent_materials.py");
         TArray<uint8> Pixels;
         Pixels.SetNumUninitialized(Grid::Count*4);
-        Springs.Encode(Pixels.GetData());
+        RestShape.Encode(Springs,Pixels.GetData());
         if(!FlexMap)
         {
             FlexMap.Reset(RivTextures::Linear(Grid::X,Grid::Y*Grid::Z,PF_B8G8R8A8,Pixels,TF_Bilinear));
@@ -1010,21 +1012,28 @@ public:
             Shape.data[34]=float(RivWay::WreckMotion::EngineEnd(Last));
             Shape.data[33]=float(Last*.713+AxleIndex*1.181);
         }
-        // A restored or newly visible car already has its permanent shape.
-        // While visible, only new impacts transfer energy to the panel mesh.
-        if(Damaged && Continuous)
+        // Keep the permanent shape after the 450 ms spring response, even
+        // on a parked vehicle or after a cull / save / mesh replacement.
+        if(!Damaged || !Continuous) Springs.Reset();
+        if(!Damaged) RestShape.Reset();
+        else
         {
-            const bool Changed=Springs.Advance(Elapsed);
-            // Progressive heat distortion is not a new collision.
-            const bool Struck=(!Wrecked || NewImpact) && FMemory::Memcmp(LastSkin,Shape.data,24*sizeof(float)) &&
-                Springs.Strike(LastSkin,Shape.data);
-            if(Springs.Active())
+            const bool SurfaceChanged=FMemory::Memcmp(LastSkin,Shape.data,32*sizeof(float))!=0;
+            const bool Rebuild=NewImpact || SurfaceChanged || !Continuous;
+            const bool Moved=Springs.Advance(Elapsed);
+            if(Rebuild)
             {
-                if(Changed || Struck || !FlexMap) PublishFlex();
+                const bool Recoil=Continuous && (!Wrecked || NewImpact);
+                RestShape.Form(State,Shape,Recoil ? &Springs : nullptr);
+                if(Recoil) Springs.Strike(LastSkin,Shape.data);
+            }
+            if(RestShape.Loaded())
+            {
+                // Upload once more on the final tick to clear elastic offset.
+                if(Rebuild || Moved || !FlexMap) PublishFlex();
                 if(FlexMap) Shape.data[35]=1.f;
             }
         }
-        else if(Springs.Active()) Springs.Reset();
         static_assert(sizeof(LastSkin)==sizeof(Shape.data));
         if(!FMemory::Memcmp(LastSkin,Shape.data,sizeof(LastSkin))) return;
         FMemory::Memcpy(LastSkin,Shape.data,sizeof(LastSkin));

@@ -94,18 +94,20 @@ float stress=0.;
     bend.z+=f*(.21*crease-.055*drag*u);
     stress+=f;
 }
-// Two bilinear samples interpolate the adjacent 8 cm layers of PanelLattice.
-// Interleaving the layers vertically lets all sections use one transient map.
+// A single trilinear rest shape spans all panels and all mesh LODs.
+// Eight codes per cm. Alpha stores plastic strain even during spring recoil.
 [branch] if(FlexActive>.5)
 {
     float3 g=clamp(P*.125+float3(36.,16.,1.),0.,float3(72.,32.,24.));
     float2 uv=(float2(g.x,g.y+floor(g.z)*33.)+.5)/float2(73.,825.);
-    float3 lo=Texture2DSampleLevel(PanelGrid,PanelGridSampler,uv,0.).rgb;
-    float3 hi=Texture2DSampleLevel(PanelGrid,PanelGridSampler,uv+float2(0.,1./25.),0.).rgb;
-    float3 displacement=(lerp(lo,hi,frac(g.z))*255.-128.)/16.;
-    bend+=displacement;
+    float4 lo=Texture2DSampleLevel(PanelGrid,PanelGridSampler,uv,0.);
+    float4 hi=Texture2DSampleLevel(PanelGrid,PanelGridSampler,uv+float2(0.,1./25.),0.);
+    float4 field=lerp(lo,hi,frac(g.z))*255.;
+    // Retain the fine folds smaller than one grid cell at the main contacts.
+    bend=(field.rgb-128.)/8.+.24*bend;
+    stress=max(stress,field.a/16.);
 }
-bend*=min(1.,11./max(.01,length(bend)));
+bend*=min(1.,15./max(.01,length(bend)));
 """
 
 
@@ -271,8 +273,12 @@ def build(folder, key):
                 float band=floor(p.y*1.72+.075*p.x+.13*sin(p.x*.61));
                 float cut=frac(sin(band*19.32)*700.33);
                 float stripe=cut*abs(sin(p.y*3.1+.127*p.x+grain*.27));
-                float chips=smoothstep(.82,4.7,stress)*smoothstep(.62,.94,stripe)*grain;
-                float3 coat=lerp((float3)Original,float3(.16,.139,.115),chips*.89);
+                float strain=smoothstep(.75,6.2,stress);
+                float scratch=smoothstep(.49,.92,stripe)*(.28+.72*grain);
+                float chip=smoothstep(.62,.94,cut+.12*grain);
+                float chips=strain*saturate(scratch+.35*chip);
+                float3 primer=lerp(float3(.064,.059,.052),float3(.33,.317,.295),chip);
+                float3 coat=lerp((float3)Original*(1.-.18*strain),primer,chips*.86);
                 float soot=sin(P.z*.181+cos(P.y*.14))*sin(.085*p.x+.75*sin(.46*P.z));
                 // Carbon spreads from the engine bay. Both endpoints are
                 // exact even on the cooler side or under a mottled patch.
@@ -310,7 +316,7 @@ def build(folder, key):
                 float3 after=cross(ddx(P+bend),ddy(P+bend));
                 float3 rest=before*rsqrt(max(1.e-16,dot(before,before)));
                 float3 deformed=after*rsqrt(max(1.e-16,dot(after,after)));
-                return (deformed-rest)*saturate(stress*5.);
+                return (deformed-rest)*smoothstep(.04,.85,stress);
             """, -920, 1760, **inputs)
             side = custom('Surface winding', """
                 return normalize(cross(ddx(P),ddy(P))+float3(1.e-12,0.,0.));

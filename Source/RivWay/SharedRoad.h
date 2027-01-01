@@ -255,7 +255,7 @@ struct MotionBuffer
             scene.bots[k].upgradeFloor=ring[size-1].upgrades[k];
         }
     }
-    void Details(const RoadObjects& details,RoadSession& scene) const
+    void Details(const RoadObjects& details,RoadSession& scene,Car& owner,Car& guest) const
     {
         // A late packet is useful while it still describes this car.
         // Join on the original snapshot, not just on a reusable slot.
@@ -272,7 +272,10 @@ struct MotionBuffer
                 if(bool(pose.flags&128)!=b.Retained() ||
                    (b.Retained() && bool(pose.flags&64)!=b.Impounded())) continue;
                 details.cars[k].Apply(b);
+                if(details.damaged==k) details.traffic.Apply(b.body);
             }
+            details.owner.Apply(owner);
+            details.visitor.Apply(guest);
             details.ApplyTraps(scene);
             return;
         }
@@ -412,12 +415,14 @@ struct Convoy
         out.seconds=m.finishTime;
         return true;
     }
-    RoadObjects SendObjects(const RoadSession& s) const
+    RoadObjects SendObjects(const RoadSession& s,const Car& host) const
     {
         RoadObjects out;
         out.lobby=pair.lobby; out.sequence=pair.sent;
         out.wind=objects.wind;
         out.Capture(s);
+        out.owner.Capture(host);
+        out.visitor.Capture(pair.other);
         return out;
     }
     bool ReadObjects(const RoadObjects& in)
@@ -689,9 +694,9 @@ struct Convoy
             if(!Contact::PairImpact(host,s.profile.selected,visitor,support.profile.selected,step,&contact,
                                     s.profile.police,support.profile.police) || contact.closing<=1.5) continue;
             const int ram=contact.Rammer(one,two);
-            const double impulse=contact.Impulse(one,two).length()/(one.mass+two.mass);
-            s.impactShake=std::max(s.impactShake,Contact::Shake(impulse*two.mass));
-            support.impactShake=std::max(support.impactShake,Contact::Shake(impulse*one.mass));
+            const auto response=contact.Resolve(one,two,two.mass/(one.mass+two.mass));
+            s.impactShake=std::max(s.impactShake,Contact::Shake(response.first.length()));
+            support.impactShake=std::max(support.impactShake,Contact::Shake(response.second.length()));
             if(s.impact<=0 && support.impact<=0 && s.Mission().ImpactPenalty()>0)
             {
                 s.penalty+=s.Mission().ImpactPenalty();
@@ -703,12 +708,16 @@ struct Convoy
                 const double hp=session.health;
                 session.Damage(Contact::VehicleDamage(contact.closing,other.mass/(self.mass+other.mass),ram,false,contact.Broadside(one,two,ram)));
                 const double armour=session.profile.Specs().armour;
-                car.Dent(normal,(hp-session.health)/armour,Contact::Patch(self,other,normal));
+                car.Dent(normal,contact.Crush((hp-session.health)/armour),Contact::Patch(self,other,normal));
                 session.impact=.45;
                 if(session.health<=0) session.EndCrash(car);
                 else if(session.crash.immunity<=0 && Contact::Major(hp-session.health,armour))
                     session.BeginCrash(car,contact.closing,self.velocity);
             };
+            if(ram==1 && support.impact<=0)
+                host.Dent(contact.normal,contact.Crush(0.,true),Contact::Patch(one,two,contact.normal));
+            if(ram==-1 && s.impact<=0)
+                visitor.Dent(contact.normal*(-1.),contact.Crush(0.,true),Contact::Patch(two,one,contact.normal*(-1.)));
             if(ram!=1) apply(s,host,one,two,contact.normal);
             if(ram!=-1) apply(support,visitor,two,one,contact.normal*(-1.));
             if(s.health<=0 || support.health<=0) break;
@@ -814,7 +823,7 @@ struct Convoy
         local.pulse=frame.pulse; local.turbo=frame.turbo; local.shield=frame.shield; local.jammer=frame.jammer;
         local.notice=Notice(frame.message); local.noticeTime=frame.noticeTime;
         motion.Sample(dt,pair.other,guest,local);
-        if(objects.sequence && pair.received-objects.sequence<4) motion.Details(objects,local);
+        if(objects.sequence && pair.received-objects.sequence<4) motion.Details(objects,local,pair.other,guest);
         local.crash.velocity=guest.Direction()*guest.speed;
         local.crash.spin=guest.yawRate;
     }

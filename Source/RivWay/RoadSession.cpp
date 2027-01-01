@@ -770,7 +770,7 @@ void RoadSession::Collision(double dt,Car& player)
         const double before=health;
         Damage(amount);
         const double armour=profile.Specs().armour;
-        player.Dent(toward,(before-health)/armour,patch);
+        player.Dent(toward,Contact::SheetLoad(energy,(before-health)/armour),patch);
         if(health>0 && crash.immunity<=0. && Contact::Major(before-health,armour))
             BeginCrash(player,energy,incoming);
     };
@@ -819,15 +819,15 @@ void RoadSession::Collision(double dt,Car& player)
         const bool attack=profile.police && b.role==Role::Racer &&
             (Suspect(i) || (RacePolice() && b.competitor));
         const auto push=hit.Correction();
-        const auto impulse=hit.Impulse(driver,object,!debris);
-        Contact::PushDriver(player,push*(-split),impulse*(-split),hit.Rotation(driver,object,impulse*(-split)),{profile.selected,profile.police});
+        const auto response=hit.Resolve(driver,object,split,!debris);
+        Contact::PushDriver(player,push*(-split),response.first,response.turnA,{profile.selected,profile.police});
         if(ram<0 && b.chasing && driver.velocity.length()<3.6 && closing<21.)
         {
             // At parking speed tyres absorb a low-speed push. Hard strikes
             // still impart their full momentum, including during the intro.
             player.speed=Limit(player.speed,-3.1,3.1);
         }
-        Shift(b,push*(1-split),impulse*(1-split),hit.Rotation(object,driver,impulse*(1-split)));
+        Shift(b,push*(1-split),response.second,response.turnB);
         for(int pass=0;pass<3;++pass)
         {
             const auto rest=Contact::Sweep(ContactBody(player,profile.selected,profile.police),ContactBody(b.body,b.model,b.Cop()),0);
@@ -838,12 +838,13 @@ void RoadSession::Collision(double dt,Car& player)
         }
         if(!fresh) continue;
         penalize();
-        impactShake=std::max(impactShake,Contact::Shake(impulse.length()*split));
+        impactShake=std::max(impactShake,Contact::Shake(response.first.length()));
         if(ram!=1)
         {
             const double loss=Contact::VehicleDamage(closing,damageShare,ram,civilian,hit.Broadside(driver,object,ram));
             hurt(loss,closing,driver.velocity,hit.normal,Contact::Patch(driver,object,hit.normal));
         }
+        else player.Dent(hit.normal,hit.Crush(0.,true),Contact::Patch(driver,object,hit.normal));
         if(debris)
         {
             b.body.Dent(hit.normal*(-1.),hit.Crush(),Contact::Patch(object,driver,hit.normal*(-1.)));
@@ -866,8 +867,9 @@ void RoadSession::Collision(double dt,Car& player)
         {
             const double old=b.health;
             Hit(i,Contact::VehicleDamage(closing,1-damageShare,ram,civilian,hit.Broadside(driver,object,ram)),attack ? .7 : .22,!civilian);
-            b.body.Dent(hit.normal*(-1.),(old-b.health)/b.Specs(profile).armour,Contact::Patch(object,driver,hit.normal*(-1.)));
+            b.body.Dent(hit.normal*(-1.),hit.Crush((old-b.health)/b.Specs(profile).armour),Contact::Patch(object,driver,hit.normal*(-1.)));
         }
+        else b.body.Dent(hit.normal*(-1.),hit.Crush(0.,true),Contact::Patch(object,driver,hit.normal*(-1.)));
         if(b.Retained()) impact=.45;
         b.impact=.55;
     }

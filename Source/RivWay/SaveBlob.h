@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=21;
+    static constexpr uint32_t Version=22;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -342,12 +342,24 @@ private:
         auto skin=[&](Car& c)
         {
             f(c.wearRevision);
-            if(c.wearRevision)
-                for(auto& d:c.impressions)
+            if(!c.wearRevision) return;
+            // v19–21 serialized six marks in fixed order. The packed
+            // archive still elides zero floats on unoccupied grid loads.
+            const int count=version>=22 ? Car::MaxContacts : Car::DetailContacts;
+            for(int i=0;i<count;++i)
+            {
+                auto& d=c.impressions[i];
+                if(version>=22)
+                {
+                    f(d.depth);
+                    if(d.depth>0.f) f(d.x,d.y,d.angle,d.shape);
+                }
+                else
                 {
                     f(d.x,d.y,d.depth,d.angle);
                     if(version>=21 && d.depth>0) f(d.shape);
                 }
+            }
         };
         skin(car);
         for(auto& b:run.bots)

@@ -102,7 +102,7 @@ void Broadside(Role role,int hz)
 // Replay the same off-centre patrol bumper impact on both flanks. Use
 // the live bot and an independent driver so neither can hide a spin by
 // snapping to the navigation lane. Only the initial shove is scripted.
-void SideStability(int hz)
+void SideStability(int hz,double closing)
 {
     const auto road=Lane::From(Nearest(MapPosition(1222.020311,628.188828)),-3.119);
     const auto axis=road.Dir(),right=axis.normal();
@@ -124,16 +124,18 @@ void SideStability(int hz)
         const auto at=b.Pos();
         const Point offset=at+axis*1.55-right*(3.2*sign);
         const Point normal=right*sign;
-        const ContactBody other({offset.x,offset.y,normal.heading(),5.},FirstCar(true),true);
+        const ContactBody other({offset.x,offset.y,normal.heading(),closing},FirstCar(true),true);
         const ContactBody target(b.body,model,patrol);
-        const Contact hit{normal,.02,5.};
-        const auto dv=hit.Impulse(other,target)*(1.-Contact::Split(other,target));
-        const double spin=hit.Rotation(target,other,dv);
+        const Contact hit{normal,.02,closing};
+        const auto result=hit.Resolve(other,target,Contact::Split(other,target));
+        const auto dv=result.second;
+        const double spin=result.turnB;
         Car driver=b.body;
         Contact::ApplyImpulse(driver,dv,spin);
         Contact::ApplyImpulse(b.body,dv,spin,144.);
         const auto tune=b.Specs(s.profile).tune;
-        assert(spin*sign>0. && dv.dot(normal)>1.);
+        assert(spin*sign>0. && dv.dot(normal)>.5);
+        assert(std::abs(dv.dot(normal)-.5*(1.-Contact::Split(other,target))*hit.Impulse(other,target).dot(normal))<1.e-8);
         for(int i=0;i<hz/2;++i)
         {
             driver.Update(dt,0,0,false,tune,false,1.,{model,patrol});
@@ -143,10 +145,11 @@ void SideStability(int hz)
             maxBot=std::max(maxBot,std::abs(std::remainder(b.body.heading-start,2.*Pi))*180./Pi);
         }
         assert((b.Pos()-at).dot(normal)>.02 && (Point{driver.x,driver.y}-at).dot(normal)>.02);
-        assert(std::abs(driver.slip)<.09 && std::abs(b.body.slip)<.09);
+        if(closing<=5.) assert(std::abs(driver.slip)<.09 && std::abs(b.body.slip)<.09);
     }
-    std::printf("Side impact 5 m/s at %d Hz: maximum rotation driver %.2f, bot %.2f degrees\n",hz,maxDriver,maxBot);
-    assert(maxDriver<6. && maxBot<6.);
+    std::printf("Side impact %.0f m/s at %d Hz: maximum rotation driver %.2f, bot %.2f degrees\n",closing,hz,maxDriver,maxBot);
+    assert(maxDriver<6. && maxBot<6. && std::abs(maxDriver-maxBot)<1.);
+    if(closing<=5.) assert(maxDriver<1. && maxBot<1.);
 }
 
 // Replay the standstill from scenario 170. The last nudge leaves the car
@@ -228,7 +231,7 @@ int main()
             Broadside(role,hz);
         }
         for(int side:{-1,1}) TurnAround(hz,side);
-        SideStability(hz);
+        for(double speed:{5.,12.,18.,24.,36.}) SideStability(hz,speed);
     }
     ReverseAfterShove();
     PowerLimits();

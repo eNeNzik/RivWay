@@ -51,7 +51,7 @@ struct ScenarioBot
     void Fail(const char* why) { done=true; error=why; }
     // The traffic stress suite deliberately keeps its wide passes. For the
     // timed camera replay, stay in a clear lane beside parallel traffic.
-    enum class Passing { Wide, HoldClearLane };
+    enum class Passing { Wide, HoldClearLane, ContactReview };
     void Drive(Passing line=Passing::Wide)
     {
         if(done) return;
@@ -147,7 +147,10 @@ struct ScenarioBot
                         closest=along;
                         // A patrol can weave across the centreline during a pass. Keep the
                         // chosen side until the patrol moves halfway into that lane.
-                        const double gap=b.chasing ? 4.2 : 2.8;
+                        // Repeatable camera passes use different clearances.
+                        // The ordinary bot suite retains its original spacing.
+                        const double gap=line==Passing::ContactReview ? (b.chasing ? 4.15 : 2.72) :
+                            b.chasing ? 4.2 : line==Passing::HoldClearLane ? 3.2 : 2.8;
                         if(b.chasing && previousAim!=0 && std::abs(side)<gap*.5)
                             aimLane=std::copysign(gap,previousAim);
                         else aimLane=side>0 ? -gap : gap;

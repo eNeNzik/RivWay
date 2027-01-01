@@ -2,6 +2,7 @@
 #include "../Source/RivWay/ScenarioBot.h"
 #include "../Source/RivWay/VehicleContact.h"
 #include "../Source/RivWay/SharedRoad.h"
+#include "../Source/RivWay/TrafficPlanner.h"
 #include <cassert>
 #include <cstdio>
 using namespace RivWay;
@@ -53,6 +54,25 @@ static bool ok=true;
 void Check(bool value,const char* why)
 {
     if(!value) { std::printf("FAIL %s\n",why); ok=false; }
+}
+
+void InterruptedReverse()
+{
+    Scene s(60);
+    auto& b=s.Bot(0,0,2.4,-.31,12.);
+    b.held=-TrafficReverse;
+    b.impact=.6;
+    b.waiting=.29f;
+    const auto spec=b.Specs(s.sim.profile);
+    const Traffic::Preview lane(b,spec,b.cruise,nullptr,1);
+    Traffic::Survey blocked(b,lane,spec,b.lateral);
+    blocked.frontRoom=3.;
+    blocked.backRoom=6.;
+    Check(blocked.Choose().speed==0.,"cancel stale reverse after impact");
+    b.waiting=2.;
+    Check(blocked.Choose().speed==-TrafficReverse,"resume reverse with rear clearance");
+    blocked.backRoom=.5;
+    Check(blocked.Choose().speed==0.,"stop reversing when boxed in");
 }
 
 // The car is already sliding along a straight rail after a side impact.
@@ -802,6 +822,7 @@ void Parity()
 }
 int main()
 {
+    InterruptedReverse();
     std::setvbuf(stdout,nullptr,_IONBF,0);
     for(int hz:{30,60,120})
     {

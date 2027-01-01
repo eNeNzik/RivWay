@@ -82,6 +82,21 @@ static void VerifySnapshot(SaveBlob& saved)
         assert(recovered.Encode()==damaged.Encode());
         assert(recovered.car.impressions[0].shape==damaged.car.impressions[0].shape);
         assert(recovered.car.impressions[0].shape);
+        assert(Read(recovered,SaveHistoryFixture::Contact21(damaged,compact)));
+        assert(recovered.Encode()==damaged.Encode());
+        auto loaded=damaged;
+        for(int i=0;i<Car::MaxContacts;++i)
+        {
+            loaded.car.impressions[i]={-1.92f+.16f*i,.9f,1.5f,.3f,1511};
+            for(auto& bot:loaded.run.bots)
+            {
+                bot.body.wearRevision=25;
+                bot.body.impressions[i]=loaded.car.impressions[i];
+            }
+        }
+        const auto crowded=compact ? loaded.ForCloud() : loaded.Encode();
+        assert(crowded.size()<SaveBlob::MaxBytes && Read(recovered,crowded));
+        assert(recovered.Encode()==loaded.Encode());
         // Profiles preceding the contact shape still retain the dent centre.
         assert(Read(recovered,SaveHistoryFixture::Contact20(damaged,compact)));
         assert(!recovered.car.impressions[0].shape && recovered.car.impressions[0].x==.7f);

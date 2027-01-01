@@ -85,6 +85,7 @@ struct WheelPose
     void Apply(Motorist& b) const
     {
         auto& c=b.body;
+        if(c.dents!=dents) c.Repair();
         c.dents=dents; c.wheelAngle=angle*.0001; c.rearOffset=rear*.0001;
         c.steer=steer/127.; c.slip=slip*(Pi/127.); c.driftSide=slide/127.; b.quarry=quarry;
         b.intervening=(flags&1)!=0; b.arrested=(flags&2)!=0; b.emergency=(flags&4)!=0;
@@ -127,8 +128,54 @@ struct IslandMotion
             std::abs(yaw)<=181 && std::abs(roll)<=181 && scale>=0 && scale<3. && sample>=0 && sample<1.e9;
     }
 };
-// The second datagram cannot hold up movement. A complete snapshot replaces
-// its predecessor, including empty trap slots, repairs and replaced traffic.
+// The movement packet stays small. The independent wheel packet carries
+// both drivers' dent loads and one damaged traffic car at a time. Each
+// record is self-contained, so a missed update heals on the next lap.
+struct PanelPose
+{
+    struct Load
+    {
+        int8_t x=0,y=0,angle=0;
+        uint8_t depth=0;
+        uint16_t shape=0;
+    };
+    uint32_t revision=0;
+    uint16_t mask=0;
+    std::array<Load,Car::MaxContacts> loads{};
+    void Capture(const Car& c)
+    {
+        mask=c.dents;
+        revision=c.wearRevision;
+        if(!revision) return;
+        auto quant=[](double v){return int8_t(std::lround(Limit(v,-127.,127.)));};
+        for(int i=0;i<Car::MaxContacts;++i)
+        {
+            const auto& d=c.impressions[i];
+            loads[i]={quant(d.x*32.),quant(d.y*64.),quant(d.angle*127./Pi),
+                uint8_t(std::lround(d.depth*24.)),d.shape};
+        }
+    }
+    bool Valid() const
+    {
+        if(mask>4095 || (revision && !mask)) return false;
+        if(!revision) return true;
+        if(!loads[0].depth) return false;
+        for(const auto& p:loads) if(p.depth>252) return false;
+        return true;
+    }
+    void Apply(Car& c) const
+    {
+        // Wheel/driver masks are authoritative for repair and replacement.
+        if(mask!=c.dents || !revision || revision==c.wearRevision) return;
+        for(int i=0;i<Car::MaxContacts;++i)
+        {
+            const auto& p=loads[i];
+            c.impressions[i]={p.x/32.f,p.y/64.f,p.depth/24.f,float(p.angle*(Pi/127.)),p.shape};
+        }
+        c.wearRevision=revision;
+    }
+};
+// Every packet still carries all repair masks and all trap slots.
 struct RoadObjects
 {
     uint64_t lobby=0;
@@ -136,15 +183,28 @@ struct RoadObjects
     std::array<WheelPose,BotCount> cars{};
     std::array<SharedTrap,6> traps{};
     IslandMotion wind;
+    PanelPose owner,visitor,traffic;
+    int32_t damaged=-1;
     bool Valid() const
     {
+        if(damaged< -1 || damaged>=BotCount || !owner.Valid() || !visitor.Valid() || !traffic.Valid()) return false;
+        if(damaged>=0 && traffic.mask!=cars[damaged].dents) return false;
         for(const auto& c:cars) if(!c.Valid()) return false;
         for(const auto& t:traps) if(!t.Valid()) return false;
         return wind.Valid();
     }
     void Capture(const RoadSession& s)
     {
-        for(int i=0;i<BotCount;++i) cars[i]=WheelPose::Pack(s.bots[i]);
+        std::array<int,BotCount> bent{};
+        unsigned count=0;
+        for(int i=0;i<BotCount;++i)
+        {
+            const auto& b=s.bots[i];
+            cars[i]=WheelPose::Pack(b);
+            if((b.active || b.Retained()) && b.body.wearRevision) bent[count++]=i;
+        }
+        damaged=count ? bent[sequence%count] : -1;
+        if(damaged>=0) traffic.Capture(s.bots[damaged].body);
         for(int i=0;i<int(traps.size());++i)
         {
             const auto& t=s.traps[i];

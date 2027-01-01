@@ -75,7 +75,7 @@ struct Packet
 static_assert(sizeof(Packet)==128);
 struct Pair
 {
-    static constexpr uint32_t version=0x5257000E;
+    static constexpr uint32_t version=0x5257000F;
     uint64_t lobby;
     bool host;
     Car other, localTarget, otherTarget;
