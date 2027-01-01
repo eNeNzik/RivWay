@@ -48,14 +48,44 @@ struct Bend
         }
         return {p,Surface(a,road.main())*(1.-t)+Surface(b,road.main())*t};
     }
+    // Keep both shoulders welded. Where a wide diagonal would cut through
+    // the surveyed crown, sample smaller ribbons across the carriageway.
+    double Crown(Vertex a,Vertex b) const
+    {
+        const auto p=(a.p+b.p)*.5;
+        const double error=Surface(p,road.main())-(a.z+b.z)*.5;
+        return Smooth((std::abs(error)-.002)/.014);
+    }
+    Vertex Across(Vertex a,Vertex b,double t,double crown) const
+    {
+        if(t<=0.) return a;
+        if(t>=1.) return b;
+        const auto p=a.p+(b.p-a.p)*t;
+        const double line=a.z+(b.z-a.z)*t;
+        return {p,line+crown*(Surface(p,road.main())-line)};
+    }
     template<class Emit> void Panels(Emit emit) const
     {
         auto a=Stripe(-1,0.),b=Stripe(1,0.);
-        for(int i=1;i<=steps;++i)
+        double start=Crown(a,b);
+        const double finish=Crown(Stripe(-1,1.),Stripe(1,1.));
+        const bool refine=start>0. || finish>0. || road.kind==RoadKind::Pass;
+        const int count=refine ? std::max(steps,3) : steps;
+        for(int i=1;i<=count;++i)
         {
-            const double t=double(i)/steps;
+            const double t=double(i)/count;
             const auto c=Stripe(1,t),d=Stripe(-1,t);
-            emit(a,b,c,d,double(i-1)/steps,t);
+            const double end=i==count ? finish : refine ? Crown(d,c) : 0.;
+            const int strips=refine ? 4 : 1;
+            auto l=a,v=d;
+            for(int j=1;j<=strips;++j)
+            {
+                const double y=double(j)/strips;
+                const auto r=Across(a,b,y,start),u=Across(d,c,y,end);
+                emit(l,r,u,v,double(i-1)/count,t,double(j-1)/strips,y);
+                l=r; v=u;
+            }
+            start=end;
             a=d;
             b=c;
         }
@@ -63,7 +93,7 @@ struct Bend
 };
 template<class Emit> void Deck(const Segment& s,Emit emit)
 {
-    Bend(s).Panels([&](Vertex a,Vertex b,Vertex c,Vertex d,double,double){
+    Bend(s).Panels([&](Vertex a,Vertex b,Vertex c,Vertex d,double,double,double,double){
         emit(a,b,c);
         emit(a,c,d);
     });
@@ -263,8 +293,13 @@ inline double Height(Point p,bool upper)
 }
 inline Point Grade(Point p,bool upper)
 {
-    return {(Height({p.x+1.,p.y},upper)-Height({p.x-1.,p.y},upper))*.5,
-            (Height({p.x,p.y+1.},upper)-Height({p.x,p.y-1.},upper))*.5};
+    // Estimate the sprung body's attitude across a wheelbase. The tyres
+    // still use the exact triangle at each individual footprint.
+    auto slope=[&](Point step) {
+        return (Height(p+step,upper)-Height(p-step,upper)+
+               .5*(Height(p+step*2.,upper)-Height(p-step*2.,upper)))/5.;
+    };
+    return {slope({1.25,0.}),slope({0.,1.25})};
 }
 // The spring moves along the car's local vertical. Find its intersection
 // with the triangle rather than moving a wheel straight up a bank.

@@ -197,6 +197,28 @@ struct Car
     unsigned wearRevision=0;
     int flatMask=0,stripContact=0;
     double flatTime=0;
+    // Pressure carries a short unpowered translation, independent of engine
+    // speed. Steering assistance and AI speed governors must not eat it.
+    Point blast{};
+    Point BlastStep(double dt)
+    {
+        if(blast.dot(blast)<.0025) { blast={}; return {}; }
+        const double fade=std::exp(-5.5*dt);
+        const Point motion=blast*((1.-fade)/5.5);
+        blast=blast*fade;
+        return motion;
+    }
+    double FlatYaw() const
+    {
+        if(!flatMask || flatTime<=0.) return 0.;
+        const double left=(flatMask&1 ? 1. : 0.)+(flatMask&4 ? .5 : 0.);
+        const double right=(flatMask&2 ? 1. : 0.)+(flatMask&8 ? .5 : 0.);
+        const double v=std::abs(speed);
+        const double amount=Smooth(v/8.)*Smooth(flatTime/.58)*Smooth((10.-flatTime)/.28);
+        const double wobble=std::sin(6.9*flatTime)+.31*std::sin(12.4*flatTime);
+        return std::copysign(1.,speed)*amount*(.008*(right-left)+.081*wobble)/
+            std::max(1.,v/35.);
+    }
     void RollTyres(double dt)
     {
         flatTime=std::max(0.,flatTime-dt);
@@ -207,6 +229,7 @@ struct Car
         if(flatTime>0)
         {
             t.top*=.67; t.acceleration*=.55; t.boost=0;
+            t.grip*=.79; t.response*=.76; t.turnFactor*=.84;
         }
         return t;
     }
@@ -546,7 +569,7 @@ struct Car
         const double cap=grip/std::max(1.,v)*(stopping ? .89+.11*Smooth(slide/.24) : 1.);
         const double demand=tune.TurnRate(speed,lock);
         const double factor=input*(1-.28*slide)+driftSide*.28;
-        const double target=Limit(demand,-cap,cap)*factor;
+        const double target=Limit(demand,-cap,cap)*factor+FlatYaw();
         yawRate+=(target-yawRate)*(1-std::exp(-h*(9+tune.grip*.76)));
         const double course=Course(),priorSlip=slip;
         // Counter-steering already unloads the rear tyres faster than

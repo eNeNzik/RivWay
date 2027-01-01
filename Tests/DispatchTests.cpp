@@ -1,5 +1,7 @@
 #include "../Source/RivWay/SharedRoad.h"
 #include "../Source/RivWay/PursuitCues.h"
+#include "../Source/RivWay/Terrain.h"
+#include "../Source/RivWay/Pavement.h"
 #include <cassert>
 #include <cstdio>
 using namespace RivWay;
@@ -32,6 +34,11 @@ static void Technology()
     s.Activate(0,player);
     s.Activate(0,player);
     assert(s.pulse>0 && s.ammo[0]==4 && rival.health<300. && rival.body.speed>36.);
+    s.ReceiveWave(player,false);
+    assert(player.blast.dot(player.Direction())<0. && rival.body.blast.dot(player.Direction())>3.);
+    const auto recoil=player.blast;
+    s.ReceiveWave(player,false);
+    assert((recoil-player.blast).length()==0.);
     s.Activate(1,player);
     assert(s.traps[0].spikes && !s.traps[0].Crossed(player,.016));
     auto trap=s.traps[0];
@@ -91,12 +98,33 @@ static void Escalation()
     const auto& gate=s.traps[2];
     const auto road=DrivingRoad(gate.pos,gate.main);
     assert(s.traps[3].remaining>0 && s.traps[6].spikes && road.halfWidth>4.5);
+    const int guard=s.GuardSlot(s.traps[3]);
+    assert(guard>=0 && s.Guarding(s.bots[guard]));
+    const auto parked=s.bots[guard].Pos();
+    auto strike=s.traps[3].Parked();
+    const auto axis=s.traps[3].velocity;
+    strike.heading=axis.heading();
+    strike.x-=axis.x*2.7; strike.y-=axis.y*2.7; strike.speed=19.;
+    const double hp=s.health;
+    s.CrossTraps(.02,strike,s);
+    const double armour=s.bots[guard].health;
+    assert(armour<240. && s.health<hp && s.bots[guard].body.speed==0.);
+    assert(s.Guarding(s.bots[guard]) && (s.bots[guard].Pos()-parked).length()<.001);
+    s.AdvanceEquipment(1.4,driver,nullptr);
+    assert(!s.Guarding(s.bots[guard]) && s.bots[guard].active && s.bots[guard].health==armour);
+    assert(s.bots[guard].quarry==CivilCount);
     s.heat=s.multiplier=7;
     // Advance beyond the roadblock so the flight crew can drop a
     // separate strip without closing the gap in the gate.
     b.lane=line.Ahead(170.);
     b.lane.Place(b.body,1.);
-    for(int j=0;j<900 && !s.traps[4].remaining;++j) s.Dispatch(1./60.,driver);
+    for(int j=0;j<900 && !s.traps[4].remaining;++j)
+    {
+        s.Dispatch(1./60.,driver);
+        const auto& flight=s.traps[5];
+        if(flight.remaining>0.)
+            assert(Pavement::Height(flight.pos,flight.main)+16.+flight.lift>=Ground(flight.pos)+9.9);
+    }
     assert(s.traps[5].remaining>0 && s.traps[4].remaining>0 && s.traps[4].spikes);
     Car crossing;
     const auto strip=s.traps[4];
@@ -243,7 +271,13 @@ static void Equipment()
     assert(car.flatTime==10. && car.flatMask==oneSide && std::abs(car.yawRate)>.05 && std::abs(car.slip)<.08);
     const auto base=s.profile.Specs().tune;
     assert(car.TyreTune(base).top<base.top && car.TyreTune(base).acceleration<base.acceleration);
-    car.RollTyres(9.99);
+    car.RollTyres(.75);
+    const auto flat=car.TyreTune(base);
+    assert(flat.grip<base.grip && flat.response<base.response && flat.turnFactor<base.turnFactor);
+    const double wobble=car.FlatYaw();
+    car.RollTyres(.45);
+    assert(std::abs(wobble-car.FlatYaw())>.01);
+    car.RollTyres(8.79);
     assert(car.flatMask);
     car.RollTyres(.011);
     assert(!car.flatMask && car.TyreTune(base).top==base.top);
@@ -268,6 +302,12 @@ static void Equipment()
         assert(barrier.loose && barrier.velocity.length()>1 && barrier.remaining && s.health==full);
         s.AdvanceEquipment(.1,car,nullptr);
         assert((barrier.lift>0)==(v>10));
+        for(int j=0;j<260;++j) s.AdvanceEquipment(.02,car,nullptr);
+        assert(barrier.loose && barrier.Fallen()==1. && barrier.lift==0.);
+        Car next=car;
+        next.x=barrier.pos.x; next.y=barrier.pos.y; next.speed=26.; next.stripContact=0;
+        s.CrossTraps(.018,next,s);
+        assert(barrier.velocity.length()>12. && barrier.rise>0. && s.health==full);
     }
     Car distant=car;
     distant.x+=1600.;
@@ -372,8 +412,82 @@ static void PursuitAudio()
     std::puts("Pursuit audio PASS: countdown, GO, rotor pan/range, strip, both axles, civilian and waveform edges");
 }
 
+static void RidgeFlights()
+{
+    int flights=0,diversions=0;
+    double clearance=1.e6;
+    for(int i=0;i<int(Roads().size());i+=47)
+    {
+        if(Roads()[i].kind!=RoadKind::Pass || Roads()[i].tunnel()) continue;
+        RoadSession s;
+        Car driver;
+        s.Begin(0,driver);
+        s.bots={};
+        Lane lane{i*2};
+        lane.Place(driver,0.);
+        driver.speed=30.;
+        s.pursuit=true;
+        const double dt=1./30.;
+        bool diverted=false;
+        const auto& flight=s.traps[5];
+        for(int n=0;n<360;++n)
+        {
+            s.AdvanceEquipment(dt,driver,nullptr);
+            s.Support(dt,driver,nullptr,0,7,true);
+            assert(flight.remaining>0.);
+            const auto height=Pavement::Height(flight.pos,flight.main)+16.+flight.lift;
+            clearance=std::min(clearance,height-Ground(flight.pos));
+            if(std::abs(flight.flightTurn)>.1) diverted=true;
+        }
+        ++flights;
+        if(diverted) ++diversions;
+        s.Support(dt,driver,nullptr,0,1,false);
+        for(int frame=0;flight.remaining && frame<700;++frame)
+        {
+            s.AdvanceEquipment(dt,driver,nullptr);
+            if(flight.remaining)
+                clearance=std::min(clearance,Pavement::Height(flight.pos,flight.main)+16.+flight.lift-Ground(flight.pos));
+        }
+        assert(!flight.remaining);
+    }
+    std::printf("Air patrols: %d mountain flights, %d diversions, %.2f m min terrain clearance\n",flights,diversions,clearance);
+    assert(flights>5 && diversions>0 && clearance>=9.99);
+}
+
+static void BlockDeparture()
+{
+    RoadSession s;
+    Car driver;
+    s.Begin(0,driver);
+    s.bots={};
+    const auto lane=Lane::From(Nearest(MapPosition(360,191)),0);
+    lane.Place(driver,1.);
+    driver.speed=32.;
+    s.pursuit=true; s.heat=4;
+    for(int step=0;step<450 && !s.traps[3].remaining;++step) s.Support(.1,driver,nullptr,0,4,true);
+    const auto& parked=s.traps[3];
+    const int slot=s.GuardSlot(parked);
+    assert(slot>=0);
+    const auto origin=parked.pos;
+    const auto& patrol=s.bots[slot];
+    const int model=patrol.model;
+    lane.Ahead(210.).Place(driver,1.);
+    for(int i=0;i<360;++i)
+    {
+        lane.Ahead(210.+i*.25).Place(driver,1.);
+        driver.speed=15.;
+        s.Tick(1./60.,driver);
+        if(i==25) assert(s.Guarding(patrol));
+    }
+    const double distance=(patrol.Pos()-origin).length();
+    std::printf("Block release: active %d, model %d, displacement %.2f m speed %.2f m/s\n",int(patrol.active),patrol.model,distance,patrol.body.speed);
+    assert(patrol.active && !s.Guarding(patrol) && patrol.model==model && distance>5.);
+}
+
 int main()
 {
+    RidgeFlights();
+    BlockDeparture();
     PursuitAudio();
     Equipment();
     Technology();

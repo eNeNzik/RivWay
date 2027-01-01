@@ -7,9 +7,9 @@ namespace RivWay::ContactReplay
 // Both drive the same line. Only the collision take introduces an oncoming
 // car, instead of relying on a particular random civilian still being there.
 // No impact, damage, camera timing or race progress is injected.
-constexpr int Approach=6048, BodyHit=6058, WallHit=6085;
+constexpr int Approach=6162, BodyHit=6172, WallHit=6208;
 constexpr int BodyShot=BodyHit+8, WallShot=WallHit+8, Rejoin=BodyHit+243;
-constexpr int CleanFinish=6931, RecoveryFinish=7264;
+constexpr int CleanFinish=7037, RecoveryFinish=7430;
 inline void Drive(ScenarioBot& bot,bool collision)
 {
     if(collision && bot.frame==Approach)

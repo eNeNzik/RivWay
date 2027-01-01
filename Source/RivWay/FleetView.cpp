@@ -493,6 +493,63 @@ class FRivMesh
     int DirtLevel=0,SandLevel=0;
     FLinearColor Water{0.f,1.f,0.f};
     UMaterialInstanceDynamic* Rear=nullptr;
+    UProceduralMeshComponent* LightGuides=nullptr;
+    void DivoLights()
+    {
+        // A continuous lens over the individual LED tips keeps the signature
+        // readable at chase-camera distance. Coordinates in shell-local cm.
+        LightGuides=NewObject<UProceduralMeshComponent>(Actor);
+        Actor->AddInstanceComponent(LightGuides);
+        LightGuides->SetupAttachment(Shell);
+        LightGuides->SetMobility(EComponentMobility::Movable);
+        LightGuides->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        LightGuides->SetCanEverAffectNavigation(false);
+        LightGuides->SetCastShadow(false);
+        LightGuides->SetGenerateOverlapEvents(false);
+        TArray<FVector> Vertices,Normals;
+        TArray<int32> Indices;
+        auto Lens=[&](std::initializer_list<FVector> Curve,double Side)
+        {
+            constexpr int Sides=8;
+            int Previous=-1;
+            for(auto I=Curve.begin();I!=Curve.end();++I)
+            {
+                const FVector Next=I+1==Curve.end() ? *I : I[1];
+                const FVector Prev=I==Curve.begin() ? *I : I[-1];
+                const FVector Along=(Next-Prev).GetSafeNormal();
+                const FVector Back=FVector::CrossProduct(FVector::UpVector,Along).GetSafeNormal();
+                const FVector Up=FVector::CrossProduct(Along,Back);
+                const int Start=Vertices.Num();
+                for(int J=0;J<Sides;++J)
+                {
+                    const double Angle=J*2.*RivWay::Pi/Sides;
+                    const auto Normal=Back*std::cos(Angle)+Up*std::sin(Angle);
+                    const auto P=*I+Normal*1.33;
+                    Vertices.Add({P.X,Side*P.Y,P.Z});
+                    Normals.Add({Normal.X,Side*Normal.Y,Normal.Z});
+                    if(Previous<0) continue;
+                    const int K=(J+1)%Sides;
+                    const int A=Previous+J,B=Previous+K,C=Start+K,D=Start+J;
+                    if(Side>0.) Indices.Append({A,B,C,A,C,D});
+                    else Indices.Append({A,C,B,A,D,C});
+                }
+                Previous=Start;
+            }
+        };
+        for(double Side:{-1.,1.})
+        {
+            Lens({{-226.6,0.,70.3},{-225.5,18.,71.1},{-227.3,28.,71.},
+                  {-229.4,35.,70.7},{-228.3,41.,70.4},{-225.,47.,69.4},
+                  {-220.,54.,68.6},{-216.,60.,68.9},{-211.7,66.,69.2},
+                  {-206.1,72.,69.6},{-199.,80.,69.8},{-194.8,87.,68.4}},Side);
+            Lens({{-227.2,0.,54.1},{-226.,18.,56.},{-227.1,27.,59.4},{-229.,34.,62.1},
+                  {-229.2,39.,65.},{-228.3,41.,70.4}},Side);
+        }
+        LightGuides->CreateMeshSection(0,Vertices,Indices,Normals,{},{},{},false);
+        LightGuides->SetMaterial(0,Rear);
+        LightGuides->RegisterComponent();
+    }
+
     UMaterialInstanceDynamic* Glass=nullptr;
     UMaterialInstanceDynamic* Flashes[2]{};
     int Detail=-1,Last=-1,Paint=-1,Rims=-1,Stripe=-1,Studio=0,Flash=-1,Tint=-1;
@@ -542,7 +599,15 @@ class FRivMesh
         };
         auto* PaintFinish=Damaged ? Library.DentedEnamel.Get() : Library.Finish.Get();
         Enamel=Replace(TEXT("Paint"),PaintFinish);
-        Rear=Replace(TEXT("Lamp"),PaintFinish);
+        auto* Lamp=Replace(TEXT("Lamp"),PaintFinish);
+        if(LightGuides)
+        {
+            auto* Lens=Mat::Create(PaintFinish,Actor);
+            Lens->CopyParameterOverrides(Rear);
+            LightGuides->SetMaterial(0,Lens);
+            Rear=Lens;
+        }
+        else Rear=Lamp;
         Replace(TEXT("Ice"),PaintFinish);
         Glass=Replace(TEXT("Glazing"),Damaged ? Library.DentedGlass.Get() : Library.CabinGlass.Get());
         Shell->SetMaterialByName(TEXT("Coach"),Damaged ? Library.DentedCoach.Get() : nullptr);
@@ -742,6 +807,7 @@ public:
         BodyFinish=nullptr;
         Wear={};
         Enamel=Spokes=Glass=Rear=nullptr;
+        LightGuides=nullptr; Braking=false;
         DirtLevel=SandLevel=0;
         Water=FLinearColor(0.f,1.f,0.f);
         Driver=Rider{};
@@ -857,7 +923,15 @@ public:
         const bool SealedBeam=Id==RivWay::CarCount+9;
         Shell->SetMaterialByName(TEXT("Ice"),Material(SealedBeam ? 0xffeab9 : 0xbde7ff,.86f,
             !Room ? 3.11f : Law ? .28f : Id==9 ? 68.f : 22.f));
-        Shell->SetMaterialByName(TEXT("Lamp"),Rear);
+        if(Id==18 && !Direct)
+        {
+            // Keep the perforated reflector dark. Lighting every cutout
+            // creates unstable red subpixels as the car moves away.
+            Shell->SetMaterialByName(TEXT("Lamp"),Material(0x41070a,.52f,.065f));
+            if(!Room) Rear->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.55f,2.15f,0.f));
+            DivoLights();
+        }
+        else Shell->SetMaterialByName(TEXT("Lamp"),Rear);
         constexpr uint32 RimPaint[]={0x8994a1,0x242932,0xb7bec9,0xb98446,0xe7ebed,0xba2421};
         const bool Black=Id==1 || Id==7 || Id==9 || Id==13 || Id==16 || Id==17 || Id==19;
         Spokes=Debris ? Mat::Create(Library.DentedEnamel.Get(),Actor)
@@ -962,6 +1036,7 @@ public:
             FlexMap.Reset(RivTextures::Linear(Grid::X,Grid::Y*Grid::Z,PF_B8G8R8A8,Pixels,TF_Bilinear));
             if(!FlexMap) return;
             auto* Body=Exterior ? Exterior : Shell;
+            if(LightGuides) Rear->SetTextureParameterValue(TEXT("PanelGrid"),FlexMap.Get());
             // Paint, glazing and lamps already have individual instances.
             // Only allocate a per-car coach material on the first impulse.
             for(int I=0;I<Body->GetNumMaterials();++I)
@@ -1039,6 +1114,7 @@ public:
         if(!FMemory::Memcmp(LastSkin,Shape.data,sizeof(LastSkin))) return;
         FMemory::Memcpy(LastSkin,Shape.data,sizeof(LastSkin));
         (Exterior ? Exterior : Shell)->SetCustomPrimitiveDataFloatArray(0,TConstArrayView<float>(Shape.data));
+        if(LightGuides) LightGuides->SetCustomPrimitiveDataFloatArray(0,TConstArrayView<float>(Shape.data));
     }
     void Wreck(double Fire,double Range)
     {
@@ -1227,7 +1303,7 @@ public:
         {
             Braking=Stop;
             if(BodyFinish) BodyFinish->SetScalarParameterValue(TEXT("Brake"),Stop ? 1.f : 0.f);
-            Rear->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.55f,Stop ? 4.8f : .77f,float(Studio)));
+            Rear->SetVectorParameterValue(TEXT("Finish"),FLinearColor(.55f,Stop ? 4.8f : LightGuides ? 2.15f : .77f,float(Studio)));
         }
         if(Police && !Wrecked)
         {
@@ -1774,7 +1850,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         if(RivWay::Trap::Cruiser(I))
         {
             auto& Unit=*BlockCars[I/7];
-            if(!Visible) { Unit.Hide(); continue; }
+            if(!Visible || Device.level==RivWay::Trap::Crewed) { Unit.Hide(); continue; }
             auto Car=Device.Parked();
             const bool Wreck=Device.armour<=0.;
             RivWay::Setup Look;
@@ -1810,8 +1886,8 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
             }
             else if(Device.loose)
             {
-                Pose.ConcatenateRotation(FRotator(82.+FMath::Clamp(Device.spin*Device.lift*8.,-140.,140.),0.,0.).Quaternion());
-                Height+=.18;
+                Pose.ConcatenateRotation(FRotator(88.*Device.Fallen()+FMath::Clamp(Device.spin*Device.lift*8.,-140.,140.),0.,0.).Quaternion());
+                Height+=.19*Device.Fallen();
             }
             Pose.AddToTranslation(FVector(0.,0.,100.*Height));
             if(!New && Device.loose && Game.Solo)
@@ -1915,7 +1991,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         Graphic.Wreck(Wreck ? B.FireLeft() : -1.,Distance);
         const double Armour=B.model<RivWay::CarCount ? B.TunedSpecs(HostSetup).armour : B.Specs(S.profile).armour;
         Graphic.BodyWear(B.body,B.health/Armour,Time);
-        Graphic.Pose(B.body,RoadTransform(B.body),Time+.19*I,B.active && (B.Responding() || (B.Cop() && Emergency)),B.active && B.boosting,
+        Graphic.Pose(B.body,RoadTransform(B.body),Time+.19*I,B.active && (B.Responding() || S.Guarding(B) || (B.Cop() && Emergency)),B.active && B.boosting,
                      B.active && Cabin.InRange(Distance,51.));
         if(I==0 && Game.ReplayFrame>0 && Game.Gallery.StartsWith(TEXT("WheelAudit")))
             Graphic.AuditWheels(B,FMath::RoundToInt(S.clock*60.));

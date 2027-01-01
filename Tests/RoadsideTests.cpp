@@ -215,7 +215,9 @@ int main()
         {
             int patrols=0;
             for(const auto& b:s.bots) patrols+=b.active && b.Cop();
-            assert(!s.pursuit && patrols==1);
+            // Two ambient patrols share a solo district. Neither has
+            // received an assignment on a clean race start.
+            assert(!s.pursuit && patrols==2 && s.ActivePolice()==0);
         }
         if(e.kind==Event::Pursuit) assert(s.pursuit && s.ActivePolice()>=2);
         if(i>=40)

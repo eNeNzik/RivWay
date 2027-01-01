@@ -98,9 +98,13 @@ public:
                 duration=1.13;
                 waveBass+=(low-waveBass)*.014;
                 blast+=(air-blast)*(.025+.26*Ramp(1.-u*2.1));
-                sample=.36*Sin(39.*u+1.37*(1.-std::exp(-u*47.)))*std::exp(-u*8.8)+
-                       (.16*midNoise+.28*white)*std::exp(-u*75.)+
-                       (.97*blast+1.73*waveBass)*Ramp(t*23.)*std::exp(-u*3.3);
+                // Shock front, dropping low-frequency boom and reflected report.
+                sample=.53*Sin(37.*u+1.8*(1.-std::exp(-u*65.)))*std::exp(-u*7.)+
+                       (.44*midNoise+.57*white)*std::exp(-u*96.)+
+                       (.92*low+.53*midNoise)*std::exp(-u*10.)+
+                       (1.25*blast+2.28*waveBass)*Ramp(t*37.)*std::exp(-u*3.4);
+                if(u>.091) sample+=(1.29*low+.26*midNoise)*Ramp((u-.091)*190.)*std::exp(-12.*(u-.091));
+                sample=.9*std::tanh(sample*1.37);
                 break;
             case Strip:
             {

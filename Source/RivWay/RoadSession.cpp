@@ -850,7 +850,7 @@ void RoadSession::Collision(double dt,Car& player)
     {
         auto& b=bots[i];
         const bool debris=b.Retained();
-        if(!b.active && !debris) continue;
+        if((!b.active && !debris) || Guarding(b)) continue;
         const Point d=b.Pos()-p;
         if(d.dot(d)>169 || (b.body.mainRoad!=player.mainRoad && DeckRise(p)>4)) continue;
         const double side=d.dot(forward.normal()),along=d.dot(forward);
@@ -974,7 +974,7 @@ void RoadSession::Mark(int id)
     double nearest=360.;
     for(auto& unitCar:bots)
     {
-        if(!unitCar.active || !unitCar.Cop() || unitCar.chasing) continue;
+        if(!unitCar.active || !unitCar.Cop() || unitCar.chasing || Guarding(unitCar)) continue;
         if(unitCar.quarry==id) { support=&unitCar; break; }
         if(unitCar.quarry>=0 && Suspect(unitCar.quarry)) continue;
         const double distance=(unitCar.Pos()-bots[id].Pos()).length();
@@ -1045,7 +1045,7 @@ void RoadSession::CopAI(double dt,Car& player)
     lockOn=0;
     for(auto& squad:bots)
     {
-        if(!squad.active || !squad.Cop() || squad.quarry<0) continue;
+        if(!squad.active || !squad.Cop() || squad.quarry<0 || Guarding(squad)) continue;
         auto& target=bots[squad.quarry];
         const bool blocked=target.active && !target.finished && squad.stun<=0 &&
             std::abs(squad.body.speed)<6. && std::abs(target.body.speed)<6. &&
@@ -1089,7 +1089,7 @@ void RoadSession::CopAI(double dt,Car& player)
     {
         auto& b=bots[i];
         if(phase==Phase::Intro && !b.intervening) continue;
-        if(!b.active || !b.Cop()) continue;
+        if(!b.active || !b.Cop() || Guarding(b)) continue;
         if(b.guestTarget && remotePursuit && apart) continue;
         if(b.guestTarget && !remotePursuit) { b.guestTarget=false; b.chasing=false; }
         // Losing the windscreen or mirrors for a moment does not create

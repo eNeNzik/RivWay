@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=23;
+    static constexpr uint32_t Version=24;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -299,6 +299,20 @@ private:
         f(run.waveTime,run.waveOrigin.x,run.waveOrigin.y,run.waveRadius);
     }
 
+    // A save can interrupt a blast or a turn around a ridge. Resume the
+    // existing impulse exactly once, including the time until the next scan.
+    template<class A> void MotionData(A& f)
+    {
+        f(run.waveSerial,run.hostSeen,run.guestSeen,run.waveSource,run.waveMain);
+        f(car.blast.x,car.blast.y);
+        for(auto& b:run.bots) f(b.body.blast.x,b.body.blast.y);
+        for(int i:{5,5+Trap::Area})
+        {
+            auto& aircraft=run.traps[i];
+            if(aircraft.remaining>0.) f(aircraft.probeTime,aircraft.flightFloor,aircraft.flightTurn);
+        }
+    }
+
     template<class A> void TrafficData(A& f)
     {
         for(auto& b:run.bots)
@@ -395,7 +409,7 @@ private:
         for(const auto& d:c.impressions)
             if(!(std::abs(d.x)<=4. && std::abs(d.y)<=2. && d.depth>=0. && d.depth<=10.5 &&
                  std::abs(d.angle)<10.)) return false;
-        return std::abs(c.x)<25000 && std::abs(c.y)<25000 && std::abs(c.speed)<155 &&
+        return c.blast.length()<=26. && std::abs(c.x)<25000 && std::abs(c.y)<25000 && std::abs(c.speed)<155 &&
             std::abs(c.heading)<6.4 && std::abs(c.steer)<2 && std::abs(c.wheelAngle)<6.4 &&
             std::abs(c.spinOut)<=4.25 && std::abs(c.slip)<4 && std::abs(c.yawRate)<30 && std::abs(c.driftSide)<=1 &&
             c.dents<4096 && c.impactTime>=0 && c.impactTime<=1 && c.looseLoad>=0 && c.looseLoad<=1 &&
@@ -485,6 +499,13 @@ private:
         if(s.phase==Phase::Running && s.Kind()==Event::Cruise) return false;
         for(int item:s.ammo) if(item<0 || item>TechLimit+2) return false;
         auto tyres=[](const Car& c){return c.flatTime>=0 && c.flatTime<=10 && unsigned(c.flatMask)<16 && unsigned(c.stripContact)<(1u<<Trap::Count);};
+        if(s.waveSource<RoadSession::Friend || s.waveSource>=BotCount) return false;
+        for(int i:{5,5+Trap::Area})
+        {
+            const auto& aircraft=s.traps[i];
+            if(!(aircraft.probeTime>=0. && aircraft.probeTime<=.12 && aircraft.flightFloor>=0. &&
+                 aircraft.flightFloor<5000. && std::abs(aircraft.flightTurn)<=1.08)) return false;
+        }
         if(!tyres(car) || s.waveTime<0 || s.waveTime>.68 || s.waveRadius<0 || s.waveRadius>22) return false;
         for(const auto& b:s.bots) if(!tyres(b.body) || unsigned(b.strips)>2 || unsigned(b.waves)>2 ||
             b.deviceDelay<0 || b.deviceDelay>18) return false;
@@ -542,6 +563,7 @@ private:
         if(version>=18 && run.duel.Active()) f(run.duel.survey);
         if(version>=19) ContactData(f,version);
         if(version>=23) EquipmentData(f);
+        if(version>=24) MotionData(f);
         if(masks)
         {
             f(masks->vehicles,masks->completed[0],masks->completed[1]);
@@ -670,6 +692,7 @@ public:
         if(version>=19) temp.ContactData(f,version);
         if(version>=23) temp.EquipmentData(f);
         else temp.run.traps[3]={}; // The old second plastic panel was never a parked car.
+        if(version>=24) temp.MotionData(f);
         // An old one-on-one in progress must not acquire several dozen
         // missing gates and four extra cars when the pin becomes a race.
         if(version<17 && temp.run.grid==1 &&

@@ -20,7 +20,7 @@ static void Replay(bool crash)
     FX::Witnesses observer;
     int lastGate=0,body=0,stone=0;
     double lastHeight=0.;
-    while(!bot.done && bot.frame<7400)
+    while(!bot.done && bot.frame<RecoveryFinish+120)
     {
         ContactReplay::Drive(bot,crash);
         assert(!bot.error);

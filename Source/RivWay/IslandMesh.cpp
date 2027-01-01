@@ -294,13 +294,15 @@ void ARivPad::BuildSurface(UMaterialInterface* Base)
                 Start.local=Start.local*(1.-T)+End.local*T;
                 return Start;
             };
-            Pavement::Bend(S).Panels([&](auto L,auto R,auto U,auto V,double T0,double T1)
+            Pavement::Bend(S).Panels([&](auto L,auto R,auto U,auto V,double T0,double T1,double Y0,double Y1)
             {
                 Road.Paved(L,R,U);
                 Road.Paved(L,U,V);
                 const auto M0=Interpolate(A,D,T0),M1=Interpolate(B,C,T0);
                 const auto N0=Interpolate(A,D,T1),N1=Interpolate(B,C,T1);
-                for(const auto& Mark:{M0,M1,N1,M0,N1,N0}) Road.Ink(Mark,Direction);
+                const auto Left=Interpolate(M0,M1,Y0),Right=Interpolate(M0,M1,Y1);
+                const auto NextLeft=Interpolate(N0,N1,Y0),NextRight=Interpolate(N0,N1,Y1);
+                for(const auto& Mark:{Left,Right,NextRight,Left,NextRight,NextLeft}) Road.Ink(Mark,Direction);
             });
         }
         Flush(true,Elevated);

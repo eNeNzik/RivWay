@@ -380,6 +380,8 @@ struct Trap
     Point velocity{};
     double lift=0,rise=0,yaw=0,spin=0,width=1,armour=240;
     bool loose=false,departing=false,airdrop=false;
+    // Host terrain preview retained between flight-planning ticks.
+    double probeTime=0,flightFloor=0,flightTurn=0;
     double Radius() const { return (spikes ? 2. : 1.85)*width; }
     double Age() const { return 30.-remaining; }
     double Extension() const
@@ -387,10 +389,11 @@ struct Trap
         return Smooth(Limit((Age()-(airdrop?.27:.0))/.46,0.,1.))*Smooth(Limit((remaining-.24)/.68,0.,1.));
     }
     bool Armed() const { return remaining>1. && Age()>=(airdrop?.75:.24); }
+    static constexpr int Crewed=2;
     Car Parked() const
     {
         Car c;
-        c.x=pos.x; c.y=pos.y; c.mainRoad=main; c.heading=Axis().heading()+Pi*.5+yaw;
+        c.x=pos.x; c.y=pos.y; c.mainRoad=main; c.heading=std::remainder(Axis().heading()+Pi*.5+yaw,2.*Pi);
         return c;
     }
     int Wheels(const Car& c,int model,double dt) const
@@ -424,6 +427,32 @@ struct Trap
     {
         const auto d=DrivingRoad(pos,main).dir;
         return spikes && loose ? d*std::cos(yaw)+d.normal()*std::sin(yaw) : d;
+    }
+    // A loose gate uses the last second of its replicated life as a
+    // fall timer. It remains collidable after it has landed.
+    double Fallen() const { return loose ? Smooth((30.-remaining)/.36) : 0.; }
+    Point PanelAxis() const
+    {
+        const auto d=Axis();
+        return d*std::cos(yaw)+d.normal()*std::sin(yaw);
+    }
+    bool PanelHit(const Car& car,double dt) const
+    {
+        const auto forward=car.Direction(),axis=PanelAxis();
+        const Point delta=Point{car.x,car.y}-pos;
+        const Point sweep=(forward*car.speed-velocity)*dt;
+        double low=0.,high=1.;
+        for(auto n:{forward,forward.normal(),axis,axis.normal()})
+        {
+            const double extent=2.18*std::abs(n.dot(forward))+.94*std::abs(n.dot(forward.normal()))+
+                (.19+.38*Fallen())*std::abs(n.dot(axis))+Radius()*std::abs(n.dot(axis.normal()));
+            const double d=delta.dot(n),v=sweep.dot(n);
+            if(std::abs(v)<1.e-6) { if(std::abs(d)>extent) return false; continue; }
+            const double u=(d-extent)/v,w=(d+extent)/v;
+            low=std::max(low,std::min(u,w)); high=std::min(high,std::max(u,w));
+            if(low>high) return false;
+        }
+        return true;
     }
     bool Crossed(const Car& car,double dt) const
     {
@@ -574,6 +603,20 @@ public:
     double remoteLevelClock=0,remoteGate=0,remoteEscape=0;
     int remoteHeat=1;
     bool remotePursuit=false,apart=false,guestAction=false;
+    // A roadblock is a parking assignment for an ordinary traffic actor.
+    // Its exact parked pose is already part of saved and replicated traffic.
+    bool Guarding(const Motorist& b) const
+    {
+        if(!b.active || !b.Cop() || b.model!=Trap::ParkedModel) return false;
+        for(int i:{3,3+Trap::Area})
+        {
+            const auto& t=traps[i];
+            if(t.remaining && t.level==Trap::Crewed && (b.Pos()-t.pos).length()<.02) return true;
+        }
+        return false;
+    }
+    int GuardSlot(const Trap& t) const;
+    int FreePatrol(const Car& driver,const Car* guest) const;
     int DistrictHeat(bool remote=false) const
     {
         return apart ? (remote ? remoteHeat : heat) : std::max(heat,remotePursuit?remoteHeat:0);
@@ -583,6 +626,8 @@ public:
     Point waveOrigin{};
     double waveTime=0,waveRadius=0;
     unsigned waveSerial=0,hostSeen=0,guestSeen=0;
+    int waveSource=0;
+    bool waveMain=false;
     void ReceiveWave(Car& car,bool guest);
     void Support(double dt,const Car& driver,const Car* guest,int base,int level,bool active);
     bool LayStrip(const Car& car,int level,int first,int last);

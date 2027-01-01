@@ -209,13 +209,32 @@ inline const std::vector<Segment>& Roads()
                     const Point sum=first*(1/first.length())+second*(1/second.length());
                     return sum*(span/std::max(.4,sum.length()));
                 };
-                const Point u=tangent(a-before,b-a),v=tangent(b-a,after-b);
+                const Point u=tangent(a-before,b-a);
+                // Approach the eastern roundabout from outside its rim. The
+                // extrapolated tangent used to cross it 105 m before the exit.
+                const bool eastEntry=kind==RoadKind::Local && (b-MapPosition(978,610)).length()<.01 &&
+                    (a-MapPosition(972,645)).length()<.01;
+                const Point v=eastEntry ? Point{-.32,-.84}*span : tangent(b-a,after-b);
                 const int count=int(std::ceil((b-a).length()/11));
                 for(int j=0;j<count;j++)
                 {
                     const double t=double(j)/count;
                     Point p=a+(b-a)*(t*t*(3-2*t))+u*(t*(1-t)*(1-t))-v*(t*t*(1-t));
                     pts.push_back(p);
+                }
+            }
+            // Weld the two local roads north of the viaduct without adding
+            // segments. Saved lanes and routes keep the same edge indices.
+            if(kind==RoadKind::Local)
+            {
+                constexpr Point junction=MapPosition(602,643);
+                for(int i=5;i+5<int(pts.size());++i)
+                {
+                    const auto move=junction-pts[i];
+                    if(move.dot(move)>25.) continue;
+                    for(int j=-4;j<=4;++j) pts[i+j]=pts[i+j]+move*Smooth(1.-std::abs(j)*.2);
+                    pts[i]=junction;
+                    break;
                 }
             }
             if(!loop) pts.push_back(k[n-1]);

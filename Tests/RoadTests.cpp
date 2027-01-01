@@ -163,7 +163,8 @@ void PhysicsRun(int id,int slot)
             nearest=range;
             offset=std::copysign(std::min(3.5,road.Road().startWidth-1.6),-side);
         };
-        if(s.Kind()==Event::Pursuit)
+        // A passing patrol can engage the test driver during ordinary
+        // races too. Keep steering around traffic in every event.
         {
             for(int i=0;i<Trap::Count;++i)
             {

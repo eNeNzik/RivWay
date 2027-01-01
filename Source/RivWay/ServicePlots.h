@@ -20,7 +20,14 @@ struct ServiceBay
     Point At(double along,double across) const { return origin+forward*along+forward.normal()*across; }
     Point Pump() const { return At(0,edge+6); }
     double Along(Point p) const { return (p-origin).dot(forward); }
-    double Extra(Point p) const { return Width*Smooth((Reach-std::abs(Along(p)))/(Reach-Full)); }
+    double Extra(Point p) const
+    {
+        // Weld the taper to the road before its two edges become closer
+        // than the precision of the cooked collision mesh. Both adjacent
+        // sections, the shoulder and the physical rails use this endpoint.
+        const double width=Width*Smooth((Reach-std::abs(Along(p)))/(Reach-Full));
+        return width<.005 ? 0. : width;
+    }
     Point Fence(double x) const { return At(x,edge+FenceOffset); }
     template<class Panel,class Join> void Panels(Panel panel,Join join) const
     {

@@ -1547,6 +1547,27 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         Run.clock=Frame/60.;
     }
+    else if(Reel==TEXT("PatrolLights"))
+    {
+        if(Step>=3) { End(); return; }
+        Label=FString::Printf(TEXT("Lamps%d"),Step);
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            const auto Lane=Roadside(false)[0].lane.Ahead(108);
+            Lane.Ahead(-44.).Place(Car.State,1.75);
+            auto& Vehicle=Run.bots[BotCount-1];
+            Vehicle.lane=Lane; Vehicle.role=Role::Patrol; Vehicle.model=18;
+            Lane.Place(Vehicle.body,1.6);
+            Vehicle.health=Vehicle.Specs(Run.profile).armour;
+            Vehicle.paint=3; Vehicle.active=true;
+            Vehicle.body.longitudinalG=Step==1 ? -.55 : 0.;
+            const FVector Cameras[]={{-7.8,.22,2.1},{-5.4,-2.2,1.38},{-15.,1.,2.4}};
+            View(Vehicle.Pos(),Lane.Dir(),Lane.Road().main(),Cameras[Step],{0.,0.,.7},40.);
+        }
+        Run.clock=Frame/60.;
+    }
     else if(Reel==TEXT("DamageReview"))
     {
         // Matched views at normal driving distance, after recoil has settled.

@@ -44,20 +44,22 @@ namespace
 {
 void Toss(Trap& t,Point kick,double power)
 {
+    const bool sliding=t.loose;
     t.loose=true;
-    t.velocity=kick;
+    t.velocity=kick+t.velocity*(sliding?.23:0.);
     t.rise=Limit((power-5.)*.24,0.,11.);
     t.spin=(kick.dot(t.Axis().normal())<0 ? -1. : 1.)*Limit(power*.47,2.,15.);
-    t.lift=.01;
+    t.lift=std::max(.01,t.lift);
 }
 double Gust(Car& car,Point origin,double radius)
 {
     const Point offset=Point{car.x,car.y}-origin;
     const double d=offset.length();
     if(d>=radius) return 0.;
-    const double force=1.-Smooth(d/radius);
+    const double force=1.-Smooth((d/radius-.18)/.82);
     const Point axis=d>.01 ? offset*(1./d) : car.Direction();
-    Contact::ApplyImpulse(car,axis*((radius+3.)*force),axis.dot(car.Direction().normal())*force*.6);
+    car.blast=axis*((radius*.93+4.)*force);
+    Contact::ApplyImpulse(car,axis*((radius*.46+2.)*force),axis.dot(car.Direction().normal())*force*.48);
     return force;
 }
 }
@@ -66,7 +68,13 @@ void RoadSession::ReceiveWave(Car& car,bool guest)
     auto& seen=guest ? guestSeen : hostSeen;
     if(seen==waveSerial) return;
     seen=waveSerial;
-    if(waveTime<=0.) return;
+    if(waveTime<=0. || (car.mainRoad!=waveMain && DeckRise(waveOrigin)>3.1)) return;
+    if(waveSource==(guest ? Friend : Driver))
+    {
+        car.blast=car.Direction()*(-.34*waveRadius);
+        impactShake=std::max(impactShake,.78);
+        return;
+    }
     const double kick=Gust(car,waveOrigin,waveRadius);
     if(kick>0.) impactShake=std::max(impactShake,.42+.55*kick);
 }
@@ -77,16 +85,17 @@ void RoadSession::Pressure(Point origin,int level,int source,Car* driver,bool ma
     waveOrigin=pulseOrigin=origin;
     waveRadius=pulseRadius=13.+level*3.;
     ++waveSerial;
+    waveMain=main;
+    waveSource=source;
     if(source<0)
     {
-        (source==Friend ? guestSeen : hostSeen)=waveSerial;
         impactShake=std::max(impactShake,.78);
     }
     if(driver) ReceiveWave(*driver,false);
     for(int i=0;i<BotCount;++i)
     {
         auto& b=bots[i];
-        if(i==source || (!b.active && !b.Retained()) ||
+        if(i==source || Guarding(b) || (!b.active && !b.Retained()) ||
            (DeckRise(origin)>3.1 && b.body.mainRoad!=main)) continue;
         const double pressure=Gust(b.body,origin,waveRadius);
         if(!b.active)
@@ -107,7 +116,7 @@ void RoadSession::Pressure(Point origin,int level,int source,Car* driver,bool ma
     for(int i=0;i<Trap::Count;++i)
     {
         auto& t=traps[i];
-        if(t.remaining<=0 || (main!=t.main && DeckRise(origin)>3.1) || Trap::Aircraft(i) || (t.airdrop && !t.Armed())) continue;
+        if((Trap::Cruiser(i) && t.level==Trap::Crewed) || t.remaining<=0 || (main!=t.main && DeckRise(origin)>3.1) || Trap::Aircraft(i) || (t.airdrop && !t.Armed())) continue;
         const auto offset=t.pos-origin;
         const double d=offset.length();
         if(d>=waveRadius) continue;
@@ -123,7 +132,7 @@ void RoadSession::TouchEquipment(double dt,Car& car,int model,int index)
     for(int j=0;j<Trap::Count;++j)
     {
         auto& t=traps[j];
-        if(t.remaining<=0 || Trap::Aircraft(j) || t.lift>.32) continue;
+        if(t.remaining<=0 || Trap::Aircraft(j) || t.lift>(Trap::Barrier(j)?1.32:.32)) continue;
         const Point delta=Point{car.x,car.y}-t.pos;
         const double span=7.+std::abs(car.speed)*dt;
         if(delta.dot(delta)>span*span || (car.mainRoad!=t.main && DeckRise(t.pos)>3.1)) continue;
@@ -152,10 +161,20 @@ void RoadSession::TouchEquipment(double dt,Car& car,int model,int index)
         }
         else if(Trap::Barrier(j))
         {
-            if(t.loose || !t.Crossed(car,dt)) continue;
-            const double speed=std::abs(car.speed);
-            const auto side=t.Axis().normal();
-            Toss(t,side*(delta.dot(side)>0 ? -5. : 5.)+car.Direction()*Limit(car.speed*.62,-8.,36.),speed);
+            const auto relative=car.Direction()*car.speed-t.velocity;
+            const double speed=relative.length();
+            if(!t.PanelHit(car,dt)) continue;
+            touched|=1<<j;
+            if(speed<.45 || (t.loose && (car.stripContact&(1<<j)))) continue;
+            const auto forward=relative*(1./speed);
+            const double offset=Limit(delta.dot(forward.normal())/t.Radius(),-1.,1.);
+            const double side=offset>0. ? -1. : 1.;
+            const bool down=t.loose;
+            Toss(t,forward*std::min(39.,speed*.76+.36)+
+                forward.normal()*(side*Limit(speed*(.16+.18*std::abs(offset)),.75,8.)),speed);
+            t.spin=side*Limit(speed*(.09+.49*std::abs(offset)),1.4,15.);
+            if(down) { t.rise*=.65; t.remaining=29.64; }
+            else t.remaining=30.;
         }
         else if(Trap::Cruiser(j))
         {
@@ -170,6 +189,14 @@ void RoadSession::TouchEquipment(double dt,Car& car,int model,int index)
             if(v<1.8) continue;
             const double loss=Contact::Damage(v);
             t.armour=std::max(0.,t.armour-loss);
+            const int slot=GuardSlot(t);
+            if(slot>=0)
+            {
+                auto& patrol=bots[slot];
+                patrol.body.Dent(hit.normal*-1.,Contact::SheetLoad(v,loss));
+                patrol.health=t.armour;
+                if(t.armour<=0.) { Retire(slot,false,false); t={}; }
+            }
             car.Dent(hit.normal,Contact::SheetLoad(v,loss));
             if(index<0) Damage(loss);
             else Hit(index,loss,.12,false);
@@ -180,7 +207,91 @@ void RoadSession::TouchEquipment(double dt,Car& car,int model,int index)
 }
 void RoadSession::CrossTraps(double dt,Car& driver,RoadSession& owner)
 {
+    const auto push=driver.BlastStep(dt);
+    if(push.dot(push)>0.)
+    {
+        driver.x+=push.x; driver.y+=push.y;
+        driver.Confine(dt,{owner.profile.selected,owner.profile.police},push);
+        if(driver.contact) driver.blast={};
+    }
     TouchEquipment(dt,driver,owner.profile.selected,Driver);
+}
+
+int RoadSession::GuardSlot(const Trap& t) const
+{
+    if(t.level==Trap::Crewed && t.remaining>0)
+        for(int i=0;i<BotCount;++i)
+            if(Guarding(bots[i]) && (bots[i].Pos()-t.pos).length()<.02) return i;
+    return -1;
+}
+
+int RoadSession::FreePatrol(const Car& driver,const Car* guest) const
+{
+    int best=-1;
+    double far=520.;
+    for(int i=BotCount-1;i>=0;--i)
+    {
+        const auto& b=bots[i];
+        if((i<CivilCount+RivalCount && !Motorist::Reserve(i)) ||
+           b.retired>0 || b.competitor || Guarding(b)) continue;
+        if(!b.active) return i;
+        if(b.Responding()) continue;
+        double distance=(b.Pos()-Point{driver.x,driver.y}).length();
+        if(guest) distance=std::min(distance,(b.Pos()-Point{guest->x,guest->y}).length());
+        if(distance>far) { far=distance; best=i; }
+    }
+    return best;
+}
+
+// Fly in world height. The replicated lift is relative to the local road,
+// which can be far below the visible ridge, particularly over tunnels.
+static void FlyClear(Trap& craft,Point aim,double speed,double dt,bool main)
+{
+    const auto delta=aim-craft.pos;
+    const double distance=delta.length();
+    const double baseline=Pavement::Height(craft.pos,craft.main)+16.;
+    const double altitude=baseline+craft.lift;
+    const double reach=std::min(distance,Limit(speed*1.7,50.,198.));
+    const double desired=distance>.05 ? delta.heading() : craft.yaw;
+    craft.probeTime-=dt;
+    if(craft.probeTime<=0. || distance<9.)
+    {
+        craft.probeTime=.12;
+        double best=1.e10;
+        const double targetFloor=Pavement::Height(aim,main)+16.;
+        for(double turn:{0.,.56,-.56,1.08,-1.08})
+        {
+            const double heading=desired+turn;
+            const Point dir{std::cos(heading),std::sin(heading)};
+            double need=0.;
+            for(double u=std::min(8.,reach);u<=reach;u+=14.)
+            {
+                const Point p=craft.pos+dir*u;
+                const double hill=std::max({Ground(p),Ground(p+dir.normal()*7.),Ground(p-dir.normal()*7.)});
+                need=std::max(need,hill+18.-.16*u);
+            }
+            const double cost=std::max(0.,need-std::max(targetFloor,baseline))+
+                21.*std::abs(turn)+5.*std::abs(std::remainder(heading-craft.yaw,2.*Pi));
+            if(cost<best) { best=cost; craft.flightFloor=need; craft.flightTurn=turn; }
+            if(!turn && (distance<36. || cost<12.)) break;
+        }
+    }
+    const auto course=desired+craft.flightTurn;
+    const Point dir{std::cos(course),std::sin(course)};
+    craft.yaw=std::remainder(course,2.*Pi);
+    const double travel=std::min(distance,speed*dt);
+    double floor=0.;
+    for(int i=1,count=1+int(travel/5.);i<=count;++i)
+    {
+        const auto p=craft.pos+dir*(travel*i/count);
+        floor=std::max({floor,Ground(p),Ground(p+dir.normal()*6.),Ground(p-dir.normal()*6.)});
+    }
+    craft.pos=craft.pos+dir*travel;
+    craft.main=main;
+    const double road=Pavement::Height(craft.pos,main)+16.;
+    const double next=craft.departing ? altitude+29.*dt :
+        Approach(altitude,std::max(road,craft.flightFloor),dt*(altitude<craft.flightFloor?65.:48.));
+    craft.lift=Limit(std::max(next,floor+10.)-road,0.,890.);
 }
 
 void RoadSession::AdvanceEquipment(double dt,const Car& driver,const Car* guest)
@@ -199,20 +310,60 @@ void RoadSession::AdvanceEquipment(double dt,const Car& driver,const Car* guest)
             t.remaining=std::max(1.,t.remaining-dt);
             if(t.departing)
             {
-                t.pos=t.pos+t.velocity*dt;
-                t.lift+=29.*dt;
+                FlyClear(t,t.pos+t.velocity*2.,t.velocity.length(),dt,t.main);
                 if(distant(t.pos,1200.) || t.lift>850.) t={};
+            }
+            continue;
+        }
+        if(Trap::Cruiser(i) && t.level==Trap::Crewed)
+        {
+            const int slot=GuardSlot(t);
+            if(slot<0) { t={}; continue; }
+            auto& patrol=bots[slot];
+            const bool visitor=i>=Trap::Area && guest;
+            int quarry=-1;
+            Point target=visitor ? Point{guest->x,guest->y} : Point{driver.x,driver.y};
+            if(profile.police)
+            {
+                double best=800.;
+                for(int k=CivilCount;k<CivilCount+RivalCount;++k)
+                {
+                    const auto& b=bots[k];
+                    if(!b.active || b.finished || !(Suspect(k) || (RacePolice() && b.competitor))) continue;
+                    const double d=(b.Pos()-t.pos).length();
+                    if(d<best) { quarry=k; target=b.Pos(); best=d; }
+                }
+            }
+            const bool live=visitor ? remotePursuit : Pursuing() || (!apart && remotePursuit);
+            const auto delta=target-t.pos;
+            if(!live || distant(t.pos,950.)) t.remaining=0.;
+            else if((delta.dot(t.velocity)>5. && delta.length()<175.) || t.armour<240.)
+                t.remaining=std::min(t.remaining,1.25);
+            if(t.remaining<=1.25) t.remaining-=dt;
+            if(t.remaining<=0.)
+            {
+                patrol.chasing=live && !profile.police;
+                patrol.guestTarget=visitor; patrol.quarry=quarry;
+                patrol.seen=target; patrol.memory=live ? 4. : 0.;
+                patrol.decision=0.;
+                t={};
             }
             continue;
         }
         if(t.spikes) t.remaining=std::max(0.,t.remaining-dt);
         if(distant(t.pos,950.)) { t={}; continue; }
         if(!t.loose) continue;
+        if(Trap::Barrier(i)) t.remaining=std::max(29.,t.remaining-dt);
         t.pos=t.pos+t.velocity*dt;
         t.yaw=std::remainder(t.yaw+t.spin*dt,2.*Pi);
         t.rise-=12.*dt;
         t.lift+=t.rise*dt;
-        if(t.lift<0) { t.lift=0; t.rise=t.rise< -2. ? -.28*t.rise : 0.; }
+        if(t.lift<0)
+        {
+            t.lift=0;
+            if(t.rise< -2.) { t.rise*=-.32; t.velocity=t.velocity*.77; t.spin*=-.68; }
+            else t.rise=0.;
+        }
         const double damping=std::exp(-(t.lift>0 ? .54 : 3.8)*dt);
         t.velocity=t.velocity*damping; t.spin*=damping;
     }
@@ -232,7 +383,7 @@ void RoadSession::DispatchTraffic(double dt,Car& driver,const Car* guest)
     for(int i=0;i<BotCount;++i)
     {
         auto& b=bots[i];
-        if(!b.active) continue;
+        if(!b.active || Guarding(b)) continue;
         TouchEquipment(dt,b.body,b.model,i);
         if(!b.active || !b.Cop()) continue;
         b.deviceDelay=std::max(0.,b.deviceDelay-dt);
@@ -268,7 +419,7 @@ void RoadSession::Dispatch(double dt,Car& driver,const Car* guest)
     else
     {
         bool nearby=false;
-        for(auto& b:bots) if(b.active && b.Cop() && Traffic::WithinReach(b.body,*guest,BreakDistance))
+        for(auto& b:bots) if(b.active && b.Cop() && !Guarding(b) && Traffic::WithinReach(b.body,*guest,BreakDistance))
         {
             nearby=true;
             if(!profile.police && !b.chasing && Traffic::Violation(*guest) && Traffic::Visible(b.body,*guest,true))
@@ -348,7 +499,8 @@ void RoadSession::Support(double dt,const Car& driver,const Car* guest,int base,
         const auto& segment=site.Road();
         const double width=std::min(segment.startWidth,segment.endWidth);
         const Point centre=site.Centre();
-        if(!segment.tunnel() && (centre-here).length()>120. && width>=4.55 && clear(centre) &&
+        const int slot=FreePatrol(driver,guest);
+        if(slot>=0 && !segment.tunnel() && (centre-here).length()>120. && width>=4.55 && clear(centre) &&
            site.Ahead(12.).Dir().dot(site.Dir())>.96)
         {
             const double side=(Random()&1) ? 1. : -1.;
@@ -359,7 +511,20 @@ void RoadSession::Support(double dt,const Car& driver,const Car* guest,int base,
             const double gap=std::min(2*width-5.25,6.8-3.4*hard);
             const double covered=2*width-5.25-gap;
             const bool main=segment.main();
-            cruiser={centre+across*(width-2.67),30.,1,main,false};
+            cruiser={centre+across*(width-2.67),30.,Trap::Crewed,main,false};
+            cruiser.velocity=site.Dir(); // approach direction, including reverse lanes
+            if(cruiser.Parked().Direction().dot(across)>0.) cruiser.yaw=Pi;
+            const auto overlap=RoadsideContact::Find(cruiser.pos,cruiser.pos,cruiser.Parked().Direction(),
+                {Trap::ParkedModel,true},main);
+            if(overlap.depth>0.) cruiser.pos=cruiser.pos-across*(overlap.depth+.08);
+            auto& patrol=bots[slot];
+            patrol={};
+            patrol.active=true; patrol.role=Role::Patrol;
+            patrol.model=Trap::ParkedModel; patrol.paint=Fleet[patrol.model].paint;
+            patrol.body=cruiser.Parked(); patrol.lane=site;
+            patrol.lateral=(patrol.Pos()-centre).dot(site.Dir().normal());
+            patrol.goal=patrol.preferred=2.; patrol.cruise=31.;
+            patrol.health=cruiser.armour; patrol.nitro=patrol.Specs(profile).nitro;
             teeth={centre+across*(gap-width+std::min(2.,(covered+1.8)*.5))-site.Dir()*3.8,30.,1,main,true};
             teeth.width=Limit((covered+1.8)/4.,.44,1.6);
             if(covered>4.6) teeth.pos=centre+across*(gap-width+2.*teeth.width)-site.Dir()*3.8;
@@ -386,13 +551,10 @@ void RoadSession::Support(double dt,const Car& driver,const Car* guest,int base,
     const Point delta=aim-aircraft.pos;
     const double gap=delta.length();
     const double velocity=std::min(132.,speed+gap*.9);
-    aircraft.pos=aircraft.pos+delta*std::min(1.,dt*velocity/std::max(.01,gap));
-    aircraft.lift=std::max(0.,aircraft.lift-dt*48.);
-    if(gap>.5) aircraft.yaw=delta.heading();
-    aircraft.main=dropZone.Road().main();
+    FlyClear(aircraft,aim,velocity,dt,dropZone.Road().main());
     auto& drop=traps[base+4];
     if(aircraft.remaining<=1. && drop.remaining<=0 && !dropZone.Road().tunnel() && gap<10. &&
-       aircraft.lift<=0 && speed>7. && (aim-here).length()>lead*.7 && clear(aim) &&
+       aircraft.lift<1. && speed>7. && (aim-here).length()>lead*.7 && clear(aim) &&
        (!cruiser.remaining || (cruiser.pos-aim).length()>72.))
     {
         const double line=Limit((here-lane.Centre()).dot(lane.Dir().normal()),-2.,2.);
