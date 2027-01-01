@@ -25,6 +25,7 @@ struct Sample
     const uint8_t* data=nullptr;
     int frames=0;
     bool loop=false;
+    int attack=0; // First frame to play, retaining a short lead into the transient.
     float At(int i) const
     {
         int16_t v;
@@ -77,7 +78,21 @@ public:
             const uint32_t frames=number(data+16),loop=number(data+20);
             if(loop>1 || (!loop && model<Models) || frames<1800 || frames>WaveRate*24 ||
                size<24+size_t(frames)*2) return false;
-            clips[i]={data+24,int(frames),loop!=0};
+            auto& clip=clips[i];
+            clip={data+24,int(frames),loop!=0};
+            // Some field recordings have 35–165 ms of room tone before
+            // contact. Align the initial pulse once, before the audio thread
+            // starts. Keep intentional delays (e.g. falling chips) in Strike.
+            const int effect=i-Models*Layers;
+            if(!clip.loop && effect>=0 && effect<=int(Effect::Thud))
+            {
+                const int end=std::min(clip.frames,WaveRate/5);
+                for(int j=0;j<end;++j) if(std::abs(clip.At(j))>=.10f)
+                {
+                    clip.attack=std::max(0,j-WaveRate*3/1000);
+                    break;
+                }
+            }
             size-=24+frames*2;
             data+=24+frames*2;
         }
@@ -225,7 +240,7 @@ struct Event
     Effect id=Effect::Count;
     double cursor=0;
     float gain=0,pan=0,step=1;
-    int delay=0;
+    int delay=0,age=0;
     void Mix(const Bank& bank,Stereo* out,int n)
     {
         if(gain<=0) return;
@@ -236,7 +251,12 @@ struct Event
         while(k<n && cursor<end)
         {
             const float envelope=sound.loop ? std::min(1.f,float(end-cursor)/(end*.86f)) : 1.f;
-            const float v=gain*sound.Read(cursor)*envelope;
+            // Let a second impact cut through a long body crunch. Ramp
+            // back in over 1 ms at a trimmed start to avoid a splice click.
+            const float onset=sound.attack && age<OutputRate/1000 ? float(age)/(OutputRate/1000) : 1.f;
+            const float v=gain*sound.Read(cursor)*envelope*onset;
+            if(++age>OutputRate/6 && (id==Effect::Collision || id==Effect::Panel))
+                gain*=.999955f; // 7.2 dB down by 0.55 s at 48 kHz.
             out[k].left+=v*(1-.78f*pan);
             out[k].right+=v*(1+.78f*pan);
             cursor+=step;
@@ -288,7 +308,7 @@ class Mixer
             if(e.gain<voice->gain) voice=&e;
         }
         if(voice->gain>gain) return;
-        *voice={id,0,gain,side,pitch*(.94f+.12f*Noise())*(float(WaveRate)/OutputRate),delay};
+        *voice={id,double(bank->Get(id).attack),gain,side,pitch*(.94f+.12f*Noise())*(float(WaveRate)/OutputRate),delay};
     }
     void Strike(Contact h)
     {

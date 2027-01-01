@@ -43,6 +43,15 @@ void Sanity(const Bank& clips)
     {
         const auto& s=clips.Get(Effect(i));
         assert(s.frames>=1800);
+        if(s.loop || i>int(Effect::Thud)) assert(s.attack==0);
+        else
+        {
+            // Include the pre-roll kept for the de-click ramp but never
+            // 100 ms of silence before a player hears a wall hit.
+            int frame=s.attack;
+            while(frame<s.frames && std::abs(s.At(frame))<.10f) ++frame;
+            assert(frame<s.frames && frame-s.attack<=WaveRate*3/1000);
+        }
         double peak=0.;
         for(int k=0;k<s.frames;++k) peak=std::max(peak,std::abs(double(s.At(k))));
         assert(peak>.15 && peak<1.);
@@ -134,6 +143,33 @@ void Events(const Bank& clips)
         assert(energy>.01 && std::isfinite(energy));
         return energy;
     };
+    // In the oncoming replay the first hit is on the left. The weaker
+    // second hit on the right must stay audible above the previous tail.
+    // Mirror the two strikes and repeat in rain to catch a stereo bias.
+    for(float wet:{0.f,1.f}) for(float side:{-1.f,1.f})
+    {
+        Mixer mix;
+        mix.Connect(clips);
+        double prior=0.,nearEnergy=0.,farEnergy=0.;
+        for(int tick=0;tick<36;++tick)
+        {
+            Scene s;
+            s.rain=wet;
+            if(!tick) s.Add({Surface::Bodywork,-.193f*side,.872f,1.f,false,wet});
+            if(tick==33) s.Add({Surface::Masonry,.324f*side,.875f,.5f,false,wet});
+            mix.Feed(s,false);
+            Stereo samples[800]{};
+            mix.Render(samples,800);
+            if(tick<30) continue;
+            for(const auto& p:samples)
+            {
+                const double l=p.left*p.left,r=p.right*p.right;
+                if(tick<33) prior+=l+r;
+                else { nearEnergy+=side>0 ? r : l; farEnergy+=side>0 ? l : r; }
+            }
+        }
+        assert(nearEnergy+farEnergy>2.*prior && nearEnergy>1.5*farEnergy);
+    }
     std::array<double,8> scrape{};
     for(int i=0;i<8;++i)
     {

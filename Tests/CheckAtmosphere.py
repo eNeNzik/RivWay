@@ -296,6 +296,15 @@ def race_audio(log, path):
         wet = [w for f,s,m,w in strikes if f == index and s == 800*f and m == material]
         assert wet and index >= 0, (tick, index, strikes)
         assert np.std(pcm[index:index+5]) > .008, (tick,'inaudible contact')
+        if frames == 480 and track == -1 and material == 2 and (
+                '-RivWayWeather=1' in log or '-RivWayWeather=5' in log):
+            # A parapet impact to the right must come through the glass
+            # and panel tails from the left. Compare adjacent 50 ms windows.
+            attack = pcm[index:index+3]
+            before = pcm[index-3:index]
+            power = np.mean(attack**2, axis=(0,1))
+            assert power[1] > power[0], ('Wrong direction of the wall strike', power)
+            assert power.mean() > 1.15*np.mean(before**2), 'Masked wall strike'
         if '-RivWayWeather=5' in log:
             assert max(wet) > .6, (tick, wet)
         if '-RivWayWeather=1' in log:
