@@ -156,14 +156,14 @@ int main()
             const auto desertAir=air.Sample(.99);
             assert(!wetland.sand && !wetland.loft && !desertAir.rain && !desertAir.pools);
             assert(!air.Sample(0.,1.).rain);
-            assert(desertAir.loft<=1. && desertAir.loft>=0.);
+            assert(desertAir.sand<=.5 && desertAir.loft<=.5 && desertAir.loft>=0.);
             if(mode==Wx::Drizzle) assert(wetland.rain>.12 && wetland.rain<.33 && wetland.pools<.5);
             if(mode==Wx::Sandstorm) assert(wetland.rain==0. && !wetland.storm);
             peak=std::max(peak,desertAir.loft);
             minimum=std::min(minimum,desertAir.loft);
         }
-        if(mode==Wx::Variable || mode==Wx::Sandstorm) assert(peak>.81 && peak-minimum>.31);
-        if(mode==Wx::Windy) assert(peak>.25 && peak<.51);
+        if(mode==Wx::Variable || mode==Wx::Sandstorm) assert(peak>.405 && peak<=.5 && peak-minimum>.155);
+        if(mode==Wx::Windy) assert(peak>.125 && peak<.255);
         if(mode==Wx::Clear) assert(!peak);
     }
     std::printf("RivWay weather PASS | frames=%d daylight=%d desert=%d farms=%d mountains=%d tunnel=%d canopies=%d\n",

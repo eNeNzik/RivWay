@@ -36,7 +36,7 @@ bool FTyreEffects::Create(AActor* Owner,UMaterialInterface* Material,UMaterialIn
         Component->CreateMeshSection(0,Positions,Triangles,{},Coords,Colors,{},false);
         return Component;
     };
-    Mesh=Batch(Material,Particles+(RivWay::BotCount+2)*JetQuads+RivWay::BotCount*FireQuads,Points,UV,Tint);
+    Mesh=Batch(Material,96+Particles+(RivWay::BotCount+2)*JetQuads+RivWay::BotCount*FireQuads,Points,UV,Tint);
     Ribbon=Batch(Print,Segments,Footprint,Pattern,Pressure);
     if(auto* Metal=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_Civil.M_Civil")))
     {
@@ -826,6 +826,23 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
     const auto Old=Quads;
     Quads=0;
     PaintMarks(Dt,Eye);
+    // Fine entrained grit trails a faster, translucent pressure front.
+    if(Game.pulse>0. && Game.pulseRadius>0.)
+    {
+        const double Age=RivWay::Limit(1.-Game.pulse/.68,0.,1.);
+        for(int J=0;J<96;++J)
+        {
+            const double A=J*2.399963+Age*.17;
+            const double Drift=.5+.5*std::sin(J*13.8);
+            const double R=Game.pulseRadius*(1.-(1.-Age)*(1.-Age))*(.78+.22*Drift);
+            const auto P=Game.pulseOrigin+RivWay::Point{std::cos(A),std::sin(A)}*R;
+            const double Z=RivWay::Pavement::Height(P,Local.mainRoad)+.19+Age*(1.8-Drift);
+            const FVector C=FVector(P.x,P.y,Z)*100.;
+            const auto X=Right*(64.+109.*Age+44.*Drift),Y=Up*(26.+65.*Age);
+            const auto Alpha=uint8((29.+40.*Drift)*std::sin(Age*RivWay::Pi));
+            Quad(C-X-Y,C+X-Y,C+X+Y,C-X+Y,FColor(209,219,222,Alpha),double(EKind::Smoke));
+        }
+    }
     for(auto& P:Puffs)
     {
         if(P.Age>=P.Life) continue;

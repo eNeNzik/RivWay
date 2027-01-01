@@ -214,8 +214,8 @@ struct System
         w.pools=basin*allowed;
         w.gust=current.wind*Front::Gust(seconds);
         const double blowing=Rise(arid,.42,.82);
-        w.sand=blowing*Rise(w.gust,.31,1.5);
-        w.loft=blowing*current.loft*(.71+.29*Rise(w.gust,.81,1.94));
+        w.sand=.5*blowing*Rise(w.gust,.31,1.5);
+        w.loft=.5*blowing*current.loft*(.71+.29*Rise(w.gust,.81,1.94));
         w.storm=current.storm*allowed*Rise(current.rain,.43,.82);
         if(w.storm>.001)
         {

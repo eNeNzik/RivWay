@@ -41,6 +41,8 @@ namespace RivGarage
                                    Item::Performance,Item::Online,Item::SwitchRole};
     inline constexpr ERivPage Tabs[]={ERivPage::Map,ERivPage::Garage,ERivPage::Friends};
     constexpr int RowCount=UE_ARRAY_COUNT(Rows),TabCount=UE_ARRAY_COUNT(Tabs);
+    constexpr int Count(bool police) { return RowCount+int(police); }
+    constexpr Item RowAt(int i) { return i==RowCount ? Item::Equipment : Rows[i]; }
     constexpr int Index(Item Target)
     {
         for(int I=0;I<RowCount;++I) if(Rows[I]==Target) return I;

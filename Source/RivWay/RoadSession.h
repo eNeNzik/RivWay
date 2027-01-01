@@ -364,7 +364,19 @@ struct Trap
     double remaining=0;
     int level=0;
     bool main=false,spikes=false;
-    double Radius() const { return spikes ? 4.8 : 3.4; }
+    double Radius() const { return spikes ? 2. : 1.85; }
+    Point Axis() const { return DrivingRoad(pos,main).dir; }
+    bool Crossed(const Car& car,double dt) const
+    {
+        if(remaining<=0 || (car.mainRoad!=main && DeckRise(pos)>3.1)) return false;
+        const Point to=pos-Point{car.x,car.y};
+        if(to.dot(to)>std::pow(5.+std::abs(car.speed)*dt,2)) return false;
+        const auto axis=Axis(),step=car.Direction()*(car.speed*dt);
+        const double travel=step.dot(axis);
+        const double t=std::abs(travel)<.001 ? 0. : Limit(-to.dot(axis)/travel,0.,1.);
+        const auto hit=to+step*t;
+        return std::abs(hit.dot(axis))<(spikes ? 1.55 : 2.5) && std::abs(hit.dot(axis.normal()))<Radius()+.82;
+    }
 };
 struct CrashShot
 {
@@ -480,6 +492,8 @@ public:
     int arrestTarget=-1;
     int event=0,cleared=0,grid=0,busts=0;
     double clock=0,elapsed=0,countdown=0,penalty=0,progress=0;
+    Point pulseOrigin{};
+    double pulseRadius=0;
     double health=0,nitro=0,hitFlash=0,pulse=0,turbo=0,shield=0,jammer=0,disabled=0;
     // Transient camera envelope, independent of the audio damage cue.
     double impactShake=0;
@@ -558,6 +572,10 @@ public:
     void CoastAfterEvent(double dt,const Car& player);
     void Recover(Car& player);
     void Bank();
+    bool SoloIntercept() const { return Kind()==Event::Intercept && Mission().tier==3 && elapsed<18.; }
+    void RaiseDispatch() { multiplier=heat=std::min(10,heat+1); }
+    void Dispatch(double dt,Car& driver);
+    void CrossTraps(double dt,Car& driver,RoadSession& owner);
     void Activate(int which,const Car& player);
     Tuning Controls(double dt,bool nitrous,int gas,const Tuning& base);
     void Drive(Car& player,double dt,int gas,double steering,bool brake,bool nitrous,const Tuning& base,

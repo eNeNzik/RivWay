@@ -124,7 +124,7 @@ void SideStability(int hz,double closing)
         const auto at=b.Pos();
         const Point offset=at+axis*1.55-right*(3.2*sign);
         const Point normal=right*sign;
-        const ContactBody other({offset.x,offset.y,normal.heading(),closing},FirstCar(true),true);
+        const ContactBody other({offset.x,offset.y,normal.heading(),closing},FirstCar(false),false);
         const ContactBody target(b.body,model,patrol);
         const Contact hit{normal,.02,closing};
         const auto result=hit.Resolve(other,target,Contact::Split(other,target));
@@ -208,7 +208,7 @@ void PowerLimits()
             const double grade=Gradient(start,driver.mainRoad).dot(driver.Direction());
             s.Tick(dt,player);
             auto tune=spec.tune;
-            if(b.boosting) { tune.boost=Nitrous::Power(); ++boosts; }
+            if(b.boosting) { tune.boost=Nitrous::Power()*(patrol ? 2. : 1.); ++boosts; }
             driver.Update(dt,1,0,false,tune,false,1.,{model,patrol});
             assert(!b.body.contact && !driver.contact && b.active);
             assert(b.body.speed<=driver.speed+1.e-8 && b.body.speed<=(spec.top+4.*tune.boost)/3.6+1.e-8);

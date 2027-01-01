@@ -9,13 +9,14 @@ namespace RivWay
 // every controls packet tolerates packet loss without accepting it twice.
 struct ChallengeKey
 {
+    static constexpr int8_t Device=-3;
     uint8_t serial=0;
     int8_t target=-1;
     uint8_t accept=0;
     static bool Racer(int i) { return i>=CivilCount && i<CivilCount+RivalCount; }
     bool Valid() const
     {
-        return (target==-1 || Racer(target) || target==DuelState::Peer) && accept<=1;
+        return (target==-1 || target==Device || Racer(target) || target==DuelState::Peer) && accept<=1;
     }
 };
 struct MatchState

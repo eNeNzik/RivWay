@@ -42,7 +42,7 @@ static void Start(RoadSession& game,Car& car,int id,double inset=3.)
         assert(game.Concealed(b) && b.body.speed>0);
         assert((b.Pos()-at).dot(lane.Dir())< -18);
     }
-    const int helpers=game.RacePolice() ? 2 : 0;
+    const int helpers=game.RacePolice() && !game.SoloIntercept() ? 2 : 0;
     assert(arriving==game.grid+game.ActivePolice()+helpers);
     for(int tick=0;tick<460 && game.phase==Phase::Intro;++tick)
     {

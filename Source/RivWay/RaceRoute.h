@@ -92,7 +92,9 @@ struct Lane
                 const double straight=forward.dot(l.Dir());
                 double weight=straight+(same ? (Road().kind==RoadKind::Circle ? -.55 : .55) : 0);
                 if(target) weight=.35*weight+aim.dot(l.Dir())*2;
-                else if(variant>0 && !same && (i/2+variant*37)%5==0 && straight>-.12) weight+=1.45;
+                else if(Road().kind==RoadKind::Circle && l.Road().kind!=RoadKind::Circle && straight>-.65)
+                    weight+=3.; // Prefer a legal exit over the tangent around the ring.
+                else if(variant>0 && !same && (i/2+variant*37)%5==0 && straight>-.12) weight+=2.05;
                 if(weight>high) { high=weight; next=i; }
             }
             edge=next;

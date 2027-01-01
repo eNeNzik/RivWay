@@ -40,10 +40,11 @@ struct ScenarioBot
         p.cars[p.selected].owned=true;
         auto& setup=p.Current();
         for(int i=0;i<StatCount;++i) setup.levels[i]=(id*5+i*7+cycle)%6;
-        setup.tech.fill(1+cycle%TechLimit);
-        setup.Equip(0,p.police ? Gadget::Emp : Gadget::Pulse);
-        setup.Equip(1,p.police ? Gadget::Pulse :
-            type==4 || type==8 ? Gadget::Jammer : Gadget((id%6)+1));
+        if(p.police)
+        {
+            setup.tech[int(Gadget::Pulse)]=setup.tech[int(Gadget::Spikes)]=1+cycle%PursuitLimit;
+            setup.Equip(0,cycle%2 ? Gadget::Spikes : Gadget::Pulse);
+        }
         game.Begin(event,player);
         if(!game.Mission().gates && !parked)
             freeRoute.Build(Lane::Under(player),9000,15);
@@ -85,7 +86,7 @@ struct ScenarioBot
                     if(game.ammo[i]<=0 || game.cooldown[i]>0) continue;
                     const auto item=game.profile.Current().slots[i];
                     if(item==Gadget::Pulse && game.profile.police && distance>25) continue;
-                    if(item==Gadget::Emp && target>=0 && (game.bots[target].Pos()-before).dot(ahead)<=0) continue;
+                    if(item==Gadget::Spikes && target>=0 && (game.bots[target].Pos()-before).dot(ahead)>=0) continue;
                     const int was=game.ammo[i];
                     game.Activate(i,player);
                     if(game.ammo[i]!=was) ++uses;

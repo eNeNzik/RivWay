@@ -333,14 +333,24 @@ struct Contact
         }
         if(change< -1) c.longitudinalG=std::max(-1.8,change*.14);
     }
-    static void PushDriver(Car& c,Point delta,Point impulse,double rotation=0,Chassis chassis={})
+    static void PushDriver(Car& c,Point delta,Point impulse,double rotation=0,Chassis chassis={},double brace=0.)
     {
         c.x+=delta.x; c.y+=delta.y;
         // Separation follows the contact normal. Tangential friction in the
         // impulse can make a square door strike look like a bumper impact.
         const Point side{-std::sin(c.heading),std::cos(c.heading)};
         const double flank=std::abs(delta.dot(side))/std::max(.000001,delta.length());
-        ApplyImpulse(c,impulse,rotation,16.,Smooth((flank-.94)/.05));
+        // Front corner clipping a door can otherwise yaw the attacker
+        // through a half turn while the other driver's tyres still grip.
+        if(brace>0 && std::abs(c.driftSide)<.05)
+        {
+            const double lateral=c.Direction().dot(side)*c.speed;
+            const double add=impulse.dot(side);
+            const double excess=std::max(0.,std::abs(lateral+add)-std::abs(lateral));
+            impulse=impulse-side*std::copysign(.82*brace*excess,add);
+            rotation*=1.-.94*brace;
+        }
+        ApplyImpulse(c,impulse,rotation,16.,std::max(brace,Smooth((flank-.94)/.05)));
         c.Confine(.001,chassis,delta,false);
     }
     // A successful ram protects the attacker's HP, not its bodywork.
@@ -373,13 +383,26 @@ struct Contact
         Point first,second;
         double turnA,turnB;
     };
+    static double Force(const ContactBody& a,const ContactBody& b,int ram)
+    {
+        return ram && InGarage(true,ram>0 ? a.model : b.model) &&
+            InGarage(false,ram>0 ? b.model : a.model) ? 2. : 1.;
+    }
     Response Resolve(const ContactBody& a,const ContactBody& b,double split,bool powered=true) const
     {
         const auto impulse=Impulse(a,b,powered);
         const auto first=impulse*(-split),second=impulse*(1.-split);
         Response result{first,second,Rotation(a,b,first),Rotation(b,a,second)};
         const int ram=Rammer(a,b);
-        if(!Broadside(a,b,ram)) return result;
+        if(!ram) return result;
+        // Extra police shove acts only on the fleeing car. Do not feed
+        // that energy back into the patrol car or double resting contacts.
+        const double extra=powered ? (Force(a,b,ram)-1.)*Smooth((closing-1.)/3.) : 0.;
+        if(!Broadside(a,b,ram))
+        {
+            (ram>0 ? result.second : result.first)=(ram>0 ? second : first)*(1.+extra);
+            return result;
+        }
         const bool fromA=ram>0;
         const double transferred=impulse.dot(normal);
         const double received=transferred*(fromA ? 1.-split : split)*SideScale;
@@ -390,7 +413,15 @@ struct Contact
         result.second=second+normal*((fromA ? received : braking)-transferred*(1.-split));
         result.turnA*=SideScale;
         result.turnB*=SideScale;
+        Point& victim=fromA ? result.second : result.first;
+        victim=victim+normal*((fromA ? 1. : -1.)*extra*received);
         return result;
+    }
+    double Brace(const ContactBody& a,const ContactBody& b,const Response& response,int which) const
+    {
+        if(Rammer(a,b)!=which || a.axis.dot(b.axis)<-.35) return 0.;
+        const double victimTurn=std::abs(which>0 ? response.turnB : response.turnA);
+        return (1.-Smooth((closing-4.)/11.))*(1.-Smooth((victimTurn-.34)/1.1));
     }
     static bool PairImpact(Car& a,int first,Car& b,int second,double dt,Contact* impact=nullptr,
                            bool patrolA=false,bool patrolB=false)
@@ -403,8 +434,8 @@ struct Contact
         const auto push=hit.Correction();
         const auto response=hit.Resolve(one,two,split);
         if(impact) *impact=hit;
-        PushDriver(a,push*(-split),response.first,response.turnA,{first,patrolA});
-        PushDriver(b,push*(1-split),response.second,response.turnB,{second,patrolB});
+        PushDriver(a,push*(-split),response.first,response.turnA,{first,patrolA},hit.Brace(one,two,response,1));
+        PushDriver(b,push*(1-split),response.second,response.turnB,{second,patrolB},hit.Brace(one,two,response,-1));
         for(int i=0;i<3;++i)
         {
             const auto rest=Sweep(ContactBody(a,first,patrolA),ContactBody(b,second,patrolB),0);

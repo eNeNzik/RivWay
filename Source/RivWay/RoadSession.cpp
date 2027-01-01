@@ -294,6 +294,11 @@ void RoadSession::Refill()
     health=profile.Specs().armour;
     nitro=profile.Specs().nitro;
     ammo={};
+    if(profile.police) for(int k=0;k<2;++k)
+    {
+        const int id=int(profile.Current().slots[k]),level=profile.Current().tech[id];
+        if(PursuitItem(id) && level) ammo[k]=level+2;
+    }
     cooldown={};
     disabled=0;
 }
@@ -328,7 +333,7 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
     zone=-1; zoneDelay=serviceDelay=zoneDistance=zoneTime=0; empDelay=6;
     rail=boosting=false;
     pursuit=Kind()==Event::Pursuit || Kind()==Event::Escape;
-    heat=profile.police ? 0 : pursuit ? Mission().tier+1 : 1;
+    heat=profile.police ? std::max(1,multiplier) : pursuit ? Mission().tier+1 : 1;
     grace=pursuit ? 0 : Kind()==Event::Race ? 9 : 4;
     const Lane start=rolling ? Lane::Under(player) : StartLine(id,profile.police);
     if(!rolling && !inPlace)
@@ -367,7 +372,7 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
             const int unit=i-CivilCount-RivalCount;
             const bool backup=(Kind()==Event::Pursuit && unit<2) ||
                               (Kind()==Event::Escape && unit<Mission().tier);
-            b.quarry=RacePolice() ? CivilCount+unit%grid : -1;
+            b.quarry=RacePolice() && !SoloIntercept() ? CivilCount+unit%grid : -1;
             b.chasing=backup || (pursued && b.chasing);
             b.decision=0;
         }
@@ -447,6 +452,7 @@ void RoadSession::Bank()
     profile.bank=std::min(999999999,profile.bank+unbanked);
     unbanked=0;
     multiplier=1;
+    if(profile.police) heat=1;
     dirty=true;
 }
 
@@ -567,6 +573,7 @@ void RoadSession::Retire(int i,bool detained,bool credit)
         ++profile.Driver().busts;
         Say(Notice::Arrest);
         Award(1500,Notice::Arrest);
+        if(!RacePolice()) RaiseDispatch();
         dirty=true;
     }
     else if(b.Cop()) Award(1200,Notice::Wrecked);
@@ -579,7 +586,7 @@ Tuning RoadSession::Controls(double dt,bool nitrous,int gas,const Tuning& base)
     if(boosting)
     {
         Track(Objective::Boost,std::min(dt,nitro));
-        tune.boost=Nitrous::Power();
+        tune.boost=Nitrous::Power()*(profile.police ? 2. : 1.);
         nitro=std::max(0.,nitro-dt);
         refillDelay=Nitrous::Delay;
     }
@@ -591,10 +598,7 @@ Tuning RoadSession::Controls(double dt,bool nitrous,int gas,const Tuning& base)
     return tune;
 }
 
-void RoadSession::Activate(int,const Car&)
-{
-    // Older saves, replay scripts and network peers may still send device inputs.
-}
+#include "Dispatch.inl"
 
 void RoadSession::Offscreen(Car& player)
 {
@@ -850,7 +854,7 @@ void RoadSession::Collision(double dt,Car& player)
             (Suspect(i) || (RacePolice() && b.competitor));
         const auto push=hit.Correction();
         const auto response=hit.Resolve(driver,object,split,!debris);
-        Contact::PushDriver(player,push*(-split),response.first,response.turnA,{profile.selected,profile.police});
+        Contact::PushDriver(player,push*(-split),response.first,response.turnA,{profile.selected,profile.police},hit.Brace(driver,object,response,1));
         if(ram<0 && b.chasing && driver.velocity.length()<3.6 && closing<21.)
         {
             // At parking speed tyres absorb a low-speed push. Hard strikes
@@ -871,7 +875,7 @@ void RoadSession::Collision(double dt,Car& player)
         impactShake=std::max(impactShake,Contact::Shake(response.first.length()));
         if(ram!=1)
         {
-            const double loss=Contact::VehicleDamage(closing,damageShare,ram,civilian,hit.Broadside(driver,object,ram));
+            const double loss=hit.Force(driver,object,ram)*Contact::VehicleDamage(closing,damageShare,ram,civilian,hit.Broadside(driver,object,ram));
             hurt(loss,closing,driver.velocity,hit.normal,Contact::Patch(driver,object,hit.normal));
         }
         else player.Dent(hit.normal,hit.Crush(0.,true),Contact::Patch(driver,object,hit.normal));
@@ -896,7 +900,7 @@ void RoadSession::Collision(double dt,Car& player)
         if(ram!=-1)
         {
             const double old=b.health;
-            Hit(i,Contact::VehicleDamage(closing,1-damageShare,ram,civilian,hit.Broadside(driver,object,ram)),attack ? .7 : .22,!civilian);
+            Hit(i,hit.Force(driver,object,ram)*Contact::VehicleDamage(closing,1-damageShare,ram,civilian,hit.Broadside(driver,object,ram)),attack ? .7 : .22,!civilian);
             b.body.Dent(hit.normal*(-1.),hit.Crush((old-b.health)/b.Specs(profile).armour),Contact::Patch(object,driver,hit.normal*(-1.)));
         }
         else b.body.Dent(hit.normal*(-1.),hit.Crush(0.,true),Contact::Patch(object,driver,hit.normal*(-1.)));
@@ -1237,7 +1241,7 @@ void RoadSession::Finish(bool busted,bool failure)
         ++driver.medals;
         if(medal==3) ++driver.wins;
         const int rate=medal==3 ? 100 : medal==2 ? 70 : 50;
-        result.payout=Mission().reward*rate/100;
+        result.payout=Mission().reward*rate/100*(profile.police ? multiplier : 1);
         // Honour a previously selected single mission on imported careers.
         if(driver.contract==event && driver.lists.active<0)
         {
@@ -1247,7 +1251,8 @@ void RoadSession::Finish(bool busted,bool failure)
         Track(Objective::Medal);
         unbanked=std::min(99999999,unbanked+result.payout);
         driver.points=std::min(999999999,driver.points+result.payout);
-        multiplier=std::min(10,multiplier+1);
+        if(profile.police) RaiseDispatch();
+        else multiplier=std::min(10,multiplier+1);
         dirty=true;
     }
 
@@ -1330,11 +1335,12 @@ void RoadSession::Tick(double dt,Car& player,const Car* guest,int guestModel)
     clock+=dt;
     if(phase==Phase::Running) elapsed+=dt;
     auto reduce=[dt](double& v){ v=std::max(0.,v-dt); };
-    for(double* v:{&taskTime,&grace,&impact,&hitFlash,&noticeTime,&awardTime,&zoneDelay,&serviceDelay,&empDelay,
+    for(double* v:{&taskTime,&grace,&impact,&hitFlash,&noticeTime,&awardTime,&zoneDelay,&serviceDelay,
         &pulse,&turbo,&jammer,&shield,&disabled,&cooldown[0],&cooldown[1]}) reduce(*v);
     for(auto& t:traps) reduce(t.remaining);
     MoveTraffic(dt,player,guest,guestModel);
     Collision(dt,player);
+    if(health>0) Dispatch(dt,player);
     if(health<=0) { EndCrash(player); return; }
     if(Mission().gold && elapsed+penalty>Mission().TimeLimit()) { Finish(false,true); return; }
     CopAI(dt,player);

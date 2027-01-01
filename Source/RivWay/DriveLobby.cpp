@@ -365,6 +365,17 @@ void FDriveLobby::Lights(bool On) { Impl->Convoy.lights=On; }
 double FDriveLobby::SceneTime(double Local)
 { return Impl->Peer.IsValid() ? Impl->Convoy.SceneTime(Local) : Local; }
 RivWay::IslandMotion& FDriveLobby::Wind() { return Impl->Convoy.objects.wind; }
+void FDriveLobby::Deploy(RivWay::RoadSession& Session,const RivWay::Car& Car,int Slot)
+{
+    auto& C=Impl->Convoy;
+    if(C.pair.host) Session.Activate(Slot,Car);
+    else if(Other())
+    {
+        C.key.target=RivWay::ChallengeKey::Device;
+        C.key.accept=uint8_t(Slot);
+        ++C.key.serial;
+    }
+}
 bool FDriveLobby::Challenge(RivWay::RoadSession& Session,RivWay::Car& Car)
 { return Other() && Impl->Convoy.Challenge(Session,Car); }
 int FDriveLobby::DuelTarget(const RivWay::RoadSession& Session,const RivWay::Car& Car) const

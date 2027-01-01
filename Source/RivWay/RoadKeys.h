@@ -50,6 +50,8 @@ inline FKey Button(ERivPage Page,FKey Key)
         return EKeys::Gamepad_FaceButton_Top;
     if(Page==P::Road)
     {
+        if(Key==EKeys::Q) return EKeys::Gamepad_LeftShoulder;
+        if(Key==EKeys::X) return EKeys::Gamepad_RightShoulder;
         if(Key==EKeys::E) return EKeys::Gamepad_DPad_Up;
         if(Key==EKeys::C) return EKeys::Gamepad_DPad_Down;
         if(Key==EKeys::H) return EKeys::Gamepad_DPad_Left;

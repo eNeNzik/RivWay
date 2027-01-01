@@ -266,6 +266,9 @@ void Dash::Radar()
             Pin(Site.Centre(),Site.garage>=0 ? (P.police ? Law : House) : Pump,
                 Site.garage>=0 ? (P.police ? Blue : White) : S.ServiceWait()>0 ? Muted : Color(1,.85f,.5f));
         }
+    for(int I=0;I<5;++I)
+        if(S.traps[I].remaining>0) Pin(S.traps[I].pos,S.traps[I].spikes ? Wave+int(RivWay::Gadget::Spikes) : Law,Red);
+    if(S.traps[5].remaining>0) Pin(S.traps[5].pos,Law,Blue);
     if(!S.Mission().gates || S.duel.Spectating(G.Solo.IsValid()))
     {
         for(int I=0;I<RivWay::EventCount;++I)
@@ -703,12 +706,8 @@ void Dash::Score()
             Glow(X,Y+21,18,2,Fade(White,A*.70f));
         }
     }
-    if(!P.police)
-    {
-        Badge(Heat,578,Y+51,10,Amber);
-        Text(FString::FromInt(S.heat),595,Y+51,19,Amber);
-    }
-    else Badge(Law,584,Y+50,12,Blue);
+    Badge(P.police ? Law : Heat,578,Y+51,10,P.police ? Blue : Amber);
+    Text(FString::FromInt(S.heat),595,Y+51,19,P.police ? Blue : Amber);
     const double Kick=RivWay::Smooth(G.Dials.scoreFlash/.46);
     Text(Money(FMath::RoundToInt(G.Dials.points)),721,Y+51,20+3*Kick,Gold,1,108);
     const auto State=P.police ? S.suspects || S.RacePolice() ? RIV_TEXT("ПОГОНЯ") : RIV_TEXT("ПАТРУЛЬ") :
@@ -798,8 +797,8 @@ void Dash::Warnings()
 void Dash::NoticeText()
 {
     if(S.noticeTime<=0 || S.notice==Notice::None || S.notice==Notice::Police || S.notice==Notice::Siren ||
-       (S.notice>=Notice::EmpWarning && S.notice<=Notice::Empty) ||
-       (S.notice>=Notice::Disabled && S.notice<=Notice::Cooldown)) return;
+       (S.notice>=Notice::EmpWarning && S.notice<=Notice::EmpHit) ||
+       (S.notice>=Notice::Turbo && S.notice<=Notice::Mine)) return;
     const double In=RivWay::Smooth(G.Dials.noticeAge/.146);
     const float A=float(In*RivWay::Smooth(S.noticeTime/.285));
     FString Label=Notices[int(S.notice)];
@@ -889,6 +888,20 @@ void Dash::Road()
     Markers();
     Radar();
     Meters();
+    if(P.police)
+    {
+        for(int I=0;I<2;++I)
+        {
+            const int Id=int(P.Current().slots[I]);
+            if(!RivWay::PursuitItem(Id) || !P.Current().tech[Id]) continue;
+            const double X=960.+I*112.;
+            Shade(X,404,105,31,.32,14);
+            Text(G.KeyLabel(I ? EKeys::X : EKeys::Q),X+14,420,15,White,.5);
+            Badge(Wave+Id,X+41,420,12,S.cooldown[I]>0 ? Muted : Blue);
+            Text(S.cooldown[I]>0 ? FString::Printf(TEXT("%.1fs"),S.cooldown[I]) :
+                 FString::Printf(TEXT("×%d"),S.ammo[I]),X+78,420,16,White,.5);
+        }
+    }
     Navigator();
     Shade(73,42,112,30,.22,13);
     Button(TEXT("Esc"),RIV_TEXT("Меню"),77,58);

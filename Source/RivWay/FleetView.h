@@ -69,6 +69,8 @@ private:
     TArray<TSharedPtr<struct FRivEventGate>> Entrances;
     bool bFramed=false;
     AActor* Rubber=nullptr;
+    UStaticMeshComponent* DispatchParts[8]{};
+    double FlightYaw=0.,FlightHeight=0.;
     TSharedPtr<class FTyreEffects> Tyres;
     UMaterialInstanceDynamic* Walls=nullptr;
     double BrakePressure=-1.;

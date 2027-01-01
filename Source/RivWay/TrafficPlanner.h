@@ -141,7 +141,9 @@ struct Preview
             }
             if(bend>.00028)
             {
-                const double room=std::max(0.,d-v*(tier==3 ? .24 : .30));
+                const bool junction=b.role==Role::Racer && bend>.038;
+                const double room=std::max(0.,d-v*(junction ? .48 : tier==3 ? .24 : .30));
+                if(junction && !tier) bend=std::max(bend,std::min(.23,bend*1.65));
                 double speed2=lateral/bend;
                 if(tier)
                 {

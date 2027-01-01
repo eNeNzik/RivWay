@@ -260,7 +260,7 @@ void RoadSession::FillRoad(const Car& player,bool initial,const Car* guest)
         // Ordinary races can attract a patrol, but full pursuit teams and
         // heavy interceptors are reserved for hot pursuits and the open road.
         const bool hot=Kind()==Event::Pursuit;
-        const int capacity=hot ? UnitCount : Kind()==Event::Escape ? Mission().tier :
+        const int capacity=SoloIntercept() ? 0 : hot ? UnitCount : Kind()==Event::Escape ? Mission().tier :
             Kind()==Event::Race ? (pursuit ? 2 : 1) : pursuit ? std::min(UnitCount,1+heat/2) : 2;
         if(unitCar && (Kind()==Event::Response || Kind()==Event::Trial || Kind()==Event::Duel ||
             i-CivilCount-RivalCount>=capacity)) continue;
@@ -337,7 +337,7 @@ int RoadSession::NearbyRival(const Car& player,double range) const
 void RoadSession::Patrol(int i)
 {
     auto& unitCar=bots[i];
-    if(unitCar.chasing || (Kind()!=Event::Cruise && Kind()!=Event::Pursuit && !RacePolice()))
+    if(SoloIntercept() || unitCar.chasing || (Kind()!=Event::Cruise && Kind()!=Event::Pursuit && !RacePolice()))
     {
         unitCar.quarry=-1;
         return;
@@ -517,8 +517,8 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel,
     // Actual wheel torque and top speed still come from the fuelled car.
     if(tier==3 && racing && b.nitro>0)
         pace=(spec.top+4*Nitrous::Power())/3.6;
-    const Traffic::Preview road(b,spec,pace,rejoining ? &merge : tracking ? &quarry : nullptr,civil ? i+1 : 0,tier,
-                                racing && duel.survey ? &route : nullptr);
+    const Traffic::Preview road(b,spec,pace,rejoining ? &merge : tracking ? &quarry : nullptr,civil || b.role==Role::Racer ? i+1 : 0,tier,
+                                racing ? &route : nullptr);
     if(racing && tier>=2 && desired==b.preferred) desired=road.RacingLine(desired);
     if(b.backOut<0.) desired=b.exitLine;
     Traffic::Survey scan(b,road,spec,desired);
@@ -543,7 +543,12 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel,
     if(b.role==Role::Racer && !b.finished && b.stun<=0 && b.body.speed<2.4)
     {
         const Point nose{std::cos(b.body.heading),std::sin(b.body.heading)};
-        bool blocked=false,rearClear=scan.backRoom>2.1;
+        // At a fork the car can be pinned nose-first to a bank while
+        // the lane survey sees an empty road. Check clearance along
+        // the actual chassis, including stopped traffic of either role.
+        const bool wedged=b.waiting>1.2 && (b.body.contact || std::abs(b.lateral)>road.margin ||
+            nose.dot(b.lane.Dir())<.3);
+        bool blocked=wedged,rearClear=wedged || scan.backRoom>2.1;
         double bias=0.;
         auto probe=[&](const Car& other,bool officer)
         {
@@ -553,7 +558,7 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel,
             const double width=2.15+1.45*std::abs(std::sin(other.heading-b.body.heading));
             if(std::abs(y)>width+.35) return;
             if(x<0. && -x<7.2+std::max(0.,other.speed*other.Direction().dot(nose))*.7) rearClear=false;
-            if(officer && x>1. && x<8.3 && std::abs(other.speed)<6.)
+            if((officer || wedged) && x>1. && x<8.3 && std::abs(other.speed)<6.)
             {
                 blocked=true;
                 bias+=y;
@@ -762,7 +767,9 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
             b.decision=0.;
         }
         else if(b.backOut<0.) b.backOut=std::min(0.,b.backOut+dt);
-        b.waiting=b.queued && b.body.speed<.5 ? float(std::min(45.,b.waiting+dt)) : 0.f;
+        const bool pinned=b.role==Role::Racer && b.held>1. && b.stun<=0 &&
+            (b.body.contact || std::abs(b.lateral)>5. || b.body.Direction().dot(b.lane.Dir())<.3);
+        b.waiting=(b.queued || pinned) && b.body.speed<.5 ? float(std::min(45.,b.waiting+dt)) : 0.f;
         const bool expert=phase==Phase::Running && Mission().tier==3 &&
             ((b.competitor && !b.finished) || b.Responding());
         if(b.decision==0)
@@ -780,7 +787,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const double alignment=forward.dot(b.lane.Dir());
         const double turnSpeed=civil ? 4.5 : 5.6;
         const bool rejoining=b.competitor && !b.finished && route.At(b.progress).edge!=b.lane.edge;
-        const bool tightTurn=(b.Responding() || rejoining) && std::abs(car.steer)>.50 && alignment<.90;
+        const bool tightTurn=(b.Responding() || rejoining || b.role==Role::Racer) && std::abs(car.steer)>.50 && alignment<.90;
         // The moment the centre passes the intersection the preview sees
         // a straight exit. Wait for the tyres to point down it before
         // rolling back on the throttle.
@@ -816,17 +823,18 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const Point* follow=(tracking || rejoining) ? &target : nullptr;
         // Measure the turn over two chords, independent of the steering
         // correction used for passing or a single survey segment.
-        const bool shortcut=duel.survey>0. && b.competitor && !b.finished && !rejoining;
+        const int variant=civil || b.role==Role::Racer ? i+1 : 0;
+        const bool shortcut=b.competitor && !b.finished && !rejoining;
         double bend=0.,load=0.;
         if(sprinting && velocity>12.)
         {
             const double span=Limit(velocity*.43,13.,38.);
             auto path=b.lane;
             if(shortcut) path=route.At(b.progress+span);
-            else path.Advance(span,follow);
+            else path.Advance(span,follow,variant);
             const auto mid=path.Centre();
             if(shortcut) path=route.At(b.progress+span*2.);
-            else path.Advance(span,follow);
+            else path.Advance(span,follow,variant);
             bend=(mid-b.lane.Centre()).normal().dot(path.Centre()-mid)/(span*span);
             load=bend*velocity*velocity/(span*std::max(.1,tune.CornerGrip(velocity)));
         }
@@ -841,7 +849,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
                    (b.boosting ? error>1.2 : reserve && b.recharge<1.1 && error>std::max(5.,tune.Thrust(velocity)*.52));
         if(b.boosting)
         {
-            tune.boost=Nitrous::Power();
+            tune.boost=Nitrous::Power()*(b.Cop() ? 2. : 1.);
             b.nitro=std::max(0.,b.nitro-dt);
             b.recharge=float(Nitrous::Delay);
         }
@@ -854,8 +862,12 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         const double incline=1./std::sqrt(1.+grade*grade);
         const double gravity=-9.81*grade*incline;
         const double coast=tune.coast+.0012*velocity*velocity;
-        const double request=Limit(error*(civil ? 1.32 : 2.45),-tune.brake,civil ? 2.45 : 25.)-gravity;
         const double drive=std::max(.25,tune.Thrust(velocity));
+        // The ordinary pedal ceiling clips patrol nitrous at mid-speed.
+        // Allow full wheel thrust on a clear straight, still lifting as
+        // the speed plan approaches a curve or slower traffic.
+        const double ceiling=b.boosting ? std::max(25.,drive+gravity) : civil ? 2.45 : 25.;
+        const double request=Limit(error*(civil ? 1.32 : 2.45),-tune.brake,ceiling)-gravity;
         const double drag=tune.coast*Smooth(velocity/4.)+.0012*velocity*velocity;
         const bool braking=request< -coast || b.stun>0 || desired<.07;
         const double pedal=braking ? Limit((-request-coast)/std::max(.1,tune.brake-coast),0.,1.) :
@@ -887,7 +899,6 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
 
         // Pure pursuit on the chosen branch. Look farther ahead at speed and
         // throttle the steering rack so changes of mind cannot move a parked car.
-        const int variant=civil ? i+1 : 0;
         // A short steering target saturates the rack during fast passes.
         // Look through the bend so an expert can unwind before the far rail.
         const double evasive=!civil && b.queued ? Smooth((std::abs(b.lateral-b.goal)-.6)/2.8) : 0.;
@@ -1119,14 +1130,14 @@ void RoadSession::SeparateTraffic(double dt)
                         // by the player's supporting officer counts for the team.
                         const bool assist=phase!=Phase::Results && profile.police && b.active && b.Cop() && b.quarry==i;
                         const auto before=a.health;
-                        if(ram!=1) Hit(i,Contact::VehicleDamage(hit.closing,share,ram,civilian,hit.Broadside(first,second,ram)),.18,assist);
+                        if(ram!=1) Hit(i,hit.Force(first,second,ram)*Contact::VehicleDamage(hit.closing,share,ram,civilian,hit.Broadside(first,second,ram)),.18,assist);
                         a.body.Dent(hit.normal,hit.Crush((before-a.health)/a.Specs(profile).armour,ram==1),Contact::Patch(first,second,hit.normal));
                         if(ram!=1) a.impact=.9;
                     }
                     if(b.active && b.impact<=0)
                     {
                         const auto before=b.health;
-                        if(ram!=-1) Hit(j,Contact::VehicleDamage(hit.closing,1.-share,ram,civilian,hit.Broadside(first,second,ram)),.18,false);
+                        if(ram!=-1) Hit(j,hit.Force(first,second,ram)*Contact::VehicleDamage(hit.closing,1.-share,ram,civilian,hit.Broadside(first,second,ram)),.18,false);
                         b.body.Dent(hit.normal*(-1.),hit.Crush((before-b.health)/b.Specs(profile).armour,ram==-1),Contact::Patch(second,first,hit.normal*(-1.)));
                         if(ram!=-1) b.impact=.9;
                     }

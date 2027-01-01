@@ -524,9 +524,9 @@ void Dash::Home()
     Glow(34,343,477+L/K,315,Fade(Color::Black,.26f));
     constexpr int Icons[]={Exit,Cog,List,Auto,Tech,Style,Tune,Network,Law};
     static_assert(UE_ARRAY_COUNT(Icons)==int(RivGarage::Item::Count) && UE_ARRAY_COUNT(Rows)==UE_ARRAY_COUNT(Icons));
-    for(int I=0;I<RivGarage::RowCount;++I)
+    for(int I=0;I<RivGarage::Count(P.police);++I)
     {
-        const int Id=int(RivGarage::Rows[I]);
+        const int Id=int(RivGarage::RowAt(I));
         const double Age=G.SelectionAge<G.PageAge-.001 ? 1.0 : G.PageAge-.074*I;
         if(Age<0) continue;
         const double Y=147+47*I;
@@ -537,7 +537,7 @@ void Dash::Home()
         Selection(X,Y,409,42,Active,G.Cursor==I);
         const float Sweep=float(1-RivWay::Smooth(Age/.265));
         if(Sweep>0) Soft(X,Y,432,42,2.5,Fade(White,.82f*Sweep),Fade(White,0));
-        const Color Base=RivGarage::Rows[I]==RivGarage::Item::SwitchRole ? P.police ? Amber : Color(.10f,.65f,.79f) : White;
+        const Color Base=RivGarage::RowAt(I)==RivGarage::Item::SwitchRole ? P.police ? Amber : Color(.10f,.65f,.79f) : White;
         const Color Tint=Active ? Fade(White,A) : G.Cursor==I ? White : Fade(Base,A*.59f);
         Badge(Icons[Id],139+X-110,Y+21,Active ? 15 : 11.8,Tint);
         Text(RivText::Upper(Rows[Id]),X+(Active ? 56 : 49),Y+21,Active ? 27 : 21,Tint,0,293,false,.8);
@@ -613,7 +613,7 @@ void Dash::GearPanel()
     Line(134,305,453,305,Chrome);
     Text(Gadgets[G.Choice],134,330,21,Accent);
     Text(GadgetHints[G.Choice],134,356,18,White,0,318);
-    Text(RivText::Format(TEXT("Рівень  %d / %d"),Set.tech[G.Choice],RivWay::TechLimit),134,383,17,Muted);
+    Text(RivText::Format(TEXT("Рівень  %d / %d"),Set.tech[G.Choice],RivWay::PursuitLimit),134,383,17,Muted);
     if(G.Price()) Text(FString(TEXT("U   "))+Money(G.Price()),454,383,17,Gold,1);
 }
 void Dash::ModPanel()
@@ -637,7 +637,7 @@ void Dash::Cards()
 {
     const bool VehicleList=G.Page==Page::Cars, TechList=G.Page==Page::Equipment;
     const bool Upgrade=G.Page==Page::Performance;
-    const int Count=VehicleList ? RivWay::GarageSize(P.police) : TechList ? RivWay::GadgetCount : Upgrade ? RivWay::StatCount :
+    const int Count=VehicleList ? RivWay::GarageSize(P.police) : TechList ? 2 : Upgrade ? RivWay::StatCount :
         G.Row==0 ? RivWay::PaintCount : G.Row==1 ? 6 : G.Row==2 ? 4 : 1;
     constexpr uint32 Rims[]={0x56606d,0x242932,0xb7bec9,0xb98446,0xe7ebed,0xba2421};
     const double Ready=RivWay::Smooth((G.SelectionAge-.135)/.155);
@@ -648,9 +648,9 @@ void Dash::Cards()
         const double Offset=I-2+G.Slide;
         const double Opacity=(1-RivWay::Smooth((std::abs(Offset)-2.)/.87))*Rise;
         if(Opacity<=.002) continue;
-        const int Card=(VehicleList ? RivWay::GarageIndex(P.police,G.Choice) : G.Choice)+I-2;
-        if(VehicleList && (Card<0 || Card>=Count)) continue;
-        const int Id=VehicleList ? RivWay::GarageCar(P.police,Card) : (Card+Count*3)%Count;
+        const int Card=(VehicleList ? RivWay::GarageIndex(P.police,G.Choice) : TechList ? int(G.Choice!=0) : G.Choice)+I-2;
+        if((VehicleList || TechList) && (Card<0 || Card>=Count)) continue;
+        const int Id=VehicleList ? RivWay::GarageCar(P.police,Card) : TechList ? Card*int(RivWay::Gadget::Spikes) : (Card+Count*3)%Count;
         const double X=116+213*(I+G.Slide);
         const bool Selected=I==2;
         const double Active=Selected ? Ready : 0;
@@ -680,7 +680,7 @@ void Dash::Cards()
         else if(TechList || Upgrade)
         {
             const int Level=TechList ? P.Current().tech[Id] : P.Current().levels[Id];
-            const int Max=TechList ? RivWay::TechLimit : RivWay::MaxLevel;
+            const int Max=TechList ? RivWay::PursuitLimit : RivWay::MaxLevel;
             if(TechList)
             {
                 Arc(X+97,537,34,153,324,Fade(Tint,A*.36f),1.25);
@@ -743,7 +743,7 @@ void Dash::Cards()
     {
         const int Level=Upgrade ? P.Current().levels[G.Choice] : P.Current().tech[G.Choice];
         Title=FString::Printf(TEXT("%s    %d / %d"),Upgrade ? Stats[G.Choice] : Gadgets[G.Choice],
-                         Level,Upgrade ? RivWay::MaxLevel : RivWay::TechLimit);
+                         Level,Upgrade ? RivWay::MaxLevel : RivWay::PursuitLimit);
         Action=TechList && Level ? RIV_TEXT("Встановити") : G.Price() ? Money(G.Price()) : RIV_TEXT("Максимум");
     }
     else

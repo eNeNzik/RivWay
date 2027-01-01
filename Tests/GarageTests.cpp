@@ -51,9 +51,11 @@ int main()
     assert(p.Select(2) && p.bank==7000 && p.Select(2) && p.bank==7000);
     assert(p.Improve(1) && p.Current().levels[1]==1 && p.bank==5500);
     assert(!p.Improve(6) && !p.Research(7));
-    assert(!p.Current().Equip(1,Gadget::Emp) && p.Research(2) && p.bank==3000);
-    assert(p.Current().Equip(1,Gadget::Emp) && p.Current().Equip(0,Gadget::Emp));
-    assert(p.Current().slots[1]==Gadget::Pulse && !p.Research(2));
+    assert(!p.Current().Equip(1,Gadget::Emp) && !p.Research(2) && !p.Research(0));
+    p.ChangeCareer(true);
+    assert(p.Research(6) && p.bank==3000 && p.Current().Equip(0,Gadget::Spikes));
+    assert(p.Current().slots[1]==Gadget::Pulse && !p.Research(6));
+    p.ChangeCareer(false);
     assert(p.Select(0) && p.Current().levels[1]==0 && p.Current().tech[2]==0);
     assert(p.Select(2) && !p.Select(FirstCar(true)));
     p.ChangeCareer(true);
@@ -71,7 +73,7 @@ int main()
         p.ChangeCareer(i>=ModelsPerCareer);
         assert(p.Select(i));
         const auto spec=p.Specs();
-        assert(spec.nitro==Fleet[i].nitro*.5);
+        assert(spec.nitro==Fleet[i].nitro*(InGarage(true,i) ? 1. : .5));
         // Use the flat lake bridge to isolate the launch from the grade.
         const Point start=MapPosition(421,191);
         Car car{start.x,start.y};
@@ -101,7 +103,7 @@ int main()
                 const int cash=p.bank,price=p.Current().Price(part);
                 assert(p.Improve(part) && cash-p.bank==price && price>0);
                 const auto after=p.Specs();
-                if(part==5) assert(after.nitro==(Fleet[i].nitro+.8*level)*.5);
+                if(part==5) assert(after.nitro==(Fleet[i].nitro+.8*level)*(InGarage(true,i) ? 1. : .5));
                 for(int j=0;j<StatCount;++j)
                 {
                     if(j!=part) assert(before.Stat(j)==after.Stat(j));

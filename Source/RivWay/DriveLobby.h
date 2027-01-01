@@ -32,6 +32,7 @@ public:
     void Lights(bool On);
     double SceneTime(double Local);
     RivWay::IslandMotion& Wind();
+    void Deploy(RivWay::RoadSession& Session,const RivWay::Car& Car,int Slot);
     bool Challenge(RivWay::RoadSession& Session,RivWay::Car& Car);
     int DuelTarget(const RivWay::RoadSession& Session,const RivWay::Car& Car) const;
     double Invitation() const;

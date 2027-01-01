@@ -19,8 +19,8 @@ int EventSymbol(int Id,bool Cop)
     {
         case Event::Race: case Event::Duel: return Twin;
         case Event::Trial: case Event::Response: return Flare;
-        case Event::Escape: return Boost;
-        case Event::Intercept: case Event::Sweep: case Event::Pursuit: return Tech;
+        case Event::Escape: case Event::Intercept: return Boost;
+        case Event::Sweep: case Event::Pursuit: return Tech;
         default: return Cop ? Law : House;
     }
 }

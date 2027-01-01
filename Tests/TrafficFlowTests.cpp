@@ -779,7 +779,12 @@ void Parity()
         p.selected=model;
         p.Current().levels.fill(model%2 ? 4 : 0);
         const auto stats=p.Specs();
-        auto& racer=s.Bot(CivilCount,0,3.,0,stats.top/3.6);
+        // A patrol uses the police boost curve only when its driver is
+        // actually a police unit. Keep the throttle request fixed for
+        // both roles so route selection cannot skew the comparison.
+        auto& racer=s.Bot(p.police ? CivilCount+RivalCount : CivilCount,0,3.,0,stats.top/3.6);
+        racer.chasing=p.police;
+        racer.decision=10.;
         racer.model=model;
         racer.health=racer.Specs(p).armour;
         for(int id=0;id<BodyCount;++id)

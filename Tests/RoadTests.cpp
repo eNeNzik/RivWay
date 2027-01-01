@@ -136,6 +136,9 @@ void PhysicsRun(int id,int slot)
 {
     RoadSession s;
     Car car;
+    // In the full-length pursuit, run the final car with the same
+    // upgrade budget as its rivals. The other drives stay stock.
+    if(Events[id].kind==Event::Pursuit) s.profile.cars[slot].levels.fill(MaxLevel);
     Start(s,car,id,slot);
     const int carId=s.profile.selected;
     const auto tune=s.profile.Specs().tune;
@@ -145,7 +148,27 @@ void PhysicsRun(int id,int slot)
     for(int frame=0;frame<60*180*Destination::DistanceFactor && s.phase==Phase::Running;++frame)
     {
         const double look=std::max(12.,car.speed*.65);
-        const Point goal=s.route.At(s.progress+look).At(.1);
+        // Take the open side of a roadblock rather than blindly driving
+        // down the centre through a patrol or spike strip.
+        const auto forward=car.Direction();
+        const Point driver{car.x,car.y};
+        double offset=.1,nearest=std::max(26.,car.speed*1.6);
+        auto avoid=[&](Point p,double width)
+        {
+            const double range=(p-driver).dot(forward);
+            if(range<0. || range>=nearest) return;
+            const auto road=s.route.At(s.progress+range);
+            const double side=(p-road.Centre()).dot(road.Dir().normal());
+            if(std::abs(side)>width+1.3) return;
+            nearest=range;
+            offset=std::copysign(std::min(3.5,road.Road().startWidth-1.6),-side);
+        };
+        if(s.Kind()==Event::Pursuit)
+        {
+            for(int i=0;i<5;++i) if(s.traps[i].remaining>0) avoid(s.traps[i].pos,s.traps[i].Radius());
+            for(const auto& b:s.bots) if(b.active && b.Cop()) avoid(b.Pos(),1.);
+        }
+        const Point goal=s.route.At(s.progress+look).At(offset);
         // After a side impact the car travels across its nose. Correct the
         // actual direction of travel before the slide carries it into a rail.
         const double err=std::remainder((goal-Point{car.x,car.y}).heading()-car.Course(),2*Pi);

@@ -437,6 +437,9 @@ void FRivGame::CoDrive(APadCar& Car,APlayerController* PC,float Dt)
                 if(Run.profile.police) bLights=!bLights;
                 else Challenge(Car);
             }
+            if(Run.profile.police)
+                for(int I=0;I<2;++I) if(Press(I ? EKeys::X : EKeys::Q))
+                    Car.Lobby->Deploy(Run,Car.State,I);
             if(Press(EKeys::G)) GuideHome(Car);
             if(Press(EKeys::E) && Run.phase!=RivWay::Phase::Results)
             {
@@ -646,7 +649,7 @@ void FRivGame::Move(int Direction,int Vertical)
     auto& P=Run.profile;
     switch(Page)
     {
-        case PageId::Garage: Home=Cycle(Home,Step,RivGarage::RowCount); break;
+        case PageId::Garage: Home=Cycle(Home,Step,RivGarage::Count(P.police)); break;
         case PageId::Help: case PageId::Bindings:
             Row=Cycle(Row,Vertical ? Vertical : Direction*(Bindings.Num()/2),Bindings.Num());
             break;
@@ -680,7 +683,7 @@ void FRivGame::Move(int Direction,int Vertical)
                 Slot=1-Slot;
                 Choice=int(P.Current().slots[Slot]);
             }
-            else Choice=Cycle(Choice,Step,RivWay::GadgetCount);
+            else if(Step%2) Choice=Choice ? 0 : int(RivWay::Gadget::Spikes);
             break;
         case PageId::Performance: Choice=Cycle(Choice,Step,RivWay::StatCount); break;
         case PageId::Personalise:
@@ -840,8 +843,8 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
     switch(Page)
     {
         case PageId::Garage:
-            if(Home<0 || Home>=RivGarage::RowCount) return;
-            switch(RivGarage::Rows[Home])
+            if(Home<0 || Home>=RivGarage::Count(P.police)) return;
+            switch(RivGarage::RowAt(Home))
             {
                 case HomeItem::Drive:
                     if(Solo && Car.Lobby) { Solo->Leaving=true; Car.Lobby->Park(false); }
@@ -1384,6 +1387,9 @@ void FRivGame::Drive(APadCar& Car,APlayerController* PC,float Dt,bool InputEnabl
     };
     auto& State=Car.State;
     if(InputEnabled && !Run.crash.Sliding()) ReadCamera(Car,PC);
+    if(Run.profile.police)
+        for(int I=0;I<2;++I) if(Press(I ? EKeys::X : EKeys::Q))
+            Run.Activate(I,State);
     if(!Run.crash.Active() && Run.phase!=RivWay::Phase::Drive && Run.phase!=RivWay::Phase::Results &&
        Press(EKeys::E) && RivWay::NearbyGarage(State,42,Run.profile.police)>=0)
     {
@@ -2213,10 +2219,16 @@ void FRivGame::CheckGame(APadCar& Car)
     else if(N==12)
     {
         // Exercise preserved data directly on the throwaway QA profile.
-        Navigate(PageId::Equipment);
-        Choice=2;
+        P.ChangeCareer(true);
+        Slot=0;
+        Navigate(PageId::Garage);
+        Home=RivGarage::Count(P.police)-1;
+        Enter(Car);
+        Move(1,0);
+        Check(Page==PageId::Equipment && Choice==int(RivWay::Gadget::Spikes),TEXT("patrol-menu"));
         Enter(Car); Enter(Car);
-        Check(P.Current().slots[0]==RivWay::Gadget::Emp && P.bank==3000,TEXT("loadout"));
+        Check(P.Current().slots[0]==RivWay::Gadget::Spikes && P.bank==3000,TEXT("loadout"));
+        P.ChangeCareer(false);
         Navigate(PageId::Personalise);
         Move(1,0); Enter(Car); Move(0,1); Move(1,0); Enter(Car); Move(0,1); Move(1,0); Enter(Car);
         Move(0,1); Enter(Car); Plate=TEXT("RW42"); Enter(Car);
@@ -2384,7 +2396,10 @@ void FRivGame::CheckGame(APadCar& Car)
               !GPS.Active() && LastGarage==10,TEXT("garage-in-event-and-pursuit"));
         GPS={};
         RivWay::ScenarioBot Bot(2);
-        for(int Frame=0;Frame<4000 && !Bot.done && Bot.game.cleared<2;++Frame) Bot.Drive();
+        // Reach the moving checkpoint fixture without cutting across
+        // the faster patrol alongside the driver.
+        for(int Frame=0;Frame<4000 && !Bot.done && Bot.game.cleared<2;++Frame)
+            Bot.Drive(RivWay::ScenarioBot::Passing::HoldClearLane);
         Run=Bot.game; Car.State=Bot.player;
         Navigate(PageId::Road);
         Check(Run.cleared>=2 && Run.phase==RivWay::Phase::Running && Car.State.speed>1,TEXT("mid-event"));

@@ -79,6 +79,8 @@ constexpr int PaintCount=sizeof(Paints)/sizeof(uint32_t);
 constexpr int StatCount=6, MaxLevel=5;
 enum class Gadget : int { Pulse, Turbo, Emp, Jammer, Mine, Shield, Spikes, Count };
 constexpr int GadgetCount=int(Gadget::Count), TechLimit=4;
+constexpr int PursuitLimit=3;
+constexpr bool PursuitItem(int id) { return id==int(Gadget::Pulse) || id==int(Gadget::Spikes); }
 struct Setup
 {
     int paint=0, rims=0, stripe=0;
@@ -88,6 +90,16 @@ struct Setup
     std::array<char,8> plate{"RIVWAY"};
     bool owned=false;
 
+    void PatrolKit()
+    {
+        // Old profiles shipped with a free turbo and a placeholder pulse.
+        if(!PursuitItem(int(slots[0])) || !PursuitItem(int(slots[1])))
+        {
+            slots={Gadget::Pulse,Gadget::Spikes};
+            if(tech[0]==1) tech[0]=0;
+        }
+        for(auto item:slots) tech[int(item)]=std::min(PursuitLimit,tech[int(item)]);
+    }
     int Price(int part) const
     {
         if(part<0 || part>=StatCount || levels[part]>=MaxLevel) return 0;
@@ -96,13 +108,13 @@ struct Setup
     }
     int TechPrice(int index) const
     {
-        if(index<0 || index>=GadgetCount || tech[index]>=TechLimit) return 0;
-        constexpr int costs[]={2500,4000,8000,14000};
+        if(index<0 || !PursuitItem(index) || tech[index]>=PursuitLimit) return 0;
+        constexpr int costs[PursuitLimit]={2500,4000,8000};
         return costs[tech[index]];
     }
     bool Equip(int which,Gadget item)
     {
-        if(which<0 || which>1 || int(item)<0 || item>=Gadget::Count || tech[int(item)]==0) return false;
+        if(which<0 || which>1 || !PursuitItem(int(item)) || tech[int(item)]==0) return false;
         if(slots[1-which]==item) std::swap(slots[0],slots[1]);
         else slots[which]=item;
         return true;
@@ -123,7 +135,7 @@ struct Performance
     {
         // Leave room for the final level on the quickest-launching,
         // highest-grip and shortest-stopping production models.
-        const double values[]={(top-130)/340,1.90/sprint,(handling-.44)/.94,22.5/stop,armour/475,nitro/5};
+        const double values[]={(top-130)/340,1.90/sprint,(handling-.44)/.94,22.5/stop,armour/475,nitro/10};
         return Limit(values[i],0,1);
     }
 };
@@ -133,7 +145,7 @@ inline Performance BuildPerformance(int id,const Setup& car)
     const auto& level=car.levels;
     Performance p{spec.top+6*level[0],spec.sprint*(1-.04*level[1]),
         spec.handling+.03*level[2],spec.stop*(1-.045*level[3]),spec.armour+25*level[4],
-        (spec.nitro+.8*level[5])*.5,{}};
+        (spec.nitro+.8*level[5])*(InGarage(true,id) ? 1. : .5),{}};
     p.top*=balance.speed;
     p.armour*=balance.armour;
     p.sprint/=balance.accel;
@@ -207,6 +219,7 @@ struct Profile
         for(int i=0;i<CarCount;++i)
         {
             cars[i].paint=Fleet[i].paint;
+            if(InGarage(true,i)) cars[i].PatrolKit();
             cars[i].owned=Fleet[i].price==0;
         }
     }
@@ -243,6 +256,7 @@ struct Profile
     }
     bool Research(int item)
     {
+        if(!police) return false;
         const int cost=Current().TechPrice(item);
         if(!cost || bank<cost) return false;
         bank-=cost;

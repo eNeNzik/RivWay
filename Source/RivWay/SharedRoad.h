@@ -36,7 +36,8 @@ struct DriverStyle
         for(char ch:plate) if(ch && !(ch>='A' && ch<='Z') && !(ch>='0' && ch<='9')) return false;
         for(auto level:levels) if(level>MaxLevel) return false;
         for(int i=0;i<2;++i)
-            if(tech[i]>=GadgetCount || !power[i] || power[i]>TechLimit) return false;
+            if(tech[i]>=GadgetCount || (!power[i] && !PursuitItem(tech[i])) || power[i]>TechLimit ||
+               (InGarage(true,model) && PursuitItem(tech[i]) && power[i]>PursuitLimit)) return false;
         return true;
     }
     Setup Look() const
@@ -361,6 +362,16 @@ struct Convoy
     }
     void Offers(RoadSession& s,Car& host,double dt,bool paused)
     {
+        if(pending && key.target==ChallengeKey::Device)
+        {
+            pending=false;
+            if(!paused && Ready() && s.profile.police && support.profile.police)
+            {
+                SwitchDriver(s);
+                s.Activate(key.accept,pair.other);
+                SwitchDriver(s);
+            }
+        }
         if(inviting) remaining=std::max(0.,remaining-dt);
         if(paused || !Ready() || !s.FreeToDuel() || support.health<=0 || support.crash.Active() ||
            (inviting && (remaining<=0. || !RoadSession::Alongside(host,pair.other))))
@@ -602,6 +613,7 @@ struct Convoy
         swap(s.impact,support.impact); swap(s.hitFlash,support.hitFlash);
         swap(s.impactShake,support.impactShake);
         swap(s.ammo,support.ammo); swap(s.cooldown,support.cooldown);
+        swap(s.pulseOrigin,support.pulseOrigin); swap(s.pulseRadius,support.pulseRadius);
         swap(s.pulse,support.pulse); swap(s.turbo,support.turbo); swap(s.shield,support.shield);
         swap(s.jammer,support.jammer); swap(s.disabled,support.disabled);
         swap(s.notice,support.notice); swap(s.noticeTime,support.noticeTime); swap(s.value,support.value);
@@ -670,7 +682,7 @@ struct Convoy
         for(int j=0;j<count;++j)
         {
             support.previous={visitor.x,visitor.y};
-            for(auto* v:{&support.serviceDelay,&support.impact,&support.noticeTime})
+            for(auto* v:{&support.serviceDelay,&support.impact,&support.noticeTime,&support.disabled,&support.pulse,&support.cooldown[0],&support.cooldown[1]})
                 *v=std::max(0.,*v-step);
             const Chassis chassis{support.profile.selected,support.profile.police};
             if(support.crash.Active())
@@ -684,6 +696,7 @@ struct Convoy
             const int before=s.busts;
             SwitchDriver(s);
             s.Collision(step,visitor);
+            s.CrossTraps(step,visitor,s);
             if(!s.crash.Sliding() && s.health>0) s.Service(visitor);
             SwitchDriver(s);
             if(s.busts>before) s.profile.Driver().busts+=s.busts-before;
@@ -706,7 +719,7 @@ struct Convoy
             {
                 if(session.impact>0) return;
                 const double hp=session.health;
-                session.Damage(Contact::VehicleDamage(contact.closing,other.mass/(self.mass+other.mass),ram,false,contact.Broadside(one,two,ram)));
+                session.Damage(contact.Force(one,two,ram)*Contact::VehicleDamage(contact.closing,other.mass/(self.mass+other.mass),ram,false,contact.Broadside(one,two,ram)));
                 const double armour=session.profile.Specs().armour;
                 car.Dent(normal,contact.Crush((hp-session.health)/armour),Contact::Patch(self,other,normal));
                 session.impact=.45;
@@ -820,6 +833,11 @@ struct Convoy
         }
         else if(!waiting) local.crash.immunity=std::max(0.,local.crash.immunity-dt);
         for(int i=0;i<2;++i) { local.ammo[i]=frame.ammo[i]; local.cooldown[i]=frame.cooldown[i]; }
+        if(frame.pulse>local.pulse)
+        {
+            local.pulseOrigin={guest.x,guest.y};
+            local.pulseRadius=16.;
+        }
         local.pulse=frame.pulse; local.turbo=frame.turbo; local.shield=frame.shield; local.jammer=frame.jammer;
         local.notice=Notice(frame.message); local.noticeTime=frame.noticeTime;
         motion.Sample(dt,pair.other,guest,local);

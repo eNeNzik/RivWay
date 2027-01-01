@@ -261,6 +261,9 @@ static void VerifyGarageMigration(SaveBlob& saved)
             assert(!restored.cars[other].owned && restored.standby==FirstCar(!onDuty));
             restored.ChangeCareer(!onDuty);
             assert(restored.Select(other) && restored.Current().levels[2]==0 && restored.Improve(3));
+            // A patrol tank can now hold more than the racer's maximum.
+            // Changing careers in the workshop also resets the active tank.
+            recovered.run.nitro=restored.Specs().nitro;
             auto both=recovered;
             assert(Read(recovered,both.ForCloud()) && recovered.Encode()==both.Encode());
             assert(Read(recovered,both.Encode()) && recovered.run.profile.standby==slot);

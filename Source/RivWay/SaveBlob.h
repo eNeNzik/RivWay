@@ -400,7 +400,7 @@ private:
             for(int level:setup.levels) if(level<0 || level>MaxLevel) return false;
             for(int level:setup.tech) if(level<0 || level>TechLimit) return false;
             for(Gadget id:setup.slots)
-                if(int(id)<0 || id>=Gadget::Count || setup.tech[int(id)]==0) return false;
+                if(int(id)<0 || id>=Gadget::Count || (!PursuitItem(int(id)) && setup.tech[int(id)]==0)) return false;
             if(!setup.plate[0] || setup.plate.back()) return false;
             for(char ch:setup.plate) if(ch && !(ch>='A' && ch<='Z') && !(ch>='0' && ch<='9')) return false;
         }
@@ -725,6 +725,7 @@ public:
         if(version==19 && temp.run.profile.police)
             temp.run.health=std::min(temp.run.health,temp.run.profile.Specs().armour);
         // Earlier builds could save twice the present reservoir.
+        for(int i=FirstCar(true);i<CarCount;++i) temp.run.profile.cars[i].PatrolKit();
         temp.run.nitro=std::min(temp.run.nitro,temp.run.profile.Specs().nitro);
         for(auto& b:temp.run.bots) if(b.active)
             b.nitro=std::min(b.nitro,b.Specs(temp.run.profile).nitro);

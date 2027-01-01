@@ -9,6 +9,7 @@
 #include "RivText.h"
 #include "RivSurfaceTile.h"
 #include "CrownReview.h"
+#include "ContactReplay.h"
 #include "IslandSurvey.h"
 #include "FleetView.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -111,16 +112,14 @@ void FRivGame::InspectScenery(APadCar& Car)
             {TEXT("GateRush"),1,834}, {TEXT("LastRush"),76,8346},
             {TEXT("GateFar"),1,1584}, {TEXT("FastBend"),24,942},
             {TEXT("GateHold"),1,834,true}, {TEXT("LastHold"),76,8346,true},
-            {TEXT("LinePassed"),1,6932}, {TEXT("GateClose"),1,2052},
+            {TEXT("LinePassed"),1,ContactReplay::CleanFinish}, {TEXT("GateClose"),1,2052},
             {TEXT("StartBoard"),-1,0}, {TEXT("RepairTag"),-2,0}, {TEXT("HomeTag"),-3,0},
             {TEXT("DepthHide"),1,834,true}, {TEXT("DepthEdge"),1,834,true}, {TEXT("DepthOpen"),1,834,true}
         };
-        // Replay the same live grid with the close passing line.
-        // The oncoming car hits its nose at tick 6162. Also cover recovery
-        // and the actual finish with the extra time that the crash costs.
+        // Same driving line as LinePassed, with an oncoming traffic fixture.
         const FPass Contacts[]={
-            {TEXT("OncomingHit"),1,6170}, {TEXT("AfterContact"),1,7380},
-            {TEXT("WallHit"),1,6197}, {TEXT("Rejoined"),1,6405}
+            {TEXT("OncomingHit"),1,ContactReplay::BodyShot}, {TEXT("AfterContact"),1,ContactReplay::RecoveryFinish},
+            {TEXT("WallHit"),1,ContactReplay::WallShot}, {TEXT("Rejoined"),1,ContactReplay::Rejoin}
         };
         const bool ContactRun=Reel==TEXT("RaceContact");
         if(Step>=int(ContactRun ? std::size(Contacts) : std::size(Shots))) { ReviewDriver.Reset(); End(); return; }
@@ -158,7 +157,11 @@ void FRivGame::InspectScenery(APadCar& Car)
             const int SampleFrame=FMath::Max(0,Sample.Tick+(Sample.Stopped ? 0 : Offset));
             const auto PassingMode=ContactRun ? ScenarioBot::Passing::ContactReview : Sample.Pilot==1 ?
                 ScenarioBot::Passing::HoldClearLane : ScenarioBot::Passing::Wide;
-            while(PilotBot.frame<SampleFrame && !PilotBot.done) PilotBot.Drive(PassingMode);
+            while(PilotBot.frame<SampleFrame && !PilotBot.done)
+            {
+                if(ContactRun || Label==TEXT("LinePassed")) ContactReplay::Drive(PilotBot,ContactRun);
+                else PilotBot.Drive(PassingMode);
+            }
             if(PilotBot.error)
             {
                 UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | PilotBot %s"),ANSI_TO_TCHAR(PilotBot.error));
@@ -1518,6 +1521,30 @@ void FRivGame::InspectScenery(APadCar& Car)
             Limit((120*Step+FMath::Clamp(Frame-Hold+125,0,119)-10)/30.,0.,Motorist::FireSeconds) : Times[Step];
         Run.bots[CivilCount].retired=1.+Motorist::FireSeconds-WreckStamp;
         Run.clock=WreckMovie ? WreckStamp : Frame/60.;
+    }
+    else if(Reel==TEXT("DispatchReview"))
+    {
+        if(Step>=3) { End(); return; }
+        Label=Step==0 ? TEXT("Patrol") : Step==1 ? TEXT("Gate") : TEXT("Wave");
+        if(!Frame)
+        {
+            Run.profile.ChangeCareer(true);
+            Launch(Car,0);
+            Run.bots={};
+            const auto Lane=Roadside(false)[0].lane.Ahead(108);
+            Lane.Ahead(Step==2 ? 0. : -18.).Place(Car.State,0.);
+            const bool Main=Lane.Road().main();
+            if(Step==0) Run.traps[5]={Lane.Centre(),1.,0,Main,false};
+            if(Step==1)
+            {
+                Run.traps[2]={Lane.At(3.),10.,1,Main,false};
+                Run.traps[4]={Lane.Ahead(-5.).At(-2.),10.,2,Main,true};
+            }
+            if(Step==2) { Run.pulseOrigin=Lane.Centre(); Run.pulseRadius=14.; Run.pulse=.43; }
+            const FVector Shots[]={{12.,-13.,18.},{-13.,-2.,3.},{-16.,-7.,9.}};
+            View(Lane.Centre(),Lane.Dir(),Main,Shots[Step],{0.,0.,Step ? .46 : 16.},Step==2 ? 76. : 47.);
+        }
+        Run.clock=Frame/60.;
     }
     else if(Reel==TEXT("DamageReview"))
     {
