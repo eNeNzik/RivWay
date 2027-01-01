@@ -29,7 +29,8 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
     if(Step<0) return;
     static const RivWay::Weather::Choice Initial=Atmosphere;
     static const FKey Sequence[]={EKeys::Gamepad_DPad_Down,EKeys::Gamepad_FaceButton_Bottom,
-        // Visit the new last row, restore both playlists and return to it.
+        // Wrap through the two online settings before the radio controls.
+        EKeys::Gamepad_DPad_Up,EKeys::Gamepad_DPad_Up,
         EKeys::Gamepad_DPad_Up,EKeys::Gamepad_FaceButton_Bottom,EKeys::Gamepad_FaceButton_Bottom,
         EKeys::Gamepad_FaceButton_Bottom,EKeys::Gamepad_DPad_Down,EKeys::Gamepad_DPad_Left,
         EKeys::Gamepad_DPad_Right,EKeys::Gamepad_DPad_Down,EKeys::Gamepad_FaceButton_Bottom,
@@ -57,55 +58,57 @@ void FRivGame::CheckInput(APadCar& Car,APlayerController* PC)
         {
             case 0: Check(Home==1 && bPad,TEXT("pad-selection")); break;
             case 1: Check(Page==P::Settings,TEXT("settings")); break;
-            case 2: Check(Row==MusicRow,TEXT("pad-music-row")); break;
-            case 3: Check(bRadioPage && Row==0 && Music==RivWay::Radio::Settings{},TEXT("pad-music-open")); break;
-            case 4: Check(!Music.enabled,TEXT("pad-music-off")); break;
-            case 5: Check(Music.enabled,TEXT("pad-music-on")); break;
-            case 6: Check(Row==1,TEXT("pad-music-gain")); break;
-            case 7: Check(Music.level==5 && Run.profile.settings.effects==6,TEXT("pad-separate-gains")); break;
-            case 8: Check(Music.level==6,TEXT("pad-music-volume-back")); break;
-            case 9: Check(Row==2,TEXT("pad-first-track")); break;
-            case 10: Check(Music.tracks==(RivWay::Radio::All^1),TEXT("pad-skip-roam")); break;
-            case 11: Check(Music.tracks==RivWay::Radio::All,TEXT("pad-enable-roam")); break;
-            case 14: Check(Row==RadioRows-1,TEXT("pad-last-track")); break;
-            case 15: Check(Music.tracks==(RivWay::Radio::All^(1<<(RivWay::Radio::Count-1))),
+            case 2: Check(Row==CheckRow,TEXT("pad-validation-row")); break;
+            case 3: Check(Row==LobbyRow,TEXT("pad-capacity-row")); break;
+            case 4: Check(Row==MusicRow,TEXT("pad-music-row")); break;
+            case 5: Check(bRadioPage && Row==0 && Music==RivWay::Radio::Settings{},TEXT("pad-music-open")); break;
+            case 6: Check(!Music.enabled,TEXT("pad-music-off")); break;
+            case 7: Check(Music.enabled,TEXT("pad-music-on")); break;
+            case 8: Check(Row==1,TEXT("pad-music-gain")); break;
+            case 9: Check(Music.level==5 && Run.profile.settings.effects==6,TEXT("pad-separate-gains")); break;
+            case 10: Check(Music.level==6,TEXT("pad-music-volume-back")); break;
+            case 11: Check(Row==2,TEXT("pad-first-track")); break;
+            case 12: Check(Music.tracks==(RivWay::Radio::All^1),TEXT("pad-skip-roam")); break;
+            case 13: Check(Music.tracks==RivWay::Radio::All,TEXT("pad-enable-roam")); break;
+            case 16: Check(Row==RadioRows-1,TEXT("pad-last-track")); break;
+            case 17: Check(Music.tracks==(RivWay::Radio::All^(1<<(RivWay::Radio::Count-1))),
                            TEXT("pad-skip-pursuit")); break;
-            case 16: Check(Music==RivWay::Radio::Settings{},TEXT("pad-enable-pursuit")); break;
-            case 17: Check(Page==P::Settings && !bRadioPage && Row==MusicRow,TEXT("pad-music-back")); break;
-            case 18: Check(Row==10,TEXT("shake-row")); break;
-            case 19: Check(Row==9,TEXT("bindings-row")); break;
-            case 20: Check(Row==8,TEXT("tint-row")); break;
-            case 21: Check(Row==7,TEXT("optimization-row")); break;
-            case 22: Check(Row==6,TEXT("graphics-row")); break;
-            case 23: Check(bGraphicsPage && Row==0,TEXT("pad-graphics")); break;
-            case 24: Check(Row==FrontRow,TEXT("pad-weather-row")); break;
-            case 25: Check(Atmosphere.forecast==(Initial.forecast+1)%RivWay::Weather::ForecastCount &&
+            case 18: Check(Music==RivWay::Radio::Settings{},TEXT("pad-enable-pursuit")); break;
+            case 19: Check(Page==P::Settings && !bRadioPage && Row==MusicRow,TEXT("pad-music-back")); break;
+            case 20: Check(Row==10,TEXT("shake-row")); break;
+            case 21: Check(Row==9,TEXT("bindings-row")); break;
+            case 22: Check(Row==8,TEXT("tint-row")); break;
+            case 23: Check(Row==7,TEXT("optimization-row")); break;
+            case 24: Check(Row==6,TEXT("graphics-row")); break;
+            case 25: Check(bGraphicsPage && Row==0,TEXT("pad-graphics")); break;
+            case 26: Check(Row==FrontRow,TEXT("pad-weather-row")); break;
+            case 27: Check(Atmosphere.forecast==(Initial.forecast+1)%RivWay::Weather::ForecastCount &&
                           Atmosphere.period==Initial.period,TEXT("pad-weather-change")); break;
-            case 26: Check(Atmosphere==Initial,TEXT("pad-weather-back")); break;
-            case 27: Check(Row==SunRow,TEXT("pad-sun-row")); break;
-            case 28: Check(Atmosphere.period==(Initial.period+1)%RivWay::Weather::PeriodCount &&
+            case 28: Check(Atmosphere==Initial,TEXT("pad-weather-back")); break;
+            case 29: Check(Row==SunRow,TEXT("pad-sun-row")); break;
+            case 30: Check(Atmosphere.period==(Initial.period+1)%RivWay::Weather::PeriodCount &&
                            Atmosphere.forecast==Initial.forecast,TEXT("pad-time-change")); break;
-            case 29: Check(Atmosphere==Initial,TEXT("pad-time-back")); break;
-            case 30: Check(Page==P::Settings && !bGraphicsPage && Row==6,TEXT("pad-graphics-back")); break;
-            case 31: Check(Row==5,TEXT("volume-row")); break;
-            case 32: Check(Run.profile.settings.effects==5,TEXT("volume-down")); break;
-            case 33: case 37: Check(Page==P::Garage,TEXT("back")); break;
-            case 34: Check(Page==P::Map,TEXT("map")); break;
-            case 35: Check(Atlas.filter==1 && !bInvite,TEXT("next-filter")); break;
-            case 36: Check(Atlas.filter==0 && !bLeave,TEXT("all-filter")); break;
-            case 38: case 42: Check(Page==P::Friends,TEXT("online-tab")); break;
-            case 39: case 41: Check(Page==P::Map,TEXT("map-tab")); break;
-            case 40: case 43: Check(Page==P::Garage,TEXT("garage-tab")); break;
-            case 45: Check(Home==6,TEXT("seven-rows-wrap")); break;
-            case 47: Check(Home==4,TEXT("skip-parked-rows")); break;
-            case 48: Check(Page==P::Performance,TEXT("garage-upgrades")); break;
-            case 49: Check(Page==P::Garage,TEXT("garage-back")); break;
-            case 50: Check(InGarage(),TEXT("space-stays-parked")); break;
-            case 51:
+            case 31: Check(Atmosphere==Initial,TEXT("pad-time-back")); break;
+            case 32: Check(Page==P::Settings && !bGraphicsPage && Row==6,TEXT("pad-graphics-back")); break;
+            case 33: Check(Row==5,TEXT("volume-row")); break;
+            case 34: Check(Run.profile.settings.effects==5,TEXT("volume-down")); break;
+            case 35: case 39: Check(Page==P::Garage,TEXT("back")); break;
+            case 36: Check(Page==P::Map,TEXT("map")); break;
+            case 37: Check(Atlas.filter==1 && !bInvite,TEXT("next-filter")); break;
+            case 38: Check(Atlas.filter==0 && !bLeave,TEXT("all-filter")); break;
+            case 40: case 44: Check(Page==P::Friends,TEXT("online-tab")); break;
+            case 41: case 43: Check(Page==P::Map,TEXT("map-tab")); break;
+            case 42: case 45: Check(Page==P::Garage,TEXT("garage-tab")); break;
+            case 47: Check(Home==6,TEXT("seven-rows-wrap")); break;
+            case 49: Check(Home==4,TEXT("skip-parked-rows")); break;
+            case 50: Check(Page==P::Performance,TEXT("garage-upgrades")); break;
+            case 51: Check(Page==P::Garage,TEXT("garage-back")); break;
+            case 52: Check(InGarage(),TEXT("space-stays-parked")); break;
+            case 53:
                 Check(Page==P::Map,TEXT("choose-departure"));
                 SelectDestination(LastGarage);
                 break;
-            case 52: Check(OnRoad(),TEXT("free-drive")); break;
+            case 54: Check(OnRoad(),TEXT("free-drive")); break;
         }
         return;
     }

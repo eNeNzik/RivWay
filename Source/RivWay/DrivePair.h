@@ -2,7 +2,7 @@
 #include "DriveModel.h"
 #include <cstdint>
 
-// The host integrates both cars. Guests send only controls, never transforms.
+// The host integrates both cars. A reported pose is only used to check prediction.
 namespace RivWay
 {
 struct Input
@@ -75,7 +75,7 @@ struct Packet
 static_assert(sizeof(Packet)==128);
 struct Pair
 {
-    static constexpr uint32_t version=0x52570010;
+    static constexpr uint32_t version=0x52570011;
     uint64_t lobby;
     bool host;
     Car other, localTarget, otherTarget;

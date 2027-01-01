@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=24;
+    static constexpr uint32_t Version=25;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -281,9 +281,17 @@ private:
         }
     }
 
-    template<class A> void EquipmentData(A& f)
+    template<class A> void EquipmentData(A& f,uint32_t version)
     {
-        auto wheels=[&](Car& c){ f(c.flatTime,c.flatMask,c.stripContact); };
+        auto wheels=[&](Car& c){ f(c.flatTime,c.flatMask,c.stripContact); if(version>=25 && c.flatTime>0) f(c.flatLevel); };
+        if(version>=25)
+        {
+            for(auto& b:run.bots) if(b.active && b.Cop())
+            {
+                f(b.freePursuit);
+                if(b.freePursuit) f(b.pursuitAim.x,b.pursuitAim.y);
+            }
+        }
         wheels(car);
         for(auto& b:run.bots)
         {
@@ -295,6 +303,12 @@ private:
             auto& t=run.traps[j];
             if(j>=6) f(t.pos.x,t.pos.y,t.remaining,t.level,t.main,t.spikes);
             if(t.remaining>0) f(t.velocity.x,t.velocity.y,t.lift,t.rise,t.yaw,t.spin,t.width,t.armour,t.loose,t.departing,t.airdrop);
+        }
+        if(version>=25) for(int j:{5,5+Trap::Area})
+        {
+            auto& t=run.traps[j];
+            if(t.remaining>0) f(t.acquired,t.flightAim.x,t.flightAim.y,t.hover.x,t.hover.y,
+                                t.airSpeed.x,t.airSpeed.y,t.cruiseBlend);
         }
         f(run.waveTime,run.waveOrigin.x,run.waveOrigin.y,run.waveRadius);
     }
@@ -498,13 +512,15 @@ private:
             return false;
         if(s.phase==Phase::Running && s.Kind()==Event::Cruise) return false;
         for(int item:s.ammo) if(item<0 || item>TechLimit+2) return false;
-        auto tyres=[](const Car& c){return c.flatTime>=0 && c.flatTime<=10 && unsigned(c.flatMask)<16 && unsigned(c.stripContact)<(1u<<Trap::Count);};
+        auto tyres=[](const Car& c){return c.flatLevel>=1 && c.flatLevel<=PursuitLimit && c.flatTime>=0 && c.flatTime<=10 && unsigned(c.flatMask)<16 && unsigned(c.stripContact)<(1u<<Trap::Count);};
         if(s.waveSource<RoadSession::Friend || s.waveSource>=BotCount) return false;
         for(int i:{5,5+Trap::Area})
         {
             const auto& aircraft=s.traps[i];
             if(!(aircraft.probeTime>=0. && aircraft.probeTime<=.12 && aircraft.flightFloor>=0. &&
-                 aircraft.flightFloor<5000. && std::abs(aircraft.flightTurn)<=1.08)) return false;
+                 aircraft.flightFloor<5000. && std::abs(aircraft.flightTurn)<=1.08 &&
+                 aircraft.cruiseBlend>=0. && aircraft.cruiseBlend<=1. && aircraft.airSpeed.length()<500. &&
+                 aircraft.hover.length()<1.e6 && aircraft.flightAim.length()<1.e6)) return false;
         }
         if(!tyres(car) || s.waveTime<0 || s.waveTime>.68 || s.waveRadius<0 || s.waveRadius>22) return false;
         for(const auto& b:s.bots) if(!tyres(b.body) || unsigned(b.strips)>2 || unsigned(b.waves)>2 ||
@@ -515,6 +531,7 @@ private:
         for(int i=0;i<BotCount;++i)
         {
             const auto& b=s.bots[i];
+            if(b.freePursuit && !(b.pursuitAim.length()<1.e6)) return false;
             if(b.upgradeFloor!=0 && b.upgradeFloor!=1 && b.upgradeFloor!=3) return false;
             if(!(std::abs(b.backOut)<=2.1 && std::abs(b.exitLine)<=4.)) return false;
             if(b.memory>60 || b.caution>60 || b.seen.length()>35000 || b.seenVelocity.length()>155) return false;
@@ -562,7 +579,7 @@ private:
         if(version>=17) DuelData(f);
         if(version>=18 && run.duel.Active()) f(run.duel.survey);
         if(version>=19) ContactData(f,version);
-        if(version>=23) EquipmentData(f);
+        if(version>=23) EquipmentData(f,version);
         if(version>=24) MotionData(f);
         if(masks)
         {
@@ -690,7 +707,7 @@ public:
             }
         }
         if(version>=19) temp.ContactData(f,version);
-        if(version>=23) temp.EquipmentData(f);
+        if(version>=23) temp.EquipmentData(f,version);
         else temp.run.traps[3]={}; // The old second plastic panel was never a parked car.
         if(version>=24) temp.MotionData(f);
         // An old one-on-one in progress must not acquire several dozen

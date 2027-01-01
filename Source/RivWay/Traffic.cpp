@@ -407,7 +407,9 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel,
     const bool civil=b.role==Role::Civilian;
     const auto& target=b.quarry>=0 ? bots[b.quarry].body : b.guestTarget && guest ? *guest : player;
     const Point p=b.Pos(),axis=b.lane.Dir(),right=axis.normal();
-    const bool visible=Traffic::Visible(b.body,target,b.Cop());
+    b.freePursuit=false;
+    const bool visible=Traffic::Visible(b.body,target,b.Cop()) ||
+        (b.Responding() && Traffic::WithinReach(b.body,target,55.));
     if(b.Responding() && visible)
     {
         b.seen={target.x,target.y};
@@ -660,6 +662,43 @@ void RoadSession::Think(int i,const Car& player,const Car* guest,int guestModel,
     b.queued=scan.stopped || (scan.holdRight && choice.speed<.25) || choice.speed<0 ||
         (!civil && b.body.contact && std::abs(b.lateral)>road.margin) || b.held<0;
     b.emergency=scan.stopNow;
+    if(!tracking || !b.Cop() || !visible || b.backOut>0. || b.stun>0.) return;
+    const double distance=to.length();
+    const auto ground=DrivingRoad(quarry,target.mainRoad);
+    const bool outside=ground.distance>ground.halfWidth-2. || std::abs(b.lateral)>road.margin;
+    if(distance> (outside ? 175. : 36.) || distance<.2) return;
+    // Chase in world coordinates through open shoulders, fields and service
+    // lanes. Sweep the same chassis as the player before taking a shortcut.
+    const auto intercept=quarry+b.seenVelocity*Limit(distance/55.,0.,.6);
+    const auto direct=intercept-p;
+    const double length=direct.length();
+    if(length<.2) return;
+    const auto heading=direct.heading();
+    const auto clearance=std::min(length,Limit(12.+std::abs(b.body.speed)*1.45,16.,72.));
+    for(double offset:{0.,.33,-.33,.68,-.68,1.1,-1.1})
+    {
+        if(!outside && offset!=0.) break;
+        const Point dir{std::cos(heading+offset),std::sin(heading+offset)};
+        if(RoadsideContact::Find(p,p+dir*clearance,dir,{b.model,true},b.body.mainRoad)) continue;
+        bool blocked=false;
+        for(int j=0;j<BotCount;++j)
+        {
+            const auto& other=bots[j];
+            if(j==i || j==b.quarry || (!other.active && !other.Retained())) continue;
+            const auto d=other.Pos()-p;
+            if(d.dot(dir)>0. && d.dot(dir)<clearance && std::abs(d.dot(dir.normal()))<2.45)
+            { blocked=true; break; }
+        }
+        if(blocked) continue;
+        b.freePursuit=true;
+        b.pursuitAim=p+dir*length;
+        const double closing=std::max(0.,b.seenVelocity.dot(dir));
+        const double room=std::max(0.,distance-4.3);
+        b.held=std::min(spec.top/3.6,closing+std::min(room*1.7,std::sqrt(1.45*spec.tune.brake*room)));
+        if(offset!=0.) b.held=std::min(b.held,13.);
+        b.queued=b.emergency=false;
+        break;
+    }
 }
 
 namespace
@@ -840,7 +879,9 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         // nose still pointing into it. Keep steering authority to pull away.
         const bool gliding=!sliding && car.contact && car.speed>0 && std::abs(car.slip)>.001;
         const Point forward=sliding ? car.Direction() : Point{std::cos(car.heading),std::sin(car.heading)};
-        const double alignment=forward.dot(b.lane.Dir());
+        const bool pursue=b.freePursuit && b.Responding() && b.memory>0 && !civil && b.stun<=0 && b.backOut<=0.;
+        const Point intercept=b.pursuitAim-b.Pos();
+        const double alignment=pursue ? forward.dot(intercept)/std::max(.1,intercept.length()) : forward.dot(b.lane.Dir());
         const double turnSpeed=civil ? 4.5 : 5.6;
         const bool rejoining=b.competitor && !b.finished && route.At(b.progress).edge!=b.lane.edge;
         const bool tightTurn=(b.Responding() || rejoining || b.role==Role::Racer) && std::abs(car.steer)>.50 && alignment<.90;
@@ -857,7 +898,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         // After a side impact the target may be far ahead while our
         // tyres are sliding towards the shoulder. Scrub that motion
         // before trying to catch up or fire the nitro again.
-        if(!civil && car.speed>4. && desired>turnSpeed)
+        if(!pursue && !civil && car.speed>4. && desired>turnSpeed)
         {
             const double room=std::min(b.lane.Road().startWidth,b.lane.Road().endWidth)-1.8;
             const double outward=car.speed*car.Direction().dot(b.lane.Dir().normal())*
@@ -896,7 +937,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         }
         // Save a useful charge for the exit. The speed request already
         // includes the next braking point and any slower traffic ahead.
-        const bool clear=alignment>.991 && std::abs(car.steer)<.022 && std::abs(b.lateral-b.goal)<(b.boosting ? 3. : 1.85) &&
+        const bool clear=!pursue && alignment>.991 && std::abs(car.steer)<.022 && std::abs(b.lateral-b.goal)<(b.boosting ? 3. : 1.85) &&
             std::abs(load)<(b.boosting ? .76 : .48) &&
             !sliding && !b.emergency && !b.queued && !rejoining;
         const bool reserve=b.nitro>=(expert ? .95 : 1.3) || (b.competitor && route.length-b.progress<160. && b.nitro>.2);
@@ -950,7 +991,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
             car.speed=tune.Roll(car.speed,dt/steps,gas,stop,pedal,gravity);
             if(car.impactTime<=0.)
                 car.speed=Approach(car.speed,0.,Tuning::SideLoss(car.speed,car.slip)*dt/steps);
-            car.speed=Limit(car.speed,0.,civil ? CivilMax : spec.top/3.6);
+            car.speed=Limit(car.speed,0.,std::min(tune.top/3.6,civil ? CivilMax : spec.top/3.6));
         }
 
         // Pure pursuit on the chosen branch. Look farther ahead at speed and
@@ -985,10 +1026,10 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         // At an acute fork, first use the outside of the entry, then
         // aim through the turn. The old short look would alternate between
         // the two arms as the projected position fell back from the vertex.
-        Point ray=aim.At(targetLine)-b.Pos();
+        Point ray=pursue ? intercept*(std::min(1.,look/std::max(.01,intercept.length()))) : aim.At(targetLine)-b.Pos();
         double hairpin=0.;
         const double end=b.lane.Road().length-b.lane.offset;
-        if(!reverse && end<12. && b.lane.Options().size()>1)
+        if(!pursue && !reverse && end<12. && b.lane.Options().size()>1)
         {
             Lane exit=b.lane;
             if(shortcut) exit=route.At(b.progress+end+.0001);
@@ -1012,6 +1053,10 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
             angle=-std::copysign(.42,b.exitLine);
         else if(reverse)
             angle=Limit(.75*std::remainder(car.heading-b.lane.Dir().heading(),2*Pi),-.32,.32);
+        else if(pursue)
+        {
+            if(alignment<.15) angle=std::copysign(.64,std::abs(side)<.15 ? car.steer : side);
+        }
         else if(hairpin && !gliding)
             angle=.64*hairpin;
         else if(!civil && alignment<-.15 && std::abs(b.lateral)>1.3)
@@ -1043,7 +1088,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         // Limit outward velocity before reaching the far side of a pass.
         // Reserve room for the steering rack to unwind before the tyres
         // can generate full lateral acceleration in the opposite direction.
-        if(!civil && speed>30. && alignment>.82 && !reverse && std::abs(car.slip)<.015)
+        if(!pursue && !civil && speed>30. && alignment>.82 && !reverse && std::abs(car.slip)<.015)
         {
             const double across=speed*forward.dot(b.lane.Dir().normal());
             const double outward=std::abs(across);
@@ -1077,7 +1122,7 @@ void RoadSession::MoveTraffic(double dt,const Car& player,const Car* guest,int g
         // steering to the road and unwind before the exit or a reversal.
         const double effort=Limit(car.steer/std::max(.001,lock),-1.,1.);
         const bool counter=car.driftSide*effort<0 || std::abs(car.slip)>.43;
-        const bool initiateSlide=!civil && sprinting && !rejoining && !b.boosting && !b.emergency &&
+        const bool initiateSlide=!pursue && !civil && sprinting && !rejoining && !b.boosting && !b.emergency &&
             !b.queued && speed>18 && tune.drift>0 && b.impact<=0 && b.stun<=0 && !counter &&
             alignment>.91 && shock<.1 && std::abs(b.lateral)<margin-.4 &&
             std::abs(bend)>(sliding ? .050 : .091) && effort*load>0 &&

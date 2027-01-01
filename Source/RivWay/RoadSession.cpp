@@ -18,7 +18,7 @@ int RoadSession::Position(int entrant) const
        (entrant<CivilCount || entrant>=CivilCount+RivalCount || !bots[entrant].competitor)) return 0;
     if(entrant==Friend && !partner.active) return 0;
     const double mine=ahead(entrant);
-    int pos=1;
+    int pos=1+(entrant==Driver ? groupAhead : 0);
     auto count=[&](int other)
     {
         if(other==entrant) return;
@@ -273,10 +273,10 @@ bool RoadSession::AtStart(int id,const Car& player,bool checkHeading) const
                               (player.speed<2. || player.Direction().dot(axis)>0.)));
 }
 
-bool RoadSession::StartEvent(int id,Car& player)
+bool RoadSession::StartEvent(int id,Car& player,int humans)
 {
     if(phase!=Phase::Drive || crash.Active() || health<=0 || TooFastToStart(player) || !AtStart(id,player)) return false;
-    Begin(id,player,false,true);
+    Begin(id,player,false,true,humans);
     return true;
 }
 
@@ -303,11 +303,12 @@ void RoadSession::Refill()
     disabled=0;
 }
 
-void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
+void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace,int humans)
 {
     if(id<0 || id>=EventCount || !Events[id].Available(profile.police)) return;
     duel={};
     partner={};
+    groupSize=std::clamp(humans,0,100); groupAhead=0;
     const double carriedHealth=health,carriedNitro=nitro;
     const auto carriedAmmo=ammo;
     const bool pursued=inPlace && pursuit && !profile.police && Events[id].kind!=Event::Cruise;
@@ -352,7 +353,7 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
     chaseBanner=(pursuit || RacePolice()) && countdown==0 ? 1. : 0.;
     reacquired=false;
     // Build the course from the surveyed line. Move the grid, never the driver.
-    if(Racing()) grid=RivalCount;
+    if(Racing()) grid=std::max(0,RivalCount-std::max(0,groupSize-1));
     if(RacePolice()) grid=Kind()==Event::Intercept ? 1 : 4;
     bool join[RivalCount]{};
     if(streetStart)
@@ -429,7 +430,7 @@ void RoadSession::Cruise(Car& player)
     event=0;
     phase=Phase::Drive;
     route={}; result={};
-    duel={}; partner={};
+    duel={}; partner={}; groupSize=groupAhead=0;
     progress=elapsed=countdown=penalty=0;
     cleared=grid=busts=0;
     suspects=0;
@@ -1379,7 +1380,7 @@ void RoadSession::Tick(double dt,Car& player,const Car* guest,int guestModel)
         return;
     }
     if(!guest) partner={};
-    if(phase==Phase::Running && Racing() && guest && !partner.finished)
+    if(!groupSize && phase==Phase::Running && Racing() && guest && !partner.finished)
     {
         if(!partner.active)
         {

@@ -485,6 +485,8 @@ class FRivMesh
     UStaticMeshComponent* Calipers[4]{};
     UStaticMeshComponent* Clamps[2]{};
     UStaticMeshComponent* Yoke=nullptr;
+    UTextRenderComponent* Registration=nullptr;
+    UStaticMeshComponent* PlatePanel=nullptr;
     UStaticMeshComponent* Needles[2]{};
     FVector Hubs[4]{};
     double BrakeOffset=0.;
@@ -785,6 +787,7 @@ public:
         if(IsValid(Actor)) Actor->Destroy();
         Actor=nullptr;
         Blaze=nullptr;
+        Registration=nullptr; PlatePanel=nullptr;
         Suspension={};
         LastPoseTime=-1.;
         // Replacing the rig to drop a wheel must not discard the final blow.
@@ -999,6 +1002,7 @@ public:
                 auto* Backing=Part(Actor,Library.Box.Get(),Shell,Panel,FVector(.021,.526,.119));
                 Backing->SetMaterial(0,Material(0xe7e9e8,.52f));
                 Backing->SetCullDistance(3650.f);
+                PlatePanel=Backing;
             }
             auto* Plate=NewObject<UTextRenderComponent>(Actor);
             Actor->AddInstanceComponent(Plate);
@@ -1013,6 +1017,7 @@ public:
             Plate->SetCastShadow(false);
             Plate->SetCullDistance(3650.f);
             Plate->RegisterComponent();
+            Registration=Plate;
         }
         const auto Range=RivWay::Graphics::Select(Detail);
         TInlineComponentArray<UPrimitiveComponent*> Parts(Actor);
@@ -1023,6 +1028,36 @@ public:
                 Item->SetCullDistance(float(Range.Visible(FMath::RoundToInt(Item->LDMaxDrawDistance))));
         }
     }
+    void SeatPlate(const uint8* Pixels)
+    {
+        if(!Registration) return;
+        using Grid=RivWay::CoachWear::PanelLattice;
+        // Match the atlas coordinates, BGRA packing and trilinear interpolation
+        // of the coach material. Sample the two ends to rotate the rigid plate.
+        const FVector Rest=Socket(TEXT("Plate"));
+        auto Offset=[&](FVector P)
+        {
+            if(!Pixels) return FVector::ZeroVector;
+            const FVector Q=P/Grid::Spacing+FVector(36,16,1);
+            const FVector G(FMath::Clamp(Q.X,0.,Grid::X-1.),FMath::Clamp(Q.Y,0.,Grid::Y-1.),FMath::Clamp(Q.Z,0.,Grid::Z-1.));
+            const int X=FMath::Min(int(G.X),Grid::X-2),Y=FMath::Min(int(G.Y),Grid::Y-2),Z=FMath::Min(int(G.Z),Grid::Z-2);
+            FVector D=FVector::ZeroVector;
+            for(int I=0;I<8;++I)
+            {
+                const int A=I&1,B=(I>>1)&1,C=I>>2;
+                const auto* V=Pixels+4*(X+A+(Y+B)*Grid::X+(Z+C)*Grid::Layer);
+                const double W=(A?G.X-X:1.-G.X+X)*(B?G.Y-Y:1.-G.Y+Y)*(C?G.Z-Z:1.-G.Z+Z);
+                D+=FVector(V[2]-128,V[1]-128,V[0]-128)*(.25*W);
+            }
+            return D;
+        };
+        const FVector Across=FVector(0,42,0)+Offset(Rest+FVector(0,21,0))-Offset(Rest-FVector(0,21,0));
+        const FVector Up=FVector(0,0,10)+Offset(Rest+FVector(0,0,5))-Offset(Rest-FVector(0,0,5));
+        const auto Rotation=FRotationMatrix::MakeFromYZ(Across,Up).Rotator();
+        const FVector Origin=Rest+Offset(Rest);
+        Registration->SetRelativeLocationAndRotation(Origin,Rotation.Quaternion()*FRotator(0,180,0).Quaternion());
+        if(PlatePanel) PlatePanel->SetRelativeLocationAndRotation(Origin+Rotation.RotateVector(FVector(1.15,0,0)),Rotation);
+    }
     void PublishFlex()
     {
         using Grid=RivWay::CoachWear::PanelLattice;
@@ -1031,6 +1066,7 @@ public:
         TArray<uint8> Pixels;
         Pixels.SetNumUninitialized(Grid::Count*4);
         RestShape.Encode(Springs,Pixels.GetData());
+        SeatPlate(Pixels.GetData());
         if(!FlexMap)
         {
             FlexMap.Reset(RivTextures::Linear(Grid::X,Grid::Y*Grid::Z,PF_B8G8R8A8,Pixels,TF_Bilinear));
@@ -1091,7 +1127,7 @@ public:
         // Keep the permanent shape after the 450 ms spring response, even
         // on a parked vehicle or after a cull / save / mesh replacement.
         if(!Damaged || !Continuous) Springs.Reset();
-        if(!Damaged) RestShape.Reset();
+        if(!Damaged) { RestShape.Reset(); SeatPlate(nullptr); }
         else
         {
             const bool SurfaceChanged=FMemory::Memcmp(LastSkin,Shape.data,32*sizeof(float))!=0;
@@ -1551,6 +1587,8 @@ void FFleetView::Destroy()
     Captions.Reset();
     for(auto& Mesh:Models) Mesh->Destroy();
     Models.Reset();
+    for(auto& Guest:Guests) Guest.Value->Destroy();
+    Guests.Reset();
     for(auto& Unit:BlockCars) if(Unit) { Unit->Destroy(); Unit.Reset(); }
     if(IsValid(Hangar)) Hangar->Destroy();
     for(auto* Marker:Gate) if(IsValid(Marker)) Marker->Destroy();
@@ -1622,7 +1660,7 @@ void FFleetView::Studio(APadCar& Player,const FRivGame& Game,double Dt)
 void FFleetView::Introduction(APadCar& Player,const FRivGame& Game)
 {
     const auto& S=Game.Run;
-    const auto* Host=Game.Solo && Player.Lobby ? Player.Lobby->Other() : nullptr;
+    const auto* Host=Game.Solo && !S.groupSize && Player.Lobby ? Player.Lobby->Other() : nullptr;
     const auto Transform=Host ? RoadTransform(*Host) : Player.GetActorTransform();
     RivWay::CameraRig::ArrivalFrame Pack;
     bool Arriving=false;
@@ -1974,7 +2012,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     else if(auto* PC=World->GetFirstPlayerController(); !Impact && PC && PC->GetViewTarget()==Camera)
         PC->SetViewTarget(&Player);
     const auto* Other=Player.Lobby ? Player.Lobby->Other() : nullptr;
-    const auto& Viewer=Game.Solo && S.phase==RivWay::Phase::Intro && Other ? *Other : Player.State;
+    const auto& Viewer=Game.Solo && !S.groupSize && S.phase==RivWay::Phase::Intro && Other ? *Other : Player.State;
     const RivWay::Point Me{Viewer.x,Viewer.y};
     const auto HostSetup=Game.Solo && Other ? Player.Lobby->Style().Look() : S.profile.Current();
     for(int I=0;I<RivWay::BotCount;++I)
@@ -2011,6 +2049,25 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
         Peer.Pose(*Other,Pose,Time,Emergency || Player.Lobby->FriendLights(),Player.Lobby->FriendBoost(),true,Air.lift>.02);
     }
     else Peer.Hide();
+    TSet<uint64> VisibleGuests;
+    if(!Room && Player.Lobby) for(const auto& D:Player.Lobby->Drivers())
+    {
+        const double Range=std::hypot(Me.x-D.Car.x,Me.y-D.Car.y);
+        if(!Distances.InRange(Range,510.)) continue;
+        VisibleGuests.Add(D.Id);
+        auto& Vehicle=Guests.FindOrAdd(D.Id);
+        if(!Vehicle) Vehicle=MakeShared<FRivMesh>(*this,1);
+        RivWay::Setup Look;
+        Look.paint=D.Paint; Look.rims=D.Rims; Look.stripe=D.Stripe;
+        FCStringAnsi::Strncpy(Look.plate.data(),TCHAR_TO_ANSI(*D.Plate),int(Look.plate.size()));
+        Vehicle->Apply(World,D.Model,Look,RivWay::InGarage(true,D.Model),false,OtherDetail);
+        Vehicle->BodyWear(D.Car,D.Condition,Time);
+        Vehicle->Pose(D.Car,RoadTransform(D.Car),Time,D.Lights,D.Boost,Cabin.InRange(Range,51.));
+    }
+    for(auto It=Guests.CreateIterator();It;++It) if(!VisibleGuests.Contains(It.Key()))
+    {
+        It.Value()->Destroy(); It.RemoveCurrent();
+    }
     Checkpoint(Player,Game);
     EventEntrances(Player,Game);
     DrawMarkers(Player,Game);

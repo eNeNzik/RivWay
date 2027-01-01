@@ -305,7 +305,8 @@ struct Motorist
     int quarry=-1;
     // Transient visual memory. Once sight is lost a patrol drives towards
     // this observation, never the target's hidden position.
-    Point seen{},seenVelocity{};
+    Point seen{},seenVelocity{},pursuitAim{};
+    bool freePursuit=false;
     double memory=0,caution=0;
     bool arrested=false,intervening=false;
     // One second of reserved time keeps the cold chassis in the traffic pool.
@@ -382,6 +383,9 @@ struct Trap
     bool loose=false,departing=false,airdrop=false;
     // Host terrain preview retained between flight-planning ticks.
     double probeTime=0,flightFloor=0,flightTurn=0;
+    Point flightAim{},hover{},airSpeed{};
+    double cruiseBlend=0;
+    bool acquired=false;
     double Radius() const { return (spikes ? 2. : 1.85)*width; }
     double Age() const { return 30.-remaining; }
     double Extension() const
@@ -572,6 +576,8 @@ public:
     RaceRoute route;
     DuelState duel;
     RacePartner partner;
+    // The lobby tracks each additional entrant independently on the host.
+    int groupSize=0,groupAhead=0;
     Phase phase=Phase::Drive;
     Reward result;
     CrashShot crash;
@@ -628,7 +634,7 @@ public:
     unsigned waveSerial=0,hostSeen=0,guestSeen=0;
     int waveSource=0;
     bool waveMain=false;
-    void ReceiveWave(Car& car,bool guest);
+    void ReceiveWave(Car& car,bool guest,bool sourceEligible=true);
     void Support(double dt,const Car& driver,const Car* guest,int base,int level,bool active);
     bool LayStrip(const Car& car,int level,int first,int last);
     void DispatchTraffic(double dt,Car& driver,const Car* guest);
@@ -671,7 +677,7 @@ public:
         for(const auto& other:bots) if(other.competitor && other.finished) ++ahead;
         return route.length+RivalCount+2-ahead;
     }
-    int Entrants() const { return duel.Active() ? 2 : grid+1+int(partner.active); }
+    int Entrants() const { return duel.Active() ? 2 : grid+(groupSize ? groupSize : 1+int(partner.active)); }
     bool FreeToDuel() const { return phase==Phase::Drive && !profile.police && !crash.Active() && health>0; }
     static bool Alongside(const Car& player,const Car& rival,double limit=DuelState::Range);
     int DuelOpponent(const Car& player) const;
@@ -688,9 +694,9 @@ public:
     int NearbyRival(const Car& player,double range) const;
     int NearbyEvent(const Car& player,double range) const;
     bool AtStart(int id,const Car& player,bool checkHeading=true) const;
-    bool StartEvent(int id,Car& player);
+    bool StartEvent(int id,Car& player,int humans=0);
     void Depart(int district,const Lane& lane,Car& player);
-    void Begin(int id,Car& player,bool rolling=false,bool inPlace=false);
+    void Begin(int id,Car& player,bool rolling=false,bool inPlace=false,int humans=0);
     void Cruise(Car& player);
     void CoastAfterEvent(double dt,const Car& player);
     void Recover(Car& player);

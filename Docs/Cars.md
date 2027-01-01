@@ -7,30 +7,30 @@
 | Автомобіль | Рік | SP | км/год | 0–100 км/год, с | Гальмування 100–0, м | Зчеплення, g | Міцність | Нітро, с |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Dodge Challenger R/T Scat Pack](https://www.caranddriver.com/reviews/a15107205/2015-dodge-challenger-r-t-scat-pack-automatic-test-review/) | 2020 | Стартове | 270 | 5,1 | 35,9 | 0,98 | 320 | 2,45 |
-| [BMW M4 Competition](https://www.press.bmwgroup.com/united-kingdom/article/attachment/T0327319EN_GB/507390#page=3) | 2021 | 14 500 | 290 | 3,9 | 33,2 | 1,03 | 305 | 2,55 |
-| [Porsche 911 GT3](https://newsroom.porsche.com/dam/jcr%3Ac6103be6-b5dd-47bf-a63c-60b90049721c/Ficha%20911%20GT3%20992%20-%20cambio%20PDK.pdf#page=4) | 2022 | 18 000 | 318 | 3,4 | 30,6 | 1,16 | 285 | 2,7 |
-| [Audi RS 5 Sportback Competition](https://www.audipress.ch/sites/default/files/media/pdf/2022-05/20220517_Audi_Mediainfo_RS4_RS5_D.pdf#page=2) | 2023 | 24 000 | 290 | 3,8 | 33,5 | 1,04 | 335 | 2,7 |
-| [Chevrolet Corvette Stingray Z51](https://www.caranddriver.com/reviews/a29462701/2020-chevy-corvette-by-the-numbers/) | 2020 | 32 000 | 296 | 3,1 | 32,5 | 1,03 | 312 | 2,75 |
-| [Pagani Huayra Roadster BC](https://www.pagani.com/press/huayra-roadster-bc/) | 2020 | 40 000 | 350 | 3 | 31,7 | 1,1 | 282 | 2,8 |
-| [Ferrari F8 Tributo](https://www.ferrari.com/content/dam/ferrari-fcom/old/pdf/cs_reveal_ferrari_f8_tributo_gbr.pdf#page=3) | 2020 | 52 000 | 340 | 2,9 | 32 | 1,08 | 303 | 2,85 |
-| [McLaren 750S](https://images.jazelc.com/uploads/mclarenlongisland-m2e/EN_USA_750S_Product_Brochure_2023_correct.pdf#page=19) | 2024 | 64 000 | 332 | 2,8 | 30,8 | 1,11 | 290 | 2,95 |
-| [Bugatti Chiron Super Sport](https://newsroom.bugatti.com/en/press-releases/bugatti-chiron-super-sport-high-speed-testing-for-optimal-longitudinal-performance) | 2022 | 89 000 | 440 | 2,4 | 33,7 | 1,05 | 350 | 2,7 |
-| [Lamborghini Revuelto](https://www.lamborghini.com/en-en/models/revuelto-models/revuelto) | 2024 | 125 000 | 350 | 2,5 | 30,9 | 1,12 | 337 | 3 |
+| [BMW M4 Competition](https://www.press.bmwgroup.com/united-kingdom/article/attachment/T0327319EN_GB/507390#page=3) | 2021 | 60 000 | 290 | 3,9 | 33,2 | 1,03 | 305 | 2,55 |
+| [Porsche 911 GT3](https://newsroom.porsche.com/dam/jcr%3Ac6103be6-b5dd-47bf-a63c-60b90049721c/Ficha%20911%20GT3%20992%20-%20cambio%20PDK.pdf#page=4) | 2022 | 100 000 | 318 | 3,4 | 30,6 | 1,16 | 285 | 2,7 |
+| [Audi RS 5 Sportback Competition](https://www.audipress.ch/sites/default/files/media/pdf/2022-05/20220517_Audi_Mediainfo_RS4_RS5_D.pdf#page=2) | 2023 | 145 000 | 290 | 3,8 | 33,5 | 1,04 | 335 | 2,7 |
+| [Chevrolet Corvette Stingray Z51](https://www.caranddriver.com/reviews/a29462701/2020-chevy-corvette-by-the-numbers/) | 2020 | 220 000 | 296 | 3,1 | 32,5 | 1,03 | 312 | 2,75 |
+| [Pagani Huayra Roadster BC](https://www.pagani.com/press/huayra-roadster-bc/) | 2020 | 330 000 | 350 | 3 | 31,7 | 1,1 | 282 | 2,8 |
+| [Ferrari F8 Tributo](https://www.ferrari.com/content/dam/ferrari-fcom/old/pdf/cs_reveal_ferrari_f8_tributo_gbr.pdf#page=3) | 2020 | 480 000 | 340 | 2,9 | 32 | 1,08 | 303 | 2,85 |
+| [McLaren 750S](https://images.jazelc.com/uploads/mclarenlongisland-m2e/EN_USA_750S_Product_Brochure_2023_correct.pdf#page=19) | 2024 | 680 000 | 332 | 2,8 | 30,8 | 1,11 | 290 | 2,95 |
+| [Bugatti Chiron Super Sport](https://newsroom.bugatti.com/en/press-releases/bugatti-chiron-super-sport-high-speed-testing-for-optimal-longitudinal-performance) | 2022 | 960 000 | 440 | 2,4 | 33,7 | 1,05 | 350 | 2,7 |
+| [Lamborghini Revuelto](https://www.lamborghini.com/en-en/models/revuelto-models/revuelto) | 2024 | 1 400 000 | 350 | 2,5 | 30,9 | 1,12 | 337 | 3 |
 
 ## Поліція
 
 | Автомобіль | Рік | SP | км/год | 0–100 км/год, с | Гальмування 100–0, м | Зчеплення, g | Міцність | Нітро, с |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Dodge Charger Scat Pack](https://www.caranddriver.com/reviews/a29413512/2020-dodge-charger-widebody-drive/) | 2020 | Стартове | 282 | 4,5 | 35,2 | 0,98 | 340 | 2,4 |
-| [BMW M5 Competition](https://www.press.bmwgroup.com/france/article/attachment/T0338218FR/489090#page=7) | 2021 | 14 500 | 305 | 3,3 | 33,7 | 1,02 | 318 | 2,5 |
-| [Porsche Panamera Turbo S](https://newsroom.porsche.com/dam/jcr%3A0734e47f-e8a2-4bb8-8f89-bd1ee418ac60/Porsche_Panamera_Turbo_S_Facts_and_Figures.pdf#page=1) | 2021 | 18 000 | 315 | 3,1 | 33,1 | 1,01 | 326 | 2,65 |
-| [Audi RS 6 Avant](https://uploads.audi-mediacenter.com/system/production/uploaded_files/15950/file/00f52e48ecf386a2df7f60327d91f2e96ce93a50/de_BasisInfo_RS_6_Avant.pdf?1573802095=&disposition=attachment#page=7) | 2021 | 24 000 | 305 | 3,6 | 34,5 | 1 | 345 | 2,7 |
-| [Chevrolet Corvette ZR1](https://www.roadandtrack.com/car-culture/a20003641/2019-corvette-zr1-top-speed-test/) | 2019 | 32 000 | 341 | 3 | 31,5 | 1,13 | 317 | 2,75 |
-| [Pagani Utopia](https://www.pagani.com/app/uploads/2022/09/Pagani-Utopia_Press-Release_ENG-2.pdf#page=7) | 2024 | 40 000 | 350 | 3 | 31,9 | 1,08 | 292 | 2,8 |
-| [Ferrari 812 Competizione](https://cdn.ferrari.com/cms/network/media/pdf/CS_812_Competizione_812_Competizione_A_gbr.pdf#page=11) | 2022 | 52 000 | 340 | 2,85 | 30,9 | 1,11 | 310 | 2,9 |
-| [McLaren Senna](https://www.mclaren.com/cars/gl_en/ultimate-models/mclaren-senna) | 2019 | 64 000 | 335 | 2,8 | 29,6 | 1,21 | 295 | 3 |
-| [Bugatti Divo](https://newsroom.bugatti.com/press-releases/world-premiere-for-the-divo) | 2020 | 89 000 | 380 | 2,4 | 32,3 | 1,12 | 350 | 2,8 |
-| [Lamborghini Huracán STO](https://www.lamborghini.com/en-en/history/huracan-sto) | 2021 | 125 000 | 310 | 3 | 30 | 1,15 | 314 | 2,95 |
+| [BMW M5 Competition](https://www.press.bmwgroup.com/france/article/attachment/T0338218FR/489090#page=7) | 2021 | 60 000 | 305 | 3,3 | 33,7 | 1,02 | 318 | 2,5 |
+| [Porsche Panamera Turbo S](https://newsroom.porsche.com/dam/jcr%3A0734e47f-e8a2-4bb8-8f89-bd1ee418ac60/Porsche_Panamera_Turbo_S_Facts_and_Figures.pdf#page=1) | 2021 | 100 000 | 315 | 3,1 | 33,1 | 1,01 | 326 | 2,65 |
+| [Audi RS 6 Avant](https://uploads.audi-mediacenter.com/system/production/uploaded_files/15950/file/00f52e48ecf386a2df7f60327d91f2e96ce93a50/de_BasisInfo_RS_6_Avant.pdf?1573802095=&disposition=attachment#page=7) | 2021 | 145 000 | 305 | 3,6 | 34,5 | 1 | 345 | 2,7 |
+| [Chevrolet Corvette ZR1](https://www.roadandtrack.com/car-culture/a20003641/2019-corvette-zr1-top-speed-test/) | 2019 | 220 000 | 341 | 3 | 31,5 | 1,13 | 317 | 2,75 |
+| [Pagani Utopia](https://www.pagani.com/app/uploads/2022/09/Pagani-Utopia_Press-Release_ENG-2.pdf#page=7) | 2024 | 330 000 | 350 | 3 | 31,9 | 1,08 | 292 | 2,8 |
+| [Ferrari 812 Competizione](https://cdn.ferrari.com/cms/network/media/pdf/CS_812_Competizione_812_Competizione_A_gbr.pdf#page=11) | 2022 | 480 000 | 340 | 2,85 | 30,9 | 1,11 | 310 | 2,9 |
+| [McLaren Senna](https://www.mclaren.com/cars/gl_en/ultimate-models/mclaren-senna) | 2019 | 680 000 | 335 | 2,8 | 29,6 | 1,21 | 295 | 3 |
+| [Bugatti Divo](https://newsroom.bugatti.com/press-releases/world-premiere-for-the-divo) | 2020 | 960 000 | 380 | 2,4 | 32,3 | 1,12 | 350 | 2,8 |
+| [Lamborghini Huracán STO](https://www.lamborghini.com/en-en/history/huracan-sto) | 2021 | 1 400 000 | 310 | 3 | 30 | 1,15 | 314 | 2,95 |
 
 ## Цивільний рух
 

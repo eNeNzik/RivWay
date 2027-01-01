@@ -217,7 +217,7 @@ static void VerifyGarageMigration(SaveBlob& saved)
         auto& p=single.run.profile;
         p=Profile{};
         p.ChangeCareer(onDuty);
-        p.bank=250000;
+        p.bank=1000000;
         const int slot=FirstCar(onDuty)+4,other=FirstCar(!onDuty)+4;
         assert(p.Select(slot) && p.Improve(2));
         p.Current().plate={'S','T','A','R',0,0,0,0};

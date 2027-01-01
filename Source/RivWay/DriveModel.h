@@ -195,7 +195,7 @@ struct Car
     static constexpr int DetailContacts=6,MaxContacts=24;
     std::array<Impression,MaxContacts> impressions{};
     unsigned wearRevision=0;
-    int flatMask=0,stripContact=0;
+    int flatMask=0,stripContact=0,flatLevel=1;
     double flatTime=0;
     // Pressure carries a short unpowered translation, independent of engine
     // speed. Steering assistance and AI speed governors must not eat it.
@@ -222,18 +222,21 @@ struct Car
     void RollTyres(double dt)
     {
         flatTime=std::max(0.,flatTime-dt);
-        if(flatTime<=0) flatMask=0;
+        if(flatTime<=0) { flatMask=0; flatLevel=1; }
     }
+    static constexpr int SpikeLoss(int level) { return 33+9*(level-1); }
+    static constexpr int WaveDamage(int level) { return 29+16*(level-1); }
     Tuning TyreTune(Tuning t) const
     {
         if(flatTime>0)
         {
-            t.top*=.67; t.acceleration*=.55; t.boost=0;
+            t.top*=1.-SpikeLoss(flatLevel)*.01;
+            t.acceleration*=.55-.1*(flatLevel-1); t.boost=0;
             t.grip*=.79; t.response*=.76; t.turnFactor*=.84;
         }
         return t;
     }
-    void Repair() { stripContact=flatMask=0; flatTime=0; dents=0; impressions={}; wearRevision=0; }
+    void Repair() { stripContact=flatMask=0; flatTime=0; flatLevel=1; dents=0; impressions={}; wearRevision=0; }
     void Dent(Point toward,double severity,ContactPatch patch=Point{})
     {
         if(severity<=.002) return;

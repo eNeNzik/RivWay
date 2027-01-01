@@ -63,20 +63,25 @@ double Gust(Car& car,Point origin,double radius)
     return force;
 }
 }
-void RoadSession::ReceiveWave(Car& car,bool guest)
+void RoadSession::ReceiveWave(Car& car,bool guest,bool sourceEligible)
 {
     auto& seen=guest ? guestSeen : hostSeen;
     if(seen==waveSerial) return;
     seen=waveSerial;
     if(waveTime<=0. || (car.mainRoad!=waveMain && DeckRise(waveOrigin)>3.1)) return;
-    if(waveSource==(guest ? Friend : Driver))
+    if(sourceEligible && waveSource==(guest ? Friend : Driver))
     {
         car.blast=car.Direction()*(-.34*waveRadius);
         impactShake=std::max(impactShake,.78);
         return;
     }
     const double kick=Gust(car,waveOrigin,waveRadius);
-    if(kick>0.) impactShake=std::max(impactShake,.42+.55*kick);
+    if(kick>0.)
+    {
+        impactShake=std::max(impactShake,.42+.55*kick);
+        const int level=std::clamp(int(std::lround((waveRadius-13.)/3.)),1,PursuitLimit);
+        Damage(Car::WaveDamage(level)*kick);
+    }
 }
 
 void RoadSession::Pressure(Point origin,int level,int source,Car* driver,bool main)
@@ -110,7 +115,7 @@ void RoadSession::Pressure(Point origin,int level,int source,Car* driver,bool ma
         if(!pressure) continue;
         b.decision=0.;
         if(b.role==Role::Racer && source<0) Mark(i);
-        Hit(i,(18.+level*11.)*pressure,.12+.28*pressure,source<0 && b.role==Role::Racer);
+        Hit(i,Car::WaveDamage(level)*pressure,.12+.28*pressure,source<0 && b.role==Role::Racer);
     }
     CapTraffic();
     for(int i=0;i<Trap::Count;++i)
@@ -142,6 +147,7 @@ void RoadSession::TouchEquipment(double dt,Car& car,int model,int index)
             if(!mask) continue;
             const bool first=car.flatTime<9.45 && !(car.stripContact&(1<<j));
             touched|=1<<j;
+            car.flatLevel=std::max(car.flatTime>0 ? car.flatLevel : 1,std::clamp(t.level,1,PursuitLimit));
             car.flatMask|=mask;
             if(!first) continue;
             car.flatTime=10.;
@@ -149,7 +155,7 @@ void RoadSession::TouchEquipment(double dt,Car& car,int model,int index)
             const double slip=side*Smooth(std::abs(car.speed)/16.);
             car.yawRate+=slip*.23;
             car.slip-=slip*.045;
-            car.speed*=.93;
+            car.speed*=.93-.06*(car.flatLevel-1);
             const double loss=7.+4.*t.level;
             if(index<0) { Damage(loss); Say(Notice::TechHit); }
             else
@@ -278,15 +284,21 @@ static void FlyClear(Trap& craft,Point aim,double speed,double dt,bool main)
     }
     const auto course=desired+craft.flightTurn;
     const Point dir{std::cos(course),std::sin(course)};
-    craft.yaw=std::remainder(course,2.*Pi);
-    const double travel=std::min(distance,speed*dt);
+    // Fly the velocity vector, not instantaneous changes in the suspect's heading.
+    const double change=std::remainder(course-craft.yaw,2.*Pi);
+    if(distance>2.) craft.yaw=std::remainder(craft.yaw+Limit(change,-1.6*dt,1.6*dt),2.*Pi);
+    const auto desiredVelocity=dir*std::min(speed,distance*2.4);
+    craft.airSpeed=craft.airSpeed+(desiredVelocity-craft.airSpeed)*(1.-std::exp(-dt*4.3));
+    const Point step=craft.airSpeed*dt;
+    const double travel=step.length();
+    const auto path=step*(1./std::max(.001,travel));
     double floor=0.;
     for(int i=1,count=1+int(travel/5.);i<=count;++i)
     {
-        const auto p=craft.pos+dir*(travel*i/count);
-        floor=std::max({floor,Ground(p),Ground(p+dir.normal()*6.),Ground(p-dir.normal()*6.)});
+        const auto p=craft.pos+step*(double(i)/count);
+        floor=std::max({floor,Ground(p),Ground(p+path.normal()*6.),Ground(p-path.normal()*6.)});
     }
-    craft.pos=craft.pos+dir*travel;
+    craft.pos=craft.pos+step;
     craft.main=main;
     const double road=Pavement::Height(craft.pos,main)+16.;
     const double next=craft.departing ? altitude+29.*dt :
@@ -548,10 +560,26 @@ void RoadSession::Support(double dt,const Car& driver,const Car* guest,int base,
         aircraft.lift=260.;
         aircraft.yaw=(aim-aircraft.pos).heading();
     }
-    const Point delta=aim-aircraft.pos;
-    const double gap=delta.length();
-    const double velocity=std::min(132.,speed+gap*.9);
-    FlyClear(aircraft,aim,velocity,dt,dropZone.Road().main());
+    // Hold a world-space orbit point when the target shuffles or spins.
+    // Lead is only useful at sustained forward speed, never in reverse.
+    const double moving=Smooth((speed-4.)/12.);
+    if(!aircraft.acquired)
+    {
+        aircraft.acquired=true;
+        aircraft.hover=here;
+        aircraft.cruiseBlend=moving;
+        aircraft.flightAim=here+(aim-here)*moving;
+    }
+    const auto displacement=here-aircraft.hover;
+    const double range=displacement.length();
+    if(range>4.) aircraft.hover=aircraft.hover+displacement*((range-4.)/range);
+    aircraft.cruiseBlend+=(moving-aircraft.cruiseBlend)*(1.-std::exp(-dt*2.8));
+    const Point goal=aircraft.hover+(aim-aircraft.hover)*aircraft.cruiseBlend;
+    aircraft.flightAim=aircraft.flightAim+(goal-aircraft.flightAim)*(1.-std::exp(-dt*(2.+4.*moving)));
+    const double gap=(aim-aircraft.pos).length();
+    const double follow=(aircraft.flightAim-aircraft.pos).length();
+    const double velocity=std::min(132.,speed*moving+follow*1.16);
+    FlyClear(aircraft,aircraft.flightAim,velocity,dt,moving>.5 ? dropZone.Road().main() : target.mainRoad);
     auto& drop=traps[base+4];
     if(aircraft.remaining<=1. && drop.remaining<=0 && !dropZone.Road().tunnel() && gap<10. &&
        aircraft.lift<1. && speed>7. && (aim-here).length()>lead*.7 && clear(aim) &&

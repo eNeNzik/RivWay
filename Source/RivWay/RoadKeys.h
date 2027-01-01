@@ -15,14 +15,15 @@ inline const FAction Actions[]={
     {EKeys::Tab,TEXT("Карта")},{EKeys::E,TEXT("Старт події або в’їзд у гараж")},
     {EKeys::H,TEXT("Маячки / дуель")},{EKeys::G,TEXT("GPS до гаража")},
     {EKeys::Up,TEXT("Газ")},{EKeys::Down,TEXT("Гальмо та задній хід")},
-    {EKeys::Left,TEXT("Поворот ліворуч")},{EKeys::Right,TEXT("Поворот праворуч")}
+    {EKeys::Left,TEXT("Поворот ліворуч")},{EKeys::Right,TEXT("Поворот праворуч")},
+    {EKeys::Q,TEXT("Технологія погоні 1")},{EKeys::X,TEXT("Технологія погоні 2")}
 };
 inline bool Bindable(FKey Key)
 {
     // Keep system, menu and Steam shortcuts out of the gameplay table.
     return Key.IsValid() && !Key.IsGamepadKey() && !Key.IsMouseButton() &&
         Key!=EKeys::Escape && Key!=EKeys::Enter && Key!=EKeys::BackSpace &&
-        Key!=EKeys::I && Key!=EKeys::L && Key!=EKeys::Tilde &&
+        Key!=EKeys::I && Key!=EKeys::L && Key!=EKeys::Tilde && Key!=EKeys::T && Key!=EKeys::One && Key!=EKeys::Two &&
         Key!=EKeys::PageUp && Key!=EKeys::PageDown && Key!=EKeys::Home && Key!=EKeys::End &&
         Key!=EKeys::Hyphen && Key!=EKeys::Equals && Key!=EKeys::AnyKey &&
         Key!=EKeys::LeftAlt && Key!=EKeys::RightAlt &&
@@ -46,7 +47,7 @@ inline FKey Button(ERivPage Page,FKey Key)
     }
     if((Page==P::Garage || Page==P::Friends) && Key==EKeys::I) return EKeys::Gamepad_FaceButton_Top;
     if(Page==P::Friends && Key==EKeys::L) return EKeys::Gamepad_FaceButton_Left;
-    if(Page==P::Equipment && Key==EKeys::U)
+    if(Page==P::Equipment && Key==EKeys::R)
         return EKeys::Gamepad_FaceButton_Top;
     if(Page==P::Road)
     {
@@ -76,7 +77,7 @@ inline bool UsingPad(APlayerController* PC,bool Last)
     static const FKey Keyboard[]={EKeys::W,EKeys::A,EKeys::S,EKeys::D,EKeys::Enter,EKeys::Escape,
         EKeys::Up,EKeys::Down,EKeys::Left,EKeys::Right,EKeys::SpaceBar,EKeys::LeftShift,EKeys::M,
         EKeys::F1,EKeys::Tab,EKeys::G,EKeys::H,EKeys::I,EKeys::L,EKeys::C,EKeys::B,EKeys::E,
-        EKeys::U,EKeys::R,EKeys::Q,EKeys::X,EKeys::V,EKeys::J,EKeys::PageUp,EKeys::PageDown,EKeys::Home,EKeys::End,
+        EKeys::T,EKeys::One,EKeys::Two,EKeys::R,EKeys::Q,EKeys::X,EKeys::V,EKeys::J,EKeys::PageUp,EKeys::PageDown,EKeys::Home,EKeys::End,
         EKeys::LeftMouseButton,EKeys::RightMouseButton,EKeys::MiddleMouseButton,EKeys::MouseScrollUp,
         EKeys::MouseScrollDown,EKeys::Hyphen,EKeys::Equals};
     for(const auto& Key:Keyboard) if(PC->WasInputKeyJustPressed(Key)) return false;

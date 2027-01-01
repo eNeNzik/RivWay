@@ -350,7 +350,7 @@ static void ChangeGarage()
     host.Begin(0,leader);
     Convoy owner(761,true),peer(761,false);
     auto& guest=local.profile;
-    guest.bank=180000;
+    guest.bank=1000000;
     assert(guest.Select(5) && guest.Improve(0));
     assert(owner.ReadKeys(peer.SendKeys(local,visitor,{})));
     owner.HostStep(host,leader,.01,true);

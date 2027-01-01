@@ -382,6 +382,7 @@ void Dash::Map()
             Badge(Arrow,Pos.X,Pos.Y,10.4,Hue,A+90);
         };
         if(!View.atPlayer) Driver(Player.State,White);
+        if(Player.Lobby) for(const auto& OnlineDriver:Player.Lobby->Drivers()) Driver(OnlineDriver.Car,Mint);
         if(Player.Lobby) if(const auto* Peer=Player.Lobby->Other()) Driver(*Peer,Mint);
     }
     if(FinishRoute)

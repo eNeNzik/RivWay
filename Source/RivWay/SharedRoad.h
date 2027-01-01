@@ -142,13 +142,13 @@ struct SharedFrame
     float noticeTime=0,chaseBanner=0;
     float crashTime=0,crashForce=0,crashSide=1;
     float roll=0,lift=0,originX=0,originY=0,incomingX=0,incomingY=0;
-    uint8_t tracking=0,condition=255;
+    uint8_t tracking=0,condition=255,groupSize=0,groupAhead=0,correction=0,checks=2;
     AirPose hostBody;
     float pitch=0,sessionClock=0,shock=0;
     MatchState match;
     bool Valid() const
     {
-        if(!(std::abs(chaseBanner)<=1) || !hostBody.Valid() || !(std::abs(pitch)<=1.) ||
+        if(checks>3 || groupSize>100 || (groupSize && groupAhead>=groupSize) || (!groupSize && groupAhead) || !(std::abs(chaseBanner)<=1) || !hostBody.Valid() || !(std::abs(pitch)<=1.) ||
            !(sessionClock>=0 && sessionClock<1e9 && shock>=0 && shock<=1) || driver.lights>1) return false;
         if(!(crashTime>=0 && crashTime<=3.06 && crashForce>=0 && crashForce<=108 && std::abs(crashSide)==1)) return false;
         if(!(std::abs(roll)<25 && std::abs(lift)<=100 && std::abs(originX)<25000 && std::abs(originY)<25000 &&
@@ -299,7 +299,9 @@ struct Convoy
     // awards places. A client can name a nearby car but never a position.
     ChallengeKey key;
     bool pending=false,lights=false,peerLights=false,settled=false,reported=false;
-    bool parked=false,wantGarage=false;
+    bool parked=false,wantGarage=false,inGroup=false;
+    RacePartner entrant;
+    uint32_t waveReceived=0,waveFired=0;
     int garage=-1;
     uint8_t inviting=0;
     uint16_t delivered=0;
@@ -389,7 +391,9 @@ struct Convoy
             {
                 SwitchDriver(s);
                 s.guestAction=true;
+                const auto serial=s.waveSerial;
                 s.Activate(key.accept,pair.other);
+                if(s.waveSerial!=serial) waveFired=s.waveSerial;
                 s.guestAction=false;
                 SwitchDriver(s);
             }
@@ -580,6 +584,7 @@ struct Convoy
             const auto start=s.route.spans.front().lane;
             out.edge=start.edge; out.origin=start.offset;
         }
+        out.groupSize=uint8_t(s.groupSize); out.groupAhead=uint8_t(s.groupAhead);
         out.event=s.event; out.phase=int(s.phase); out.cleared=s.cleared; out.grid=s.grid; out.busts=s.busts;
         out.suspects=uint8_t(s.suspects);
         out.heat=s.DistrictHeat(s.apart); out.score=s.unbanked;
@@ -643,6 +648,45 @@ struct Convoy
         swap(s.crash,support.crash); swap(s.previous,support.previous); swap(s.arrest,support.arrest);
         swap(s.lockOn,support.lockOn); swap(s.drift,support.drift); swap(s.boosting,support.boosting);
     }
+    // The host uses the same contact response for every pair, including
+    // two visitors. Their reported collision strengths never enter this path.
+    static void ResolveDrivers(RoadSession& s,Car& host,RoadSession& passenger,Car& visitor,double step)
+    {
+        if(s.health<=0 || passenger.health<=0 || std::abs(host.x-visitor.x)>10. ||
+           std::abs(host.y-visitor.y)>10.) return;
+        const ContactBody one(host,s.profile.selected,s.profile.police);
+        const ContactBody two(visitor,passenger.profile.selected,passenger.profile.police);
+        Contact contact;
+        if(!Contact::PairImpact(host,s.profile.selected,visitor,passenger.profile.selected,step,&contact,
+                                s.profile.police,passenger.profile.police) || contact.closing<=1.5) return;
+        const int ram=contact.Rammer(one,two);
+        const auto response=contact.Resolve(one,two,two.mass/(one.mass+two.mass));
+        s.impactShake=std::max(s.impactShake,Contact::Shake(response.first.length()));
+        passenger.impactShake=std::max(passenger.impactShake,Contact::Shake(response.second.length()));
+        if(s.impact<=0 && passenger.impact<=0 && s.Mission().ImpactPenalty()>0)
+        {
+            s.penalty+=s.Mission().ImpactPenalty();
+            s.Say(Notice::Penalty,int(s.Mission().ImpactPenalty()*10));
+        }
+        auto apply=[&](RoadSession& session,Car& car,const ContactBody& self,const ContactBody& other,Point normal)
+        {
+            if(session.impact>0) return;
+            const double hp=session.health;
+            session.Damage(contact.Force(one,two,ram)*Contact::VehicleDamage(contact.closing,other.mass/(self.mass+other.mass),ram,false,contact.Broadside(one,two,ram)));
+            const double armour=session.profile.Specs().armour;
+            car.Dent(normal,contact.Crush((hp-session.health)/armour),Contact::Patch(self,other,normal));
+            session.impact=.45;
+            if(session.health<=0) session.EndCrash(car);
+            else if(session.crash.immunity<=0 && Contact::Major(hp-session.health,armour))
+                session.BeginCrash(car,contact.closing,self.velocity);
+        };
+        if(ram==1 && passenger.impact<=0)
+            host.Dent(contact.normal,contact.Crush(0.,true),Contact::Patch(one,two,contact.normal));
+        if(ram==-1 && s.impact<=0)
+            visitor.Dent(contact.normal*(-1.),contact.Crush(0.,true),Contact::Patch(two,one,contact.normal*(-1.)));
+        if(ram!=1) apply(s,host,one,two,contact.normal);
+        if(ram!=-1) apply(passenger,visitor,two,one,contact.normal*(-1.));
+    }
     void HostStep(RoadSession& s,Car& host,double dt,bool paused)
     {
         time+=dt;
@@ -693,6 +737,17 @@ struct Convoy
             return;
         }
         if(paused || s.phase==Phase::Results) return;
+        if(s.phase==Phase::Intro && s.groupSize && inGroup)
+        {
+            auto& v=pair.other;
+            v.speed=Approach(v.speed,0.,dt*9.);
+            v.steer=Approach(v.steer,0.,dt*3.);
+            const auto d=v.Direction()*(v.speed*dt);
+            v.x+=d.x; v.y+=d.y; v.Confine(dt,{support.profile.selected,support.profile.police},d);
+            v.RollWheels(v.speed*dt,RollingRadius(support.profile.selected));
+            peerBoost=false;
+            return;
+        }
         Input keys=pair.remote;
         if(pair.silence>.35) { keys={}; keys.brake=true; }
         auto& visitor=pair.other;
@@ -720,44 +775,15 @@ struct Convoy
             SwitchDriver(s);
             s.Collision(step,visitor);
             visitor.RollTyres(step);
-            s.ReceiveWave(visitor,true);
+            std::swap(s.guestSeen,waveReceived);
+            s.ReceiveWave(visitor,true,waveFired==s.waveSerial);
+            std::swap(s.guestSeen,waveReceived);
             s.CrossTraps(step,visitor,s);
             if(!s.crash.Sliding() && s.health>0) s.Service(visitor);
             SwitchDriver(s);
             if(s.busts>before) s.profile.Driver().busts+=s.busts-before;
             if(support.health<=0) { support.EndCrash(visitor); break; }
-            const ContactBody one(host,s.profile.selected,s.profile.police);
-            const ContactBody two(visitor,support.profile.selected,support.profile.police);
-            Contact contact;
-            if(!Contact::PairImpact(host,s.profile.selected,visitor,support.profile.selected,step,&contact,
-                                    s.profile.police,support.profile.police) || contact.closing<=1.5) continue;
-            const int ram=contact.Rammer(one,two);
-            const auto response=contact.Resolve(one,two,two.mass/(one.mass+two.mass));
-            s.impactShake=std::max(s.impactShake,Contact::Shake(response.first.length()));
-            support.impactShake=std::max(support.impactShake,Contact::Shake(response.second.length()));
-            if(s.impact<=0 && support.impact<=0 && s.Mission().ImpactPenalty()>0)
-            {
-                s.penalty+=s.Mission().ImpactPenalty();
-                s.Say(Notice::Penalty,int(s.Mission().ImpactPenalty()*10));
-            }
-            auto apply=[&](RoadSession& session,Car& car,const ContactBody& self,const ContactBody& other,Point normal)
-            {
-                if(session.impact>0) return;
-                const double hp=session.health;
-                session.Damage(contact.Force(one,two,ram)*Contact::VehicleDamage(contact.closing,other.mass/(self.mass+other.mass),ram,false,contact.Broadside(one,two,ram)));
-                const double armour=session.profile.Specs().armour;
-                car.Dent(normal,contact.Crush((hp-session.health)/armour),Contact::Patch(self,other,normal));
-                session.impact=.45;
-                if(session.health<=0) session.EndCrash(car);
-                else if(session.crash.immunity<=0 && Contact::Major(hp-session.health,armour))
-                    session.BeginCrash(car,contact.closing,self.velocity);
-            };
-            if(ram==1 && support.impact<=0)
-                host.Dent(contact.normal,contact.Crush(0.,true),Contact::Patch(one,two,contact.normal));
-            if(ram==-1 && s.impact<=0)
-                visitor.Dent(contact.normal*(-1.),contact.Crush(0.,true),Contact::Patch(two,one,contact.normal*(-1.)));
-            if(ram!=1) apply(s,host,one,two,contact.normal);
-            if(ram!=-1) apply(support,visitor,two,one,contact.normal*(-1.));
+            ResolveDrivers(s,host,support,visitor,step);
             if(s.health<=0 || support.health<=0) break;
         }
         if(s.phase==Phase::Running && (s.duel.Human() || s.duel.guestDriver))
@@ -786,6 +812,7 @@ struct Convoy
         const bool change=first || local.event!=frame.event || local.duel.rival!=m.rival ||
             (m.rival>=0 && (local.duel.survey!=m.survey || std::abs(local.route.length-m.distance)>.02));
         first=false;
+        local.groupSize=frame.groupSize; local.groupAhead=frame.groupAhead;
         local.event=frame.event; local.phase=Phase(frame.phase); local.profile.ChangeCareer((frame.flags&1)!=0);
         local.pursuit=(frame.flags&2)!=0; local.boosting=(frame.flags&8)!=0;
         local.duel={};

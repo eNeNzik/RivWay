@@ -44,7 +44,7 @@ struct MatchState
         if(parked>1 || entered>1 || visiting>1 || finished>entered || gates>(duel ? 1 : Events[id].gates) ||
            !(guestProgress>=0 && guestProgress<=(duel ? distance : Events[id].metres)+
                (finished && !duel ? RivalCount+2 : 0)+.01) ||
-           resultPlace>RivalCount+2 || resultMedal>3 || !(finishTime>=0 && finishTime<1e8)) return false;
+           resultPlace>100 || resultMedal>3 || !(finishTime>=0 && finishTime<1e8)) return false;
         if(initiator<0 || initiator>2 || !(offerTime>=0 && offerTime<=DuelState::Window)) return false;
         if(initiator || offer!=-1)
             return !police && phase==int(Phase::Drive) && offerTime>0 &&
@@ -188,7 +188,7 @@ struct DispatchFrame
         float x=0,y=0,life=0,lift=0,yaw=0,width=1,spin=0,armour=240;
         uint8_t flags=0,level=0;
     };
-    struct Wheel { uint8_t mask=0,time=0; };
+    struct Wheel { uint8_t mask=0,time=0,level=1; };
     std::array<Object,Trap::Count> equipment{};
     std::array<Wheel,BotCount+2> tyres{};
     float x=0,y=0,radius=0,life=0;
@@ -199,7 +199,7 @@ struct DispatchFrame
             if(!(std::abs(t.x)<25000 && std::abs(t.y)<25000 && t.life>=0 && t.life<=30 &&
                 t.lift>=0 && t.lift<=900 && std::abs(t.yaw)<=6.4 && t.width>=.1 && t.width<=2 &&
                 std::abs(t.spin)<=16 && t.armour>=0 && t.armour<=240 && t.flags<32 && t.level<=TechLimit)) return false;
-        for(auto w:tyres) if(w.mask>15 || w.time>250) return false;
+        for(auto w:tyres) if(w.mask>15 || w.time>250 || !w.level || w.level>PursuitLimit) return false;
         return true;
     }
     void Capture(const RoadSession& s,const Car& host,const Car& guest)
@@ -212,7 +212,7 @@ struct DispatchFrame
                 float(t.width),float(t.spin),float(t.armour),
                 uint8_t(int(t.main) | t.spikes<<1 | t.loose<<2 | t.departing<<3 | t.airdrop<<4),uint8_t(t.level)};
         }
-        auto pack=[](const Car& c){ return Wheel{uint8_t(c.flatMask),uint8_t(std::ceil(c.flatTime*25.))}; };
+        auto pack=[](const Car& c){ return Wheel{uint8_t(c.flatMask),uint8_t(std::ceil(c.flatTime*25.)),uint8_t(c.flatLevel)}; };
         tyres[0]=pack(host); tyres[1]=pack(guest);
         for(int i=0;i<BotCount;++i) tyres[i+2]=pack(s.bots[i].body);
     }
@@ -227,7 +227,7 @@ struct DispatchFrame
             out.lift=t.lift; out.yaw=t.yaw; out.width=t.width; out.spin=t.spin; out.armour=t.armour;
             out.loose=bool(t.flags&4); out.departing=bool(t.flags&8); out.airdrop=bool(t.flags&16);
         }
-        auto apply=[](Car& c,Wheel w){c.flatTime=w.time*.04; c.flatMask=w.mask;};
+        auto apply=[](Car& c,Wheel w){c.flatTime=w.time*.04; c.flatMask=w.mask; c.flatLevel=w.level;};
         apply(host,tyres[0]); apply(guest,tyres[1]);
         for(int i=0;i<BotCount;++i) apply(s.bots[i].body,tyres[i+2]);
     }

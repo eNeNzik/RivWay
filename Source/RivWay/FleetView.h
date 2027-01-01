@@ -51,6 +51,7 @@ private:
     TStrongObjectPtr<UStaticMesh> Box;
     TStrongObjectPtr<UStaticMesh> Showroom,CommandPost;
     TArray<TSharedPtr<FRivMesh>> Models;
+    TMap<uint64,TSharedPtr<FRivMesh>> Guests;
     ACameraActor* Camera=nullptr;
     bool bArrivalBlend=false,bArrivalEntry=false;
     bool bArrivalPack=false;

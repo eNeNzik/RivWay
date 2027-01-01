@@ -32,7 +32,7 @@ int main()
     }
     Profile patrol;
     patrol.ChangeCareer(true);
-    patrol.bank=1000000;
+    patrol.bank=10000000;
     for(int slot=0;slot<ModelsPerCareer;++slot)
     {
         const int model=GarageCar(true,slot);
@@ -48,6 +48,8 @@ int main()
     assert(!p.Select(9) && p.bank==25000 && p.selected==0);
     assert(!p.Select(-1) && !p.Select(CarCount));
     assert(!p.Select(8) && p.bank==25000 && p.selected==0);
+    assert(!p.Select(2));
+    p.bank=Fleet[2].price+7000;
     assert(p.Select(2) && p.bank==7000 && p.Select(2) && p.bank==7000);
     assert(p.Improve(1) && p.Current().levels[1]==1 && p.bank==5500);
     assert(!p.Improve(6) && !p.Research(7));
@@ -60,14 +62,14 @@ int main()
     assert(p.Select(2) && !p.Select(FirstCar(true)));
     p.ChangeCareer(true);
     assert(p.selected==FirstCar(true) && !p.Select(2) && !p.Select(12) && !p.cars[12].owned);
-    p.bank=50000;
+    p.bank=Fleet[12].price+32000;
     assert(p.Select(12) && p.bank==32000 && p.Current().levels[1]==0);
     p.ChangeCareer(false);
     assert(p.selected==2 && p.Current().levels[1]==1);
     p.ChangeCareer(true);
     assert(p.selected==12 && p.Current().levels[1]==0);
     p=Profile();
-    p.bank=CarCount*500000;
+    p.bank=CarCount*1000000;
     for(int i=0;i<CarCount;++i)
     {
         p.ChangeCareer(i>=ModelsPerCareer);

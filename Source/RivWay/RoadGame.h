@@ -57,7 +57,8 @@ namespace RivGarage
 
 struct FRivGame
 {
-    static constexpr int MusicRow=11,OptionCount=MusicRow+1;
+    static constexpr int MusicRow=11,LobbyRow=12,CheckRow=13,OptionCount=CheckRow+1;
+    int LobbyLimit=10,DriveChecks=2;
     static constexpr int RadioRows=RivWay::Radio::Count+2;
     bool bRadioPage=false;
     RivWay::Radio::Settings Music;
@@ -108,6 +109,8 @@ struct FRivGame
     TSharedPtr<FProgressStore> Storage;
     TSharedPtr<FSoloDrive> Solo;
     FString LobbyStatus;
+    bool bChatFrame=false;
+    void InviteOrGuide(APadCar& Car);
     TArray<FJoinableDrive> Friends;
     bool bBrowse=false,bRefresh=false;
     FKey HotKey;

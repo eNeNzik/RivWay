@@ -312,6 +312,7 @@ void Dash::Radar()
     }
     if(Player.Lobby)
         if(const auto* Friend=Player.Lobby->Other()) Pin({Friend->x,Friend->y},Person,Mint,true);
+    if(Player.Lobby) for(const auto& OnlineDriver:Player.Lobby->Drivers()) Pin({OnlineDriver.Car.x,OnlineDriver.Car.y},Person,Mint,true);
     Glow(CX,CY,15,14,Fade(Ink,.57f));
     Badge(Arrow,CX,CY,11,Fade(Color::Black,.85f));
     Badge(Arrow,CX,CY,8.8,White);
@@ -354,6 +355,13 @@ void DriverTags(const APadCar& Player,const FRivGame& Game,FDriverTags& Out)
                          RivWay::Limit(20+8*Name.Len(),50,178),1.,Name});
             }
         }
+    if(Player.Lobby) for(const auto& D:Player.Lobby->Drivers())
+    {
+        const Point At{D.Car.x,D.Car.y};
+        if((At-Here).length()<260)
+            Out.Add({FDriverTag::Contact,Above(At,D.Car.mainRoad,2.65),White,TipDown,
+                RivWay::Limit(20+8*D.Name.Len(),50,178),1.,D.Name});
+    }
     const auto Setup=Game.Solo && Player.Lobby && Player.Lobby->Other()
         ? Player.Lobby->Style().Look() : State.profile.Current();
     for(int I=RivWay::CivilCount;I<RivWay::BotCount;++I)
@@ -575,17 +583,19 @@ void Dash::Navigator()
             Cue(G.GPS.Ahead(RivWay::Limit(44.+1.55*std::abs(Player.State.speed),44.,178.)));
         const int Id=S.NearbyEvent(Player.State,80);
         const int Garage=RivWay::NearbyGarage(Player.State,42,P.police);
-        if(Garage>=0 && (G.Solo || !S.AtStart(Id,Player.State,false)))
+        if(Garage>=0 && !S.AtStart(Id,Player.State,false))
         {
             Shade(46,398,240,62,.28,21);
             Text(LocationName(Garage,P.police),58,417,17,White,0,226);
             if(!S.CanPark(Player.State)) Text(G.SpeedHint(S.GarageLimitKmh),58,443,16,Mint,0,218);
             else Button(G.KeyLabel(EKeys::E),P.police ? RIV_TEXT("У штаб") : RIV_TEXT("У гараж"),58,443);
         }
-        else if(Id>0 && !G.Solo && (G.FinishTime<=0 || std::abs(Player.State.speed)<12.))
+        else if(Id>0 && (G.FinishTime<=0 || std::abs(Player.State.speed)<12.))
         {
             Shade(46,404,240,61,.28,21);
             Text(Events[Id],58,422,17,White,0,228);
+            if(Player.Lobby && Player.Lobby->Connected())
+                Button(G.KeyLabel(EKeys::G),RIV_TEXT("Запросити на подію"),59,481);
             if(S.AtStart(Id,Player.State))
             {
                 if(S.TooFastToStart(Player.State)) Text(G.SpeedHint(S.StartLimitKmh),58,448,16,Mint,0,218);

@@ -275,7 +275,7 @@ struct FNightDrive
         Glow({750,438},{86,3},C(255,241,209));
     }
 
-    void Coupe(float Z,int32 Side,int32 Variant)
+    void Coupe(float Z,int32 Side,int32 Variant,bool Police)
     {
         const bool Front=Side<0;
         const float Lane=Side*.266f;
@@ -302,18 +302,19 @@ struct FNightDrive
         const int32 FirstBodyVertex=Vertices.Num();
         const C Body[]={C(30,92,159),C(187,56,21),C(82,129,152),C(140,146,162)};
         const C Rim[]={C(121,212,255),C(255,174,81),C(177,235,248),C(241,236,225)};
-        const C Paint=Body[Variant],Highlight=Rim[Variant];
+        const C Paint=Police ? C(18,29,48) : Body[Variant],Highlight=Police ? C(197,221,239) : Rim[Variant];
         const C Tyre(2,5,11),Cut(4,9,18);
         // Reflections and the two headlight pools hug the lane, even when
         // the vehicle body has already moved below the frame.
         for(float S:{-1.f,1.f})
         {
             const float Span=Z*(Front ? .245f : .155f);
-            const float Offset=Lane+S*.101f*Aspect.X;
             for(int32 J=0;J<8;++J)
             {
                 const float A=J/8.f,B=(J+1)/8.f;
-                const V Near=Road(Z+Span*A,Offset),Far=Road(Z+Span*B,Offset);
+                // Keep each beam on the headlamp axis, even in the S-bend.
+                const V Source=At+V(S*31.f*Unit.X,0);
+                const V Near=Source+V(0,284.f*Span*A),Far=Source+V(0,284.f*Span*B);
                 const float Width=Unit.X*(Front ? 26.f : 13.f);
                 const float Energy=Front ? .34f : .42f;
                 Ribbon(Near,Far,Width*(.7f+A),Width*(.7f+B),
@@ -372,6 +373,19 @@ struct FNightDrive
             Glow(P(34*S,H+2),V(24,12)*Unit,Alpha(GlowColor,.63f));
             Glow(P(35*S,H+2),V(39,1.8f)*Unit,Alpha(Lamps,.74f));
         }
+        if(Police)
+        {
+            Panel({P(-18,Roof),P(-16,Roof-4),P(16,Roof-4),P(18,Roof)},Cut);
+            for(float S:{-1.f,1.f})
+            {
+                const C Light=S<0 ? C(255,38,48) : C(35,135,255);
+                const float Flash=.18f+.82f*FMath::Pow(.5f+.5f*S*FMath::Sin(Loop*48.f*UE_PI+Side),2.f);
+                Panel({P(S,Roof-4),P(15*S,Roof-4),P(16*S,Roof-1),P(S,Roof-1)},Alpha(Light,Flash));
+                Glow(P(9*S,Roof-2),V(24,9)*Unit,Alpha(Light,Flash));
+                Glow(P(9*S,Roof-3),V(9,2)*Unit,Alpha(C(255,255,255),Flash));
+                Glow(P(23*S,2),V(30,8)*Unit,Alpha(Light,.55f*Flash));
+            }
+        }
         if(BodyVisibility<1.f)
             for(int32 I=FirstBodyVertex;I<Vertices.Num();++I)
                 Vertices[I].Color=Alpha(Vertices[I].Color,BodyVisibility);
@@ -382,14 +396,14 @@ struct FNightDrive
         // Both lanes complete one pass per loop. Perspective accelerates the
         // incoming lane and slows the outgoing one. Sort by projected depth
         // so wrapping a distant car never swaps the foreground draw order.
-        struct FPass { float Z; int32 Side,Variant; };
+        struct FPass { float Z; int32 Side,Variant; bool Police; };
         FPass Cars[8];
         for(int32 I=0;I<8;++I)
         {
             const bool Front=I<4;
             const float Phase=(Front ? .71f+Loop : .83f-Loop)+(I%4)*.25f;
             const float T=Phase-FMath::FloorToFloat(Phase);
-            Cars[I]={.008f+1.99f*FMath::Pow(T,2.9f),Front ? -1 : 1,(I+(Front ? 0 : 1))%4};
+            Cars[I]={.008f+1.99f*FMath::Pow(T,2.9f),Front ? -1 : 1,(I+(Front ? 0 : 1))%4,I==0 || I==4};
         }
         for(int32 I=1;I<8;++I)
         {
@@ -398,7 +412,7 @@ struct FNightDrive
             while(J>0 && Cars[J-1].Z>Current.Z) { Cars[J]=Cars[J-1]; --J; }
             Cars[J]=Current;
         }
-        for(const auto& Car:Cars) Coupe(Car.Z,Car.Side,Car.Variant);
+        for(const auto& Car:Cars) Coupe(Car.Z,Car.Side,Car.Variant,Car.Police);
         Glow({750,438},{127,13},C(255,217,164,130));
     }
 

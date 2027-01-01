@@ -1,6 +1,14 @@
 #include "DriveLobby.h"
 #include "RivText.h"
-#include "SharedRoad.h"
+#include "DriverPrediction.h"
+#include "Dashboard.h"
+#include "Engine/GameViewportClient.h"
+#include "GameFramework/PlayerController.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SBox.h"
+#include "Engine/World.h"
+#include "Widgets/SBoxPanel.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 THIRD_PARTY_INCLUDES_START
@@ -14,7 +22,7 @@ THIRD_PARTY_INCLUDES_END
 struct FDriveLobby::FImpl
 {
     static constexpr int Channel=10100;
-    static constexpr const char* Protocol="rivway-convoy-18";
+    static constexpr const char* Protocol="rivway-convoy-19";
     static constexpr const char* RoomKey="rivway_room";
     TAtomic<uint64> Requested{0};
     CCallbackManual<FImpl,GameLobbyJoinRequested_t> Invitation;
@@ -26,9 +34,15 @@ struct FDriveLobby::FImpl
     FString Notice;
     RivWay::Convoy Convoy;
     FString Name;
+#include "LobbyGroup.inl"
 
-    FImpl()
+    explicit FImpl(bool LocalTest=false)
     {
+        if(LocalTest) return;
+        GConfig->GetInt(TEXT("RivWay.Online"),TEXT("Seats"),Preferred,GGameUserSettingsIni);
+        Limit=Preferred=FMath::Clamp(Preferred,2,100);
+        GConfig->GetInt(TEXT("RivWay.Online"),TEXT("Checks"),Checks,GGameUserSettingsIni);
+        Checks=FMath::Clamp(Checks,0,3);
         Invitation.Register(this,&FImpl::OnInvite);
         FString Arg;
         if (FParse::Value(FCommandLine::Get(),TEXT("+connect_lobby "),Arg))
@@ -36,6 +50,7 @@ struct FDriveLobby::FImpl
     }
     ~FImpl()
     {
+        if(Loopback) return;
         Invitation.Unregister();
         Leave();
     }
@@ -88,7 +103,7 @@ struct FDriveLobby::FImpl
             const auto Id=SteamFriends()->GetFriendByIndex(I,k_EFriendFlagImmediate);
             CSteamID Room;
             if(Available(Id,Room) && Room!=Lobby)
-                Out.Add(FJoinableDrive{DisplayName(Id),Id.ConvertToUint64(),Room.ConvertToUint64()});
+                Out.Add(FJoinableDrive{DisplayName(Id),Id.ConvertToUint64(),Room.ConvertToUint64(),SteamMatchmaking()->GetNumLobbyMembers(Room),SteamMatchmaking()->GetLobbyMemberLimit(Room)});
         }
         Out.Sort([](const FJoinableDrive& A,const FJoinableDrive& B)
         { return A.Name==B.Name ? A.Owner<B.Owner : A.Name<B.Name; });
@@ -96,7 +111,7 @@ struct FDriveLobby::FImpl
     void Publish()
     {
         if(!SteamFriends()) return;
-        if(Host && Discoverable && Lobby.IsValid() && !Peer.IsValid())
+        if(Host && Discoverable && Lobby.IsValid() && MemberCount<Limit)
         {
             Listed=SteamFriends()->SetRichPresence(RoomKey,TCHAR_TO_UTF8(*Presence(Lobby)));
             if(!Listed) Info(RIV_TEXT("Лобі створено. Скористайтеся запрошенням"));
@@ -142,6 +157,7 @@ struct FDriveLobby::FImpl
     }
     void Leave(const TCHAR* Why=nullptr)
     {
+        ResetGroup();
         DropPeer();
         Discoverable=false;
         Publish();
@@ -166,7 +182,7 @@ struct FDriveLobby::FImpl
         NoticeUntil=0;
         ShowDialog=!Test && !Joining.IsValid() && !Open;
         Call=Joining.IsValid() ? SteamMatchmaking()->JoinLobby(Joining)
-            : SteamMatchmaking()->CreateLobby(Discoverable ? k_ELobbyTypeFriendsOnly : k_ELobbyTypePrivate,2);
+            : SteamMatchmaking()->CreateLobby(Discoverable ? k_ELobbyTypeFriendsOnly : k_ELobbyTypePrivate,Limit);
         if (!Call) Info(RIV_TEXT("Лобі недоступне. Спробуйте ще раз"));
     }
     template<class T> bool Result(T& Value)
@@ -199,13 +215,15 @@ struct FDriveLobby::FImpl
         if (Host)
         {
             if (Owner!=SteamUser()->GetSteamID() || !MM->SetLobbyData(Lobby,"drive100",Protocol)
-                || MM->GetLobbyMemberLimit(Lobby)!=2)
+                || MM->GetLobbyMemberLimit(Lobby)!=Limit)
             { Leave(RIV_TEXT("Помилка налаштування лобі")); return; }
         }
         else if (FCStringAnsi::Strcmp(MM->GetLobbyData(Lobby,"drive100"),Protocol)!=0 ||
             (Expected.IsValid() && Expected!=Owner) || Owner==SteamUser()->GetSteamID() ||
             SteamFriends()->GetFriendRelationship(Owner)!=k_EFriendRelationshipFriend)
         { Leave(RIV_TEXT("Потрібна однакова версія RivWay з другом")); return; }
+        Limit=MM->GetLobbyMemberLimit(Lobby);
+        if(Limit<2 || Limit>RivWay::Group::Capacity) { Leave(RIV_TEXT("Лобі недоступне. Спробуйте ще раз")); return; }
         NoticeUntil=0; CheckAt=0;
         UE_LOG(LogTemp,Display,TEXT("RivWay lobby | %s ready | limit=%d protocol=%hs"),
             Host ? TEXT("HOST") : TEXT("GUEST"),MM->GetLobbyMemberLimit(Lobby),MM->GetLobbyData(Lobby,"drive100"));
@@ -217,87 +235,11 @@ struct FDriveLobby::FImpl
     {
         auto* MM=SteamMatchmaking();
         CheckAt=Now+0.25;
-        const int Count=MM->GetNumLobbyMembers(Lobby);
-        if (Count<1 || Count>2 || Owner!=MM->GetLobbyOwner(Lobby))
-        { Leave(RIV_TEXT("Господар вийшов. Соло")); return; }
-        CSteamID Friend;
-        bool FoundSelf=false;
-        for (int i=0;i<Count;++i)
-        {
-            const auto Id=MM->GetLobbyMemberByIndex(Lobby,i);
-            if (Id==SteamUser()->GetSteamID()) FoundSelf=true;
-            else if (SteamFriends()->GetFriendRelationship(Id)==k_EFriendRelationshipFriend) Friend=Id;
-        }
-        if (!FoundSelf || (!Host && Friend!=Owner) || (Count==2 && !Friend.IsValid()))
-        { Leave(RIV_TEXT("Лобі закрито. Соло")); return; }
-        if (Friend==Peer) return;
-        DropPeer();
-        if (!Friend.IsValid()) { Publish(); return; }
-        Peer=Friend; SendAt=0;
-        Convoy=RivWay::Convoy(Lobby.ConvertToUint64(),Host);
-        Name=DisplayName(Peer);
-        Publish();
+        SyncMembers(MM);
     }
     void Exchange(RivWay::RoadSession& Run,RivWay::Car& Car,RivWay::Input Keys,double Dt,bool Pause)
     {
-        if(!Peer.IsValid() || !SteamNetworkingMessages()) return;
-        const double Now=FPlatformTime::Seconds();
-        auto* Net=SteamNetworkingMessages();
-        SteamNetworkingMessage_t* Messages[32];
-        const int Count=Net->ReceiveMessagesOnChannel(Channel,Messages,32);
-        for(int i=0;i<Count;++i)
-        {
-            auto* Msg=Messages[i];
-            if(Msg->m_identityPeer.GetSteamID()==Peer)
-            {
-                if(Host && Msg->m_cbSize==sizeof(RivWay::Commands))
-                {
-                    RivWay::Commands P{};
-                    FMemory::Memcpy(&P,Msg->m_pData,sizeof(P));
-                    Convoy.ReadKeys(P);
-                }
-                else if(!Host && Msg->m_cbSize==sizeof(RivWay::SharedFrame))
-                {
-                    RivWay::SharedFrame P{};
-                    FMemory::Memcpy(&P,Msg->m_pData,sizeof(P));
-                    Convoy.ReadWorld(P);
-                }
-                else if(!Host && Msg->m_cbSize==sizeof(RivWay::RoadObjects))
-                {
-                    RivWay::RoadObjects P{};
-                    FMemory::Memcpy(&P,Msg->m_pData,sizeof(P));
-                    Convoy.ReadObjects(P);
-                }
-                else if(!Host && Msg->m_cbSize==sizeof(RivWay::DispatchFrame))
-                {
-                    RivWay::DispatchFrame P{};
-                    FMemory::Memcpy(&P,Msg->m_pData,sizeof(P));
-                    Convoy.ReadEquipment(P);
-                }
-            }
-            Msg->Release();
-        }
-        // The normal road loop has already advanced the host and all AI once.
-        if(Host) Convoy.HostStep(Run,Car,Dt,Pause);
-        else Convoy.GuestStep(Run,Car,Keys,Dt);
-        if(Convoy.pair.silence>20) { Leave(RIV_TEXT("Зв’язок втрачено. Соло")); return; }
-        if(Now<SendAt) return;
-        SendAt=Now+1.0/30;
-        SteamNetworkingIdentity Id{};
-        Id.SetSteamID(Peer);
-        auto Send=[&](const auto& Frame)
-        {
-            // Both ends send immediately, implicitly accepting only this lobby peer.
-            Net->SendMessageToUser(Id,&Frame,sizeof(Frame),k_nSteamNetworkingSend_UnreliableNoNagle |
-                k_nSteamNetworkingSend_AutoRestartBrokenSession,Channel);
-        };
-        if(Host)
-        {
-            Send(Convoy.SendWorld(Run,Car,Pause));
-            Send(Convoy.SendObjects(Run,Car));
-            Send(Convoy.SendEquipment(Run,Car));
-        }
-        else Send(Convoy.SendKeys(Run,Car,Keys));
+        PlayGroup(Run,Car,Keys,Dt,Pause);
     }
     void Control(bool Ask, bool Exit, bool Test)
     {
@@ -318,7 +260,7 @@ struct FDriveLobby::FImpl
         {
             if (!Lobby.IsValid()) Begin(CSteamID(),Test);
             else if (!Host) Info(RIV_TEXT("Запрошує лише господар"));
-            else if (Peer.IsValid()) Info(RIV_TEXT("Лобі заповнене   2/2"));
+            else if (MemberCount>=Limit) Info(RIV_TEXT("Лобі заповнене"));
             else if (!Test) Invite();
         }
         if (Call && SteamUtils()) Poll();
@@ -332,10 +274,8 @@ struct FDriveLobby::FImpl
         if (Call) return Joining.IsValid() ? RIV_TEXT("Приєднання до друга…") : RIV_TEXT("Створення лобі…");
         if (!Online()) return RIV_TEXT("Steam поза мережею");
         if (!Lobby.IsValid()) return RIV_TEXT("СОЛО   /   I   запросити друга");
-        if (Host && !Peer.IsValid() && Discoverable) return RIV_TEXT("ДЛЯ ДРУЗІВ   1/2   /   I   запросити     L   вийти");
-        if (!Peer.IsValid()) return RIV_TEXT("ГОСПОДАР   1/2   /   I   запросити     L   вийти");
-        if (!Convoy.pair.received || Convoy.pair.silence>2) return RIV_TEXT("З’єднання…   /   L   вийти");
-        return Host ? RIV_TEXT("ГОСПОДАР   2/2   /   L   вийти") : RIV_TEXT("ГІСТЬ   2/2   /   L   вийти");
+        const auto Tag=Host ? (Discoverable ? RIV_TEXT("Для друзів") : RIV_TEXT("Лише за запрошенням")) : RIV_TEXT("Ви гість");
+        return FString::Printf(TEXT("%s   %d / %d     •     T   %s"),Tag,MemberCount,Limit,RIV_TEXT("Чат лобі"));
     }
 };
 FDriveLobby::FDriveLobby() : Impl(MakeUnique<FImpl>()) {}
@@ -397,3 +337,157 @@ bool FDriveLobby::Active() const { return Impl->Lobby.IsValid() || Impl->Call; }
 bool FDriveLobby::Hosting() const { return Impl->Host && Impl->Lobby.IsValid(); }
 bool FDriveLobby::Visiting() const { return !Impl->Host && Impl->Lobby.IsValid(); }
 bool FDriveLobby::Waiting() const { return Visiting() && Impl->Convoy.waiting; }
+
+bool FDriveLobby::SetLimit(int Count)
+{
+    if(Count<2 || Count>RivWay::Group::Capacity || Impl->Call) return false;
+    if(Impl->Lobby.IsValid())
+    {
+        auto* MM=SteamMatchmaking();
+        if(!Hosting() || !MM || Count<MM->GetNumLobbyMembers(Impl->Lobby) ||
+           !MM->SetLobbyMemberLimit(Impl->Lobby,Count)) return false;
+    }
+    Impl->Limit=Impl->Preferred=Count;
+    Impl->Publish();
+    return true;
+}
+int FDriveLobby::Members() const { return Impl->MemberCount; }
+void FDriveLobby::Roster(TArray<FString>& Names,TArray<bool>& Accepted) const
+{
+    Names.Reset(); Accepted.Reset();
+    for(const auto& Member:Impl->Names)
+    {
+        if(Member.Key==Impl->Self) continue;
+        Names.Add(Member.Value);
+        Accepted.Add(Impl->Offer.Has(Member.Key));
+    }
+}
+int FDriveLobby::Capacity() const { return Impl->Limit; }
+const TArray<FRivDriver>& FDriveLobby::Drivers() const { return Impl->Drivers; }
+bool FDriveLobby::Connected() const { return Impl->Peer.IsValid() && Impl->Lobby.IsValid(); }
+void FDriveLobby::InviteEvent(int Event)
+{
+    if(!Connected() || FPlatformTime::Seconds()<Impl->NextInvite || Impl->Leader) return;
+    Impl->NextInvite=FPlatformTime::Seconds()+2.;
+    FImpl::Msg M{}; M.kind=FImpl::Kind::Invite; M.event=Event;
+    Impl->Request(M);
+}
+bool FDriveLobby::StartEvent(RivWay::RoadSession& Run,RivWay::Car& Car,int Event)
+{
+    if(!Connected()) return Run.StartEvent(Event,Car);
+    if(!RivWay::Group::CanEnter(Run,Event,Car)) return false;
+    if(Hosting()) return Impl->StartGroup(Run,Car,Event,Impl->Self);
+    FImpl::Msg M{}; M.kind=FImpl::Kind::Start; M.event=Event;
+    Impl->Request(M);
+    return true;
+}
+int FDriveLobby::PendingEvent() const
+{
+    return Connected() && !Impl->Reply && Impl->Offer.sender!=Impl->Self &&
+        Impl->Offer.until>FPlatformTime::Seconds() ? Impl->Offer.event : 0;
+}
+int FDriveLobby::InvitedEvent() const
+{
+    return Connected() && Impl->Offer.sender==Impl->Self ? Impl->Offer.event : 0;
+}
+int FDriveLobby::Respond(bool Accept)
+{
+    if(!PendingEvent()) return 0;
+    FImpl::Msg M{}; M.event=Impl->Offer.event; M.serial=Impl->Offer.serial;
+    M.kind=Accept ? FImpl::Kind::Accept : FImpl::Kind::Decline;
+    Impl->Request(M);
+    Impl->Reply=Accept ? 1 : -1;
+    return M.event;
+}
+FString FDriveLobby::Accepted() const
+{
+    const auto& Offer=Impl->Offer;
+    FString Label=RivText::Format(TEXT("Прийняли %d / %d"),Offer.count,FMath::Max(0,Members()-1));
+    // Rotate names in HUD-sized pages. The online panel also marks each
+    // participant who accepted, independently of the chat history length.
+    const int Page=int((300.-FMath::Max(0.,Offer.until-FPlatformTime::Seconds()))/3.)%FMath::Max(1,(Offer.count+2)/3);
+    for(int I=Page*3;I<FMath::Min(Offer.count,Page*3+3);++I)
+        Label+=TEXT("   ")+Impl->Names.FindRef(Offer.going[I]).Left(16);
+    if(Offer.count>3) Label+=TEXT("   …");
+    return Label;
+}
+const TArray<FString>& FDriveLobby::ChatLines() const { return Impl->Lines; }
+double FDriveLobby::ChatTime() const { return FPlatformTime::Seconds()-Impl->LastLine; }
+bool FDriveLobby::InputOpen() const { return Impl->InputLayer.IsValid(); }
+bool FDriveLobby::HandleChat(APlayerController* PC) { return Impl->ChatInput(PC); }
+bool FDriveLobby::SetChecks(int Mode)
+{
+    if(Visiting() || Mode<0 || Mode>3) return false;
+    Impl->Checks=Mode;
+    return true;
+}
+int FDriveLobby::Checks() const { return Visiting() ? Impl->Convoy.frame.checks : Impl->Checks; }
+
+// Run the real host roster, start and snapshot paths without contacting Steam.
+bool FDriveLobby::CheckGroup()
+{
+    for(const bool WithOwner:{true,false})
+    {
+        auto Test=MakeUnique<FImpl>(true);
+        auto& H=*Test;
+        auto World=MakeUnique<RivWay::RoadSession>();
+        RivWay::Car Local;
+        World->Begin(0,Local);
+        const auto Gate=RivWay::StartLine(1);
+        Gate.Ahead(WithOwner ? 0. : 170.).Place(Local,0.);
+        const uint64 Room=777;
+        auto User=[](uint32 Index){ return CSteamID(Index,k_EUniversePublic,k_EAccountTypeIndividual); };
+        const uint64 First=User(2).ConvertToUint64(), Other=User(3).ConvertToUint64(), Outside=User(4).ConvertToUint64();
+        int FrameCount=0, Lines=0, Batches=0;
+        bool OK=true;
+        H.Loopback=[&](uint64 Id,const void* Payload,int Bytes)
+        {
+            if(Bytes==sizeof(RivWay::SharedFrame))
+            {
+                const auto& Frame=*static_cast<const RivWay::SharedFrame*>(Payload);
+                OK&=Frame.Valid() && Frame.checks==2;
+                if(Id==Outside)
+                    OK&=!Frame.groupSize && !Frame.event && Frame.phase==int(RivWay::Phase::Drive);
+                else
+                    OK&=Frame.groupSize==2+int(WithOwner) && Frame.event==1 &&
+                        Frame.grid==6-Frame.groupSize && Frame.phase==int(RivWay::Phase::Intro);
+                ++FrameCount;
+            }
+            else if(Bytes==sizeof(FImpl::Msg)) ++Lines;
+            else if(Bytes!=sizeof(RivWay::DispatchFrame) && Bytes!=sizeof(RivWay::RoadObjects))
+            {
+                const auto& Batch=*static_cast<const RivWay::Group::Batch*>(Payload);
+                OK&=Batch.Valid(Room,Bytes) && Batch.count==2;
+                ++Batches;
+            }
+        };
+        H.MemberCount=4; H.Host=true; H.Owner=User(1); H.Self=H.Owner.ConvertToUint64();
+        H.Peer=User(2); H.Lobby=CSteamID(Room); H.Convoy=RivWay::Convoy(Room,true);
+        for(const uint64 Id:{Other,Outside}) H.Additional.Add(Id,MakeShared<RivWay::Convoy>(Room,true));
+        for(const uint64 Id:{First,Other,Outside})
+        {
+            auto* Link=H.FindLink(Id);
+            if(!Link) return false;
+            auto Client=MakeUnique<RivWay::Convoy>(Room,false);
+            Gate.Ahead(Id==First ? -8. : Id==Other ? 8. : 80.).Place(Link->pair.other,1.);
+            Link->first=false;
+            if(!Link->ReadKeys(Client->SendKeys(*World,Link->pair.other,{}))) return false;
+        }
+        FImpl::Msg M{};
+        M.author=Other; M.room=Room; M.kind=FImpl::Kind::Invite; M.event=1;
+        H.ReceiveMessage(M,First,*World,Local,false);
+        if(H.Offer.sender!=First || Lines!=3) return false;
+        M.serial=H.Offer.serial; M.kind=FImpl::Kind::Accept;
+        H.ReceiveMessage(M,Other,*World,Local,false);
+        if(!H.Offer.Has(Other) || Lines!=6) return false;
+        M.kind=FImpl::Kind::Start;
+        H.ReceiveMessage(M,Outside,*World,Local,false);
+        if(H.Leader) return false;
+        H.ReceiveMessage(M,Other,*World,Local,false);
+        if(H.Leader!=(WithOwner ? H.Self : Other) || Lines!=9) return false;
+        H.PlayGroup(*World,Local,{},.016,false);
+        if(!OK || FrameCount!=3 || Batches!=3 || (WithOwner ? World->phase!=RivWay::Phase::Intro :
+           World->phase!=RivWay::Phase::Drive)) return false;
+    }
+    return true;
+}
