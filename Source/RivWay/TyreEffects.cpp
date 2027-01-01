@@ -827,15 +827,15 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
     Quads=0;
     PaintMarks(Dt,Eye);
     // Fine entrained grit trails a faster, translucent pressure front.
-    if(Game.pulse>0. && Game.pulseRadius>0.)
+    if(Game.waveTime>0. || (Game.pulse>0. && Game.pulseRadius>0.))
     {
-        const double Age=RivWay::Limit(1.-Game.pulse/.68,0.,1.);
+        const double Age=RivWay::Limit(1.-(Game.waveTime>0 ? Game.waveTime : Game.pulse)/.68,0.,1.);
         for(int J=0;J<96;++J)
         {
             const double A=J*2.399963+Age*.17;
             const double Drift=.5+.5*std::sin(J*13.8);
-            const double R=Game.pulseRadius*(1.-(1.-Age)*(1.-Age))*(.78+.22*Drift);
-            const auto P=Game.pulseOrigin+RivWay::Point{std::cos(A),std::sin(A)}*R;
+            const double R=(Game.waveTime>0 ? Game.waveRadius : Game.pulseRadius)*(1.-(1.-Age)*(1.-Age))*(.78+.22*Drift);
+            const auto P=(Game.waveTime>0 ? Game.waveOrigin : Game.pulseOrigin)+RivWay::Point{std::cos(A),std::sin(A)}*R;
             const double Z=RivWay::Pavement::Height(P,Local.mainRoad)+.19+Age*(1.8-Drift);
             const FVector C=FVector(P.x,P.y,Z)*100.;
             const auto X=Right*(64.+109.*Age+44.*Drift),Y=Up*(26.+65.*Age);

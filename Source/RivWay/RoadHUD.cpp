@@ -266,9 +266,10 @@ void Dash::Radar()
             Pin(Site.Centre(),Site.garage>=0 ? (P.police ? Law : House) : Pump,
                 Site.garage>=0 ? (P.police ? Blue : White) : S.ServiceWait()>0 ? Muted : Color(1,.85f,.5f));
         }
-    for(int I=0;I<5;++I)
-        if(S.traps[I].remaining>0) Pin(S.traps[I].pos,S.traps[I].spikes ? Wave+int(RivWay::Gadget::Spikes) : Law,Red);
-    if(S.traps[5].remaining>0) Pin(S.traps[5].pos,Law,Blue);
+    for(int I=0;I<RivWay::Trap::Count;++I)
+        if(S.traps[I].remaining>0 && !RivWay::Trap::Barrier(I))
+            Pin(S.traps[I].pos,S.traps[I].spikes ? Wave+int(RivWay::Gadget::Spikes) : Law,
+                RivWay::Trap::Aircraft(I) ? Blue : Red);
     if(!S.Mission().gates || S.duel.Spectating(G.Solo.IsValid()))
     {
         for(int I=0;I<RivWay::EventCount;++I)

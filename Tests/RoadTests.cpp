@@ -165,8 +165,26 @@ void PhysicsRun(int id,int slot)
         };
         if(s.Kind()==Event::Pursuit)
         {
-            for(int i=0;i<5;++i) if(s.traps[i].remaining>0) avoid(s.traps[i].pos,s.traps[i].Radius());
+            for(int i=0;i<Trap::Count;++i)
+            {
+                const auto& t=s.traps[i];
+                if(t.remaining<=0 || Trap::Aircraft(i) || Trap::Barrier(i)) continue;
+                avoid(t.pos,Trap::Cruiser(i) ? 2.6 : t.Radius());
+            }
             for(const auto& b:s.bots) if(b.active && b.Cop()) avoid(b.Pos(),1.);
+            // Aim for the designated breakaway lane, including on a broad
+            // carriageway where the exit can be more than 3.5 m off centre.
+            if(s.traps[3].remaining && s.traps[6].remaining)
+            {
+                const auto& post=s.traps[3];
+                const double distance=(post.pos-driver).dot(forward);
+                if(distance>0 && distance<std::max(55.,car.speed*2.25))
+                {
+                    const auto at=s.route.At(s.progress+distance);
+                    const double side=(post.pos-at.Centre()).dot(at.Dir().normal());
+                    offset=std::copysign(std::max(1.,double(at.Road().startWidth)-2.7),-side);
+                }
+            }
         }
         const Point goal=s.route.At(s.progress+look).At(offset);
         // After a side impact the car travels across its nose. Correct the
@@ -174,6 +192,13 @@ void PhysicsRun(int id,int slot)
         const double err=std::remainder((goal-Point{car.x,car.y}).heading()-car.Course(),2*Pi);
         const int steer=(err>.009)-(err<-.009);
         double pace=95;
+        if(s.Kind()==Event::Pursuit)
+        {
+            // Leave time to change lanes when the way out is on the far shoulder.
+            const auto& gate=s.traps[2];
+            if(gate.remaining && !gate.loose && (gate.pos-driver).dot(forward)>0 &&
+               (gate.pos-driver).length()<400.) pace=70.;
+        }
         // At 95 m/s a 9.5 m/s² stop takes 475 m. Look far enough ahead
         // and reserve the same turn-in interval as ScenarioBot so the test
         // driver can straighten up after a shove before the next bend.

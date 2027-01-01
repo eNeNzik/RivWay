@@ -4,6 +4,13 @@ Source models adapted for RivWay. Changes include chassis fit, detached wheels,
 new surface finishes, lighting, glazing, cockpit, game attachments and LODs.
 Credits do not imply endorsement by the creators or manufacturers.
 
+EC 135 by GRIP420 (Christoph 5)
+https://sketchfab.com/3d-models/ec-135-ec30f802c6ac43a8843948fbadb674d2
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Adapted from the Objaverse GLB. RivWay changes include police paint and
+glass, interior selection, scale, mounting points and rotor animation.
+
 Blendkit Royalty Free terms: https://www.blendkit.com/docs/licenses/
 CC0: https://creativecommons.org/publicdomain/zero/1.0/
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/

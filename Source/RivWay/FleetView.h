@@ -47,11 +47,13 @@ private:
     bool bOriginalBodies=false;
     TStrongObjectPtr<UTexture2D> TerrainMap;
     TStrongObjectPtr<UMaterialInterface> Finish, CabinGlass, BayFocus;
-    TStrongObjectPtr<UMaterialInterface> DentedEnamel, DentedCoach, DentedGlass, DentedDonor;
+    TStrongObjectPtr<UMaterialInterface> FlatTyre, DentedEnamel, DentedCoach, DentedGlass, DentedDonor;
     TStrongObjectPtr<UStaticMesh> Box;
     TStrongObjectPtr<UStaticMesh> Showroom,CommandPost;
     TArray<TSharedPtr<FRivMesh>> Models;
     ACameraActor* Camera=nullptr;
+    bool bArrivalBlend=false;
+    bool bArrivalPack=false;
     AActor* Hangar=nullptr;
     class UStaticMeshComponent* WorkshopSet=nullptr;
     class UStaticMeshComponent* MobileSet=nullptr;
@@ -69,8 +71,13 @@ private:
     TArray<TSharedPtr<struct FRivEventGate>> Entrances;
     bool bFramed=false;
     AActor* Rubber=nullptr;
-    UStaticMeshComponent* DispatchParts[8]{};
-    double FlightYaw=0.,FlightHeight=0.;
+    UStaticMeshComponent* DispatchParts[RivWay::Trap::Count]{};
+    struct FPatrolFlight
+    {
+        UStaticMeshComponent *Rotor=nullptr,*Tail=nullptr;
+        double Yaw=0.,Height=0.;
+    } Flights[2];
+    TSharedPtr<FRivMesh> BlockCars[2];
     TSharedPtr<class FTyreEffects> Tyres;
     UMaterialInstanceDynamic* Walls=nullptr;
     double BrakePressure=-1.;

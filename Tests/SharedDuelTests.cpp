@@ -173,7 +173,7 @@ void Objects()
     assert(mirror.body.Drifting()==police.body.Drifting());
     assert(scene.b.dents==0x077 && client.pair.other.dents==0x301 && client.peerLights);
     assert(std::abs(scene.t.crash.pitch+.32)<.001 && client.FriendBody().lift==6.);
-    assert(scene.t.traps.back().pos.x==-52 && scene.t.traps.back().spikes);
+    assert(scene.t.traps[5].pos.x==-52 && scene.t.traps[5].spikes);
     assert(std::abs(client.SceneTime(.04)-738.625)<.16);
     assert(client.objects.wind.flock[2].life==10 && client.objects.wind.x==93.f);
     auto corrupt=host.SendObjects(s,scene.a);
@@ -190,7 +190,7 @@ void Objects()
     const auto update=host.SendWorld(s,scene.a,false);
     assert(client.ReadWorld(update) && client.ReadObjects(host.SendObjects(s,scene.a)));
     client.GuestStep(scene.t,scene.b,{},.016);
-    assert(!mirror.body.dents && !scene.t.traps.back().remaining);
+    assert(!mirror.body.dents && !scene.t.traps[5].remaining);
 }
 void Garage()
 {

@@ -340,6 +340,12 @@ struct Motorist
         performance.tune.axle=AxleSpacing(model);
         return performance;
     }
+    int strips=2,waves=2;
+    double deviceDelay=0;
+    bool guestTarget=false;
+    // Up to four distant civilian slots can bring in the second patrol
+    // when two players separate. No in-view car changes its identity.
+    static bool Reserve(int i) { return i>=CivilCount-UnitCount && i<CivilCount; }
     bool Cop() const { return role!=Role::Racer && role!=Role::Civilian; }
     bool Responding() const { return chasing || quarry>=0; }
     Point Pos() const { return {body.x,body.y}; }
@@ -364,8 +370,60 @@ struct Trap
     double remaining=0;
     int level=0;
     bool main=false,spikes=false;
-    double Radius() const { return spikes ? 2. : 1.85; }
-    Point Axis() const { return DrivingRoad(pos,main).dir; }
+    // Two dispatch areas, each with two manual launchers, a gate, a
+    // parked cruiser, an air drop, an aircraft and a blockade strip.
+    static constexpr int Area=7, Count=22, ParkedModel=FirstCar(true);
+    static bool Aircraft(int i) { return i<2*Area && i%Area==5; }
+    static bool Cruiser(int i) { return i<2*Area && i%Area==3; }
+    static bool Barrier(int i) { return i<2*Area && i%Area==2; }
+    Point velocity{};
+    double lift=0,rise=0,yaw=0,spin=0,width=1,armour=240;
+    bool loose=false,departing=false,airdrop=false;
+    double Radius() const { return (spikes ? 2. : 1.85)*width; }
+    double Age() const { return 30.-remaining; }
+    double Extension() const
+    {
+        return Smooth(Limit((Age()-(airdrop?.27:.0))/.46,0.,1.))*Smooth(Limit((remaining-.24)/.68,0.,1.));
+    }
+    bool Armed() const { return remaining>1. && Age()>=(airdrop?.75:.24); }
+    Car Parked() const
+    {
+        Car c;
+        c.x=pos.x; c.y=pos.y; c.mainRoad=main; c.heading=Axis().heading()+Pi*.5+yaw;
+        return c;
+    }
+    int Wheels(const Car& c,int model,double dt) const
+    {
+        if(!Armed()) return 0;
+        const Point delta=Point{c.x,c.y}-pos;
+        if(delta.dot(delta)>std::pow(5.+std::abs(c.speed)*dt,2) ||
+           (c.mainRoad!=main && DeckRise(pos)>3.1)) return 0;
+        const Point axis=Axis(),nose{std::cos(c.heading),std::sin(c.heading)};
+        const auto travel=c.Direction()*(dt*c.speed);
+        int mask=0;
+        for(int w=0;w<4;++w)
+        {
+            const Point offset=nose*(AxleSpacing(model)*(w<2?.5:-.5))+
+                               nose.normal()*((model<CarCount ? Fleet[model].track : CivilFleet[model-CarCount].track)*(w%2?.5:-.5));
+            // Clip each swept contact patch to the exposed rectangle, even
+            // when the car has travelled completely past it in a single tick.
+            double lo=0.,hi=1.;
+            auto clip=[&](Point n,double half){
+                const double x=(delta+offset).dot(n),v=travel.dot(n);
+                if(std::abs(v)<1.e-6) return std::abs(x)<=half;
+                const double a=(x-half)/v,b=(x+half)/v;
+                lo=std::max(lo,std::min(a,b)); hi=std::min(hi,std::max(a,b));
+                return lo<=hi;
+            };
+            if(clip(axis,.26) && clip(axis.normal(),Radius()*Extension()+.105)) mask|=1<<w;
+        }
+        return mask;
+    }
+    Point Axis() const
+    {
+        const auto d=DrivingRoad(pos,main).dir;
+        return spikes && loose ? d*std::cos(yaw)+d.normal()*std::sin(yaw) : d;
+    }
     bool Crossed(const Car& car,double dt) const
     {
         if(remaining<=0 || (car.mainRoad!=main && DeckRise(pos)>3.1)) return false;
@@ -445,7 +503,7 @@ class RoadSession
     int zone=-1;
     bool rail=false;
     Point previous;
-    void Spawn(int i,Lane lane,double lateral,double speed,bool rival=false);
+    void Spawn(int i,Lane lane,double lateral,double speed,bool rival=false,int reserve=-1);
     void FillRoad(const Car& player,bool initial,const Car* guest);
     void Arrival(Car& player,double dt,const Car* guest=nullptr);
     void Think(int i,const Car& player,const Car* guest,int guestModel,bool reacted);
@@ -511,7 +569,26 @@ public:
     double lockOn=0,escape=0,arrest=0,grace=0;
     std::array<int,2> ammo{};
     std::array<double,2> cooldown{};
-    std::array<Trap,6> traps{};
+    std::array<Trap,Trap::Count> traps{};
+    double remoteLevelClock=0,remoteGate=0,remoteEscape=0;
+    int remoteHeat=1;
+    bool remotePursuit=false,apart=false,guestAction=false;
+    int DistrictHeat(bool remote=false) const
+    {
+        return apart ? (remote ? remoteHeat : heat) : std::max(heat,remotePursuit?remoteHeat:0);
+    }
+    static int Units(int level) { return std::min(UnitCount,1+level/3); }
+    void Pressure(Point origin,int level,int source,Car* driver,bool main);
+    Point waveOrigin{};
+    double waveTime=0,waveRadius=0;
+    unsigned waveSerial=0,hostSeen=0,guestSeen=0;
+    void ReceiveWave(Car& car,bool guest);
+    void Support(double dt,const Car& driver,const Car* guest,int base,int level,bool active);
+    bool LayStrip(const Car& car,int level,int first,int last);
+    void DispatchTraffic(double dt,Car& driver,const Car* guest);
+    void AdvanceEquipment(double dt,const Car& driver,const Car* guest);
+    void TouchEquipment(double dt,Car& car,int model,int index);
+    void CapTraffic();
     Notice notice=Notice::None;
     int value=0;
     // The real game advances its generator between runs. Test drivers seed it
@@ -574,7 +651,7 @@ public:
     void Bank();
     bool SoloIntercept() const { return Kind()==Event::Intercept && Mission().tier==3 && elapsed<18.; }
     void RaiseDispatch() { multiplier=heat=std::min(10,heat+1); }
-    void Dispatch(double dt,Car& driver);
+    void Dispatch(double dt,Car& driver,const Car* guest=nullptr);
     void CrossTraps(double dt,Car& driver,RoadSession& owner);
     void Activate(int which,const Car& player);
     Tuning Controls(double dt,bool nitrous,int gas,const Tuning& base);

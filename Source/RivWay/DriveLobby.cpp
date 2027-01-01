@@ -268,6 +268,12 @@ struct FDriveLobby::FImpl
                     FMemory::Memcpy(&P,Msg->m_pData,sizeof(P));
                     Convoy.ReadObjects(P);
                 }
+                else if(!Host && Msg->m_cbSize==sizeof(RivWay::DispatchFrame))
+                {
+                    RivWay::DispatchFrame P{};
+                    FMemory::Memcpy(&P,Msg->m_pData,sizeof(P));
+                    Convoy.ReadEquipment(P);
+                }
             }
             Msg->Release();
         }
@@ -289,6 +295,7 @@ struct FDriveLobby::FImpl
         {
             Send(Convoy.SendWorld(Run,Car,Pause));
             Send(Convoy.SendObjects(Run,Car));
+            Send(Convoy.SendEquipment(Run,Car));
         }
         else Send(Convoy.SendKeys(Run,Car,Keys));
     }

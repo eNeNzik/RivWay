@@ -315,8 +315,8 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
     const double oldArrest=arrest,oldClock=pursuitClock,oldEscape=escape;
     const int oldHeat=heat;
     event=id;
-    if(!streetStart) bots={};
-    traps={};
+    if(!streetStart) { bots={}; traps={}; remoteGate=0; remotePursuit=apart=false; remoteHeat=1; remoteLevelClock=remoteEscape=0; }
+    waveTime=0; hostSeen=guestSeen=waveSerial;
     result={};
     crash={};
     route={};
@@ -354,6 +354,7 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
     // Build the course from the surveyed line. Move the grid, never the driver.
     if(Racing()) grid=RivalCount;
     if(RacePolice()) grid=Kind()==Event::Intercept ? 1 : 4;
+    bool join[RivalCount]{};
     if(streetStart)
     {
         // The fixed network pool is shared by the approach and the open
@@ -369,7 +370,7 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
             if(!b.active && !b.Retained()) continue;
             b.intervening=true;
             if(!b.Cop() || !b.active) continue;
-            const int unit=i-CivilCount-RivalCount;
+            const int unit=Motorist::Reserve(i) ? 2+(i-CivilCount+UnitCount)/2 : i-CivilCount-RivalCount;
             const bool backup=(Kind()==Event::Pursuit && unit<2) ||
                               (Kind()==Event::Escape && unit<Mission().tier);
             b.quarry=RacePolice() && !SoloIntercept() ? CivilCount+unit%grid : -1;
@@ -388,13 +389,26 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
                 const double distance=range(bots[j]);
                 if(distance>far) { spare=j; far=distance; }
             }
-            if(spare>=0) bots[spare]=old;
+            if(far<300. && old.active && old.role==Role::Racer)
+            {
+                // There is no unseen traffic slot. Enrol this driver in
+                // place instead of deleting another visible car.
+                join[i-CivilCount]=true;
+            }
+            else if(spare>=0) bots[spare]=old;
         }
     }
     for(int n=0;n<grid;++n)
     {
         const double side=(n%2 ? 1 : -1)*2.4;
-        Spawn(CivilCount+n,route.At(0.),side,0.,true);
+        if(join[n])
+        {
+            auto& racer=bots[CivilCount+n];
+            racer.competitor=true; racer.finished=false; racer.intervening=true;
+            racer.progress=Limit(route.Progress(racer.body,0),-250.,route.length);
+            racer.decision=0.; racer.preferred=side;
+        }
+        else Spawn(CivilCount+n,route.At(0.),side,0.,true);
     }
     FillRoad(player,true,nullptr);
     if(pursued)
@@ -1064,11 +1078,13 @@ void RoadSession::CopAI(double dt,Car& player)
     }
     double closest=1e8;
     bool nearPatrol=false;
-    for(int i=CivilCount+RivalCount;i<BotCount;++i)
+    for(int i=CivilCount-UnitCount;i<BotCount;++i)
     {
         auto& b=bots[i];
         if(phase==Phase::Intro && !b.intervening) continue;
-        if(!b.active) continue;
+        if(!b.active || !b.Cop()) continue;
+        if(b.guestTarget && remotePursuit && apart) continue;
+        if(b.guestTarget && !remotePursuit) { b.guestTarget=false; b.chasing=false; }
         // Losing the windscreen or mirrors for a moment does not create
         // physical distance. A nearby unit can still radio our location
         // while its own bumper stays committed to another racer.
@@ -1104,7 +1120,7 @@ void RoadSession::CopAI(double dt,Car& player)
     if(escape>=balance.escapeTime)
     {
         pursuit=false; escape=arrest=0; grace=12;
-        for(auto& b:bots) if(b.Cop()) { b.chasing=false; b.lock=0; }
+        for(auto& b:bots) if(b.Cop() && !b.guestTarget) { b.chasing=false; b.lock=0; }
         ++profile.Driver().escapes;
         Award(700+200*heat,Notice::Escaped);
         multiplier=std::min(10,multiplier+1);
@@ -1275,7 +1291,7 @@ void RoadSession::Drive(Car& player,double dt,int gas,double steering,bool brake
                BeyondBoundary(DrivingRoad(at,player.mainRoad),at))
                 BeginCrash(player,std::max(30.,std::abs(player.speed)),{},true);
             else if(health>0)
-                player.Update(h,gas,steering,brake,Controls(h,nitrous,gas,base),handbrake,pedal,{profile.selected,profile.police});
+                player.Update(h,gas,steering,brake,player.TyreTune(Controls(h,nitrous && player.flatTime<=0,gas,base)),handbrake,pedal,{profile.selected,profile.police});
         }
         Tick(h,player,guest,guestModel);
     }
@@ -1337,10 +1353,11 @@ void RoadSession::Tick(double dt,Car& player,const Car* guest,int guestModel)
     auto reduce=[dt](double& v){ v=std::max(0.,v-dt); };
     for(double* v:{&taskTime,&grace,&impact,&hitFlash,&noticeTime,&awardTime,&zoneDelay,&serviceDelay,
         &pulse,&turbo,&jammer,&shield,&disabled,&cooldown[0],&cooldown[1]}) reduce(*v);
-    for(auto& t:traps) reduce(t.remaining);
+    player.RollTyres(dt);
     MoveTraffic(dt,player,guest,guestModel);
     Collision(dt,player);
-    if(health>0) Dispatch(dt,player);
+    if(health>0) Dispatch(dt,player,guest);
+    CapTraffic();
     if(health<=0) { EndCrash(player); return; }
     if(Mission().gold && elapsed+penalty>Mission().TimeLimit()) { Finish(false,true); return; }
     CopAI(dt,player);

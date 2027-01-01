@@ -211,7 +211,7 @@ void PowerLimits()
             if(b.boosting) { tune.boost=Nitrous::Power()*(patrol ? 2. : 1.); ++boosts; }
             driver.Update(dt,1,0,false,tune,false,1.,{model,patrol});
             assert(!b.body.contact && !driver.contact && b.active);
-            assert(b.body.speed<=driver.speed+1.e-8 && b.body.speed<=(spec.top+4.*tune.boost)/3.6+1.e-8);
+            assert(b.body.speed<=driver.speed+1.e-8 && b.body.speed<=spec.top/3.6+1.e-8);
             assert((b.Pos()-start).length()*std::hypot(1.,grade)<=driver.speed*dt+1.e-8);
             ++samples;
         }

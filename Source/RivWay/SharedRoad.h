@@ -82,7 +82,7 @@ struct TrafficPose
             }
             else if(hp!=0) return false;
         }
-        if((flags&1) && ((slot<CivilCount ? (flags&2)!=0 : role==0) || (slot>=CivilCount+RivalCount)!=(role>=2))) return false;
+        if((flags&1) && ((slot<CivilCount ? (flags&2)!=0 : role==0) || (!Motorist::Reserve(slot) && (slot>=CivilCount+RivalCount)!=(role>=2)))) return false;
         return std::abs(x)<25000 && std::abs(y)<25000 && std::abs(heading)<6.4 && ((flags&128) || speed>=-TrafficReverse-.001) &&
             speed<=145 && progress>=((flags&2) ? -300. : 0.) && progress<50000*Destination::DistanceFactor && std::abs(hp)<1500;
     }
@@ -306,6 +306,26 @@ struct Convoy
     double remaining=0.,receiptLife=0.;
     MatchState receipt;
     RoadObjects objects,queued;
+    DispatchFrame equipment,nextEquipment;
+    DispatchFrame SendEquipment(const RoadSession& s,const Car& host) const
+    {
+        DispatchFrame out;
+        out.lobby=pair.lobby; out.sequence=pair.sent;
+        out.Capture(s,host,pair.other);
+        return out;
+    }
+    bool ReadEquipment(const DispatchFrame& in)
+    {
+        if(pair.host || !pair.lobby || in.lobby!=pair.lobby || in.signature!=Pair::version ||
+           in.sequence<=equipment.sequence || in.sequence==nextEquipment.sequence || !in.Valid()) return false;
+        if(in.sequence>pair.received)
+        {
+            if(in.sequence<nextEquipment.sequence) return false;
+            nextEquipment=in;
+        }
+        else equipment=in;
+        return true;
+    }
     double islandClock=0.;
     double SceneTime(double local)
     {
@@ -368,7 +388,9 @@ struct Convoy
             if(!paused && Ready() && s.profile.police && support.profile.police)
             {
                 SwitchDriver(s);
+                s.guestAction=true;
                 s.Activate(key.accept,pair.other);
+                s.guestAction=false;
                 SwitchDriver(s);
             }
         }
@@ -560,13 +582,14 @@ struct Convoy
         }
         out.event=s.event; out.phase=int(s.phase); out.cleared=s.cleared; out.grid=s.grid; out.busts=s.busts;
         out.suspects=uint8_t(s.suspects);
-        out.heat=s.heat; out.score=s.unbanked; out.multiplier=s.multiplier;
+        out.heat=s.DistrictHeat(s.apart); out.score=s.unbanked;
+        out.multiplier=s.profile.police ? std::max(1,out.heat) : s.multiplier;
         out.countdown=float(s.countdown); out.elapsed=float(s.elapsed); out.progress=float(s.progress);
         out.penalty=float(s.penalty); out.arrest=float(s.arrest);
         out.escape=float(s.profile.police ? s.lostContact : s.escape);
         out.chaseBanner=float(s.reacquired ? -s.chaseBanner : s.chaseBanner);
         out.health=float(support.health); out.nitro=float(support.nitro);
-        out.flags=uint8_t(int(s.profile.police) | s.pursuit<<1 | paused<<2 | support.boosting<<3 | s.boosting<<4);
+        out.flags=uint8_t(int(s.profile.police) | (s.apart ? s.remotePursuit : s.pursuit || s.remotePursuit)<<1 | paused<<2 | support.boosting<<3 | s.boosting<<4);
         for(int i=0;i<2;++i) { out.ammo[i]=uint8_t(support.ammo[i]); out.cooldown[i]=float(support.cooldown[i]); }
         out.pulse=float(support.pulse); out.turbo=float(support.turbo);
         out.shield=float(support.shield); out.jammer=float(support.jammer);
@@ -692,10 +715,12 @@ struct Convoy
             }
             if(!support.crash.Sliding())
                 visitor.Update(step,keys.gas,keys.Steering(),keys.brake,
-                    support.Controls(step,keys.nitro,keys.gas,tune),keys.handbrake,keys.pedal,chassis);
+                    visitor.TyreTune(support.Controls(step,keys.nitro && visitor.flatTime<=0,keys.gas,tune)),keys.handbrake,keys.pedal,chassis);
             const int before=s.busts;
             SwitchDriver(s);
             s.Collision(step,visitor);
+            visitor.RollTyres(step);
+            s.ReceiveWave(visitor,true);
             s.CrossTraps(step,visitor,s);
             if(!s.crash.Sliding() && s.health>0) s.Service(visitor);
             SwitchDriver(s);
@@ -842,6 +867,12 @@ struct Convoy
         local.notice=Notice(frame.message); local.noticeTime=frame.noticeTime;
         motion.Sample(dt,pair.other,guest,local);
         if(objects.sequence && pair.received-objects.sequence<4) motion.Details(objects,local,pair.other,guest);
+        if(nextEquipment.sequence && nextEquipment.sequence<=pair.received)
+        {
+            if(nextEquipment.sequence>equipment.sequence) equipment=nextEquipment;
+            nextEquipment={};
+        }
+        if(equipment.sequence && pair.received-equipment.sequence<6) equipment.Apply(local,pair.other,guest);
         local.crash.velocity=guest.Direction()*guest.speed;
         local.crash.spin=guest.yawRate;
     }

@@ -42,7 +42,9 @@ static void Start(RoadSession& game,Car& car,int id,double inset=3.)
         assert(game.Concealed(b) && b.body.speed>0);
         assert((b.Pos()-at).dot(lane.Dir())< -18);
     }
-    const int helpers=game.RacePolice() && !game.SoloIntercept() ? 2 : 0;
+    const int helpers=game.RacePolice() && !game.SoloIntercept() ? std::max(2,RoadSession::Units(game.heat)) : 0;
+    if(arriving!=game.grid+game.ActivePolice()+helpers)
+        std::fprintf(stderr,"Grid mismatch id=%d visible=%d grid=%d active=%d helpers=%d heat=%d\n",id,arriving,game.grid,game.ActivePolice(),helpers,game.heat);
     assert(arriving==game.grid+game.ActivePolice()+helpers);
     for(int tick=0;tick<460 && game.phase==Phase::Intro;++tick)
     {

@@ -195,7 +195,22 @@ struct Car
     static constexpr int DetailContacts=6,MaxContacts=24;
     std::array<Impression,MaxContacts> impressions{};
     unsigned wearRevision=0;
-    void Repair() { dents=0; impressions={}; wearRevision=0; }
+    int flatMask=0,stripContact=0;
+    double flatTime=0;
+    void RollTyres(double dt)
+    {
+        flatTime=std::max(0.,flatTime-dt);
+        if(flatTime<=0) flatMask=0;
+    }
+    Tuning TyreTune(Tuning t) const
+    {
+        if(flatTime>0)
+        {
+            t.top*=.67; t.acceleration*=.55; t.boost=0;
+        }
+        return t;
+    }
+    void Repair() { stripContact=flatMask=0; flatTime=0; dents=0; impressions={}; wearRevision=0; }
     void Dent(Point toward,double severity,ContactPatch patch=Point{})
     {
         if(severity<=.002) return;

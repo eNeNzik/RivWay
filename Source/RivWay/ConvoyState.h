@@ -176,6 +176,64 @@ struct PanelPose
         c.wearRevision=revision;
     }
 };
+// Independent, complete snapshots fit the same datagram budget as traffic.
+// Host physics owns trajectories and contacts. Never simulate a second hit
+// on the guest when an unreliable packet is retransmitted or reordered.
+struct DispatchFrame
+{
+    uint64_t lobby=0;
+    uint32_t signature=Pair::version,sequence=0;
+    struct Object
+    {
+        float x=0,y=0,life=0,lift=0,yaw=0,width=1,spin=0,armour=240;
+        uint8_t flags=0,level=0;
+    };
+    struct Wheel { uint8_t mask=0,time=0; };
+    std::array<Object,Trap::Count> equipment{};
+    std::array<Wheel,BotCount+2> tyres{};
+    float x=0,y=0,radius=0,life=0;
+    bool Valid() const
+    {
+        if(!(std::abs(x)<25000 && std::abs(y)<25000 && radius>=0 && radius<=22 && life>=0 && life<=.681)) return false;
+        for(const auto& t:equipment)
+            if(!(std::abs(t.x)<25000 && std::abs(t.y)<25000 && t.life>=0 && t.life<=30 &&
+                t.lift>=0 && t.lift<=900 && std::abs(t.yaw)<=6.4 && t.width>=.1 && t.width<=2 &&
+                std::abs(t.spin)<=16 && t.armour>=0 && t.armour<=240 && t.flags<32 && t.level<=TechLimit)) return false;
+        for(auto w:tyres) if(w.mask>15 || w.time>250) return false;
+        return true;
+    }
+    void Capture(const RoadSession& s,const Car& host,const Car& guest)
+    {
+        x=float(s.waveOrigin.x); y=float(s.waveOrigin.y); radius=float(s.waveRadius); life=float(s.waveTime);
+        for(int i=0;i<Trap::Count;++i)
+        {
+            const auto& t=s.traps[i];
+            equipment[i]={float(t.pos.x),float(t.pos.y),float(t.remaining),float(t.lift),float(t.yaw),
+                float(t.width),float(t.spin),float(t.armour),
+                uint8_t(int(t.main) | t.spikes<<1 | t.loose<<2 | t.departing<<3 | t.airdrop<<4),uint8_t(t.level)};
+        }
+        auto pack=[](const Car& c){ return Wheel{uint8_t(c.flatMask),uint8_t(std::ceil(c.flatTime*25.))}; };
+        tyres[0]=pack(host); tyres[1]=pack(guest);
+        for(int i=0;i<BotCount;++i) tyres[i+2]=pack(s.bots[i].body);
+    }
+    void Apply(RoadSession& s,Car& host,Car& guest) const
+    {
+        s.waveOrigin={x,y}; s.waveTime=life; s.waveRadius=radius;
+        for(int i=0;i<Trap::Count;++i)
+        {
+            const auto& t=equipment[i];
+            auto& out=s.traps[i];
+            out={{t.x,t.y},t.life,t.level,bool(t.flags&1),bool(t.flags&2)};
+            out.lift=t.lift; out.yaw=t.yaw; out.width=t.width; out.spin=t.spin; out.armour=t.armour;
+            out.loose=bool(t.flags&4); out.departing=bool(t.flags&8); out.airdrop=bool(t.flags&16);
+        }
+        auto apply=[](Car& c,Wheel w){c.flatTime=w.time*.04; c.flatMask=w.mask;};
+        apply(host,tyres[0]); apply(guest,tyres[1]);
+        for(int i=0;i<BotCount;++i) apply(s.bots[i].body,tyres[i+2]);
+    }
+};
+static_assert(sizeof(DispatchFrame)<1150 && std::is_trivially_copyable_v<DispatchFrame>);
+
 // Every packet still carries all repair masks and all trap slots.
 struct RoadObjects
 {

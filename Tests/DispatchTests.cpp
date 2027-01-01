@@ -33,7 +33,8 @@ static void Technology()
     assert(s.pulse>0 && s.ammo[0]==4 && rival.health<300. && rival.body.speed>36.);
     s.Activate(1,player);
     assert(s.traps[0].spikes && !s.traps[0].Crossed(player,.016));
-    const auto trap=s.traps[0];
+    auto trap=s.traps[0];
+    trap.remaining=28.;
     for(int i:{0,CivilCount,CivilCount+RivalCount})
     {
         s.bots={};
@@ -41,15 +42,18 @@ static void Technology()
         auto& bot=s.bots[i];
         bot.active=true; bot.role=i==0 ? Role::Civilian : i==CivilCount ? Role::Racer : Role::Patrol;
         bot.health=300;
-        line.Ahead(-6.).Place(bot.body,1.);
+        line.Ahead(-3.35).Place(bot.body,1.);
         bot.body.speed=30.;
-        s.Dispatch(.016,player);
-        assert(bot.stun>1. && bot.health<300. && bot.body.speed<20. && !s.traps[0].remaining);
+        s.Dispatch(.04,player);
+        assert(bot.body.flatMask && bot.health<300. && bot.body.speed<30. && s.traps[0].remaining>27.);
+        const double hp=bot.health;
+        s.Dispatch(.04,player);
+        assert(bot.health==hp);
     }
     s.traps[0]=trap;
     player.speed=108.;
     s.CrossTraps(.082,player,s);
-    assert(s.disabled>0 && player.speed<65.);
+    assert(player.flatTime==10 && player.flatMask && player.speed<108.);
     std::puts("Dispatch PASS: paid tiers, cooldown, pressure, swept spikes, every traffic role");
 }
 
@@ -75,31 +79,42 @@ static void Escalation()
     b.active=true; b.role=Role::Racer; b.lane=line; b.lane.Place(b.body,1.);
     b.body.speed=43.;
     s.suspects=1;
-    for(int i=0;i<88*60+3;++i) s.Dispatch(1./60.,driver);
+    for(int i=0;i<65*60;++i) s.Dispatch(1./60.,driver);
+    assert(s.heat==3 && !s.traps[2].remaining && !s.traps[3].remaining && !s.traps[6].remaining);
+    for(int i=65*60;i<88*60+3;++i)
+    {
+        s.Dispatch(1./60.,driver);
+        if(i==67*60) assert(s.heat==4 && s.traps[2].remaining && s.traps[3].remaining && s.traps[6].spikes);
+    }
     assert(s.heat==5 && s.multiplier==5 && s.traps[2].remaining>0 && !s.traps[5].remaining);
     const auto& gate=s.traps[2];
     const auto road=DrivingRoad(gate.pos,gate.main);
-    const double span=gate.Radius()*2.*(s.traps[3].remaining>0 ? 2 : 1);
-    assert(road.halfWidth*2.-span>=4.5);
+    assert(s.traps[3].remaining>0 && s.traps[6].spikes && road.halfWidth>4.5);
     s.heat=s.multiplier=7;
     // Advance beyond the roadblock so the flight crew can drop a
     // separate strip without closing the gap in the gate.
     b.lane=line.Ahead(170.);
     b.lane.Place(b.body,1.);
-    for(int j=0;j<480;++j) s.Dispatch(1./60.,driver);
+    for(int j=0;j<900 && !s.traps[4].remaining;++j) s.Dispatch(1./60.,driver);
     assert(s.traps[5].remaining>0 && s.traps[4].remaining>0 && s.traps[4].spikes);
     Car crossing;
     const auto strip=s.traps[4];
     crossing.x=strip.pos.x; crossing.y=strip.pos.y; crossing.mainRoad=strip.main;
-    crossing.speed=40.;
-    s.CrossTraps(.01,crossing,s);
+    crossing.heading=strip.Axis().heading(); crossing.speed=40.;
+    s.CrossTraps(.08,crossing,s);
     assert(s.traps[4].remaining>0 && crossing.speed==40.);
     s.traps[4].remaining=13.2;
-    s.CrossTraps(.01,crossing,s);
-    assert(!s.traps[4].remaining && crossing.speed<30.);
+    s.CrossTraps(.08,crossing,s);
+    assert(s.traps[4].remaining && crossing.speed<40. && crossing.flatMask);
     const double ahead=(strip.pos-b.Pos()).dot(line.Dir());
     assert(ahead>70.);
-    std::printf("Dispatch PASS: solo intercept, level 5 gate, level 7 flight, %.1f m lead\n",ahead);
+    s.Support(1./60.,driver,nullptr,0,6,true);
+    assert(s.traps[5].remaining && s.traps[5].departing);
+    s.AdvanceEquipment(.1,driver,nullptr);
+    assert(s.traps[5].lift>0 && s.traps[5].remaining);
+    for(int i=0;i<300;++i) s.AdvanceEquipment(.1,driver,nullptr);
+    assert(!s.traps[5].remaining);
+    std::printf("Dispatch PASS: solo intercept, level 4 gate, level 7 flight, %.1f m lead, climb-out\n",ahead);
 }
 static void ConvoyStrip()
 {
@@ -124,7 +139,7 @@ static void ConvoyStrip()
         assert(host.ReadKeys(guest.SendKeys(client,other,{})));
         host.HostStep(world,lead,.01,false);
         assert(!world.ammo[1] && host.support.ammo[1]==2);
-        assert(world.traps[0].spikes && world.traps[0].remaining>0 && !world.traps[1].remaining);
+        assert(world.traps[7].spikes && world.traps[7].remaining>0 && !world.traps[8].remaining);
     }
     const auto snapshot=host.SendWorld(world,lead,false);
     assert(snapshot.Valid() && snapshot.ammo[1]==2 && snapshot.cooldown[1]>0);
@@ -208,8 +223,118 @@ static void ContactResponse()
     const auto patrol=session.Controls(.01,true,1,session.profile.Specs().tune);
     assert(patrol.boost==2.*baseline.boost);
 }
+static void Equipment()
+{
+    RoadSession s;
+    Car car;
+    s.Begin(0,car);
+    s.bots={};
+    const auto lane=Lane::From(Nearest(MapPosition(360,191)),0);
+    auto& strip=s.traps[0];
+    strip={lane.Centre(),30.,1,lane.Road().main(),true};
+    lane.Place(car,2.42);
+    car.speed=65.;
+    assert(strip.Extension()==0 && !strip.Armed());
+    strip.remaining=29.;
+    const int oneSide=strip.Wheels(car,0,.07);
+    assert(oneSide && (oneSide==1 || oneSide==2));
+    s.CrossTraps(.07,car,s);
+    assert(car.flatTime==10. && car.flatMask==oneSide && std::abs(car.yawRate)>.05 && std::abs(car.slip)<.08);
+    const auto base=s.profile.Specs().tune;
+    assert(car.TyreTune(base).top<base.top && car.TyreTune(base).acceleration<base.acceleration);
+    car.RollTyres(9.99);
+    assert(car.flatMask);
+    car.RollTyres(.011);
+    assert(!car.flatMask && car.TyreTune(base).top==base.top);
+    lane.Place(car,0.);
+    car.speed=90.;
+    s.CrossTraps(.04,car,s);
+    assert(car.flatMask && strip.remaining==29.);
+    car.Repair();
+    assert(!car.flatMask && car.flatTime==0.);
+    s.AdvanceEquipment(28.5,car,nullptr);
+    assert(strip.remaining==.5 && strip.Extension()<.6 && !strip.Armed());
+    s.AdvanceEquipment(.5,car,nullptr);
+    assert(!strip.remaining);
+    auto& barrier=s.traps[2];
+    const auto full=s.health;
+    for(double v:{3.,43.})
+    {
+        lane.Place(car,0.);
+        car.speed=v;
+        barrier={lane.Centre(),30.,1,car.mainRoad,false};
+        s.CrossTraps(.01,car,s);
+        assert(barrier.loose && barrier.velocity.length()>1 && barrier.remaining && s.health==full);
+        s.AdvanceEquipment(.1,car,nullptr);
+        assert((barrier.lift>0)==(v>10));
+    }
+    Car distant=car;
+    distant.x+=1600.;
+    s.AdvanceEquipment(.1,distant,&car);
+    assert(barrier.remaining);
+    s.AdvanceEquipment(.1,distant,nullptr);
+    assert(!barrier.remaining);
+    auto& block=s.traps[3];
+    block={lane.Centre(),30.,1,car.mainRoad,false};
+    lane.Ahead(-2.7).Place(car,.1);
+    car.speed=30.;
+    s.CrossTraps(.02,car,s);
+    assert(block.armour<240. && s.health<full && !block.loose);
+    car={};
+    s.traps={};
+    auto& unit=s.bots[BotCount-1];
+    unit.active=true;
+    unit.chasing=true;
+    unit.model=FirstCar(true);
+    unit.role=Role::Patrol;
+    unit.health=300;
+    unit.lane=lane.Ahead(24.);
+    unit.lane.Place(unit.body,0.);
+    unit.body.speed=61.;
+    lane.Place(car,0.);
+    car.speed=60.;
+    s.DispatchTraffic(.01,car,nullptr);
+    assert(unit.strips==1 && unit.deviceDelay>0);
+    s.DispatchTraffic(.01,car,nullptr);
+    assert(unit.strips==1);
+    unit.deviceDelay=0;
+    unit.lane=lane.Ahead(6.);
+    unit.lane.Place(unit.body,0.);
+    s.traps[3]={};
+    s.impactShake=0;
+    s.DispatchTraffic(.01,car,nullptr);
+    assert(unit.waves==1 && s.impactShake>0 && car.speed<60.);
+    unit.body.speed=144.;
+    s.CapTraffic();
+    assert(unit.body.speed<=unit.Specs(s.profile).top/3.6);
+    auto& wreck=s.bots[0];
+    wreck.retired=5.; wreck.health=0;
+    lane.Ahead(4.).Place(wreck.body,1.);
+    barrier={lane.Ahead(5.).Centre(),30.,1,car.mainRoad,false};
+    s.Pressure(lane.Centre(),3,-1,nullptr,car.mainRoad);
+    assert(std::abs(wreck.body.speed)>1.);
+    s.heat=4; s.remoteHeat=9; s.remotePursuit=true;
+    assert(s.DistrictHeat()==9);
+    s.apart=true;
+    assert(s.DistrictHeat()==4 && s.DistrictHeat(true)==9 && s.Units(9)>s.Units(4));
+    DispatchFrame frame;
+    Car visitor;
+    visitor.flatTime=7.; visitor.flatMask=9;
+    frame.Capture(s,car,visitor);
+    assert(frame.Valid());
+    RoadSession mirror;
+    Car host,guest;
+    frame.Apply(mirror,host,guest);
+    assert(guest.flatMask==9 && guest.flatTime==7. && mirror.traps[2].loose &&
+           std::abs(mirror.traps[2].lift-barrier.lift)<.001 && mirror.waveTime>0.);
+    frame.tyres[1].mask=16;
+    assert(!frame.Valid());
+    std::puts("Equipment PASS: wheel-specific deflation, recovery, reusable strips, debris, cruiser, police AI, heat, replication");
+}
+
 int main()
 {
+    Equipment();
     Technology();
     Rewards();
     ConvoyStrip();

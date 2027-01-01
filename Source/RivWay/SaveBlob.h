@@ -148,7 +148,7 @@ enum class SaveChoice { Fresh, Local, Remote, Same, Conflict };
 struct SaveBlob
 {
     static constexpr uint32_t Magic=0x53575652; // RVWS
-    static constexpr uint32_t Version=22;
+    static constexpr uint32_t Version=23;
     static constexpr uint32_t CompactMagic=0x43575652; // RVWC
     static constexpr size_t MaxBytes=65536;
     uint64_t account=0, stamp=0, token=0, parent=0, number=0;
@@ -266,7 +266,11 @@ private:
           s.health,s.nitro,s.hitFlash,s.pulse,s.turbo,s.shield,s.jammer,s.disabled,s.heat,s.multiplier,s.unbanked,
           s.boosting,s.pursuit,s.lockOn,s.escape,s.arrest,s.grace,s.ammo[0],s.ammo[1],s.cooldown[0],s.cooldown[1],
           s.notice,s.value,s.noticeTime,s.awardTime,s.lastAward,s.bonus);
-        for(auto& t:s.traps) f(t.pos.x,t.pos.y,t.remaining,t.level,t.main,t.spikes);
+        for(int i=0;i<6;++i)
+        {
+            auto& t=s.traps[i];
+            f(t.pos.x,t.pos.y,t.remaining,t.level,t.main,t.spikes);
+        }
         for(auto& b:s.bots)
         {
             f(b.role,b.lane.edge,b.lane.offset);
@@ -275,6 +279,24 @@ private:
               b.progress,b.lateral,b.preferred,b.goal,b.cruise,b.health,b.impact,b.stun,
               b.upgradeFloor,b.lock,b.decision,b.held,b.retired);
         }
+    }
+
+    template<class A> void EquipmentData(A& f)
+    {
+        auto wheels=[&](Car& c){ f(c.flatTime,c.flatMask,c.stripContact); };
+        wheels(car);
+        for(auto& b:run.bots)
+        {
+            wheels(b.body);
+            if(b.Cop()) f(b.strips,b.waves,b.deviceDelay);
+        }
+        for(int j=0;j<Trap::Count;++j)
+        {
+            auto& t=run.traps[j];
+            if(j>=6) f(t.pos.x,t.pos.y,t.remaining,t.level,t.main,t.spikes);
+            if(t.remaining>0) f(t.velocity.x,t.velocity.y,t.lift,t.rise,t.yaw,t.spin,t.width,t.armour,t.loose,t.departing,t.airdrop);
+        }
+        f(run.waveTime,run.waveOrigin.x,run.waveOrigin.y,run.waveRadius);
     }
 
     template<class A> void TrafficData(A& f)
@@ -462,7 +484,13 @@ private:
             return false;
         if(s.phase==Phase::Running && s.Kind()==Event::Cruise) return false;
         for(int item:s.ammo) if(item<0 || item>TechLimit+2) return false;
-        for(const auto& t:s.traps) if(t.level<0 || t.level>TechLimit || t.remaining<0 || t.remaining>30) return false;
+        auto tyres=[](const Car& c){return c.flatTime>=0 && c.flatTime<=10 && unsigned(c.flatMask)<16 && unsigned(c.stripContact)<(1u<<Trap::Count);};
+        if(!tyres(car) || s.waveTime<0 || s.waveTime>.68 || s.waveRadius<0 || s.waveRadius>22) return false;
+        for(const auto& b:s.bots) if(!tyres(b.body) || unsigned(b.strips)>2 || unsigned(b.waves)>2 ||
+            b.deviceDelay<0 || b.deviceDelay>18) return false;
+        for(const auto& t:s.traps) if(t.width<.1 || t.width>2. || t.armour<0 || t.armour>240 ||
+            t.lift<0 || t.lift>900 || t.velocity.length()>150 || std::abs(t.spin)>16 || std::abs(t.rise)>30 ||
+            t.level<0 || t.level>TechLimit || t.remaining<0 || t.remaining>30) return false;
         for(int i=0;i<BotCount;++i)
         {
             const auto& b=s.bots[i];
@@ -475,7 +503,7 @@ private:
                 b.progress<(b.competitor ? -300. : 0.) || b.progress>s.Mission().metres+300 ||
                 (b.quarry!=-1 && (!b.Cop() || b.quarry<CivilCount || b.quarry>=CivilCount+RivalCount))) return false;
             if(b.active && ((i<CivilCount ? b.competitor : b.role==Role::Civilian) ||
-                (i>=CivilCount+RivalCount)!=b.Cop() || b.body.speed< -TrafficReverse-.001 ||
+                (!Motorist::Reserve(i) && (i>=CivilCount+RivalCount)!=b.Cop()) || b.body.speed< -TrafficReverse-.001 ||
                 (b.role==Role::Civilian && (b.chasing || b.body.speed>CivilMax+.001)) ||
                 b.nitro<0 || b.nitro>10.01 || b.recharge<0 || b.recharge>2.0 ||
                b.waiting<0 || b.waiting>60 || b.commit<0 || b.commit>8 || std::abs(b.grade)>1.0 ||
@@ -513,6 +541,7 @@ private:
         if(version>=17) DuelData(f);
         if(version>=18 && run.duel.Active()) f(run.duel.survey);
         if(version>=19) ContactData(f,version);
+        if(version>=23) EquipmentData(f);
         if(masks)
         {
             f(masks->vehicles,masks->completed[0],masks->completed[1]);
@@ -639,6 +668,8 @@ public:
             }
         }
         if(version>=19) temp.ContactData(f,version);
+        if(version>=23) temp.EquipmentData(f);
+        else temp.run.traps[3]={}; // The old second plastic panel was never a parked car.
         // An old one-on-one in progress must not acquire several dozen
         // missing gates and four extra cars when the pin becomes a race.
         if(version<17 && temp.run.grid==1 &&

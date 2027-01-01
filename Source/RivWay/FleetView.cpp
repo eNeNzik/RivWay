@@ -896,6 +896,7 @@ public:
             Knuckles[I]=Pivot;
             Wheels[I]=Part(Actor,WheelModel,Pivot,FVector::ZeroVector,FVector(Scale));
             Wheels[I]->SetMaterialByName(TEXT("Rim"),Spokes);
+            if(!Debris) Wheels[I]->SetMaterialByName(TEXT("Coach"),Library.FlatTyre.Get());
             Calipers[I]=Part(Actor,Library.Cars[CaliperKit].Get(),nullptr,Hubs[I],
                              FVector(CarrierScale,Outside,CarrierScale));
             Calipers[I]->SetMaterialByName(TEXT("Caliper"),Brake);
@@ -1163,7 +1164,7 @@ public:
         LastPoseTime=Clock;
         const double Roll=FMath::Clamp(-State.lateralG*1.63,-1.29,1.29);
         const FVector Up=Position.GetUnitAxis(EAxis::Z);
-        if(!Studio && Library.Tyres)
+        if(!Studio && AxleIndex>=0 && Library.Tyres)
             Library.Tyres->RearAxle(AxleIndex,Position,Hubs[2],Hubs[3]);
         double Load=0.;
         const double Twist=Degrees*State.steer*11.8;
@@ -1199,10 +1200,19 @@ public:
                 BrokenWheel(I,Hub,Rotation,Position,State.mainRoad);
                 continue;
             }
+            // Keep rim and brake circular. Feed the road normal into the
+            // rotating rubber material so only the footprint flattens.
+            const double Flat=(State.flatMask&(1<<I)) && !Studio ?
+                RivWay::Smooth((10.-State.flatTime)/.16)*RivWay::Smooth(State.flatTime/.42) : 0.;
+            const double Sag=Hubs[I].Z*(4.2/34.)*Flat;
+            Hub.Z-=Sag;
+            Load-=Sag*.25;
             Knuckles[I]->SetRelativeLocationAndRotation(Hub,FRotator(0.,Yaw,90.));
             // On the left, rotate the whole rim by a half turn to keep
             // lettering readable. Both rims still roll in world +X.
             Wheels[I]->SetRelativeRotation(I%2 ? FRotator(0.,Rotation,-90.) : FRotator(0.,Rotation+180.,90.));
+            const auto Down=Wheels[I]->GetComponentQuat().UnrotateVector(-Up)*Flat;
+            Wheels[I]->SetCustomPrimitiveDataVector3(0,Down);
             const FRotator Knuckle(I<2 ? 0. : 180.,Yaw,0.);
             const FVector Offset=Knuckle.RotateVector(FVector(0,(I%2 ? 1 : -1)*BrakeOffset,0));
             Calipers[I]->SetRelativeLocationAndRotation(Hub+Offset,Knuckle);
@@ -1232,7 +1242,7 @@ public:
                 }
             }
         }
-        if(!Studio && !Wrecked && !Clamps[0] && Library.Tyres)
+        if(!Studio && AxleIndex>=0 && !Wrecked && !Clamps[0] && Library.Tyres)
             Library.Tyres->Exhaust(AxleIndex,Shell->GetComponentTransform(),Ports,State,Clock,Boost && !Airborne);
     }
 };
@@ -1289,6 +1299,7 @@ void FFleetView::Create(APadCar& Player)
     CabinGlass.Reset(LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/World/Surfaces/M_CabinGlass")));
     Finish.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_Enamel"))));
     DentedEnamel.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_DentedEnamel"))));
+    FlatTyre.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_TyreFlat"))));
     DentedCoach.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_DentedCoach"))));
     DentedGlass.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_DentedCabinGlass"))));
     DentedDonor.Reset(LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_DentedDonor"))));
@@ -1296,14 +1307,25 @@ void FFleetView::Create(APadCar& Player)
     Box.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
     auto* W=Player.GetWorld();
     Rubber=Rig(W);
-    const TCHAR* DispatchNames[]={TEXT("SpikeMat"),TEXT("SpikeMat"),TEXT("RoadGate"),TEXT("RoadGate"),
-        TEXT("SpikeMat"),TEXT("Sparrow"),TEXT("Rotor"),TEXT("TailFan")};
-    for(int I=0;I<8;++I)
+    for(int I=0;I<RivWay::Trap::Count;++I)
     {
-        auto* Shape=LoadObject<UStaticMesh>(nullptr,*(Root+TEXT("SM_")+DispatchNames[I]));
-        DispatchParts[I]=Part(Rubber,Shape,I>5 ? DispatchParts[5] : nullptr,
-            I==6 ? FVector(0,0,161) : I==7 ? FVector(-695,31,106) : FVector::ZeroVector);
-        DispatchParts[I]->SetVisibility(false);
+        if(RivWay::Trap::Cruiser(I))
+        {
+            BlockCars[I/7]=MakeShared<FRivMesh>(*this,-1);
+            continue;
+        }
+        const bool Flying=RivWay::Trap::Aircraft(I);
+        const TCHAR* Name=Flying ? TEXT("Sparrow") : RivWay::Trap::Barrier(I) ? TEXT("RoadGate") : TEXT("SpikeMat");
+        auto* Shape=LoadObject<UStaticMesh>(nullptr,*(Root+TEXT("SM_")+Name));
+        auto* Node=DispatchParts[I]=Part(Rubber,Shape);
+        if(Flying)
+        {
+            auto& Flight=Flights[I/7];
+            Flight.Rotor=Part(Rubber,LoadObject<UStaticMesh>(nullptr,*(Root+TEXT("SM_Rotor"))),Node,FVector(0,0,125.58));
+            Flight.Tail=Part(Rubber,LoadObject<UStaticMesh>(nullptr,*(Root+TEXT("SM_TailFan"))),Node,FVector(-588.68,-11.25,40.84));
+        }
+        else Node->SetBoundsScale(1.22f);
+        Node->SetVisibility(false,true);
     }
     Tyres=MakeShared<FTyreEffects>();
     if(!Tyres->Create(Rubber,LoadObject<UMaterialInterface>(nullptr,*(Root+TEXT("M_TyreFX"))),
@@ -1410,7 +1432,7 @@ bool FFleetView::Ready() const
     for(const auto& Image:Thumbs) if(!Image) return false;
     if(Donors.Num()!=FleetBodyCount || DonorThumbs.Num()!=RivWay::CarCount) return false;
     for(const auto& Image:DonorThumbs) if(!Image) return false;
-    if(!CabinGlass || !BayFocus || !DentedEnamel || !DentedCoach || !DentedGlass || !DentedDonor) return false;
+    if(!CabinGlass || !BayFocus || !FlatTyre || !DentedEnamel || !DentedCoach || !DentedGlass || !DentedDonor) return false;
     const bool CheckLevels=FleetHasRenderData();
     for(int Index:{PilotKit,CommuterKit})
         for(const TCHAR* Joint:{TEXT("Neck"),TEXT("ShoulderL"),TEXT("ShoulderR")})
@@ -1453,6 +1475,7 @@ void FFleetView::Destroy()
     Captions.Reset();
     for(auto& Mesh:Models) Mesh->Destroy();
     Models.Reset();
+    for(auto& Unit:BlockCars) if(Unit) { Unit->Destroy(); Unit.Reset(); }
     if(IsValid(Hangar)) Hangar->Destroy();
     for(auto* Marker:Gate) if(IsValid(Marker)) Marker->Destroy();
     for(const auto& Start:Entrances)
@@ -1479,6 +1502,7 @@ void FFleetView::Destroy()
     for(auto& Light:WorkshopLights) Light=nullptr;
     BayFocus.Reset();
     DentedEnamel.Reset();
+    FlatTyre.Reset();
     DentedCoach.Reset();
     DentedGlass.Reset();
     DentedDonor.Reset();
@@ -1533,16 +1557,35 @@ void FFleetView::Introduction(APadCar& Player,const FRivGame& Game)
         const FVector Local=Transform.InverseTransformPosition(RoadTransform(B.body).GetLocation()+FVector(0,0,80));
         Pack.Add({Local.X,Local.Y},Local.Z);
     }
-    const auto View=RivWay::CameraRig::Introduction(S.countdown,Arriving,Pack.Target(),Pack.Height());
+    // The approach path must not switch mid-shot if contact releases
+    // the final scripted entrant into ordinary traffic.
+    if(S.countdown>S.IntroDuration-.45) bArrivalPack=false;
+    bArrivalPack|=Arriving;
+    const auto View=RivWay::CameraRig::Introduction(S.countdown,bArrivalPack,Pack.Target(),Pack.Height());
     FVector Eye=Transform.TransformPosition(FVector(View.eye.x,View.eye.y,View.height));
     const double Ground=RivWay::Pavement::Height({Eye.X*.01,Eye.Y*.01},Host ? Host->mainRoad : Player.State.mainRoad);
     Eye.Z=FMath::Max(Eye.Z,100.*Ground+44.);
     const FRotator Lens(View.pitch,View.yaw,View.roll);
-    Camera->SetActorLocationAndRotation(Eye,Transform.TransformRotation(Lens.Quaternion()));
-    Camera->GetCameraComponent()->SetFieldOfView(float(View.fov));
+    const double CockpitMix=Game.CameraMode==3 && !Game.bLookBack ? RivWay::Smooth((.82-S.countdown)/.82) : 0.;
+    const auto Forward=Player.GetActorQuat()*FRotator(-2.98,0.,0.).Quaternion();
+    if(CockpitMix>0.) Eye=FMath::Lerp(Eye,Models[0]->DriverEye(),CockpitMix);
+    Camera->SetActorLocationAndRotation(Eye,FQuat::Slerp(Transform.TransformRotation(Lens.Quaternion()),Forward,CockpitMix));
+    Camera->GetCameraComponent()->SetFieldOfView(float(FMath::Lerp(View.fov,92.,CockpitMix)));
     Camera->GetCameraComponent()->PostProcessBlendWeight=0;
     auto* PC=Player.GetWorld()->GetFirstPlayerController();
-    if(PC && PC->GetViewTarget()!=Camera) PC->SetViewTarget(Camera);
+    if(!PC) return;
+    // Blend to the live boom (including collision sweep, pace and FOV)
+    // before control returns. Do not restart or cancel it on the next tick.
+    if(S.countdown>.82 || (Game.CameraMode==3 && !Game.bLookBack))
+    {
+        bArrivalBlend=false;
+        if(PC->GetViewTarget()!=Camera) PC->SetViewTarget(Camera);
+    }
+    else if(!bArrivalBlend)
+    {
+        bArrivalBlend=true;
+        PC->SetViewTargetWithBlend(&Player,float(S.countdown*.92),VTBlend_Cubic,0.f,false);
+    }
 }
 FTransform FFleetView::Accident(APadCar& Player,const FRivGame& Game)
 {
@@ -1710,6 +1753,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
 {
     if(!Camera) return;
     const auto& S=Game.Run;
+    if(S.phase!=RivWay::Phase::Intro) bArrivalPack=bArrivalBlend=false;
     CheckFraming(Player,Game);
     Tint=S.profile.settings.tint;
     const int Detail=Game.Picture().distance;
@@ -1717,42 +1761,72 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     const auto Cabin=RivWay::Graphics::Select(OtherDetail);
     const auto Distances=RivWay::Graphics::Select(Detail);
     const bool Room=Game.InGarage();
-    for(int I=0;I<6;++I)
+    for(int I=0;I<RivWay::Trap::Count;++I)
     {
         const auto& Device=S.traps[I];
-        auto* Node=DispatchParts[I];
         const bool Visible=!Room && Device.remaining>0.;
+        if(RivWay::Trap::Cruiser(I))
+        {
+            auto& Unit=*BlockCars[I/7];
+            if(!Visible) { Unit.Hide(); continue; }
+            auto Car=Device.Parked();
+            const bool Wreck=Device.armour<=0.;
+            RivWay::Setup Look;
+            Look.paint=RivWay::Fleet[RivWay::Trap::ParkedModel].paint;
+            Unit.Apply(Player.GetWorld(),RivWay::Trap::ParkedModel,Look,true,false,OtherDetail,0,false,Wreck);
+            Unit.Wreck(Wreck ? 0. : -1.,(Device.pos-RivWay::Point{Player.State.x,Player.State.y}).length());
+            if(Device.armour<240.) Car.Dent(Car.Direction().normal(),1.-Device.armour/240.);
+            Unit.BodyWear(Car,Device.armour/240.,S.clock);
+            Unit.Pose(Car,RoadTransform(Car),S.clock,!Wreck,false,false);
+            continue;
+        }
+        auto* Node=DispatchParts[I];
         const bool New=Visible && !Node->IsVisible();
         if(Visible!=Node->IsVisible()) Node->SetVisibility(Visible,true);
         if(!Visible) continue;
         const auto P=Device.pos;
-        if(I<5)
+        if(!RivWay::Trap::Aircraft(I))
         {
             RivWay::Car Ground;
             Ground.x=P.x; Ground.y=P.y; Ground.mainRoad=Device.main;
-            Ground.heading=Device.Axis().heading();
+            Ground.heading=Device.Axis().heading()+(Device.spikes ? 0. : Device.yaw);
             auto Pose=RoadTransform(Ground);
-            if(I==4 && Device.remaining>13.25)
+            Pose.SetScale3D(FVector(1.,Device.width,1.));
+            double Height=Device.lift;
+            if(Device.spikes)
             {
-                // The air strip unfolds during descent. Keep the last
-                // position identical to the drivable collision surface.
-                const double Drop=RivWay::Limit((14.-Device.remaining)/.75,0.,1.);
-                Pose.AddToTranslation(FVector(0.,0.,1430.*(1.-Drop*Drop)));
-                Pose.SetScale3D(FVector(1.,.17+.83*RivWay::Smooth(Drop),1.));
+                const double Fall=RivWay::Limit(Device.Age()/.75,0.,1.);
+                if(Device.airdrop) Height+=14.3*(1.-Fall*Fall);
+                else Height+=.36*(1.-RivWay::Smooth(Device.Age()/.28));
+                Node->SetCustomPrimitiveDataFloat(0,float(1.-Device.Extension()));
+                Node->SetCustomPrimitiveDataFloat(1,float(1.-RivWay::Smooth((Device.remaining-.93)/.25)));
+                Node->SetCustomPrimitiveDataFloat(2,float(1.-RivWay::Smooth(Device.remaining/.33)));
             }
+            else if(Device.loose)
+            {
+                Pose.ConcatenateRotation(FRotator(82.+FMath::Clamp(Device.spin*Device.lift*8.,-140.,140.),0.,0.).Quaternion());
+                Height+=.18;
+            }
+            Pose.AddToTranslation(FVector(0.,0.,100.*Height));
+            if(!New && Device.loose && Game.Solo)
+                Pose.Blend(Node->GetComponentTransform(),Pose,float(RivWay::Limit(Dt*32.,0.,1.)));
             Node->SetWorldTransform(Pose);
             continue;
         }
-        const auto Travel=FVector(P.x*100.,P.y*100.,0.)-Node->GetComponentLocation();
-        const double Heading=New ? FMath::RadiansToDegrees(Device.Axis().heading()) :
-            Travel.SizeSquared2D()>.01 ? Travel.Rotation().Yaw : FlightYaw;
-        FlightYaw=New ? Heading : FlightYaw+FMath::FindDeltaAngleDegrees(FlightYaw,Heading)*FMath::Clamp(Dt*5.,0.,1.);
-        const double Altitude=RivWay::Pavement::Height(P,Device.main)+16.+.58*std::sin(S.clock*1.6);
-        FlightHeight=New ? Altitude : FMath::Max(Altitude-3.,FMath::FInterpTo(FlightHeight,Altitude,Dt,3.));
-        Node->SetWorldLocationAndRotation(FVector(P.x,P.y,FlightHeight)*100.,
-            FRotator(-4.,FlightYaw,FMath::Clamp(FMath::FindDeltaAngleDegrees(FlightYaw,Heading)*.4,-21.,21.)));
-        DispatchParts[6]->SetRelativeRotation(FRotator(0.,S.clock*1740.,0.));
-        DispatchParts[7]->SetRelativeRotation(FRotator(S.clock*6410.,0.,0.));
+        auto& Flight=Flights[I/7];
+        const double Heading=FMath::RadiansToDegrees(Device.yaw);
+        Flight.Yaw=New ? Heading : Flight.Yaw+FMath::FindDeltaAngleDegrees(Flight.Yaw,Heading)*FMath::Clamp(Dt*5.,0.,1.);
+        const double Altitude=RivWay::Pavement::Height(P,Device.main)+16.+Device.lift+.58*std::sin(S.clock*1.6);
+        Flight.Height=New ? Altitude : FMath::Max(Altitude-3.,FMath::FInterpTo(Flight.Height,Altitude,Dt,3.));
+        FVector Location=FVector(P.x,P.y,Flight.Height)*100.;
+        if(!New && Game.Solo) Location=FMath::VInterpTo(Node->GetComponentLocation(),Location,Dt,29.);
+        Node->SetWorldLocationAndRotation(Location,
+            FRotator(Device.departing?6.:-4.,Flight.Yaw,FMath::Clamp(FMath::FindDeltaAngleDegrees(Flight.Yaw,Heading)*.4,-21.,21.)));
+        const double Range=(Location-Player.GetActorLocation()).Size()*.01;
+        const double Reveal=RivWay::Smooth((620.-Range)/230.)*RivWay::Smooth((255.-Device.lift)/95.);
+        Node->SetWorldScale3D(FVector(FMath::Max(.0001,Reveal)));
+        Flight.Rotor->SetRelativeRotation(FRotator(0.,S.clock*2360.,0.));
+        Flight.Tail->SetRelativeRotation(FRotator(S.clock*9210.,0.,0.));
     }
     const bool Police=S.profile.police;
     if(Room!=bStudio || Police!=bPolice || Game.Clock<=Dt)

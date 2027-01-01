@@ -687,6 +687,20 @@ void APadCar::SyncPose()
             Game->Run.phase!=RivWay::Phase::Intro && Game->Run.phase!=RivWay::Phase::Results &&
             Game->Gallery.IsEmpty() && !Game->bWorldPaused;
         Vibration.Update(Dt,Driving,Game->ShakeStrength*.01,Game->Run.boosting,Game->Run.impactShake);
+        if(Driving && Game->Run.waveTime>.40 && Game->Run.impactShake>0.)
+        {
+            // One directional kick, shared by the cockpit and chase lens.
+            // Never rotate the boom or feed it back into steering.
+            const auto Offset=RivWay::Point{State.x,State.y}-Game->Run.waveOrigin;
+            if(Offset.length()<Game->Run.waveRadius)
+            {
+                const double Sign=Offset.dot(State.Direction().normal())<0. ? -1. : 1.;
+                const double Age=RivWay::Limit((.68-Game->Run.waveTime)/.28,0.,1.);
+                const double Kick=Sign*Game->ShakeStrength*.01*std::sin(RivWay::Pi*Age)*(1.-Age);
+                Vibration.yaw+=2.15*Kick;
+                Vibration.roll+=1.35*Kick;
+            }
+        }
         Arm->bDoCollisionTest=true;
         Arm->SetRelativeLocation(FVector::ZeroVector);
         Arm->TargetOffset=FVector(0,0,Above ? 115. : 98.);

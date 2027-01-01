@@ -233,7 +233,7 @@ struct Survey
     const Preview& road;
     bool civil;
     double v,desired,pace,brake;
-    Obstacle seen[BotCount+2]{};
+    Obstacle seen[BotCount+2+Trap::Count]{};
     int n=0;
     bool yielding=false,stopped=false,holdRight=false,stopNow=false,makeRoom=false,hazard=false;
     bool letPass=false;

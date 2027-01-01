@@ -6,71 +6,80 @@ from math import sin,cos,pi
 import sys
 tools=Path(__file__).resolve().parent
 sys.path[:0]=[str(tools/'scenery'),str(tools/'autoshop')]
-from kit import export_variants,X,Y,Z
-from coach import finish,rubber,piano,chrome,metal,steel,trim,smoke
+from kit import export_variants,X,Z
+from coach import finish,rubber,chrome,metal,steel
 
 white=finish(0xdce3e7,.32,.33)
-navy=finish(0x162239,.36,.45)
-blue=finish(0x1558a4,.33,.32)
 gold=finish(0xffca38,.32,.14)
 lamp=finish(0xffad20,.27,.2,3)
 red=finish(0xff3218,.26,.21,2)
-led=finish(0x228cff,.22,.21,3)
-glass=finish(0x173044,.14,.71)
 
-def patrol(m):
-    # Glazed nose, cockpit shell, belly and a tapered raised boom.
-    m.lathe((0,0,0),X,[(-2.66,.31),(-2.12,.62),(-1.55,.89),(-.88,1.03),
-        (.52,1.03),(1.23,.94),(1.95,.64),(2.23,.31),(2.31,.08)],white,40,True,.94)
-    m.lathe((0,0,.14),X,[(.53,.94),(.9,1.),(1.31,.91),(1.78,.751),
-        (2.07,.56),(2.3,.28),(2.35,.055)],glass,40,True,.81)
-    m.lathe((0,0,-.49),X,[(-1.94,.27),(-1.18,.82),(.66,.91),(1.69,.71),(2.19,.24)],
-            navy,36,True,.64)
-    m.tube([(2.32,0,-.19),(2.38,0,.21),(2.09,0,.57),(1.45,0,.86),(.68,0,.98)],.041,white)
-    m.lathe((0,0,.33),X,[(-7.46,.12),(-6.8,.17),(-2.05,.383),(-1.42,.49)],navy,24,True)
-    m.box((-6.91,0,.92),(.73,.117,2.17),white,.05,pitch=-.29)
-    m.box((-7.13,0,1.76),(.74,.139,.26),blue,.02,pitch=-.29)
-    m.box((-6.04,0,.33),(.6,2.68,.091),navy,.036)
-    m.cylinder((-7.18,0,2.02),.089,.112,red)
-    for s in (-1,1):
-        m.tube([(.6,s*.41,.93),(.87,s*.898,.48),(1.11,s*.989,-.14)],.044,white)
-        for x in (-.66,.223):
-            m.box((x,s*.972,.33),(.79,.082,.672),rubber,.037,roll=-s*.295)
-            m.box((x,s*.994,.33),(.719,.09,.589),glass,.038,roll=-s*.295)
-            m.box((x+.24,s*1.05,-.055),(.188,.04,.044),steel,.014)
-        m.box((-.15,s*1.002,-.193),(1.97,.064,.142),blue,.018)
-        for j in range(6):
-            m.box((-.79+j*.16,s*1.04,-.201),(.148,.017,.135),gold if j%2 else navy)
-        m.lathe((0,s*.387,.87),X,[(-1.87,.23),(-1.3,.348),(.22,.304),(.57,.155)],navy,27,True)
-        m.cylinder((-1.89,s*.387,.87),.192,.04,piano,22,X)
-        for j in range(9):
-            m.box((-1.23+j*.083,s*.708,.896),(.034,.046,.214),steel,.011,pitch=.2)
-        m.tube([(-2,s*1.13,-1.42),(1.54,s*1.13,-1.42),(1.88,s*1.13,-1.32),
-                (2.07,s*1.13,-1.16)],.067,trim,14)
-        for x in (-1.17,.92):
-            m.tube([(x,s*.44,-.58),(x,s*1.017,-.91),(x,s*1.13,-1.4)],.061,steel,14)
-        m.cylinder((-6.04,s*1.33,.34),.089,.139,red if s<0 else led)
-        m.box((-.95,s*.851,.735),(.465,.111,.12),led,.022)
-    m.cylinder((0,0,1.296),.124,.645,metal,20)
-    for z in (1.26,1.447): m.cylinder((0,0,z),.302,.068,steel,24)
-    m.cylinder((1.52,0,-.903),.239,.35,trim,22,bevel=.04)
-    m.cylinder((1.743,0,-.967),.119,.136,chrome,23,X)
-    m.cylinder((-6.95,0,1.06),.082,.65,steel,16,Y)
-
-def rotor(m):
-    m.cylinder((0,0,0),.309,.219,steel,24,bevel=.036)
-    for j in range(4):
-        a=j*pi/2.
-        m.tube([(0,0,0),(.92*cos(a),.92*sin(a),0)],.071,metal,14)
-        for distance,length,mat in [(3.01,4.84,trim),(5.48,.1,white),(5.68,.3,gold)]:
-            m.box((distance*cos(a),distance*sin(a),0),(length,.294,.041),mat,.013,yaw=a,roll=.086)
-
-def tail(m):
-    m.cylinder((0,0,0),.152,.18,metal,16,Y)
-    for j in range(5):
-        a=j*2*pi/5
-        for d,mat,length in [(.47,trim,.842),(.954,red,.13)]:
-            m.box((d*cos(a),0,-d*sin(a)),(length,.035,.128),mat,.012,pitch=a)
+def patrol():
+    """EC 135 by GRIP420, CC BY 4.0. See Docs/VehicleCredits.txt."""
+    import bpy,json,hashlib,struct
+    from kit import OUT
+    from mathutils import Matrix
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    root=OUT/'Vehicles'
+    uid='ec30f802c6ac43a8843948fbadb674d2'
+    # https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs/000-111/{uid}.glb
+    path=OUT.parent/'FlightLab'/(uid+'.glb')
+    blob=path.read_bytes()
+    assert hashlib.sha256(blob).hexdigest()=='711d58fe5d3e6addd2895405fabf3d38ab8b2fedb3832ab45635ec0c4d90230d'
+    size=struct.unpack_from('<I',blob,12)[0]
+    gltf=json.loads(blob[20:20+size])
+    names={}
+    for i,m in enumerate(gltf['materials']):
+        name='EC135_'+str(i)
+        names[m['name']]=name
+        if i==1: continue
+        if i>=8: continue
+        pbr=m['pbrMetallicRoughness']
+        for channel,ref in [('Base',pbr['baseColorTexture']),('ORM',pbr['metallicRoughnessTexture']),('Normal',m['normalTexture'])]:
+            img=gltf['images'][gltf['textures'][ref['index']]['source']]
+            view=gltf['bufferViews'][img['bufferView']]
+            start=28+size+view['byteOffset']
+            (root/('T_'+name+'_'+channel+'.png')).write_bytes(blob[start:start+view['byteLength']])
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    bpy.context.scene.frame_set(0)
+    pieces={'Sparrow':[],'Rotor':[],'TailFan':[]}
+    # Use the source's main hub and enclosed tail fan centres. Main diameter 10.2 m.
+    scale=1020/60.317
+    for ob in list(bpy.context.scene.objects):
+        if ob.type!='MESH' or not ob.data.materials: continue
+        mat=ob.data.materials[0].name
+        if mat not in names or not mat.startswith('EC135_') or 'Bed' in mat: continue
+        key='TailFan' if 'Rotor' in mat and ob.dimensions.x<10 else 'Rotor' if 'Rotor' in mat else 'Sparrow'
+        pivot=(.665,-29.518,-817.585) if key=='TailFan' else (0,5.294,-812.574 if key=='Rotor' else -820.)
+        x,y,z=pivot
+        change=Matrix(((0,1,0,-y),(1,0,0,-x),(0,0,1,-z),(0,0,0,1)))
+        mesh=ob.data.copy()
+        mesh.transform(Matrix.Scale(scale,4)@change@ob.matrix_world)
+        mesh.flip_normals()
+        mesh.materials.clear()
+        mesh.materials.append(bpy.data.materials.get(names[mat]) or bpy.data.materials.new(names[mat]))
+        obj=bpy.data.objects.new(key,mesh)
+        bpy.context.collection.objects.link(obj)
+        pieces[key].append(obj)
+    bpy.context.scene.unit_settings.system='METRIC'
+    bpy.context.scene.unit_settings.scale_length=.01
+    for key,group in pieces.items():
+        bpy.ops.object.select_all(action='DESELECT')
+        for ob in group: ob.select_set(True)
+        bpy.context.view_layer.objects.active=group[0]
+        if len(group)>1: bpy.ops.object.join()
+        ob=group[0]
+        ob.name='SM_'+key
+        mesh=ob.data
+        mesh.update()
+        info=dict(name=ob.name,slots=[s.name for s in ob.material_slots],tris=len(mesh.polygons),
+                  low=[min(v.co[i] for v in mesh.vertices)/100 for i in range(3)],
+                  high=[max(v.co[i] for v in mesh.vertices)/100 for i in range(3)])
+        print(info)
+        (root/(ob.name+'.json')).write_text(json.dumps(info))
+        bpy.ops.export_scene.fbx(filepath=str(root/(ob.name+'.fbx')),use_selection=True,
+            axis_forward='-Y',axis_up='Z',add_leaf_bones=False,bake_anim=False,
+            mesh_smooth_type='FACE',use_triangles=True)
 
 def spikes(m):
     for j in range(24):
@@ -82,13 +91,27 @@ def spikes(m):
 
 def gate(m):
     m.box((0,0,.638),(.145,3.7,.424),white,.032)
+    for z in (.41,.869):
+        m.box((0,0,z),(.172,3.73,.043),steel,.012)
     for x in (-.078,.078):
+        for y in (-1.45,1.45):
+            for z in (.497,.78):
+                m.cylinder((x*1.36,y,z),.032,.032,chrome,8,X)
+        for j in range(6):
+            m.box((x*1.21,(j-2.5)*.58,.86),(.024,.122,.04),gold,.006)
         for j in range(10):
             m.box((x,(j-4.5)*.36,.638),(.021,.165,.436),red,roll=.398)
     for s in (-1,1):
         m.box((0,s*1.45,.064),(.749,.405,.12),rubber,.038)
         m.box((0,s*1.45,.539),(.139,.157,.918),steel,.019)
+        for dx in (-1,1):
+            m.tube([(.31*dx,s*1.45,.11),(0,s*1.45,.44)],.025,metal,10)
+            m.box((.27*dx,s*1.45,.121),(.098,.387,.017),gold,.005)
+        for z in (.92,.965,1.132): m.cylinder((0,s*1.45,z),.136,.033,rubber,20)
+        for j in range(10):
+            a=2*pi*j/10.
+            m.cylinder((.118*cos(a),s*1.45+.118*sin(a),1.045),.006,.139,chrome,6)
         m.cylinder((0,s*1.45,1.04),.117,.159,lamp,16,bevel=.022)
 
-export_variants('Vehicles',dict(Sparrow=(patrol,1),Rotor=(rotor,1),TailFan=(tail,1),
-                                 SpikeMat=(spikes,1),RoadGate=(gate,1)))
+export_variants('Vehicles',dict(SpikeMat=(spikes,1),RoadGate=(gate,1)))
+patrol()

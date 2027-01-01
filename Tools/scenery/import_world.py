@@ -17,7 +17,12 @@ if fleet and os.environ.get('RIVWAY_DENSE_PANELS')=='1':
     source = root / 'Saved/Dense'
 out = '/Game/Models/Vehicles/Fleet' if fleet else '/Game/World/' + group
 
-def surface(slot):
+def surface(slot,file_scope):
+    if fleet and slot=='Coach' and file_scope=='SM_SpikeMat' and asset.does_asset_exist(out+'/M_StripRoll'):
+        return out+'/M_StripRoll'
+    if fleet and slot.startswith('EC135_'):
+        import ec135
+        return ec135.material(u,tools,source/group,out,slot)
     if fleet and slot not in ('Coach','Glazing'):
         return out+'/M_Enamel'
     return '/Game/World/Surfaces/M_'+slot
@@ -94,7 +99,7 @@ def verify(mesh, file):
         slots=list(dict.fromkeys(s for row in sections for s in row))
         desired=[]
         for name in slots:
-            path=surface(name)
+            path=surface(name,file.stem)
             material=u.load_asset(path)
             assert material,path
             desired.append((name,material))
@@ -133,7 +138,8 @@ def verify(mesh, file):
         assert editor.set_lod_screen_sizes(mesh,sizes[:len(levels)+1])
     assert editor.get_lod_count(mesh)==len(levels)+1
     for i in range(len(levels)+1):
-        assert editor.get_num_uv_channels(mesh,i)>=3, (file,i)
+        # EC135 uses separate glTF atlases. Coach paints store extra data in UV1/2.
+        assert editor.get_num_uv_channels(mesh,i)>=(1 if slots[0].startswith('EC135_') else 3), (file,i)
     meshquality.preserve(mesh,group)
     assert asset.save_loaded_asset(mesh, False)
 

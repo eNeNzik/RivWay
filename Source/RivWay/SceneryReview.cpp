@@ -1538,6 +1538,7 @@ void FRivGame::InspectScenery(APadCar& Car)
             if(Step==1)
             {
                 Run.traps[2]={Lane.At(3.),10.,1,Main,false};
+                Run.traps[3]={Lane.At(-2.),30.,1,Main,false};
                 Run.traps[4]={Lane.Ahead(-5.).At(-2.),10.,2,Main,true};
             }
             if(Step==2) { Run.pulseOrigin=Lane.Centre(); Run.pulseRadius=14.; Run.pulse=.43; }
