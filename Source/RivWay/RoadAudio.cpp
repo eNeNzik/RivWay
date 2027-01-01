@@ -260,6 +260,9 @@ void MixTraffic(RivWay::SoundFrame& F,const RivWay::Car& Player,const RivWay::Ca
     D.gain=float(D.siren>0 ? SirenGain : NearGain);
     if(D.siren>0)
     {
+        // The front-mounted speaker loses some level and high end as the car passes.
+        const Point Forward{std::cos(Other.heading),std::sin(Other.heading)};
+        D.hornFocus=float(Smooth(.5-.5*Forward.dot(Unit)));
         if(SirenGain>F.siren)
         {
             F.siren=SirenGain;
@@ -447,6 +450,11 @@ bool FRivAudio::Verify(APadCar& Car)
     MixTraffic(F,Listener,Police,Patrol,Gear,305.,1./60.);
     if(F.mix.cars!=1 || F.mix.traffic[0].model!=11 || F.mix.traffic[0].pan<=0) return false;
     if(F.pass<.1 || F.side<=0 || F.siren<.4 || F.doppler<=1) return false;
+    if(F.mix.traffic[0].hornFocus>.2f) return false;
+    RivWay::SoundFrame Facing;
+    Police.heading=RivWay::Pi;
+    MixTraffic(Facing,Listener,Police,Patrol,Gear,305.,1./60.);
+    if(Facing.mix.cars!=1 || Facing.mix.traffic[0].hornFocus<.8f) return false;
     F.engine=F.volume=1;
     F.rpm=4650; F.slip=.6;
     F.mix.local.token=0;

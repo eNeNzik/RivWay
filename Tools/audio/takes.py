@@ -146,9 +146,11 @@ EFFECTS = [
     ('Tyre', 71738, 7.81, 2.48, True),
     ('Skid', 71736, 6.04, 0.52, True),
     ('Brake', 715806, 3.85, 1.92, True),
-    ('Wail', 746302, 0.47, 9.28, True),
-    ('Yelp', 692524, 5.63, 5.52, True),
-    ('TwoTone', 90014, 4.11, 4.62, True),
+    # Stationary US patrol car and two Whelen modes. Start on the low
+    # edge of a sweep after the 165 ms loop splice. Motion comes from the mixer.
+    ('Wail', 159753, 4.306, 9.86, True),
+    ('Yelp', 157866, 4.726, 4.81, True),
+    ('Piercer', 157868, 4.700, 1.78, True),
     ('Horn', 331542, 4.26, 0.83, False),
     ('Beep', 174841, 1.041, 0.39, False),
     ('Shift', 529222, 0.98, 0.215, False),

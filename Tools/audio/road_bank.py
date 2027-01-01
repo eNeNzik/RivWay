@@ -127,6 +127,15 @@ def compile_takes(directory):
             yield f'V{i:02d}_{j}', True, master(raw, True, True, guide)
     for name, ref, start, length, repeat in EFFECTS:
         raw = clip(directory, ref, start, length)
+        if name in ('Wail', 'Yelp', 'Piercer'):
+            # Remove stationary engine rumble and box hiss. Retain the horn
+            # harmonics and the energy changes of the real speaker on a sweep.
+            raw = signal.sosfiltfilt(signal.butter(3, [375, 7400], 'bandpass', fs=RATE, output='sos'), raw)
+            if name == 'Wail':
+                # The outdoor take dips sharply off the speaker's resonances.
+                # Even out the deepest holes without flattening the sweep.
+                power = ndimage.uniform_filter1d(raw*raw, round(.14*RATE))
+                raw /= np.maximum(power, .24*np.median(power)) ** .23
         if name in ('Puddle', 'Spatter'):
             # Remove engine rumble from passing vehicles in these field
             # recordings. Keep the first impact followed by a short spray.
