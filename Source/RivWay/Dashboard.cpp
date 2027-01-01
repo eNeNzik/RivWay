@@ -1307,11 +1307,13 @@ void Dash::Overlay()
             case Page::Results: Y=531; break;
             case Page::Cars: case Page::Personalise: case Page::Performance: case Page::Equipment:
                 X=779; Y=448; break;
-            case Page::Settings: X=834; Y=554; break;
+            // Settings and radio use both sides of the lower band for hints.
+            // The gap between the page tabs and vehicle plate stays free.
+            case Page::Settings: X=582; Y=68; break;
             case Page::Help: case Page::Records: case Page::Goals: Y=686; break;
             default: break;
         }
-        Message(G.Note,X,Y,523,In,A);
+        Message(G.Note,X,Y,G.Page==Page::Settings ? 416 : 523,In,A);
     }
     if(G.Ask!=ERivAsk::Nothing) Dialog();
     if(Player.bShowFPS)
