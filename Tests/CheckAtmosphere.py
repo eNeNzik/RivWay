@@ -4,7 +4,8 @@ and/or Climate+Strikes (162 frames). Supply both dry and wet Strikes captures
 (-RivWayWeather=1 and =3) to compare collisions under different conditions.
 RaceContact@0x1+RaceContact@2x1 covers both hits during one real race.
 Use --option RivWayBurst=12 at 60 Hz for its camera check.
-RaceContact@3x1 with --option RivWayRaceMix also checks stereo and timing.
+RaceContact@3x1 (480 frames) and RaceContact@1x1 (10960 frames) with
+--option RivWayRaceMix also check stereo and timing.
 """
 from argparse import ArgumentParser
 from pathlib import Path
@@ -14,7 +15,7 @@ import re
 def measurements(log, key):
     table = {}
     for match in re.finditer(r'RivWay ' + key + r' (\S+) (.+)', log):
-        table[match[1]] = {k: float(v) for k, v in re.findall(r'(\w+)=([\d.]+)', match[2])}
+        table[match[1]] = {k: float(v) for k, v in re.findall(r'(\w+)=(-?\d+(?:\.\d+)?)(?=\s|$)', match[2])}
     return table
 
 
@@ -270,7 +271,7 @@ def compare_impacts(dry, wet):
     print('Wet impacts PASS | spray, fewer sparks, less dust and a dry desert')
 
 
-def race_audio(log, path):
+def race_audio(log, path, last_tick):
     """Use the raw callback output, without an audio device or the user's profile."""
     import wave
     import numpy as np
@@ -285,16 +286,25 @@ def race_audio(log, path):
     with wave.open(str(path), 'rb') as data:
         assert data.getnchannels() == 2 and data.getsampwidth() == 2 and data.getframerate() == 48000
         assert data.getnframes() == samples, data.getnframes()
-        pcm = np.frombuffer(data.readframes(samples), '<i2').reshape(frames, 800, 2).astype(float)/32768
+        pcm = np.frombuffer(data.readframes(samples), '<i2').reshape(frames, 800, 2).astype(np.float32)/32768
     assert .02 < np.abs(pcm).max() < 1. and np.std(pcm[:,:,0]-pcm[:,:,1]) > .0005
-    strikes = [(int(a), int(b), int(c), float(d)) for a,b,c,d in re.findall(
-        r'RivWay mix hit frame=(\d+) sample=(\d+) material=(\d+) gain=[\d.]+ wet=([\d.]+)', log)]
-    # The final pose occurs at hold-6. The two impact poses precede it
-    # by 243 and 210 simulation ticks respectively.
+    strikes = [(int(a), int(b), int(c), float(d), float(p)) for a,b,c,d,p in re.findall(
+        r'RivWay mix hit frame=(\d+) sample=(\d+) material=(\d+) gain=[\d.]+ wet=([\d.]+) pan=(-?[\d.]+)', log)]
+    # Simulation ticks start at 1. PCM blocks and render frames start at 0.
+    # The final pose is at hold - 6 in both the recovery and finish captures.
+    offset = frames - 6 - int(last_tick)
+    if last_tick == 7301 and frames == 10960:
+        assert np.std(pcm[offset+1:frames-5], axis=(1,2)).min() > .0008, 'Missing audio during race'
+        if '-RivWayTimings' in log:
+            ticks = re.findall(r'RivWay pace AfterContact index=(\d+) tick=(\d+)', log)
+            assert len(ticks) == last_tick
+            assert all(int(f) == offset+t and int(i) == t for t,(f,i) in enumerate(ticks, 1))
     for tick, material in [(6097,1),(6130,2)]:
-        index = frames-6-(6340-tick)
-        wet = [w for f,s,m,w in strikes if f == index and s == 800*f and m == material]
-        assert wet and index >= 0, (tick, index, strikes)
+        index = offset+tick
+        contacts = [(w,p) for f,s,m,w,p in strikes if f == index and s == 800*f and m == material]
+        assert contacts and index >= 0, (tick, index, strikes)
+        wet, pan = zip(*contacts)
+        assert (min(pan) < 0 if material == 1 else max(pan) > 0), (tick, pan)
         assert np.std(pcm[index:index+5]) > .008, (tick,'inaudible contact')
         if frames == 480 and track == -1 and material == 2 and (
                 '-RivWayWeather=1' in log or '-RivWayWeather=5' in log):
@@ -322,12 +332,13 @@ def race_contact(log, folder):
         pose = phases['Rejoined']
         assert pose['step'] == 6340 and pose['phase'] == 2 and pose['crashes'] == 1, pose
         assert pose['gates'] == 27 and pose['passed'] >= 24 and pose['kmh'] > 0, pose
-        if '-RivWayRaceMix' in log:
-            race_audio(log, folder / 'RivWayRace.wav')
     if 'AfterContact' in hits:
         end = phases['AfterContact']
         assert end['passed'] == end['gates'] == 27 and end['crashes'] == 1, end
         assert end['step'] == 7301 and end['phase'] == 3, end
+    if '-RivWayRaceMix' in log:
+        assert len(hits) == 1 and set(hits) <= {'Rejoined', 'AfterContact'}, hits.keys()
+        race_audio(log, folder / 'RivWayRace.wav', phases[next(iter(hits))]['step'])
     for label, step, material in [('OncomingHit', 6105, 1), ('WallHit', 6138, 2)]:
         if label not in hits:
             continue
