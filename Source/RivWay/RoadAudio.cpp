@@ -191,6 +191,7 @@ void FRivAudio::StartReplay(APadCar& Car,bool Score,const RivWay::Radio::Setting
 void FRivAudio::Start(APadCar& Car,bool SilentProbe,const RivWay::Radio::Settings& Settings)
 {
     bProbe=SilentProbe;
+    Pursuit.Suspend();
     TrafficGears.SetNum(RivWay::BotCount+2);
     Wave=NewObject<URivMotorWave>(&Car);
     auto Initial=Settings;
@@ -325,6 +326,8 @@ void FRivAudio::Update(FRivGame& Game,const APadCar& Car,double Dt)
     const bool Driving=Game.OnRoad() || (!Game.bWorldPaused && !Game.InGarage() && Game.Page!=ERivPage::Results);
     const bool Crashed=Session.crash.Sliding();
     const bool SameEvent=bDriving && LastEvent==Session.event;
+    if(Driving) F.cues=Pursuit.Sample(Session,State,Car.Lobby ? Car.Lobby->Other() : nullptr,Dt);
+    else Pursuit.Suspend();
     if(Driving)
     {
         const auto& CarSpec=Fleet[Session.profile.selected];
@@ -408,6 +411,8 @@ void FRivAudio::Update(FRivGame& Game,const APadCar& Car,double Dt)
             if(Crashed && !bCrash) F.impact=1;
             else if(!Crashed && Session.hitFlash>0 && (Session.hitFlash>LastFlash || Session.health<LastLife))
                 F.impact=Limit(.12+(LastLife-Session.health)*.013,.09,.9);
+            // A tyre pop is not a body collision, even though it costs HP.
+            if(!Crashed && F.cues.shots[RivWay::FX::Puncture].gain==1. && !F.mix.hits) F.impact=0.;
             for(int H=0;H<F.mix.hits && !Crashed;++H)
                 if(F.mix.hit[H].scrape && F.mix.hit[H].gain>.68f) F.impact=0.;
             F.repair=Session.ServiceWait()>LastService;

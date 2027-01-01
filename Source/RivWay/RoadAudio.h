@@ -4,6 +4,7 @@
 #include "HAL/ThreadSafeCounter.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "MotorSound.h"
+#include "PursuitCues.h"
 #include "DriveMusic.h"
 #include "RoadAudio.generated.h"
 
@@ -49,5 +50,6 @@ private:
     int LastPage=-1,LastEvent=-1,LastGate=0,LastDialog=0;
     int LastFocus[9]{};
     TArray<RivWay::Field::Transmission> TrafficGears;
+    RivWay::FX::Cues Pursuit;
     double LastLife=0,LastService=0,LastFlash=0;
 };

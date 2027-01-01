@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include "RecordedSound.h"
+#include "PursuitSound.h"
 
 namespace RivWay
 {
@@ -18,12 +19,14 @@ struct SoundFrame
     // Peaks and impulses survive two or more game updates per audio block.
     double impact=0;
     Field::Scene mix;
+    FX::Scene cues;
     bool click=false,open=false,gate=false,repair=false;
     void Merge(const SoundFrame& next)
     {
         const auto last=*this;
         *this=next;
         mix.MergeEvents(last.mix);
+        cues.Merge(last.cues);
         impact=std::max(last.impact,next.impact);
         click|=last.click; open|=last.open; gate|=last.gate; repair|=last.repair;
     }
@@ -31,6 +34,7 @@ struct SoundFrame
     {
         impact=0;
         mix.ClearEvents();
+        cues.ClearEvents();
         click=open=gate=repair=false;
     }
 };
@@ -45,6 +49,7 @@ public:
     void Feed(const SoundFrame& next)
     {
         target=next;
+        effects.Feed(next.cues,jitter*4.+wobble);
         recorded.Feed(next.mix,next.repair);
         if(next.impact>0)
         {
@@ -82,6 +87,7 @@ public:
     }
 private:
     Field::Mixer recorded;
+    FX::Mixer effects;
     // Short, decorrelated wall reflections. The music never enters this bus.
     Field::Stereo reflections[3109]{};
     int echo=0;
@@ -105,9 +111,10 @@ private:
             const auto thrust=boost*(.115*grit+.009*white+.31*rumble+.028*Wave(cycle*11));
             const double passNoise=pass*(.23*rumble+.112*grit+.022*white);
             const double emergency=sampled ? 0. : Emergency();
-            const double centre=body+thrust+air+emergency+passNoise;
-            const double sides=(rush*.44+width*.038)*(wind+.12*boost+slip*.076+pass*.17)
+            double centre=body+thrust+air+emergency+passNoise;
+            double sides=(rush*.44+width*.038)*(wind+.12*boost+slip*.076+pass*.17)
                                +passNoise*passSide*.84+emergency*side*.63;
+            effects.Render(target.cues,white,rumble,grit,rush,centre,sides);
             Ease(left,centre-sides,.74);
             Ease(right,centre+sides,.74);
             const float a=float(left)+stereo[i].left,b=float(right)+stereo[i].right;

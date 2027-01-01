@@ -1,4 +1,5 @@
 #include "../Source/RivWay/SharedRoad.h"
+#include "../Source/RivWay/PursuitCues.h"
 #include <cassert>
 #include <cstdio>
 using namespace RivWay;
@@ -332,8 +333,48 @@ static void Equipment()
     std::puts("Equipment PASS: wheel-specific deflation, recovery, reusable strips, debris, cruiser, police AI, heat, replication");
 }
 
+static void PursuitAudio()
+{
+    RoadSession s;
+    Car driver;
+    s.Begin(1,driver);
+    s.bots={};
+    FX::Cues cues;
+    auto tick=[&](){return cues.Sample(s,driver,nullptr,1./60.);};
+    tick();
+    s.countdown=2.9;
+    assert(tick().shots[FX::Countdown].gain && !tick().shots[FX::Countdown].gain);
+    s.countdown=0.; s.phase=Phase::Running;
+    assert(tick().shots[FX::Launch].gain && !tick().shots[FX::Launch].gain);
+    const auto start=Point{driver.x,driver.y};
+    s.traps[5]={start+driver.Direction().normal()*60.,1.,0,false,false};
+    auto sound=tick();
+    assert(sound.rotor.pan>.8 && sound.rotor.gain>.4);
+    s.traps[5].pos=start+driver.Direction()*420.;
+    assert(tick().rotor.gain<sound.rotor.gain*.1);
+    s.traps[0]={start,30.,1,false,true};
+    assert(tick().shots[FX::Strip].gain && !tick().shots[FX::Strip].gain);
+    driver.flatMask=1; driver.flatTime=10.; driver.speed=19.;
+    sound=tick();
+    assert(sound.shots[FX::Puncture].gain==1. && sound.flat.pan<0 && sound.wheelHz>8.);
+    driver.flatMask=5;
+    assert(!tick().shots[FX::Puncture].gain);
+    driver.Repair();
+    assert(!tick().flat.gain);
+    s.waveTime=.65; s.waveOrigin=start;
+    assert(tick().shots[FX::Pressure].gain && !tick().shots[FX::Pressure].gain);
+    auto& civilian=s.bots[0];
+    civilian.active=true; civilian.model=CarCount; civilian.role=Role::Civilian;
+    civilian.body=driver; civilian.body.flatTime=10; civilian.body.flatMask=2;
+    assert(tick().shots[FX::Puncture].gain>0.);
+    cues.Suspend();
+    assert(!tick().shots[FX::Pressure].gain && !tick().shots[FX::Puncture].gain);
+    std::puts("Pursuit audio PASS: countdown, GO, rotor pan/range, strip, both axles, civilian and waveform edges");
+}
+
 int main()
 {
+    PursuitAudio();
     Equipment();
     Technology();
     Rewards();

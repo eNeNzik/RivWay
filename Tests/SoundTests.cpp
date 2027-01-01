@@ -127,6 +127,25 @@ int main(int argc,char** argv)
         return right-left;
     };
     f.volume=.7;
+    section("countdown",180,[&](int i){ if(i%60==0) f.cues.shots[FX::Countdown].Offer(.86,0); });
+    section("start",60,[&](int i){ if(!i) f.cues.shots[FX::Launch].Offer(1,0); });
+    section("spikes",60,[&](int i){ if(!i) f.cues.shots[FX::Strip].Offer(.77,.18); });
+    const double puncture=section("puncture",120,[&](int i)
+    {
+        if(!i) f.cues.shots[FX::Puncture].Offer(1.,-.56);
+        f.cues.flat={i<97 ? .94 : 0.,-.56};
+        f.cues.wheelHz=13.-i*.055;
+    });
+    assert(puncture<0);
+    section("pressure",90,[&](int i){ if(!i) f.cues.shots[FX::Pressure].Offer(1.,0); });
+    section("barrier",60,[&](int i){ if(!i) f.cues.shots[FX::Panel].Offer(.95,.56); });
+    section("aircraft",240,[&](int i)
+    {
+        const double t=(i-120)/120.;
+        f.cues.rotor={.88*(1.-t*t),t};
+        f.cues.doppler=1.-t*.15;
+    });
+    f.cues={};
     section("buttons",60,[&](int i){ f.open=i==5; f.click=i==28 || i==42; });
     f.engine=1;
     section("idle",60,[&](int){});
@@ -162,10 +181,12 @@ int main(int argc,char** argv)
     input.volume=input.engine=input.load=1;
     input.rpm=4700;
     input.gate=true;
+    input.cues.shots[FX::Launch].Offer(1.,0.);
     SoundFrame later=input;
-    later.gate=false; later.impact=.6;
+    later.ClearEvents(); later.impact=.6;
+    later.cues.rotor={.4,.5};
     input.Merge(later);
-    assert(input.gate && input.impact==.6);
+    assert(input.gate && input.impact==.6 && input.cues.shots[FX::Launch].gain==1.);
     a.Feed(input); b.Feed(input);
     a.Render(original,4096);
     for(int i=0;i<8;++i) b.Render(chunked+i*1024,512);
