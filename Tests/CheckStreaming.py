@@ -12,12 +12,11 @@ source.loader.exec_module(policy)
 # These are the only disk-backed T_* exceptions. Vector icons and the
 # generated per-texel planting and yard lookup tables never enter the pool.
 garage=(root/'Source/RivWay/Garage.h').read_text(encoding='utf-8')
-portraits=set(re.findall(r'^\s*\{"[^"]+","[^"]+","(\w+)",\d{4},',garage,re.M))
-assert len(portraits)==20,portraits
+cars=set(re.findall(r'^\s*\{"[^"]+","[^"]+","(\w+)",\d{4},',garage,re.M))
+assert len(cars)==20,cars
 civil=(root/'Source/RivWay/CivilFleet.h').read_text(encoding='utf-8')
-models=portraits | set(re.findall(r'^\s*\{"[^"]+","[^"]+","(\w+)",\d{4},',civil,re.M))
+models=cars | set(re.findall(r'^\s*\{"[^"]+","[^"]+","(\w+)",\d{4},',civil,re.M))
 assert len(models)==30,models
-portraits=portraits | {'Preview'+model for model in portraits}
 body_maps={prefix+model:fmt for model in models
            for prefix,fmt in [('ORM','DXT1'),('Donor','DXT1'),('Normal','BC5')]}
 texture=re.compile(r'RivWay texture (\S+) T_(\w+) size=(\d+)x(\d+) fmt=(\S+) resident=(\d+) total=(\d+) fixed=(\d) virtual=(\d)')
@@ -28,6 +27,12 @@ def audit(log):
     # Packaged fast-built HLODs have no editor pass to fill in UV density.
     assert not re.search(r'Ensure condition failed:|LogOutputDevice: Error:|RivWay retaining terrain children',log), \
         'Runtime failure or missing static terrain parent. Inspect the captured log.'
+    # FleetView loads the matching AM garage shot with each installed
+    # cabin. Previews retain their base names. Keep exactly two per car,
+    # also when checking older comparison runs or partial installations.
+    installed=set(re.findall(r'RivWay (\w+) AM \| full cabin and independent wheels',log))
+    portraits={model+'AM' if model in installed else model for model in cars}
+    portraits.update('Preview'+model for model in cars)
     entries=defaultdict(dict)
     for label,key,w,h,fmt,res,mips,pinned,tiles in texture.findall(log):
         w,h,res,mips=map(int,(w,h,res,mips))
