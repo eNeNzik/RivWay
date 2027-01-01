@@ -77,20 +77,25 @@ def tread_image(folder):
     with Image.open(folder / 'Route3_26.png') as image:
         assert image.size == (1920, 1080), image.size
         light = np.asarray(image.convert('L'), dtype=np.float32)
-    # Traverse@33x2, 244 ticks, 1080p. Left print centre at (562,722)
-    # and (354,880) with the current chase camera / road cross-section.
-    # Pair each row with bare aggregate to its right, away from the stripe,
-    # bumper, shadow and smoke. Ignore the two edges of the skid ribbon.
-    y = np.arange(713, 884)
-    centre = np.rint(562 - 1.318 * (y - 722)).astype(int)
+    # The NPC leaves the print, so running all of Traverse changes the
+    # earlier traffic history. Use only @33x2, with a fixed 60 Hz step.
+    # Below the yellow dash the left tyre runs through (595,816) and
+    # (450,990). Keep both reference strips clear of the car and minimap.
+    y = np.arange(812, 992)
+    centre = np.rint(595 - .834 * (y - 816)).astype(int)
     mark = light[y[:, None], centre[:, None] + np.arange(-10, 11)]
-    road = light[y[:, None], centre[:, None] + np.arange(39, 57)]
-    assert np.median(road) > 45, ('dark control or wrong camera', np.median(road))
-    relative = mark / road.mean(axis=1, keepdims=True).clip(min=1)
-    median = float(np.median(relative))
-    dark = float((relative < .25).mean())
-    assert .30 < median < .78 and dark < .12, ('solid or missing skid', median, dark)
-    print(f'Tread PASS | median {median:.1%} of road luminance | dark area {dark:.1%}')
+    for side, direction in (('left', -1), ('right', 1)):
+        road = light[y[:, None], centre[:, None] + direction * np.arange(46, 64)]
+        assert np.median(road) > 45, ('dark control or wrong camera', side, np.median(road))
+        relative = mark / road.mean(axis=1, keepdims=True).clip(min=1)
+        median = float(np.median(relative))
+        dark = float((relative < .25).mean())
+        rows = np.median(relative, axis=1)
+        coverage = float(((rows > .30) & (rows < .78)).mean())
+        assert .30 < median < .78 and dark < .12, ('solid or missing skid', side, median, dark)
+        assert coverage > .85, ('interrupted skid', side, coverage)
+        print(f'Tread PASS | {side} | median {median:.1%} of road luminance | '
+              f'dark area {dark:.1%} | coverage {coverage:.1%}')
 
 
 def smoke_images(folder):
