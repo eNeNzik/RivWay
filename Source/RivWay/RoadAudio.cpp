@@ -5,6 +5,74 @@
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/ScopeLock.h"
+#include "Decoders/VorbisAudioInfo.h"
+#include "Interfaces/IAudioFormat.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+
+static_assert(RivWay::Radio::Rate==RivWay::MotorSound::Rate);
+
+// Pre-open the small compressed catalogue once on the loading screen.
+// The procedural callback decodes only the active song and fading tails,
+// directly from those buffers. No synchronous file loads while racing.
+struct FRivScore
+{
+    struct FStream
+    {
+        TArray<uint8> Ogg;
+        FVorbisAudioInfo Decoder;
+        int Samples=0;
+    };
+    FStream Streams[RivWay::Radio::Count];
+    RivWay::Radio::Player Player;
+    int Loaded=0;
+    FRivScore()
+    {
+        LoadVorbisLibraries();
+        int Bytes=0;
+        for(int Id=0;Id<RivWay::Radio::Count;++Id)
+        {
+            auto& S=Streams[Id];
+            const FString File=FPaths::ProjectContentDir()/FString::Printf(TEXT("Audio/Radio/T%02d.ogg"),Id+1);
+            FSoundQualityInfo Info{};
+            if(!FFileHelper::LoadFileToArray(S.Ogg,*File) || S.Ogg.Num()<50 ||
+               !S.Decoder.ReadCompressedInfo(S.Ogg.GetData(),S.Ogg.Num(),&Info) ||
+               Info.NumChannels!=2 || Info.SampleRate!=RivWay::Radio::Rate || Info.SampleDataSize<4*48000*5)
+            {
+                UE_LOG(LogTemp,Warning,TEXT("RivWay radio | unavailable track %d"),Id+1);
+                continue;
+            }
+            S.Samples=int(Info.SampleDataSize)/4;
+            Bytes+=S.Ogg.Num();
+            ++Loaded;
+        }
+        Player.Start(uint32(FPlatformTime::Cycles()));
+        UE_LOG(LogTemp,Display,TEXT("RivWay radio | ready=%d compressed=%d"),Loaded,Bytes);
+    }
+    int Frames(int Id) const { return Streams[Id].Samples; }
+    void Read(int Id,int16* Stereo,int Count,bool Start)
+    {
+        auto& S=Streams[Id];
+        if(Start) S.Decoder.SeekToFrame(0);
+        S.Decoder.ReadCompressedData(reinterpret_cast<uint8*>(Stereo),false,Count*4);
+    }
+    bool Verify()
+    {
+        if(Loaded!=RivWay::Radio::Count) return false;
+        for(int I=0;I<Loaded;++I)
+        {
+            int16 Block[2048]{};
+            int Peak=0;
+            for(int J=0;J<80;++J)
+            {
+                Read(I,Block,1024,!J);
+                for(int16 Sample:Block) Peak=FMath::Max(Peak,FMath::Abs(int(Sample)));
+            }
+            if(Peak<128) return false;
+        }
+        return true;
+    }
+};
 
 URivMotorWave::URivMotorWave(const FObjectInitializer& Initializer) : Super(Initializer)
 {
@@ -14,9 +82,16 @@ URivMotorWave::URivMotorWave(const FObjectInitializer& Initializer) : Super(Init
     bLooping=false;
     VirtualizationMode=EVirtualizationMode::PlayWhenSilent;
 }
-void URivMotorWave::Submit(const RivWay::SoundFrame& Frame)
+void URivMotorWave::Prepare(const RivWay::Radio::Settings& Settings)
+{
+    NextSong.prefs=Settings;
+    NextSong.menu=true;
+    Score=MakeShared<FRivScore,ESPMode::ThreadSafe>();
+}
+void URivMotorWave::Submit(const RivWay::SoundFrame& Frame,const RivWay::Radio::Request& Music)
 {
     FScopeLock Guard(&Lock);
+    NextSong=Music;
     Pending.Merge(Frame);
 }
 int32 URivMotorWave::OnGeneratePCMAudio(TArray<uint8>& OutAudio,int32 NumSamples)
@@ -25,6 +100,7 @@ int32 URivMotorWave::OnGeneratePCMAudio(TArray<uint8>& OutAudio,int32 NumSamples
     // progress, render this block using the last targets and retry next time.
     if(Lock.TryLock())
     {
+        Song=NextSong;
         Motor.Feed(Pending);
         Pending.ClearEvents();
         Lock.Unlock();
@@ -32,13 +108,21 @@ int32 URivMotorWave::OnGeneratePCMAudio(TArray<uint8>& OutAudio,int32 NumSamples
     NumSamples-=NumSamples%2;
     OutAudio.SetNumUninitialized(NumSamples*sizeof(int16),EAllowShrinking::No);
     Motor.Render(reinterpret_cast<int16*>(OutAudio.GetData()),NumSamples/2);
+    if(Score)
+    {
+        Score->Player.Mix(*Score,Song,reinterpret_cast<int16*>(OutAudio.GetData()),NumSamples/2);
+        PlayingTrack.Set(Score->Player.Current()+1);
+    }
     Rendered.Increment();
     return NumSamples;
 }
-void FRivAudio::Start(APadCar& Car,bool SilentProbe)
+void FRivAudio::Start(APadCar& Car,bool SilentProbe,const RivWay::Radio::Settings& Settings)
 {
     bProbe=SilentProbe;
     Wave=NewObject<URivMotorWave>(&Car);
+    auto Initial=Settings;
+    Initial.enabled&=!bProbe;
+    Wave->Prepare(Initial);
     Component=UGameplayStatics::SpawnSound2D(&Car,Wave.Get());
     if(!Component.IsValid())
     {
@@ -79,7 +163,7 @@ void MixTraffic(RivWay::SoundFrame& F,const RivWay::Car& Player,const RivWay::Ca
     F.doppler=Limit(1.+Relative.dot(Unit)/400.,.79,1.23);
 }
 }
-void FRivAudio::Update(const FRivGame& Game,const APadCar& Car)
+void FRivAudio::Update(FRivGame& Game,const APadCar& Car)
 {
     if(!Wave.IsValid()) return;
     using namespace RivWay;
@@ -140,7 +224,16 @@ void FRivAudio::Update(const FRivGame& Game,const APadCar& Car)
     bReady=true;
     bDriving=Driving;
     bCrash=Crashed;
-    Wave->Submit(F);
+    Radio::Request Music;
+    Music.prefs=Game.Music;
+    Music.prefs.enabled&=!bProbe;
+    Music.menu=!Driving;
+    Music.chase=!Game.InGarage() && Session.Pursuing() && Session.phase!=Phase::Results;
+    Music.duck=Driving ? (Crashed ? 1. : Limit(Session.hitFlash*2.,0.,1.)) : 0.;
+    if(Game.bRadioPage && Game.SelectionAge>.42 && Music.prefs.Has(Game.Row-2))
+        Music.preview=Game.Row-2;
+    Game.PlayingTrack=Wave->Track();
+    Wave->Submit(F,Music);
 }
 bool FRivAudio::Verify(APadCar& Car)
 {
@@ -164,5 +257,6 @@ bool FRivAudio::Verify(APadCar& Car)
     Probe->Submit(F);
     for(int I=0;I<16;++I) if(!Pull()) return false;
     for(const auto Sample:Stereo) if(Sample!=0) return false;
-    return Heard && Probe->Blocks()==17;
+    auto TestScore=MakeUnique<FRivScore>();
+    return Heard && Probe->Blocks()==17 && TestScore->Verify();
 }

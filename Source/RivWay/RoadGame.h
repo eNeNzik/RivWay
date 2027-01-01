@@ -6,6 +6,7 @@
 #include "RaceMarkers.h"
 #include "RenderSetup.h"
 #include "DriveLight.h"
+#include "DriveMusic.h"
 #include "Instruments.h"
 #include "DriveLobby.h"
 #include "InputCoreTypes.h"
@@ -54,7 +55,11 @@ namespace RivGarage
 
 struct FRivGame
 {
-    static constexpr int OptionCount=11;
+    static constexpr int MusicRow=11,OptionCount=MusicRow+1;
+    static constexpr int RadioRows=RivWay::Radio::Count+2;
+    bool bRadioPage=false;
+    RivWay::Radio::Settings Music;
+    int PlayingTrack=-1;
     int CameraMode=0;
     int ShakeStrength=70;
     double OrbitYaw=0,OrbitPitch=0,OrbitZoom=8;

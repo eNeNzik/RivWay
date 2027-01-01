@@ -8,9 +8,11 @@ public class RivWay : ModuleRules
         PublicDependencyModuleNames.AddRange(new [] { "Core", "CoreUObject", "Engine", "InputCore" });
         PublicDependencyModuleNames.Add("ChaosVehicles");
         PrivateDependencyModuleNames.Add("PhysicsCore");
+        PrivateIncludePathModuleNames.Add("TargetPlatform"); // FSoundQualityInfo, header only.
         PrivateDependencyModuleNames.Add("ApplicationCore");
         PrivateDependencyModuleNames.Add("RivWayRaster");
-        PrivateDependencyModuleNames.Add("AudioExtensions");
+        PrivateDependencyModuleNames.AddRange(new [] { "AudioExtensions", "VorbisAudioDecoder" });
+        RuntimeDependencies.Add("$(ProjectDir)/Content/Audio/Radio/*.ogg", StagedFileType.UFS);
         PrivateDependencyModuleNames.Add("ProceduralMeshComponent");
         PrivateDependencyModuleNames.AddRange(new [] { "MeshDescription", "StaticMeshDescription" });
         PrivateDependencyModuleNames.Add("OnlineSubsystem");

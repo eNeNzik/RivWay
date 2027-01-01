@@ -1,13 +1,96 @@
 #include "../Source/RivWay/MotorSound.h"
+#include "../Source/RivWay/DriveMusic.h"
 #include <cassert>
 #include <cstdio>
 #include <string_view>
 using namespace RivWay;
 
+namespace
+{
+void RadioTest()
+{
+    using namespace Radio;
+    struct Library
+    {
+        int start[Count]{},offset[Count]{};
+        int missing=-1;
+        int Frames(int id) const { return missing==id ? 0 : Rate*7; }
+        void Read(int id,int16_t* out,int frames,bool reset)
+        {
+            if(reset) { ++start[id]; offset[id]=0; }
+            assert(offset[id]+frames<=Frames(id));
+            offset[id]+=frames;
+            for(int i=0;i<frames;++i)
+            {
+                out[2*i]=id<Roam ? 8000 : 0;
+                out[2*i+1]=id<Roam ? 0 : 8000;
+            }
+        }
+    } audio;
+    Player mix;
+    Request r;
+    r.prefs.level=10;
+    std::array<int16_t,2*509> buffer{};
+    auto play=[&](double seconds)
+    {
+        for(int todo=int(Rate*seconds);todo>0;todo-=509)
+        {
+            const int n=std::min(todo,509);
+            std::fill(buffer.begin(),buffer.end(),int16_t(0));
+            mix.Mix(audio,r,buffer.data(),n);
+        }
+    };
+    play(3.);
+    assert(mix.Current()==0 && buffer[0]>7900 && !buffer[1]);
+    r.chase=true;
+    play(.45);
+    assert(mix.Current()==10 && buffer[0]>5000 && buffer[1]>5000);
+    play(.65);
+    assert(!buffer[0] && buffer[1]>7900);
+    // Change category twice inside one fade and remove the current song.
+    r.chase=false; play(.1); r.chase=true; play(.14);
+    const int exclude=mix.Current();
+    r.prefs.Change(exclude+2,1);
+    play(.45);
+    assert(mix.Current()>=Roam && mix.Current()!=exclude);
+    r.preview=2; play(.6);
+    assert(mix.Current()==2 && buffer[0]>7900 && !buffer[1]);
+    r.preview=-1;
+    r.prefs.enabled=false;
+    play(.8);
+    assert(mix.Current()<0 && !buffer[0] && !buffer[1]);
+    r.prefs.enabled=true;
+    r.prefs.tracks=1;
+    play(.25);
+    assert(mix.Current()==-1); // all pursuit titles are off
+    r.chase=false;
+    play(15.);
+    assert(audio.start[0]>=4 && mix.Current()==0);
+    r.prefs.level=0;
+    play(.6);
+    assert(!buffer[0] && !buffer[1] && mix.Current()<0);
+    r.prefs={};
+    r.prefs.tracks=0;
+    buffer.fill(12003);
+    mix.Mix(audio,r,buffer.data(),509);
+    for(int16_t sample:buffer) assert(sample==12003);
+    r.prefs={};
+    audio.missing=5;
+    mix.Start(5);
+    play(36.);
+    for(int i=0;i<Roam;++i) assert(bool(audio.start[i])==(i!=5));
+    assert(!audio.start[5]);
+    r.prefs.level=-55; r.prefs.tracks=1<<16; r.prefs.Validate();
+    assert(!r.prefs.level && !r.prefs.tracks);
+    std::puts("Radio PASS: chase crossfade, interrupted fades, track selection, mute, repeat and playlist");
+}
+}
+
 // A fixture for the running game synthesizer. Pass a filename to audition
 // the same 48 kHz, signed 16-bit stereo blocks consumed by Unreal.
 int main(int argc,char** argv)
 {
+    RadioTest();
     FILE* out=nullptr;
     if(argc>1 && fopen_s(&out,argv[1],"wb")) return 2;
     MotorSound sound;

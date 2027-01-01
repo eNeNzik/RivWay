@@ -179,6 +179,7 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayLossShots"))) ReplayFrame=72*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayCareer"))) ReplayFrame=75*76;
     if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayRaceShots"))) ReplayFrame=92*76;
+    if(bDemo && FParse::Param(FCommandLine::Get(),TEXT("RivWayRadioShots"))) ReplayFrame=99*76;
     bInputCheck=FParse::Param(FCommandLine::Get(),TEXT("RivWayInputTest"));
     bCheck=bInputCheck || FParse::Param(FCommandLine::Get(),TEXT("RivWayGameTest"));
     bLobbyCheck=bCheck && FParse::Param(FCommandLine::Get(),TEXT("RivWayLobbyTest"));
@@ -187,6 +188,10 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     {
         GConfig->GetInt(TEXT("RivWay.Camera"),TEXT("Shake"),ShakeStrength,GGameUserSettingsIni);
         ShakeStrength=FMath::Clamp(ShakeStrength,0,100);
+        GConfig->GetBool(TEXT("RivWay.Music"),TEXT("Enabled"),Music.enabled,GGameUserSettingsIni);
+        GConfig->GetInt(TEXT("RivWay.Music"),TEXT("Level"),Music.level,GGameUserSettingsIni);
+        GConfig->GetInt(TEXT("RivWay.Music"),TEXT("Tracks"),Music.tracks,GGameUserSettingsIni);
+        Music.Validate();
     }
     Run.Begin(0,Car.State);
     Run.profile.careers[0].Choose(false,0);
@@ -204,7 +209,7 @@ void FRivGame::Open(APadCar& Car,bool Capture)
     if((TestAudio || (!bCheck && !bCapture && !bDemo)) && !FParse::Param(FCommandLine::Get(),TEXT("NoSound")))
     {
         Audio=MakeShared<FRivAudio>();
-        Audio->Start(Car,TestAudio);
+        Audio->Start(Car,TestAudio,Music);
     }
     Car.SyncPose();
     Visuals->Update(Car,*this,0);
@@ -227,6 +232,18 @@ void FRivGame::ChangeOption(APadCar& Car,int Direction)
 {
     auto& Options=Run.profile.settings;
     SelectionAge=0;
+    if(bRadioPage)
+    {
+        Music.Change(Row,Direction);
+        if(!bCheck && !bCapture && !bDemo)
+        {
+            GConfig->SetBool(TEXT("RivWay.Music"),TEXT("Enabled"),Music.enabled,GGameUserSettingsIni);
+            GConfig->SetInt(TEXT("RivWay.Music"),TEXT("Level"),Music.level,GGameUserSettingsIni);
+            GConfig->SetInt(TEXT("RivWay.Music"),TEXT("Tracks"),Music.tracks,GGameUserSettingsIni);
+            GConfig->Flush(false,GGameUserSettingsIni);
+        }
+        return;
+    }
     if(bGraphicsPage)
     {
         if(Row==SharpRow)
@@ -276,6 +293,7 @@ void FRivGame::ChangeOption(APadCar& Car,int Direction)
             return;
         case 8: Options.tint=FMath::Clamp(Options.tint+Direction*5,0,100); break;
         case 9: Navigate(PageId::Bindings); return;
+        case MusicRow: Navigate(PageId::Settings); bRadioPage=true; return;
         case 10:
             ShakeStrength=FMath::Clamp(ShakeStrength+Direction*10,0,100);
             if(!bCheck && !bDemo && !bCapture)
@@ -499,7 +517,7 @@ void FRivGame::SelectDestination(int Id)
 }
 void FRivGame::Navigate(PageId Next)
 {
-    bGraphicsPage=false;
+    bGraphicsPage=bRadioPage=false;
     Row=0;
     Choice=0;
     PageAge=SelectionAge=Slide=SlideStart=Repeat=DialogAge=0;
@@ -627,7 +645,9 @@ void FRivGame::Move(int Direction,int Vertical)
             Row=Cycle(Row,Vertical ? Vertical : Direction*(Bindings.Num()/2),Bindings.Num());
             break;
         case PageId::Developer: Row=Cycle(Row,Step,RivWay::RecoveryRow+int(bDiagnostics)); break;
-        case PageId::Settings: Row=Cycle(Row,Step,bGraphicsPage ? PictureRows : OptionCount); break;
+        case PageId::Settings:
+            Row=Cycle(Row,Step,bRadioPage ? RadioRows : bGraphicsPage ? PictureRows : OptionCount);
+            break;
         case PageId::Friends:
             if(bBrowse && Friends.Num()) Choice=Cycle(Choice,Step,Friends.Num());
             else Row=Cycle(Row,Step,5);
@@ -954,7 +974,9 @@ void FRivGame::Enter(APadCar& Car,bool Extra)
             break;
         case PageId::Friends: OnlineAction(Car); break;
         case PageId::Settings:
-            if(!bGraphicsPage && Row==6)
+            if(bRadioPage)
+                ChangeOption(Car,Row==1 && Music.level==10 ? -10 : 1);
+            else if(!bGraphicsPage && Row==6)
             {
                 Navigate(PageId::Settings);
                 bGraphicsPage=true;
@@ -994,7 +1016,8 @@ void FRivGame::Back(APadCar& Car)
         case PageId::Bindings: Navigate(PageId::Settings); Row=9; break;
         case PageId::Developer: Navigate(PageId::Road); break;
         case PageId::Settings:
-            if(bGraphicsPage) { Navigate(PageId::Settings); Row=6; }
+            if(bRadioPage) { Navigate(PageId::Settings); Row=MusicRow; }
+            else if(bGraphicsPage) { Navigate(PageId::Settings); Row=6; }
             else Navigate(ReturnTo);
             break;
         case PageId::Help: Navigate(ReturnTo); break;
@@ -1225,7 +1248,8 @@ void FRivGame::ReadInput(APadCar& Car,APlayerController* PC,float Dt)
         if(Page==PageId::Settings)
         {
             Row=Cursor;
-            if(!bGraphicsPage && Row==6 && (Mouse.X<600 || FMath::Abs(Mouse.X-816)<108)) Enter(Car);
+            if(bRadioPage) ChangeOption(Car,Mouse.X<522 ? -1 : 1);
+            else if(!bGraphicsPage && Row==6 && (Mouse.X<600 || FMath::Abs(Mouse.X-816)<108)) Enter(Car);
             else ChangeOption(Car,Mouse.X<816 ? -1 : 1);
             return;
         }
@@ -1539,7 +1563,8 @@ void FRivGame::Showcase(APadCar& Car)
         TEXT("StartGate"),TEXT("LowIntro"),TEXT("PackIntro"),TEXT("OfficerIntro"),TEXT("CheckpointHUD"),
         TEXT("FinishHUD"),TEXT("Busting"),TEXT("Escaping"),TEXT("RankChoices"),TEXT("EditControls"),TEXT("Wheelspin"),TEXT("WrongWay"),TEXT("RollingFinish"),TEXT("FreeCursor"),
         TEXT("Aerial"),TEXT("BiomeJunction"),TEXT("AerialReturn"),
-        TEXT("Challenge"),TEXT("DuelGPS"),TEXT("DuelRoute"),TEXT("Standings"),TEXT("JetStream"),TEXT("RearImpact"),TEXT("AfterRepair")};
+        TEXT("Challenge"),TEXT("DuelGPS"),TEXT("DuelRoute"),TEXT("Standings"),TEXT("JetStream"),TEXT("RearImpact"),TEXT("AfterRepair"),
+        TEXT("RadioSettings"),TEXT("Radio"),TEXT("RadioEN"),TEXT("RadioRU")};
     if(Step>=int(UE_ARRAY_COUNT(Labels)) || (Step==17 && FParse::Param(FCommandLine::Get(),TEXT("RivWayMotionShots"))))
     {
         if(!FScreenshotRequest::IsScreenshotRequested())
@@ -1556,6 +1581,20 @@ void FRivGame::Showcase(APadCar& Car)
         ProofSheet=0;
         switch(Step)
         {
+            case 99: case 100: case 101: case 102:
+                Park(); Menu(HomeItem::Settings);
+                Row=MusicRow;
+                Run.profile.settings.language=FMath::Max(0,Step-100);
+                RivText::Use(Run.profile.settings.language);
+                if(Step>99)
+                {
+                    Enter(Car);
+                    Music.tracks=RivWay::Radio::All & ~(1<<7) & ~(1<<11);
+                    PlayingTrack=Step==102 ? 12 : 3;
+                    Row=Step==101 ? 1 : PlayingTrack+2;
+                    bCheckOK&=bRadioPage;
+                }
+                break;
             case 1: Menu(HomeItem::Cars); Move(-1,0); break;
             case 2: Menu(HomeItem::Performance); Move(1,0); Move(1,0); break;
             case 3: Back(Car); Home=RivGarage::Index(HomeItem::Performance); break;
@@ -2116,6 +2155,23 @@ void FRivGame::CheckGame(APadCar& Car)
         ChangeOption(Car,-10); Check(!ShakeStrength,TEXT("shake-off"));
         ChangeOption(Car,10); Enter(Car); Check(!ShakeStrength,TEXT("shake-wrap"));
         ChangeOption(Car,7); Move(0,1);
+        Check(Row==MusicRow,TEXT("radio-entry"));
+        const auto InitialRadio=Music;
+        Enter(Car);
+        Check(bRadioPage && Row==0 && !bGraphicsPage,TEXT("radio-open"));
+        Enter(Car); Check(!Music.enabled,TEXT("radio-off"));
+        Enter(Car); Move(0,1); ChangeOption(Car,-10);
+        Check(!Music.level && P.settings.effects==0,TEXT("separate-music-gain"));
+        ChangeOption(Car,InitialRadio.level);
+        for(int I=0;I<RivWay::Radio::Count;++I)
+        {
+            Move(0,1); Enter(Car);
+            Check(!Music.Has(I) && Row==I+2,TEXT("radio-exclude"));
+            ChangeOption(Car,-1);
+        }
+        Check(Music==InitialRadio,TEXT("radio-restore"));
+        Back(Car); Check(!bRadioPage && Row==MusicRow,TEXT("radio-back"));
+        Move(0,1);
         Check(Row==0,TEXT("settings-wrap"));
         P.settings={};
         Back(Car); Menu(HomeItem::Online);
@@ -2141,9 +2197,11 @@ void FRivGame::CheckGame(APadCar& Car)
         Choice=2;
         Enter(Car); Enter(Car);
         Check(P.selected==2 && P.Current().owned && P.bank==7000,TEXT("purchase"));
+        const double StockNitro=P.Specs().nitro;
         Menu(HomeItem::Performance);
         Move(-1,0); Enter(Car); Enter(Car);
-        Check(P.Current().levels[5]==1 && P.bank==5500 && P.Specs().nitro>5,TEXT("upgrade"));
+        Check(P.Current().levels[5]==1 && P.bank==5500 &&
+              FMath::IsNearlyEqual(P.Specs().nitro,StockNitro+.4,1.e-6),TEXT("upgrade"));
     }
     else if(N==12)
     {

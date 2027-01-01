@@ -4,6 +4,7 @@
 #include "HAL/ThreadSafeCounter.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "MotorSound.h"
+#include "DriveMusic.h"
 #include "RoadAudio.generated.h"
 
 struct FRivGame;
@@ -18,20 +19,24 @@ class URivMotorWave final : public USoundWaveProcedural
     GENERATED_BODY()
 public:
     explicit URivMotorWave(const FObjectInitializer& Initializer);
-    void Submit(const RivWay::SoundFrame& Frame);
+    void Prepare(const RivWay::Radio::Settings& Settings);
+    void Submit(const RivWay::SoundFrame& Frame,const RivWay::Radio::Request& Music={});
+    int Track() const { return PlayingTrack.GetValue()-1; }
     int32 OnGeneratePCMAudio(TArray<uint8>& OutAudio,int32 NumSamples) override;
     int Blocks() const { return Rendered.GetValue(); }
 private:
     FCriticalSection Lock;
     RivWay::SoundFrame Pending;
     RivWay::MotorSound Motor;
-    FThreadSafeCounter Rendered;
+    TSharedPtr<struct FRivScore,ESPMode::ThreadSafe> Score;
+    RivWay::Radio::Request NextSong,Song;
+    FThreadSafeCounter Rendered,PlayingTrack;
 };
 
 struct FRivAudio
 {
-    void Start(APadCar& Car,bool SilentProbe);
-    void Update(const FRivGame& Game,const APadCar& Car);
+    void Start(APadCar& Car,bool SilentProbe,const RivWay::Radio::Settings& Settings);
+    void Update(FRivGame& Game,const APadCar& Car);
     void Stop();
     bool Playing() const;
     static bool Verify(APadCar& Car);

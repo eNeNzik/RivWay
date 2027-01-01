@@ -896,11 +896,64 @@ void Dash::Settings()
     const auto& Gpu=G.Display.gpu;
     const auto Image=G.Picture();
     const int Mode=G.GraphicsMode();
+    if(G.bRadioPage)
+    {
+        namespace Radio=RivWay::Radio;
+        ChromeFrame(RIV_TEXT("МУЗИКА"));
+        Shade(132,131,1008,462,.39,58);
+        auto Heading=[&](double X,double Y,const TCHAR* Label,int Icon)
+        {
+            Badge(Icon,X+15,Y,12,White);
+            Text(Label,X+38,Y,19,White,0,332);
+            Gradient(X,Y+19,386,1,Fade(White,.62f),Fade(White,.09f));
+        };
+        Heading(202,174,RIV_TEXT("НАЛАШТУВАННЯ"),Cog);
+        Heading(202,306,RIV_TEXT("ПОГОНЯ"),Signal);
+        Heading(659,174,RIV_TEXT("ВІЛЬНА ЇЗДА"),Auto);
+        const auto& List=G.Music;
+        const auto Toggle=[](bool V){return V ? RIV_TEXT("Увімкнено") : RIV_TEXT("Вимкнено");};
+        for(int I=0;I<FRivGame::RadioRows;++I)
+        {
+            const int Track=I-2;
+            const bool Song=I>=2,Chase=Track>=Radio::Roam,Normal=Song && !Chase;
+            const int J=Normal ? Track : Chase ? Track-Radio::Roam : I;
+            const bool Active=G.Row==I;
+            const bool Play=Song && G.PlayingTrack==Track;
+            const bool Enabled=Song ? List.Has(Track) : List.enabled;
+            const double Ease=RivWay::Smooth((G.PageAge-.023*J)/.183);
+            const double Y=(Chase ? 331. : 199.)+J*34.;
+            const double X=(Normal ? 653. : 196.)-14.*(1.-Ease);
+            const auto Light=Fade(White,float(Ease*(Active ? 1. : Enabled ? .83 : .52)));
+            Hot(I,X,Y,410,33);
+            Selection(X,Y,410,33,Active,G.Cursor==I);
+            if(Play) Badge(Speaker,X+22,Y+16,10,Light);
+            else if(Song) Text(FString::Printf(TEXT("%02d"),J+1),X+22,Y+16,16,Light,.5);
+            else Badge(I ? Tune : Speaker,X+22,Y+16,11,Light);
+            const FString Caption=Song ? FString(UTF8_TO_TCHAR(Radio::Titles[Track])) :
+                FString(I ? RIV_TEXT("Гучність музики") : RIV_TEXT("Музика"));
+            Text(Caption,X+44,Y+16,Active ? 22 : 20,Light,0,204);
+            const FString Value=I==1 ? FString::Printf(TEXT("%d%%"),List.level*10) : FString(Toggle(Enabled));
+            Text(Value,X+326,Y+16,18,Light,.5,114);
+            if(I==1) for(const int Side:{-1,1}) Badge(Chevron,X+326+Side*66,Y+16,9,Light,Side*90);
+            Gradient(X+7,Y+33,385,1,Fade(Light,.21f),Fade(Light,0));
+        }
+        Heading(202,464,RIV_TEXT("ЗАРАЗ ГРАЄ"),Speaker);
+        const FString Title=G.PlayingTrack>=0 && G.PlayingTrack<Radio::Count ?
+            FString(UTF8_TO_TCHAR(Radio::Titles[G.PlayingTrack])) : FString(Toggle(false));
+        Text(Title,218,512,26,White,0,363);
+        Text(RIV_TEXT("Виберіть увімкнений трек для прослуховування"),208,561,16,Muted,0,475);
+        Text(RIV_TEXT("Зміни зберігаються автоматично"),1046,561,16,Muted,1,350);
+        Button(TEXT("Esc"),RIV_TEXT("Назад"),121,640);
+        Button(TEXT("W  S"),RIV_TEXT("Вибір"),282,640);
+        Button(TEXT("A  D"),RIV_TEXT("Змінити"),456,640);
+        Button(TEXT("Enter"),G.Row==1 ? RIV_TEXT("Змінити") : RIV_TEXT("Перемкнути"),1161,640,true);
+        return;
+    }
     ChromeFrame(Advanced ? RIV_TEXT("ГРАФІКА") : RIV_TEXT("НАЛАШТУВАННЯ"));
     const auto& Prefs=P.settings;
     const TCHAR* General[]={RIV_TEXT("Мова інтерфейсу"),RIV_TEXT("Спідометр"),RIV_TEXT("Глітч у меню"),
         RIV_TEXT("Лічильник FPS"),RIV_TEXT("Камера"),RIV_TEXT("Гучність ефектів"),RIV_TEXT("Графіка"),
-        RIV_TEXT("Оптимізація графіки"),RIV_TEXT("Тонування скла"),RIV_TEXT("Призначення клавіш"),RIV_TEXT("Сила тряски камери")};
+        RIV_TEXT("Оптимізація графіки"),RIV_TEXT("Тонування скла"),RIV_TEXT("Призначення клавіш"),RIV_TEXT("Сила тряски камери"),RIV_TEXT("Музика")};
     const TCHAR* Rendering[]={RIV_TEXT("Деталізація світу"),RIV_TEXT("Якість тіней"),RIV_TEXT("Фільтрація текстур"),
         RIV_TEXT("Якість відбиттів на воді"),RIV_TEXT("Масштаб рендерингу"),RIV_TEXT("Згладжування"),
         TEXT("NVIDIA Reflex"),TEXT("DLSS Frame Generation"),RIV_TEXT("Різкість зображення"),
@@ -933,7 +986,8 @@ void Dash::Settings()
     const FString Values[]={Languages[Prefs.language],Prefs.miles ? TEXT("mph") : RIV_TEXT("км/год"),
         Toggle(Prefs.glitch),Toggle(Player.bShowFPS),Views[G.CameraMode],
         FString::Printf(TEXT("%d%%"),Prefs.effects*10),Presets[Mode],Toggle(G.bOptimizeRendering),
-        FString::Printf(TEXT("%d%%"),Prefs.tint),RIV_TEXT("Відкрити"),FString::Printf(TEXT("%d%%"),G.ShakeStrength)};
+        FString::Printf(TEXT("%d%%"),Prefs.tint),RIV_TEXT("Відкрити"),FString::Printf(TEXT("%d%%"),G.ShakeStrength),
+        RIV_TEXT("Відкрити")};
     const FString Numbers[]={Presets[Image.distance],Presets[Image.shadows],
         FString::Printf(TEXT("×%d"),Quality::FilterSamples[Image.filter]),Reflections[Image.water],
         Image.Adaptive(Gpu) ? FString(RIV_TEXT("Авто · 60 FPS")) : FString::Printf(TEXT("%.0f%%"),Image.Percent(Gpu)),
@@ -942,7 +996,7 @@ void Dash::Settings()
         FString::Printf(TEXT("%d%%"),G.SceneSharpness*10),
         G.MotionStrength ? FString::Printf(TEXT("%d%%"),G.MotionStrength*10) : FString(Toggle(false)),
         Looks[G.ColourLook],Periods[G.Atmosphere.period],Forecasts[G.Atmosphere.forecast]};
-    constexpr int Icons[]={Person,Speed,Signal,Grid,Auto,Speaker,DisplayIcon,Tune,Auto,ControlsIcon,Tune};
+    constexpr int Icons[]={Person,Speed,Signal,Grid,Auto,Speaker,DisplayIcon,Tune,Auto,ControlsIcon,Tune,Speaker};
     constexpr int VideoIcons[]={DisplayIcon,SunShadow,TexelGrid,ReflectIcon,ScaleFrame,SampleIcon,LatencyIcon,FramesIcon,Tune,Speed,Tune,SunShadow,Signal};
     static_assert(UE_ARRAY_COUNT(Presets)==Quality::ProfileCount && UE_ARRAY_COUNT(Details)==Quality::ProfileCount);
     static_assert(UE_ARRAY_COUNT(General)==FRivGame::OptionCount && UE_ARRAY_COUNT(Values)==FRivGame::OptionCount &&
@@ -960,7 +1014,7 @@ void Dash::Settings()
         const bool Active=I==G.Row;
         const bool Adjustable=Editable(I);
         const double Ease=RivWay::Smooth((G.PageAge-.038*I)/.203);
-        const double Pitch=Advanced ? 26. : 30.;
+        const double Pitch=Advanced ? 26. : 28.;
         const double Y=205+Pitch*I,X=205-32*(1-Ease);
         const double Mid=Y+.5*Pitch;
         Hot(I,X,Y,864,Pitch-1);
@@ -976,10 +1030,11 @@ void Dash::Settings()
         }
         if(I+1<Rows) Gradient(X+17,Y+Pitch-1,807,1,Fade(White,.25f),Fade(White,0));
     }
-    const bool Open=!Advanced && (G.Row==6 || G.Row==9);
+    const bool Open=!Advanced && (G.Row==6 || G.Row==9 || G.Row==FRivGame::MusicRow);
     Text(Open ? RIV_TEXT("Натисніть для детальних налаштувань") :
         RIV_TEXT("Зміни зберігаються автоматично"),228,563,17,Muted,0,360);
-    const TCHAR* Hint=Advanced ? Explanations[G.Row] : G.Row==7 ? (G.bRTX ?
+    const TCHAR* Hint=Advanced ? Explanations[G.Row] :
+        G.Row==FRivGame::MusicRow ? RIV_TEXT("Гучність і вибір треків") : G.Row==7 ? (G.bRTX ?
         RIV_TEXT("RTX  ·  Геометрія, тіні та відбиття") : RIV_TEXT("Геометрія, тіні та відбиття")) : Details[Mode];
     Text(Hint,1041,563,17,Advanced || G.Row>=6 ? White : Muted,1,435);
     Button(TEXT("Esc"),RIV_TEXT("Назад"),121,640);
