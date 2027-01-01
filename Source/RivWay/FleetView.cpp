@@ -1806,7 +1806,7 @@ void FFleetView::Update(APadCar& Player,FRivGame& Game,double Dt)
     {
         Tyres->Update(S,Player.State,Other,Other ? Player.Lobby->Style().model : 0,
                       Game.bWorldPaused ? 0 : Dt,!Room,BrakePressure,Game.RoadRain,Game.WorldLight,
-                      Other ? Player.Lobby->Style().paint : 0,Game.FallingRain);
+                      Other ? Player.Lobby->Style().paint : 0,Game.FallingRain,Game.StandingWater);
         Models[0]->Grime(*Tyres,0,Game.WorldLight);
         Peer.Grime(*Tyres,1,Game.WorldLight);
         for(int I=0;I<RivWay::BotCount;++I) Models[I+1]->Grime(*Tyres,I+2,Game.WorldLight);

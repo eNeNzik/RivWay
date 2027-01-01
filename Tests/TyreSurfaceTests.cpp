@@ -25,6 +25,54 @@ int Count(const Trace& trace,Cover cover)
     return count;
 }
 
+void Puddles()
+{
+    int full=0,drying=0;
+    for(int i=-60;i<60;++i) for(int j=-56;j<56;++j)
+    {
+        const Point p{i*.28,j*.23};
+        const auto water=Pool(p,1.,0.);
+        assert(water>=0 && water<=1. && Pool(p,0.,0.)==0.);
+        assert(Pool(p,1.,.12)==0. && Pool(p,1.,.087)<=water);
+        assert(water>=Pool(p,.58,0.));
+        full+=water>.42;
+        drying+=Pool(p,.58,0.)>.42;
+    }
+    assert(full>1100 && full<7800 && drying>10 && drying<full);
+    int least=99999,most=0;
+    for(int hz:{16,30,60,144})
+    {
+        WaterCrossing tire;
+        int bursts=0;
+        double rest=0.;
+        for(int i=0;i<8*hz;++i)
+        {
+            Patch road{{-150.+54.*i/hz,18.1},.6,Cover::Asphalt};
+            auto wave=tire.Read(road,1.,54.,1./hz,i!=0);
+            rest+=1./hz;
+            if(!wave.strength) continue;
+            assert(i>1 && wave.strength<=1.);
+            if(bursts) assert(rest>.16-1./hz);
+            assert(Pool(wave.at,1.,0.)>.419 && std::abs(wave.z-.6)<.00001);
+            assert(wave.at.x<=road.centre.x+.00001 && wave.at.x>=road.centre.x-54./hz);
+            ++bursts;
+            rest=0.;
+        }
+        least=std::min(least,bursts);
+        most=std::max(most,bursts);
+        for(int i=0;i<500;++i)
+        {
+            Patch p{{5.+3.*i,9.},.2,Cover::Sand};
+            assert(!tire.Read(p,1.,36.,1./hz,true).strength);
+            p.bed=Cover::Asphalt;
+            assert(!tire.Read(p,1.,36.,1./hz,false).strength);
+            assert(!tire.Read(p,1.,0.,1./hz,true).strength);
+        }
+    }
+    assert(least>10 && most-least<=5);
+    std::printf("Puddles: %d wet cores, %d drying, %d..%d splashes in 432 m at 16-144 Hz\n",full,drying,least,most);
+}
+
 void SampleRoads()
 {
     int gravel=0,soil=0,sand=0,split=0,bridges=0;
@@ -150,6 +198,7 @@ void Wash()
 int main()
 {
     std::setvbuf(stdout,nullptr,_IONBF,0);
+    Puddles();
     SampleRoads();
     StopAndSlide();
     Wash();

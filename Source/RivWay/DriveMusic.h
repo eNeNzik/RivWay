@@ -18,7 +18,7 @@ static_assert(Count==13);
 
 struct Settings
 {
-    int level=5,tracks=All;
+    int level=6,tracks=All;
     bool enabled=true;
     bool Has(int index) const { return index>=0 && index<Count && (tracks&(1<<index)); }
     void Validate()

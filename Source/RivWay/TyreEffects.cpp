@@ -353,20 +353,65 @@ void FTyreEffects::Flames(const FVector& Eye,const FVector& Right,const FVector&
     }
 }
 
+void FTyreEffects::Splash(const RivWay::WheelFX::Ripple& Wave,RivWay::Point Direction,bool Left,double Speed,bool Upper)
+{
+    const FVector At=FVector(Wave.at.x,Wave.at.y,Wave.z)*100.;
+    const FVector Along(Direction.x,Direction.y,0.);
+    const FVector Side=FVector(-Along.Y,Along.X,0.)*(Left ? -1. : 1.);
+    const double Strength=Wave.strength;
+    const double Lift=(.29+.71*Strength)*FMath::Min(1.22,.57+std::abs(Speed)*.012);
+    const int Drops=6+int(31*Strength);
+    for(int I=0;I<Drops+4;++I)
+    {
+        FEmission& P=Puffs[Paths+Shards+SplashHead];
+        SplashHead=(SplashHead+1)%Spatter;
+        P={};
+        P.Base=At.Z;
+        P.Upper=Upper;
+        P.Angle=Noise.FRandRange(-PI,PI);
+        const double Wake=Noise.FRandRange(-.006f,.015f);
+        P.Centre=At+Along*(Speed*100.*Wake)+Side*Noise.FRandRange(4,21)+
+                 FVector::UpVector*Noise.FRandRange(4,11);
+        const auto Rise=FVector::UpVector*Noise.FRandRange(93,542);
+        const auto Fan=Side*Noise.FRandRange(204,879);
+        P.Velocity=(Rise+Fan)*Lift+Along*(Speed*Noise.FRandRange(-9.f,48.f));
+        if(I<Drops)
+        {
+            P.Kind=EKind::Drop;
+            P.Shade=I%3 ? FColor(198,222,237) : FColor(159,187,206);
+            P.Size=Noise.FRandRange(.31f,.94f);
+            P.Life=Noise.FRandRange(.26f,.65f);
+            P.Opacity=Noise.FRandRange(.31f,.91f)*(.46+.54*Strength);
+        }
+        else
+        {
+            P.Kind=EKind::Mist;
+            P.Shade=FColor(173,196,211);
+            P.Size=Noise.FRandRange(11,23);
+            P.Life=Noise.FRandRange(.31f,.52f);
+            P.Velocity*=.61;
+            P.Step=Side*(67.*Lift)+FVector::UpVector*(29.*Lift)+Along*(Speed*1.12);
+            P.Opacity=.57*Strength;
+        }
+    }
+}
+
 void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt,double Pedal,double Skid)
 {
     auto& Slot=Axles[Index];
     auto Path=Slot.Observer.Read(State,Model,Dt,Pedal,Index==0);
-    double Wetness=0.,WaterFilm=0.,Rainfall=0.;
-    if(Wet>.006 || Precipitation>.006)
+    double Wetness=0.,WaterFilm=0.,Rainfall=0.,Fill=0.;
+    if(Wet>.006 || Precipitation>.006 || Pooled>.048)
     {
         const auto At=RivWay::Point{State.x,State.y};
         const auto Sky=RivWay::Weather::RainShare(RivWay::Ecology::Climate(At).arid);
         const double Exposure=Sky*(1.-RivWay::Weather::Cover(At,State.mainRoad).Shade(At));
         Rainfall=Precipitation*Exposure;
         WaterFilm=Wet*Exposure;
+        Fill=Pooled*Exposure;
         Wetness=WaterFilm*RivWay::Smooth((Path.speed-5.)/23.);
-        if(Wetness>.014 && Path.wheel[2].bed==RivWay::WheelFX::Cover::Void)
+        if((Wetness>.014 || (Fill>.048 && Path.speed>2.5)) &&
+           Path.wheel[2].bed==RivWay::WheelFX::Cover::Void)
             for(int I=0;I<2;++I)
             {
                 const auto Wheel=Slot.Placed ? Slot.Rear[I] :
@@ -384,6 +429,14 @@ void FTyreEffects::Track(int Index,const RivWay::Car& State,int Model,double Dt,
         for(int I=0;I<2;++I)
             Path.wheel[I+2]=RivWay::WheelFX::Sample(Slot.Rear[I],State.mainRoad);
     Slot.Sound={float(FMath::Max(Forced,Path.slide)),float(Path.drag),float(WaterFilm)};
+    for(int I=0;I<2;++I)
+    {
+        const auto Wave=Slot.Pools[I].Read(Path.wheel[2+I],Fill,Path.speed,Dt,Path.continuous);
+        if(Wave.strength<.023) continue;
+        Splash(Wave,Path.forward,I==0,State.speed,State.mainRoad);
+        Slot.Sound.SplashSide+=float(Wave.strength)*(I==0 ? -1.f : 1.f);
+        Slot.Sound.Splash=FMath::Max(float(Wave.strength),Slot.Sound.Splash);
+    }
     int Surfaces=0;
     for(const auto& Bed:Path.wheel)
     {
@@ -512,8 +565,7 @@ void FTyreEffects::Burst(const RivWay::ImpactFX::Strike& Impact,FColor Paint,FCo
     const bool Body=Type==Material::Bodywork;
     const bool Sand=Type==Material::Sand,Green=Type==Material::Foliage;
     const bool Wood=Type==Material::Timber,Stone=Type==Material::Masonry;
-    const double Damp=Wet>.006 ? Wet*RivWay::Weather::RainShare(RivWay::Ecology::Climate(Impact.origin).arid)*
-        (1.-RivWay::Weather::Cover(Impact.origin,Impact.upper).Shade(Impact.origin)) : 0.;
+    const double Damp=Impact.wet;
     const RivWay::ImpactFX::Plume Fx(Type,Impact.speed,Impact.scrape,Damp);
     const double Power=Fx.force;
     const FVector Point=FVector(Impact.origin.x,Impact.origin.y,
@@ -684,14 +736,15 @@ void FTyreEffects::Clear(bool Clean)
     Burning=0;
     for(auto& P:Puffs) P.Life=0;
     for(auto& M:Marks) M.Alpha=0;
-    Start=Dust=0;
+    Start=Dust=SplashHead=0;
     Noise.Reset();
 }
 
 FString FTyreEffects::Summary() const
 {
     int Rubber=0,Ruts=0,Live=0,DustCloud=0,Chips=0;
-    int Sparks=0,Fragments=0,SprayCount=0;
+    int Sparks=0,Fragments=0,SprayCount=0,PoolDrops=0;
+    for(int I=Paths+Shards;I<Particles;++I) PoolDrops+=Puffs[I].Age<Puffs[I].Life;
     for(const auto& M:Marks) if(M.Alpha>0) (M.Kind==EKind::Rut ? Ruts : Rubber)++;
     for(const auto& P:Puffs) if(P.Age<P.Life)
     {
@@ -703,18 +756,19 @@ FString FTyreEffects::Summary() const
         DustCloud+=P.Kind==EKind::Sand || P.Kind==EKind::Loam || P.Kind==EKind::Shingle || P.Kind==EKind::Powder;
         Chips+=P.Kind==EKind::Chaff || P.Kind==EKind::Chip || P.Kind==EKind::Grit || P.Kind==EKind::Husk;
     }
-    return FString::Printf(TEXT("rubber=%d ruts=%d particles=%d dust=%d debris=%d film=%.3f sand=%.3f bot=%.3f sparks=%d shards=%d spray=%d material=%d jets=%d railmarks=%d"),
+    return FString::Printf(TEXT("rubber=%d ruts=%d particles=%d dust=%d debris=%d film=%.3f sand=%.3f bot=%.3f sparks=%d shards=%d spray=%d material=%d jets=%d railmarks=%d pool=%d beads=%.3f"),
         Rubber,Ruts,Live,DustCloud,Chips,BodyFilm(0).amount,BodyFilm(0).sand,BodyFilm(2).amount,
-        Sparks,Fragments,SprayCount,LastMaterial,Burning,ScarCount);
+        Sparks,Fragments,SprayCount,LastMaterial,Burning,ScarCount,PoolDrops,Panel(0).beads);
 }
 
 void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
-                          const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight,int RemotePaint,float FallingRain)
+                          const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight,int RemotePaint,float FallingRain,float StandingWater)
 {
     HitCount=0;
     if(!Mesh) return;
     Wet=Rain;
     Precipitation=FallingRain;
+    Pooled=StandingWater;
     Light=Sunlight;
     if(!Visible)
     {
@@ -754,8 +808,11 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
             return FColor(uint8(Colour>>16),uint8(Colour>>8),uint8(Colour));
         };
         Events.Observe(Game,Local,Friend,FriendModel,Dt,
-            [&](const RivWay::ImpactFX::Strike& Impact)
+            [&](RivWay::ImpactFX::Strike Impact)
             {
+                if(Wet>.006)
+                    Impact.wet=Wet*RivWay::Weather::RainShare(RivWay::Ecology::Climate(Impact.origin).arid)*
+                        (1.-RivWay::Weather::Cover(Impact.origin,Impact.upper).Shade(Impact.origin));
                 if(HitCount<int(UE_ARRAY_COUNT(Hits))) Hits[HitCount++]=Impact;
                 Burst(Impact,Enamel(Impact.owner),Enamel(Impact.peer));
             });
@@ -834,7 +891,7 @@ void FTyreEffects::Update(const RivWay::RoadSession& Game,const RivWay::Car& Loc
         if(Spark || Drop)
         {
             X=(P.Velocity^View.GetUnitAxis(EAxis::X)).GetSafeNormal()*P.Size;
-            Y=P.Velocity*(Drop ? .0054 : .006+.011*(1.-Age));
+            Y=P.Velocity*(Drop ? .0026 : .006+.011*(1.-Age));
         }
         else
         {

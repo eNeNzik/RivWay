@@ -215,6 +215,11 @@ void MixTraffic(RivWay::SoundFrame& F,const RivWay::Car& Player,const RivWay::Ca
         D.sand*=Attenuation;
         D.wet*=Attenuation;
     }
+    if(Tyres)
+    {
+        const auto& WheelsAtCar=Tyres->NoiseAt(D.token);
+        F.mix.Splash(float(NearGain)*WheelsAtCar.Splash,D.pan,D.speed);
+    }
     F.mix.Add(D);
 }
 
@@ -231,7 +236,7 @@ void Contacts(RivWay::SoundFrame& F,const RivWay::Car& Player,const FTyreEffects
         const float Gain=float(Smooth(1.-Distance/98.)/(1.+.065*Distance));
         const float Side=float(Diff.dot(Right)/std::max(1.43,Distance));
         const float Energy=float(Limit(Strike.speed/(Strike.scrape ? 8. : 20.),.04,1.));
-        F.mix.Add({Strike.material,Side,Gain,Energy,Strike.scrape});
+        F.mix.Add({Strike.material,Side,Gain,Energy,Strike.scrape,float(Strike.wet)});
     }
 }
 }
@@ -277,6 +282,10 @@ void FRivAudio::Update(FRivGame& Game,const APadCar& Car,double Dt)
         auto& Local=F.mix.local;
         Local.token=0;
         Local.model=Session.profile.selected;
+        Local.cylinders=CarSpec.cylinders;
+        // Pause, map and settings overlays on the road must not crank the
+        // starter again. A remote client can also join a car at speed.
+        F.mix.start=bGarage && Game.OnRoad() && F.speed<3.;
         Local.gain=1;
         Local.run=float(F.engine);
         Local.rpm=float(F.rpm);
@@ -289,6 +298,11 @@ void FRivAudio::Update(FRivGame& Game,const APadCar& Car,double Dt)
         Local.boost=F.boost>0.;
         Local.siren=float(F.siren);
         Wheels(Local,Tyres);
+        if(Tyres)
+        {
+            const auto& Patches=Tyres->NoiseAt(0);
+            F.mix.Splash(Patches.Splash,.55f*Patches.SplashSide,Local.speed);
+        }
         F.mix.rain=Game.RainSound;
         F.mix.sand=Game.SandSound;
         F.mix.wind=Game.WindSound;
@@ -346,6 +360,7 @@ void FRivAudio::Update(FRivGame& Game,const APadCar& Car,double Dt)
     LastDialog=int(Game.Ask);
     bReady=true;
     bDriving=Driving;
+    bGarage=Game.InGarage();
     bCrash=Crashed;
     Radio::Request Music;
     Music.prefs=Game.Music;

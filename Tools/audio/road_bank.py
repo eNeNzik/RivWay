@@ -127,6 +127,13 @@ def compile_takes(directory):
             yield f'V{i:02d}_{j}', True, master(raw, True, True, guide)
     for name, ref, start, length, repeat in EFFECTS:
         raw = clip(directory, ref, start, length)
+        if name in ('Puddle', 'Spatter'):
+            # Remove engine rumble from passing vehicles in these field
+            # recordings. Keep the first impact followed by a short spray.
+            raw = signal.sosfiltfilt(signal.butter(3, 635 if name == 'Puddle' else 330,
+                                                   'highpass', fs=RATE, output='sos'), raw)
+            phase = np.linspace(0., 1., len(raw))
+            raw *= np.minimum(phase/.046, 1.) * np.exp(-phase*3.36)
         yield name, repeat, master(raw, False, repeat)
 
 

@@ -16,7 +16,8 @@ enum class Effect
     RailHit,SteelPing,SteelDrag,Grind,Collision,Panel,Rattle,Glass,
     Rock,Pebbles,Plank,Splinters,Branch,Plastic,Thud,Dirt,
     Tyre,Skid,Brake,Wail,Yelp,TwoTone,Horn,Beep,Shift,Release,
-    Burn,Crackle,Wrench,Service,Gust,Sand,Gale,Rain,Storm,WetRoad,Scrub,Gravel,SandRoad,Thunder,Count
+    Burn,Crackle,Wrench,Service,Gust,Sand,Gale,Rain,Storm,WetRoad,Scrub,Gravel,SandRoad,Thunder,
+    Puddle,Spatter,StartSix,StartBMW,StartV8,StartV10,Count
 };
 constexpr int Count=int(Effect::Count);
 struct Sample
@@ -62,7 +63,8 @@ public:
             "Rock","Pebbles","Plank","Splinters","Branch","Plastic","Thud","Dirt",
             "Tyre","Skid","Brake","Wail","Yelp","TwoTone","Horn","Beep","Shift","Release",
             "Burn","Crackle","Wrench","Service","Gust","Sand","Gale","Rain","Storm",
-            "WetRoad","Scrub","Gravel","SandRoad","Thunder"
+            "WetRoad","Scrub","Gravel","SandRoad","Thunder",
+            "Puddle","Spatter","StartSix","StartBMW","StartV8","StartV10"
         };
         static_assert(sizeof(labels)/sizeof(*labels)==Count);
         for(int i=0;i<Models*Layers+Count;++i)
@@ -135,6 +137,7 @@ struct Contact
     ImpactFX::Material type=ImpactFX::Material::None;
     float pan=0,gain=0,energy=0;
     bool scrape=false;
+    float wet=0;
 };
 
 struct Scene
@@ -144,6 +147,14 @@ struct Scene
     Contact hit[Hits]{};
     int cars=0,hits=0;
     float wind=0,sand=0,rain=0,rumble=0,enclosure=0;
+    bool start=false;
+    // A short splash can start and finish between two audio callbacks.
+    // Keep the strongest splash with its original position across updates.
+    float wash=0,washSide=0,washSpeed=0;
+    void Splash(float gain,float pan,float speed)
+    {
+        if(gain>wash) { wash=gain; washSide=std::clamp(pan,-1.f,1.f); washSpeed=speed; }
+    }
     void Add(Driver d)
     {
         if(d.token<1 || d.gain<.001f) return;
@@ -173,10 +184,12 @@ struct Scene
     }
     void MergeEvents(const Scene& prior)
     {
+        start|=prior.start;
+        Splash(prior.wash,prior.washSide,prior.washSpeed);
         rumble=std::max(prior.rumble,rumble);
         for(int i=0;i<prior.hits;++i) Add(prior.hit[i]);
     }
-    void ClearEvents() { hits=0; rumble=0; }
+    void ClearEvents() { hits=0; rumble=wash=0; start=false; }
 };
 
 struct Stereo { float left=0,right=0; };
@@ -250,7 +263,10 @@ class Mixer
     Event sounds[28]{};
     Loop wind,sand,gale,rain,downpour,drag,abrasion;
     float grit=0,gritSide=0,gritPitch=1,metal=0,metalSide=0,metalPitch=1;
-    int ringWait=0;
+    int ringWait=0,brushWait=0;
+    ImpactFX::Material brush=ImpactFX::Material::None;
+    Loop rockDust,sandDust;
+    float rock=0,sandRub=0,rockSide=0,sandSide=0,rockPitch=1,sandPitch=1;
     float rainLevel=0,dustLevel=0,windLevel=0;
     float tunnel=0;
     uint32_t random=0x97e43f61;
@@ -291,7 +307,30 @@ class Mixer
                     ringWait=int(OutputRate*(.34f+.45f*Noise()));
                 }
             }
-            else if(level>=grit*.72f) { grit=level; gritSide=side; gritPitch=.66f+.56f*energy; }
+            else if(h.type==Gravel || h.type==Sand)
+            {
+                if(h.type==Gravel && level>=rock*.72f)
+                {
+                    rock=level; rockSide=side; rockPitch=.71f+.62f*energy;
+                }
+                if(h.type==Sand && level>=sandRub*.72f)
+                {
+                    sandRub=level; sandSide=side; sandPitch=.66f+.59f*energy;
+                }
+            }
+            else
+            {
+                const float strength=level*(h.type==Masonry ? 1.f : h.type==Foliage ? .21f : .48f);
+                if(strength>=grit*.72f) { grit=strength; gritSide=side; gritPitch=.66f+.56f*energy; }
+                if(h.type!=Masonry && (h.type!=brush || brushWait<=0))
+                {
+                    const Effect texture=h.type==Foliage ? Effect::Branch :
+                        h.type==Timber ? Effect::Splinters : Effect::Plastic;
+                    Play(texture,.61f*level,side,.74f+.44f*energy);
+                    brushWait=int(OutputRate*(.19f+.29f*Noise()));
+                    brush=h.type;
+                }
+            }
             return;
         }
         // The first onset is on the contact side. Lighter debris follows
@@ -300,6 +339,8 @@ class Mixer
         const float scatter=std::clamp(side+.4f*Noise()-.2f,-1.f,1.f);
         Play(Effect::Thud,(h.type==Foliage ? .18f : h.type==Gravel ? .31f : .62f)*level,side,
             h.type==Sand ? .51f : hardness);
+        if(h.wet>.09f)
+            Play(Effect::Spatter,.62f*level*h.wet,scatter,.86f+energy*.33f,delay/2);
         switch(h.type)
         {
         case Steel:
@@ -341,6 +382,10 @@ class Mixer
         case None: break;
         }
     }
+    static Effect Siren(const Driver& d)
+    {
+        return !d.token || d.token%3==0 ? Effect::Wail : d.token%3==1 ? Effect::Yelp : Effect::TwoTone;
+    }
     void Assign(const Driver& d)
     {
         if(d.token<0 || d.model<0 || d.model>=Models) return;
@@ -360,8 +405,18 @@ class Mixer
         {
             v={};
             // Offset matching cars rather than summing identical phases.
-            for(int i=0;i<Layers;++i) v.engine[i].cursor=Noise()*bank->Engine(d.model,i).frames;
-            v.police.cursor=Noise()*WaveRate*.85f;
+            for(int i=0;i<Layers;++i) v.engine[i].cursor=double(Noise())*bank->Engine(d.model,i).frames;
+            // Tyres in a convoy should not all play a phase-locked sample.
+            // Scale offsets by each recording, including very short loops.
+            auto seed=[&](Loop& loop,Effect fx){ loop.cursor=double(Noise())*bank->Get(fx).frames; };
+            seed(v.police,Siren(d));
+            seed(v.rubber,Effect::Tyre);
+            seed(v.braking,Effect::Brake);
+            seed(v.flame,Effect::Burn);
+            seed(v.cinders,Effect::Crackle);
+            seed(v.loose,Effect::Gravel);
+            seed(v.spray,Effect::WetRoad);
+            seed(v.dune,Effect::SandRoad);
         }
         else if(d.run>0)
         {
@@ -445,8 +500,7 @@ class Mixer
         v.loose.Mix(bank->Get(Effect::Gravel),out,n,travel*.57f*d.dirt,pan,(.68f+.68f*speed)*doppler);
         v.spray.Mix(bank->Get(Effect::WetRoad),out,n,travel*.41f*d.wet,pan,(.69f+.54f*speed)*doppler);
         v.dune.Mix(bank->Get(Effect::SandRoad),out,n,travel*.45f*d.sand,pan,(.64f+.62f*speed)*doppler);
-        const Effect mode=local || d.token%3==0 ? Effect::Wail : d.token%3==1 ? Effect::Yelp : Effect::TwoTone;
-        v.police.Mix(bank->Get(mode),out,n,a*d.siren*(local ? .75f : .66f),pan,
+        v.police.Mix(bank->Get(Siren(d)),out,n,a*d.siren*(local ? .75f : .66f),pan,
                      doppler,.29f+.45f*std::min(1.f,d.gain),.00048f);
         v.flame.Mix(bank->Get(Effect::Burn),out,n,a*d.fire*.61f,pan,doppler*.81f);
         v.cinders.Mix(bank->Get(Effect::Crackle),out,n,a*d.fire*.57f,pan,doppler);
@@ -462,6 +516,19 @@ public:
         Assign(scene.local);
         for(int i=0;i<scene.cars;++i) Assign(scene.traffic[i]);
         for(int i=0;i<scene.hits;++i) Strike(scene.hit[i]);
+        if(scene.start && scene.local.token==0 && scene.local.model!=26)
+        {
+            const auto& d=scene.local;
+            const auto ignition=d.model==1 ? Effect::StartBMW : d.cylinders<=6 ? Effect::StartSix :
+                d.cylinders==8 ? Effect::StartV8 : Effect::StartV10;
+            Play(ignition,.89f,0.f,d.cylinders>12 ? .84f : d.cylinders>10 ? .95f : 1.f);
+        }
+        if(scene.wash>.006f)
+        {
+            const float speed=Saturate(scene.washSpeed/51.f);
+            Play(Effect::Spatter,.38f*scene.wash,scene.washSide,.83f+.56f*speed);
+            Play(Effect::Puddle,.53f*scene.wash,scene.washSide*.78f,.78f+.53f*speed,506);
+        }
         if(repair)
         {
             Play(Effect::Wrench,.84f,-.32f);
@@ -482,11 +549,16 @@ public:
         for(auto& e:sounds) e.Mix(*bank,out,n);
         drag.Mix(bank->Get(Effect::SteelDrag),out,n,metal*.64f,metalSide,metalPitch,.69f);
         abrasion.Mix(bank->Get(Effect::Scrub),out,n,grit*.86f,gritSide,gritPitch);
+        rockDust.Mix(bank->Get(Effect::Gravel),out,n,rock*.91f,rockSide,rockPitch);
+        sandDust.Mix(bank->Get(Effect::SandRoad),out,n,sandRub*.78f,sandSide,sandPitch);
         // The visual contact observer can emit every 83 ms. Bridge the gap
         // with a short decay and then release, including on a lost frame.
         const float release=std::exp(-float(n)/(OutputRate*.115f));
         metal=metal<.0001f ? 0.f : metal*release;
         grit=grit<.0001f ? 0.f : grit*release;
+        rock=rock<.0001f ? 0.f : rock*release;
+        sandRub=sandRub<.0001f ? 0.f : sandRub*release;
+        brushWait=std::max(0,brushWait-n);
         ringWait=std::max(0,ringWait-n);
         wind.Mix(bank->Get(Effect::Gust),out,n,.29f*windLevel,.19f,.76f+.26f*windLevel,.67f,.00016f);
         sand.Mix(bank->Get(Effect::Sand),out,n,.34f*dustLevel,-.24f,.81f+.27f*dustLevel,.8f,.00021f);

@@ -9,6 +9,8 @@ Creative Commons terms. The creators do not endorse this project.
 The profiles are interpretations. The recorded vehicle, generation, exhaust,
 engine or equipment may differ from the in-game vehicle. IDs follow takes.py.
 Some authored effects, such as the yelp siren, are synthesised.
+The short starter and first rev on garage exit are shared by engine family
+and mixed with the individual rolling, idle and throttle tracks below.
 
 In-game vehicle        Recording sources in idle / mid / load order
 --------------------------------------------------------------------------
@@ -115,6 +117,12 @@ Scrub             516663
 Gravel            341069
 SandRoad          877159
 Thunder           251634
+Puddle            830376
+Spatter           336847
+StartSix          754778
+StartBMW          wc120
+StartV8           wc161
+StartV10          564375
 
 Recordings from Freesound and Wikimedia Commons
 -----------------------------------------------
@@ -213,6 +221,11 @@ CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
 by qubodup
 https://freesound.org/people/qubodup/sounds/332058/
 CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[336847] Car_Driveby_Ford Fiesta_Puddles-Mud-Gravel.wav
+by omnisounddesign
+https://freesound.org/people/omnisounddesign/sounds/336847/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
 
 [339703] Audi V8 Acceleration Sound
 by FFKoenigsegg20012017
@@ -394,6 +407,11 @@ by TitanKaempfer
 https://freesound.org/people/TitanKaempfer/sounds/746302/
 CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
 
+[754778] Car Starting/Ignition On and Off with Idle - Front Side Mic
+by EvanBoyerman
+https://freesound.org/people/EvanBoyerman/sounds/754778/
+CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
+
 [760645] Dodge Challenger SRT
 by JorisDJN
 https://freesound.org/people/JorisDJN/sounds/760645/
@@ -417,6 +435,11 @@ CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
 [827862] skoda_tdi_idle.wav
 by Mihacappy
 https://freesound.org/people/Mihacappy/sounds/827862/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[830376] Cars running over puddles. [ Close traffic, cars, wet road, puddle sounds, after rain ]
+by Milkybread
+https://freesound.org/people/Milkybread/sounds/830376/
 CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
 
 [843547] ROCK_IMPACT_GALETS_OUTDOORS_260128 48

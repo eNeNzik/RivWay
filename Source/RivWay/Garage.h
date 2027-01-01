@@ -191,7 +191,7 @@ struct Preferences
 {
     int language=0; // Ukrainian, English, Russian
     bool miles=false,glitch=true;
-    int effects=6; // Ten steps, zero mutes all in-game sounds.
+    int effects=6; // Ten steps for effects. Music has a separate mixer.
     int graphics=Graphics::Initial;
     int tint=60;
 };

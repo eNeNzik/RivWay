@@ -79,6 +79,71 @@ void Traffic()
     pending.ClearEvents(); assert(!pending.mix.hits);
 }
 
+void Events(const Bank& clips)
+{
+    // Several game frames can fit inside one audio request. Each impulse
+    // survives merging, then the next request is free of stale hits.
+    SoundFrame first,now,pending;
+    first.volume=now.volume=.86;
+    first.mix.start=true;
+    first.mix.local.token=now.mix.local.token=0;
+    first.mix.Splash(.83f,-.7f,42);
+    first.mix.rumble=.74f;
+    first.repair=true;
+    now.mix.Splash(.16f,.6f,8);
+    now.mix.rumble=.27f;
+    now.mix.Add({Surface::Bodywork,.25f,.5f,.91f,false,.87f});
+    pending.Merge(first);
+    pending.Merge(now);
+    assert(pending.repair && pending.mix.start && pending.mix.hits==1);
+    assert(pending.mix.rumble==.74f && pending.mix.wash==.83f && pending.mix.washSide==-.7f);
+    MotorSound a,b;
+    a.Connect(clips);
+    b.Connect(clips);
+    a.Feed(pending);
+    b.Feed(pending);
+    pending.ClearEvents();
+    assert(!pending.repair && !pending.mix.start && !pending.mix.wash && !pending.mix.hits && !pending.mix.rumble);
+    int peak=0;
+    for(int i=0;i<120;++i)
+    {
+        int16_t left[1600],right[1600];
+        if(i) a.Feed(pending);
+        a.Render(left,800);
+        b.Render(right,800);
+        assert(!std::memcmp(left,right,sizeof(left)));
+        for(auto v:left) peak=std::max(peak,std::abs(int(v)));
+    }
+    assert(peak>1600);
+    // All roadside materials have a distinguishable first second of
+    // rubbing. Wet and dry hard hits differ by an added water component.
+    auto play=[&](Surface type,bool scrape,float wet)
+    {
+        Mixer audio;
+        audio.Connect(clips);
+        Scene f;
+        f.Add({type,.58f,.9f,.81f,scrape,wet});
+        audio.Feed(f,false);
+        double energy=0;
+        for(int j=0;j<60;++j)
+        {
+            Stereo block[800]{};
+            audio.Render(block,800);
+            for(auto sample:block) energy+=sample.right*sample.right;
+        }
+        assert(energy>.01 && std::isfinite(energy));
+        return energy;
+    };
+    std::array<double,8> scrape{};
+    for(int i=0;i<8;++i)
+    {
+        scrape[i]=play(Surface(i),true,0.f);
+        assert(std::abs(play(Surface(i),false,0.f)-play(Surface(i),false,1.f))>.1);
+        // Body panels and steel barriers share the same bare steel rasp.
+        if(i>1) for(int j=0;j<i;++j) assert(std::abs(scrape[i]-scrape[j])>.01);
+    }
+}
+
 double scene(const Bank& bank,int model,FILE* out)
 {
     MotorSound sound;
@@ -208,6 +273,7 @@ int main(int argc,char** argv)
     assert(bank.Bind(bytes.data(),bytes.size()));
     Sanity(bank);
     Traffic();
+    Events(bank);
     FILE* out=nullptr;
     if(argc>1 && fopen_s(&out,argv[1],"wb")) return 2;
     double loudest=0,quietest=1;

@@ -18,6 +18,7 @@ struct Strike
     bool upper=false,scrape=false;
     const RoadsideContact::Solid* rail=nullptr; // Stable entry in the immutable world grid.
     int owner=-1,peer=-1; // Same slots as Witnesses and the wheel observers.
+    double wet=0.; // Local film at the impact for spray and sound.
     explicit operator bool() const { return material!=Material::None && speed>0.; }
 };
 

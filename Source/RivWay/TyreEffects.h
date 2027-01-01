@@ -17,7 +17,7 @@ public:
     // Read on the game thread only, for the current update.
     struct FRoadNoise
     {
-        float Slip=0,Brake=0,Wet=0,Dirt=0,Sand=0;
+        float Slip=0,Brake=0,Wet=0,Dirt=0,Sand=0,Splash=0,SplashSide=0;
     };
     const RivWay::Weather::PanelFilm& Panel(int Index) const { return Axles[Index].Water; }
     const FRoadNoise& NoiseAt(int Index) const { return Axles[Index].Sound; }
@@ -30,10 +30,10 @@ public:
     void Exhaust(int Index,const FTransform& Body,const FVector* Ports,const RivWay::Car& Car,
                  double Clock,bool Boost);
     void Update(const RivWay::RoadSession& Game,const RivWay::Car& Local,
-                const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight,int RemotePaint,float FallingRain);
+                const RivWay::Car* Friend,int FriendModel,double Dt,bool Visible,double Pedal,double Rain,double Sunlight,int RemotePaint,float FallingRain,float StandingWater);
     const RivWay::WheelFX::Film& BodyFilm(int Index) const { return Axles[Index].Observer.film; }
 private:
-    static constexpr int Segments=1024,Paths=336,Shards=512,Particles=Paths+Shards;
+    static constexpr int Segments=1024,Paths=336,Shards=512,Spatter=208,Particles=Paths+Shards+Spatter;
     static constexpr int JetQuads=2*(RivWay::BoostPlume::Parcels+RivWay::BoostPlume::Sparks+2);
     struct FJet
     {
@@ -85,18 +85,21 @@ private:
         FRoadNoise Sound;
         RivWay::Weather::PanelFilm Water;
         FWheel Wheels[4];
+        RivWay::WheelFX::WaterCrossing Pools[2];
         RivWay::Point Rear[2]{};
         bool Placed=false;
         void Stop(bool Clean)
         {
             Observer.Break(Clean);
             Sound={};
+            for(auto& Pool:Pools) Pool={};
             if(Clean) Water={};
             Placed=false;
             for(auto& Wheel:Wheels) { Wheel.Writing=false; Wheel.Delay=0; }
         }
     };
-    double Precipitation=0.;
+    double Precipitation=0.,Pooled=0.;
+    int SplashHead=0;
     FAxle Axles[RivWay::BotCount+2]{};
     FTread Marks[Segments]{};
     FEmission Puffs[Particles]{};
@@ -130,6 +133,7 @@ private:
                RivWay::Point Across,double Alpha,bool Main,double Moisture);
     void Spray(const RivWay::WheelFX::Trace& Path,int Wheel,double Velocity,double Smoke,
                double Dirt,double Haze,double Water,bool Grit,const FVector& Step);
+    void Splash(const RivWay::WheelFX::Ripple& Wave,RivWay::Point Direction,bool Left,double Speed,bool Upper);
     void Burst(const RivWay::ImpactFX::Strike& Impact,FColor Paint,FColor Other);
     void Quad(FVector A,FVector B,FVector C,FVector D,FColor Color,double X,double Y=0,double H=1);
 };

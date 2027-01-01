@@ -1027,7 +1027,9 @@ void FRivGame::InspectScenery(APadCar& Car)
             {TEXT("FastRain"),{1171,563},1,W::Afternoon,W::Thunderstorm,42.},
             {TEXT("FastDust"),{1088,196},1,W::Afternoon,W::Sandstorm,41.},
             {TEXT("NightStorm"),{1171,563},1,W::Night,W::Thunderstorm,44.},
-            {TEXT("BoreStorm"),{0,0},1,W::Afternoon,W::Thunderstorm,157.}
+            {TEXT("BoreStorm"),{0,0},1,W::Afternoon,W::Thunderstorm,157.},
+            {TEXT("PoolWake"),{1171,563},1,W::Afternoon,W::Showers,139.},
+            {TEXT("DryWake"),{1171,563},1,W::Afternoon,W::Clear,139.}
         };
         if(Step>=int(std::size(Shots))) { End(); return; }
         const auto& S=Shots[Step];
@@ -1041,15 +1043,16 @@ void FRivGame::InspectScenery(APadCar& Car)
         {
             auto& P=Run.profile;
             P.ChangeCareer(false);
-            // Each shot has an independent weather history. Do not
-            // carry a wet roof or old tyre spray across a camera cut.
-            Visuals->ResetTrails();
             P.selected=Step<5 ? 4 : Step<8 ? 1 : 0;
             P.Current().owned=true;
             P.Current().paint=Fleet[P.selected].paint;
             Launch(Car,0);
             Run.bots={};
         }
+        // ARivPad may read the new camera/weather after the pawn ticks.
+        // The first wheel update at a cut can see the previous forecast.
+        // Seed the film again from the new weather on the next gallery tick.
+        if(Frame<=1) Visuals->ResetTrails();
         auto Road=Nearest(MapPosition(S.At.x,S.At.y));
         auto D=Road.dir*S.Side,At=Road.centre+D.normal()*2.48;
         if(Step==17)
@@ -1068,12 +1071,15 @@ void FRivGame::InspectScenery(APadCar& Car)
         }
         const bool Low=Step==11 || Step==12 || Step==26;
         const bool Vault=(Step>=13 && Step<=16) || Step==28;
-        const bool Moving=Step==29 || Step==30;
+        const bool Basin=Step==33 || Step==34;
+        const bool Moving=Step==29 || Step==30 || Basin;
+        const double Velocity=Basin ? 24. : Moving ? 60. : 0.;
         if(Moving)
         {
-            // The same terminal camera position as the static frame.
-            // Follow the surveyed centreline at 216 km/h.
-            Road=Nearest(Road.centre+D*double(Frame-(Hold-6)));
+            // A matched wet/dry wheel pass on the same measured section.
+            // Both back wheels enter a basin about four frames before capture.
+            const double Along=(Basin ? 16. : 0.)+double(Frame-(Hold-6))*Velocity/60.;
+            Road=Nearest(Road.centre+D*Along);
             D=Road.dir*S.Side;
             At=Road.centre+D.normal()*2.48;
         }
@@ -1085,9 +1091,15 @@ void FRivGame::InspectScenery(APadCar& Car)
             D={std::cos(Yaw),std::sin(Yaw)};
         }
         const auto Pos=Low || Vault ? At-D*15. : At;
-        Car.State={Pos.x,Pos.y,D.heading(),Moving ? 60. : 0.};
+        Car.State={Pos.x,Pos.y,D.heading(),Velocity};
         Car.State.mainRoad=Road.main();
-        if(Low) View(At,D,Road.main(),{-3.53,.26,.289},{4.8,1.83,.514},72.);
+        if(Basin)
+        {
+            View(At,D,Road.main(),{-5.52,-3.38,1.11},{.54,0.,.48},53.);
+            if(Frame==Hold-6)
+                UE_LOG(LogTemp,Display,TEXT("RivWay crossing %s %s"),*Label,*Visuals->TrailSummary());
+        }
+        else if(Low) View(At,D,Road.main(),{-3.53,.26,.289},{4.8,1.83,.514},72.);
         else if(Vault)
         {
             ShotEye=FVector(At.x,At.y,Surface(At,Road.main())+36.)*100.;
@@ -1124,8 +1136,8 @@ void FRivGame::InspectScenery(APadCar& Car)
             P.Current().paint=2;
             Launch(Car,0);
             Run.bots={};
-            Visuals->ResetTrails();
         }
+        if(Frame<=1) Visuals->ResetTrails();
         Label=Mark.Name;
         const auto Mid=Nearest(MapPosition(1171.,563.));
         const Point D=Pair ? Mid.dir : Point{std::cos(Mark.Yaw),std::sin(Mark.Yaw)};

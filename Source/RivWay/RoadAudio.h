@@ -43,7 +43,7 @@ struct FRivAudio
 private:
     TWeakObjectPtr<URivMotorWave> Wave;
     TWeakObjectPtr<UAudioComponent> Component;
-    bool bProbe=false,bReady=false,bDriving=false,bCrash=false;
+    bool bProbe=false,bReady=false,bDriving=false,bCrash=false,bGarage=false;
     int LastPage=-1,LastEvent=-1,LastGate=0,LastDialog=0;
     int LastFocus[9]{};
     TArray<RivWay::Field::Transmission> TrafficGears;

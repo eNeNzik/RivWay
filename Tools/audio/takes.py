@@ -167,4 +167,10 @@ EFFECTS = [
     ('Gravel', 341069, 0, 7.33, True),
     ('SandRoad', 877159, 6.32, 4.58, True),
     ('Thunder', 251634, 0.02, 8.55, False),
+    ('Puddle', 830376, 92.34, .997, False),
+    ('Spatter', 336847, 6.459, .754, False),
+    ('StartSix', 754778, 0, 1.794, False),
+    ('StartBMW', 'wc120', 2.26, 1.451, False),
+    ('StartV8', 'wc161', 1.301, 1.72, False),
+    ('StartV10', 564375, 7.11, 1.39, False),
 ]
