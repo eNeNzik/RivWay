@@ -462,7 +462,8 @@ class RoadSession
     void Award(int amount,Notice why);
 public:
     static constexpr double IntroDuration=7.6;
-    static constexpr int StartLimitKmh=50;
+    static constexpr int StartLimitKmh=50,GarageLimitKmh=20;
+    static bool CanPark(const Car& car) { return std::abs(car.speed)<=GarageLimitKmh/3.6; }
     static bool TooFastToStart(const Car& car) { return car.speed>StartLimitKmh/3.6; }
     static constexpr double LostTime=10., BreakDistance=218.;
     static constexpr double OfficerArrestTime=3.2;

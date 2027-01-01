@@ -131,7 +131,7 @@ void SideStability(int hz,double closing)
         const auto dv=result.second;
         const double spin=result.turnB;
         Car driver=b.body;
-        Contact::ApplyImpulse(driver,dv,spin);
+        Contact::PushDriver(driver,normal*.0001,dv,spin,{model,patrol});
         Contact::ApplyImpulse(b.body,dv,spin,144.);
         const auto tune=b.Specs(s.profile).tune;
         assert(spin*sign>0. && dv.dot(normal)>.5);
@@ -149,7 +149,7 @@ void SideStability(int hz,double closing)
     }
     std::printf("Side impact %.0f m/s at %d Hz: maximum rotation driver %.2f, bot %.2f degrees\n",closing,hz,maxDriver,maxBot);
     assert(maxDriver<6. && maxBot<6. && std::abs(maxDriver-maxBot)<1.);
-    if(closing<=5.) assert(maxDriver<1. && maxBot<1.);
+    if(closing<=5.) assert(maxDriver<.2 && maxBot<1.);
 }
 
 // Replay the standstill from scenario 170. The last nudge leaves the car
@@ -232,7 +232,32 @@ int main()
         }
         for(int side:{-1,1}) TurnAround(hz,side);
         for(double speed:{5.,12.,18.,24.,36.}) SideStability(hz,speed);
+        // A sustained paint rub consists of several impulses below 0.45 m/s.
+        // Maintain the original lane instead of steering into each nudge.
+        for(double sign:{-1.,1.})
+        {
+            const auto pad=MapPosition(421,191);
+            Car driver{pad.x,pad.y,0.,42.};
+            const auto tune=Profile{}.Specs().tune;
+            for(int frame=0;frame<hz;++frame)
+            {
+                if(frame<hz/3) Contact::PushDriver(driver,{0.,sign*.0001},{0.,sign*5./hz},sign*.14/hz);
+                driver.Update(1./hz,0,0.,false,tune);
+            }
+            assert(std::abs(driver.heading)<.01 && std::abs(driver.y-pad.y)<.35);
+            assert(!driver.impactTime && !driver.spinOut && std::abs(driver.slip)<.001);
+        }
     }
+    // A spin can carry the chassis backwards above the reverse gear limit.
+    // A light tap must not turn that world velocity into invalid reverse RPM.
+    const auto pad=MapPosition(421,191);
+    Car spun{pad.x,pad.y,0.,30.};
+    spun.slip=Pi;
+    Contact::PushDriver(spun,{0.,.0001},{0.,.18});
+    assert(spun.speed>29. && std::abs(spun.slip)>3.);
+    spun.impactTime=.1;
+    spun.Scrub(1./120.,2.65);
+    assert(spun.speed==-16. && !spun.slip && !spun.impactTime);
     ReverseAfterShove();
     PowerLimits();
     std::puts("Traffic motion PASS: standstill, steering rate, broadside scrub, lane changes and police U-turns at 30/60/120 Hz");

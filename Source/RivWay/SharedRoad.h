@@ -76,12 +76,12 @@ struct TrafficPose
             if((flags&1) || std::abs(speed)>8.1) return false;
             if(flags&64)
             {
-                if(hp<0 || role!=uint8_t(Role::Racer) || slot<CivilCount || slot>=CivilCount+RivalCount)
+                if(hp<0 || role!=uint8_t(Role::Racer) || slot>=CivilCount+RivalCount)
                     return false;
             }
             else if(hp!=0) return false;
         }
-        if((flags&1) && ((slot<CivilCount)!=(role==0) || (slot>=CivilCount+RivalCount)!=(role>=2))) return false;
+        if((flags&1) && ((slot<CivilCount ? (flags&2)!=0 : role==0) || (slot>=CivilCount+RivalCount)!=(role>=2))) return false;
         return std::abs(x)<25000 && std::abs(y)<25000 && std::abs(heading)<6.4 && ((flags&128) || speed>=-TrafficReverse-.001) &&
             speed<=145 && progress>=((flags&2) ? -300. : 0.) && progress<50000*Destination::DistanceFactor && std::abs(hp)<1500;
     }
@@ -627,7 +627,7 @@ struct Convoy
         }
         // An independent pit stop removes the visitor from contact tests.
         // Only a nearby, same-deck garage can approve it on the host.
-        if(!parked && wantGarage && !paused && support.health>0 && !support.crash.Active() &&
+        if(!parked && wantGarage && !paused && RoadSession::CanPark(pair.other) && support.health>0 && !support.crash.Active() &&
            s.phase!=Phase::Results)
         {
             garage=NearbyGarage(pair.other,42.+std::min(14.,std::abs(pair.other.speed)*.15),s.profile.police);

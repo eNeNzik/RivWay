@@ -98,7 +98,7 @@ float stress=0.;
     stress+=f;
 }
 // A single trilinear rest shape spans all panels and all mesh LODs.
-// Eight codes per cm. Alpha stores plastic strain even during spring recoil.
+// Four codes per cm. Alpha stores plastic strain even during spring recoil.
 [branch] if(FlexActive>.5)
 {
     float3 g=clamp(P*.125+float3(36.,16.,1.),0.,float3(72.,32.,24.));
@@ -107,10 +107,10 @@ float stress=0.;
     float4 hi=Texture2DSampleLevel(PanelGrid,PanelGridSampler,uv+float2(0.,1./25.),0.);
     float4 field=lerp(lo,hi,frac(g.z))*255.;
     // Retain the fine folds smaller than one grid cell at the main contacts.
-    bend=(field.rgb-128.)/8.+.24*bend;
-    stress=max(stress,field.a/16.);
+    bend=(field.rgb-128.)/4.+.18*bend;
+    stress=max(stress,field.a/8.);
 }
-bend*=min(1.,15./max(.01,length(bend)));
+bend*=min(1.,31./max(.01,length(bend)));
 """
 
 
@@ -277,15 +277,20 @@ def build(folder, key):
             code = (dent + '''
                 float2 p=float2(P.x+P.y,P.z);
                 float grain=frac(52.982*frac(dot(floor(p*2.11),float2(.06711,.005837))));
-                float band=floor(p.y*1.72+.075*p.x+.13*sin(p.x*.61));
-                float cut=frac(sin(band*19.32)*700.33);
-                float stripe=cut*abs(sin(p.y*3.1+.127*p.x+grain*.27));
-                float strain=smoothstep(.75,6.2,stress);
-                float scratch=smoothstep(.49,.92,stripe)*(.28+.72*grain);
-                float chip=smoothstep(.62,.94,cut+.12*grain);
-                float chips=strain*saturate(scratch+.35*chip);
-                float3 primer=lerp(float3(.064,.059,.052),float3(.33,.317,.295),chip);
-                float3 coat=lerp((float3)Original*(1.-.18*strain),primer,chips*.86);
+                // The contact breaks paint in small clusters. Vary both axes
+                // over the hood so a horizontal panel never becomes one stripe.
+                float2 uv=float2(p.x*.09,(p.y+.23*P.x-.09*P.y)*.28);
+                uv.y+=.24*sin(uv.x*1.86)+.085*grain;
+                float2 cell=floor(uv);
+                float cut=frac(52.982*frac(dot(cell,float2(.06711,.005837))));
+                float2 q=frac(uv)-.5;
+                q.y+=q.x*(cut-.78);
+                float strain=smoothstep(3.,14.,stress);
+                float scratch=saturate(1.-dot(q*q,float2(4.,34.)));
+                float chip=smoothstep(.85,1.12,cut+.22*grain);
+                float chips=strain*chip*(.18+.82*scratch);
+                float3 primer=lerp(float3(.055,.051,.047),float3(.31,.29,.27),grain);
+                float3 coat=lerp((float3)Original*(1.-.26*strain),primer,chips);
                 float soot=sin(P.z*.181+cos(P.y*.14))*sin(.085*p.x+.75*sin(.46*P.z));
                 // Carbon spreads from the engine bay. Both endpoints are
                 // exact even on the cooler side or under a mottled patch.

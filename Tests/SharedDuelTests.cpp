@@ -202,6 +202,13 @@ void Garage()
     scene.Keys(); host.HostStep(s,scene.a,.01,false);
     assert(!host.parked && s.duel.Human());
     StartLine(10).Place(host.pair.other,2.);
+    for(double sign:{1.,-1.})
+    {
+        host.pair.other.speed=sign*20.01/3.6;
+        host.HostStep(s,scene.a,.016,false);
+        assert(!host.parked && s.duel.Human());
+    }
+    host.pair.other.speed=20./3.6;
     host.HostStep(s,scene.a,.016,false);
     scene.Send();
     assert(!s.duel.Active() && s.phase==Phase::Drive && host.parked && scene.client.parked);
@@ -314,7 +321,11 @@ void SeparateRoads()
         seized.role=Role::Racer;
         seized.arrested=true; seized.health=86.; seized.retired=1.;
         const auto pose=TrafficPose::Pack(seized);
-        assert(pose.Valid(CivilCount) && !pose.Valid(0));
+        assert(pose.Valid(CivilCount) && pose.Valid(0) && !pose.Valid(CivilCount+RivalCount));
+        Motorist entrant=seized;
+        entrant.active=entrant.competitor=true;
+        const auto racing=TrafficPose::Pack(entrant);
+        assert(racing.Valid(CivilCount) && !racing.Valid(0));
         pose.Apply(copy,.016,true);
         assert(copy.Impounded() && !copy.Wreck() && !copy.FireLeft() && copy.health==86.);
         assert(!copy.boosting && !copy.active);

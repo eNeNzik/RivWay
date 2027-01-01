@@ -288,7 +288,7 @@ struct Contact
     }
     // Keep the resolved velocity as a world vector. The body can rotate
     // independently of it, especially in a secondary side impact.
-    static void ApplyImpulse(Car& c,Point impulse,double rotation,double reverseLimit=16.)
+    static void ApplyImpulse(Car& c,Point impulse,double rotation,double reverseLimit=16.,double grip=0.)
     {
         if(impulse.dot(impulse)==0 && rotation==0) return;
         const Point f=c.Direction();
@@ -299,18 +299,48 @@ struct Contact
         // not turn the steering model toward a nearly sideways velocity.
         if(std::abs(c.speed)<4. && std::abs(c.slip)>.06)
             c.impactTime=std::max(c.impactTime,.12);
-        c.yawRate=Limit(c.yawRate+rotation,-3.,3.);
+        // The AI continually corrects towards its lane. Give a human driver
+        // equivalent resistance to yaw from light hits across the doors.
+        const double kick=std::abs(impulse.dot(f.normal()));
+        const double assist=grip*(1.-Smooth((kick-2.)/3.))*Smooth((std::abs(c.speed)-4.)/7.);
+        c.yawRate=Limit(c.yawRate+rotation*(1.-.85*assist),-3.,3.);
         // Let even small sideways taps scrub at the tyre patches before
         // drift recovery can steer the whole car toward the impact vector.
         const double across=std::abs(c.speed*std::sin(c.slip));
-        if(impulse.dot(impulse)>4. || std::abs(impulse.dot(f.normal()))>.45)
-            c.impactTime=std::max(c.impactTime,Limit(.072*across+.085*std::abs(rotation),0.,.85));
+        if(assist>.2 && kick>.005 && kick<=.45 && std::abs(c.driftSide)<.05 && std::abs(c.slip)<.35 && across<1.)
+        {
+            // Absorb a series of paint rubs without locking steering every
+            // frame. Keep the longitudinal component, not the extra speed.
+            c.speed*=std::cos(c.slip);
+            c.slip=0.;
+        }
+        else if(impulse.dot(impulse)>4. || kick>.45)
+        {
+            // Only absorb newly added side slip. Don't amplify an existing
+            // drift or undo an impulse that already straightens the car.
+            double remaining=across;
+            if(assist>0. && std::abs(c.driftSide)<.05 && std::abs(c.slip)<.35)
+            {
+                const Point right=Point{std::cos(c.heading),std::sin(c.heading)}.normal();
+                const double added=std::max(0.,across-std::abs((v-impulse).dot(right)));
+                if(added>0.)
+                {
+                    c.SetVelocity(v-right*std::copysign(added*.48*assist*Smooth((added-1.)/1.5),v.dot(right)),reverseLimit);
+                    remaining=std::abs(c.speed*std::sin(c.slip));
+                }
+            }
+            c.impactTime=std::max(c.impactTime,Limit(.072*remaining+.085*std::abs(rotation),0.,.85));
+        }
         if(change< -1) c.longitudinalG=std::max(-1.8,change*.14);
     }
     static void PushDriver(Car& c,Point delta,Point impulse,double rotation=0,Chassis chassis={})
     {
         c.x+=delta.x; c.y+=delta.y;
-        ApplyImpulse(c,impulse,rotation);
+        // Separation follows the contact normal. Tangential friction in the
+        // impulse can make a square door strike look like a bumper impact.
+        const Point side{-std::sin(c.heading),std::cos(c.heading)};
+        const double flank=std::abs(delta.dot(side))/std::max(.000001,delta.length());
+        ApplyImpulse(c,impulse,rotation,16.,Smooth((flank-.94)/.05));
         c.Confine(.001,chassis,delta,false);
     }
     // A successful ram protects the attacker's HP, not its bodywork.

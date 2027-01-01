@@ -306,11 +306,11 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
     const double carriedHealth=health,carriedNitro=nitro;
     const auto carriedAmmo=ammo;
     const bool pursued=inPlace && pursuit && !profile.police && Events[id].kind!=Event::Cruise;
-    const auto former=bots;
+    const bool streetStart=inPlace && Events[id].kind!=Event::Cruise;
     const double oldArrest=arrest,oldClock=pursuitClock,oldEscape=escape;
     const int oldHeat=heat;
     event=id;
-    bots={};
+    if(!streetStart) bots={};
     traps={};
     result={};
     crash={};
@@ -349,6 +349,43 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
     // Build the course from the surveyed line. Move the grid, never the driver.
     if(Racing()) grid=RivalCount;
     if(RacePolice()) grid=Kind()==Event::Intercept ? 1 : 4;
+    if(streetStart)
+    {
+        // The fixed network pool is shared by the approach and the open
+        // road. Keep existing cars moving through the shot. A racer whose
+        // slot is needed for the grid takes a free or more distant traffic
+        // slot, carrying its entire body, driver and damage history.
+        const auto range=[&](const Motorist& b) {
+            return b.active || b.Retained() ? (b.Pos()-previous).length() : 1.e9;
+        };
+        for(int i=0;i<BotCount;++i)
+        {
+            auto& b=bots[i];
+            if(!b.active && !b.Retained()) continue;
+            b.intervening=true;
+            if(!b.Cop() || !b.active) continue;
+            const int unit=i-CivilCount-RivalCount;
+            const bool backup=(Kind()==Event::Pursuit && unit<2) ||
+                              (Kind()==Event::Escape && unit<Mission().tier);
+            b.quarry=RacePolice() ? CivilCount+unit%grid : -1;
+            b.chasing=backup || (pursued && b.chasing);
+            b.decision=0;
+        }
+        for(int i=CivilCount;i<CivilCount+grid;++i)
+        {
+            const auto& old=bots[i];
+            if(!old.active && !old.Retained()) continue;
+            int spare=-1;
+            double far=range(old);
+            for(int j=0;j<CivilCount+RivalCount;++j)
+            {
+                if(j>=CivilCount && j<CivilCount+grid) continue;
+                const double distance=range(bots[j]);
+                if(distance>far) { spare=j; far=distance; }
+            }
+            if(spare>=0) bots[spare]=old;
+        }
+    }
     for(int n=0;n<grid;++n)
     {
         const double side=(n%2 ? 1 : -1)*2.4;
@@ -360,13 +397,6 @@ void RoadSession::Begin(int id,Car& player,bool rolling,bool inPlace)
         pursuit=true;
         arrest=oldArrest; escape=oldEscape; pursuitClock=oldClock;
         heat=std::max(heat,oldHeat); grace=0;
-        for(int i=CivilCount+RivalCount;i<BotCount;++i)
-        {
-            if(!former[i].active || !former[i].chasing) continue;
-            bots[i]=former[i];
-            bots[i].intervening=true;
-            bots[i].decision=0;
-        }
     }
     if(phase==Phase::Intro) Arrival(player,0);
     if(rolling) Say(Notice::Start);

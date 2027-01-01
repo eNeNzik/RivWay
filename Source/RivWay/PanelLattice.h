@@ -167,7 +167,8 @@ class PanelShape
         // The low-frequency bend reaches beyond the gap between panels.
         // Limit through-thickness travel so the far door stays straight.
         const float reach=span+58.f+.17f*width;
-        const float thickness=76.f+depth*2.4f;
+        const float end=nx*nx;
+        const float thickness=84.f+depth*2.4f+end*38.f;
         const float lift=tall+54.f;
         const float rx=std::abs(ny)*reach+std::abs(nx)*thickness;
         const float ry=std::abs(nx)*reach+std::abs(ny)*thickness;
@@ -197,9 +198,16 @@ class PanelShape
                 const float crush=line*Cap(v*v);
                 const float upper=v-.81f-.18f*u,lower=v+.87f-.15f*u;
                 const float lip=line*(.26f*Cap(upper*upper*5.f)+.18f*Cap(lower*lower*5.f));
-                const float load=depth*(.62f*bow+.92f*crush-lip);
-                const float pull=depth*(.14f*drag*crush-.065f*t*bow);
-                const float fold=depth*(.24f*v*crush+.13f*k*bow-.23f*lip);
+                // Axial shortening also buckles the hood or deck vertically.
+                // Two curved ribs follow the contact into the sheet. Their
+                // separation changes along the blow so creases taper out.
+                const float ridge=(across+34.f+depth*1.6f-18.f*u*u+u*(drag*17.f+7.f))/28.f;
+                const float gather=Cap(ridge*ridge)+.58f*Cap((ridge+1.23f)*(ridge+1.23f)*1.6f);
+                const float shoulder=Cap(t*t*1.45f)*Cap((k-.22f)*(k-.22f)*2.1f);
+                const float load=depth*(1.12f*bow+(2.05f+.44f*end)*crush-2.f*lip);
+                const float pull=depth*(.35f*drag*crush+.35f*t*bow);
+                const float fold=depth*(.72f*v*crush-.46f*lip+
+                    end*(2.55f*gather*shoulder*std::min(1.f,bow*5.f)-1.02f*bow)+.28f*k*bow);
                 auto& n=nodes[Grid::Index(x,y,z)];
                 n=n+Vec{-nx*load-ny*pull,-ny*load+nx*pull,fold};
             }
@@ -237,11 +245,11 @@ public:
         {
             const auto n=nodes[i];
             const float energy=n.x*n.x+n.y*n.y+n.z*n.z;
-            // Soft stop at 15 cm, with no discontinuity when two blows overlap.
-            const float gain=8.f/std::sqrt(1.f+energy/225.f);
+            // Soft stop at 31 cm, with no discontinuity when two blows overlap.
+            const float gain=4.f/std::sqrt(1.f+energy/961.f);
             auto byte=[gain](float v){return static_cast<unsigned char>(128.5f+gain*v);};
             rest[4*i]=byte(n.z); rest[4*i+1]=byte(n.y); rest[4*i+2]=byte(n.x);
-            rest[4*i+3]=static_cast<unsigned char>(std::min(255.f,std::sqrt(energy)*16.f+.5f));
+            rest[4*i+3]=static_cast<unsigned char>(std::min(255.f,std::sqrt(energy)*8.f+.5f));
         }
     }
     void Encode(const Grid& springs,unsigned char* pixels) const
@@ -251,7 +259,7 @@ public:
         {
             const auto flex=springs.Offset(i);
             auto byte=[&](int channel,float value) {
-                return static_cast<unsigned char>(std::clamp(rest[4*i+channel]+8.f*value+.5f,0.f,255.f));
+                return static_cast<unsigned char>(std::clamp(rest[4*i+channel]+4.f*value+.5f,0.f,255.f));
             };
             pixels[4*i]=byte(0,flex.z); pixels[4*i+1]=byte(1,flex.y);
             pixels[4*i+2]=byte(2,flex.x); pixels[4*i+3]=rest[4*i+3];

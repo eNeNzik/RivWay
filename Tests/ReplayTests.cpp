@@ -67,7 +67,7 @@ static void Replay(ScenarioBot::Passing line)
             }
         });
     }
-    assert(bot.done && bot.frame==(crash ? 7381 : 6932));
+    assert(bot.done && bot.frame==(crash ? 7380 : 6932));
     assert(session.event==1 && lastGate==27 && lastGate==session.Mission().gates);
     assert(session.phase==Phase::Results && !session.result.busted);
     assert(bot.maxPlayer>300. && bot.crashes==int(crash));

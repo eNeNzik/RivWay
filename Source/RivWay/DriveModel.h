@@ -308,7 +308,10 @@ struct Car
             // Take out the last few cm of tyre scrub when grip returns.
             // Otherwise Corner converts the remaining lateral velocity to a
             // steering input, while AI drivers simply damp it away.
-            speed*=std::cos(slip);
+            // A fast backwards slide can be stored as positive speed with
+            // slip near pi. Respect the same reverse limit as Corner when
+            // converting it back to a signed speed for controls and network.
+            speed=std::max(-reverseLimit,speed*std::cos(slip));
             slip=0.;
             impactTime=0.;
         }

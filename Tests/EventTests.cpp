@@ -1,5 +1,7 @@
 #include "../Source/RivWay/RoadSession.h"
 #include "../Source/RivWay/VehicleContact.h"
+#include "../Source/RivWay/SaveBlob.h"
+#include "../Source/RivWay/SharedRoad.h"
 #include <cassert>
 #include <cstdio>
 
@@ -24,6 +26,9 @@ static void Start(RoadSession& game,Car& car,int id,double inset=3.)
     car.y-=lane.Dir().y*inset;
     car.speed=11;
     car.heading+=.075;
+    // Isolate the choreography checks below from real traffic. An occupied
+    // lane deliberately hands a grid car back to its AI before the line.
+    game.bots={};
     game.health=124;
     const auto before=car;
     assert(game.StartEvent(id,car));
@@ -166,8 +171,49 @@ static void BlockedArrival()
         assert((rival.Pos()-at).length()<1.5);
     }
 }
+static void TrafficAtStart()
+{
+    int observed=0;
+    for(int id=1;id<EventCount;++id)
+    {
+        if(Events[id].kind==Event::Cruise) continue;
+        RoadSession s;
+        Car driver;
+        s.profile.ChangeCareer(Events[id].Police());
+        s.Depart(0,StartLine(id),driver);
+        auto& rival=s.bots[CivilCount];
+        rival.body.Dent({1.,0.},.16,{1.9,0.});
+        const auto before=s.bots;
+        assert(s.StartEvent(id,driver));
+        for(const auto& old:before)
+        {
+            if(!old.active || (old.Pos()-Point{driver.x,driver.y}).length()>300.) continue;
+            const auto found=std::find_if(s.bots.begin(),s.bots.end(),[&](const Motorist& b) {
+                return b.active && !b.competitor && !s.Concealed(b) && b.role==old.role &&
+                    b.model==old.model && b.paint==old.paint && b.health==old.health &&
+                    (b.Pos()-old.Pos()).length()<.001 && b.body.speed==old.body.speed &&
+                    b.body.impressions[0].depth==old.body.impressions[0].depth;
+            });
+            assert(found!=s.bots.end());
+            ++observed;
+        }
+        for(int slot=0;slot<BotCount;++slot)
+            assert(TrafficPose::Pack(s.bots[slot]).Valid(slot));
+        SaveBlob saved,restored;
+        saved.number=2; saved.parent=1; saved.token=114; saved.stamp=349577;
+        saved.account=123; saved.driving=true; saved.run=s; saved.car=driver;
+        const auto bytes=saved.Encode();
+        assert(restored.Decode(bytes.data(),bytes.size(),123) && restored.Encode()==bytes);
+        for(int j=0;j<12;++j) s.Tick(1./60,driver);
+        assert(s.phase==Phase::Intro);
+        if(s.Kind()==Event::Pursuit) assert(s.ActivePolice()>=2);
+    }
+    assert(observed>300);
+    std::printf("Street starts PASS: %d nearby motorists retained in place\n",observed);
+}
 int main()
 {
+    TrafficAtStart();
     CoastingStart();
     ContestedStart();
     BlockedArrival();

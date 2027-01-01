@@ -197,6 +197,28 @@ def assemble(m,key):
     m.source_shell=True
     c=Coach(m,key)
     p,t,a=geometry(key,m.lod)
+    if key=='STO':
+        # The original mirror shroud was removed with the donor cabin.
+        # Close its U-shaped cutout on the existing glass boundary. Reuse
+        # vertices so the tint, normals and impact field stay continuous.
+        pane=t[a==1]
+        edges=np.sort(np.concatenate([pane[:,[0,1]],pane[:,[1,2]],pane[:,[2,0]]]),axis=1)
+        edges,counts=np.unique(edges,axis=0,return_counts=True)
+        rim=np.unique(edges[counts==1])
+        x,y,z=p[rim].T
+        gap=rim[(x>.61)&(x<.73)&(abs(y)<.08)&(z>1.06)]
+        if len(gap)>=3:
+            gap=gap[np.argsort(p[gap,1])]
+            assert np.all(p[gap[[0,-1]],2]>1.096)
+            fill=[]
+            while len(gap)>2:
+                fill.append((gap[0],gap[1],gap[-1]))
+                gap=gap[1:]
+                if len(gap)>2:
+                    fill.append((gap[0],gap[-2],gap[-1]))
+                    gap=gap[:-1]
+            t=np.concatenate([t,np.asarray(fill,dtype=t.dtype)])
+            a=np.append(a,np.ones(len(fill),dtype=a.dtype))
     palette=[(mat,True,None,None) for mat in FINISHES]
     palette[0]=(c.paint,True,None,None)
     palette[1]=(FINISHES[1]._replace(ao=.928),True,None,None)
@@ -211,7 +233,7 @@ def assemble(m,key):
         for depth in (.113,.143,.176,.211,.238):
             point=panes.ray_cast((0,0,c.frame.roof-depth),(1,0,0))[0]
             if point is not None and point.x>.03:
-                c.mirror_mount=point-X*.02
+                c.mirror_mount=point-X*.034-Z*.009
                 break
         if not hasattr(c,'mirror_mount'):
             c.mirror_mount=c.screen_at(0,.86)-X*.12-Z*.106

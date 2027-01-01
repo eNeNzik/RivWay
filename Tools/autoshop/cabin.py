@@ -692,8 +692,10 @@ def interior(c):
         mount=c.mirror_mount
         p=mount-X*.125-Z*.058
     else:
-        p=c.screen_at(0,.833)-X*.14
-        mount=c.screen_at(0,.914)
+        # Seat the stem on the cabin side of the curved pane. The end
+        # ring has a radius of 14 mm and the STO screen is steeply raked.
+        p=c.screen_at(0,.833)-X*.18
+        mount=c.screen_at(0,.914)-X*.032-Z*.012
     m.tube([mount,p+Z*.029],.014,rubber,7)
     m.box(p,(.046,.25,.081),trim,.014,yaw=-.093,pitch=.179)
     m.box(p-X*.024,(.012,.223,.06),mirror,.006,yaw=-.093,pitch=.179)

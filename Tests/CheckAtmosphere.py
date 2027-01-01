@@ -293,7 +293,7 @@ def race_audio(log, path, last_tick):
     # Simulation ticks start at 1. PCM blocks and render frames start at 0.
     # The final pose is at hold - 6 in both the recovery and finish captures.
     offset = frames - 6 - int(last_tick)
-    if last_tick == 7381 and frames == 11080:
+    if last_tick == 7380 and frames == 11080:
         assert np.std(pcm[offset+1:frames-5], axis=(1,2)).min() > .0008, 'Missing audio during race'
         if '-RivWayTimings' in log:
             ticks = re.findall(r'RivWay pace AfterContact index=(\d+) tick=(\d+)', log)
@@ -335,7 +335,7 @@ def race_contact(log, folder):
     if 'AfterContact' in hits:
         end = phases['AfterContact']
         assert end['passed'] == end['gates'] == 27 and end['crashes'] == 1, end
-        assert end['step'] == 7381 and end['phase'] == 3, end
+        assert end['step'] == 7380 and end['phase'] == 3, end
     if '-RivWayRaceMix' in log:
         assert len(hits) == 1 and set(hits) <= {'Rejoined', 'AfterContact'}, hits.keys()
         race_audio(log, folder / 'RivWayRace.wav', phases[next(iter(hits))]['step'])

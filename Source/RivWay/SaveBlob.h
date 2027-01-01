@@ -474,7 +474,7 @@ private:
                 b.model>=CarCount+(b.role==Role::Civilian ? CivilModels : 0) || std::abs(b.lateral)>RecoveryDistance ||
                 b.progress<(b.competitor ? -300. : 0.) || b.progress>s.Mission().metres+300 ||
                 (b.quarry!=-1 && (!b.Cop() || b.quarry<CivilCount || b.quarry>=CivilCount+RivalCount))) return false;
-            if(b.active && ((i<CivilCount)!=(b.role==Role::Civilian) ||
+            if(b.active && ((i<CivilCount ? b.competitor : b.role==Role::Civilian) ||
                 (i>=CivilCount+RivalCount)!=b.Cop() || b.body.speed< -TrafficReverse-.001 ||
                 (b.role==Role::Civilian && (b.chasing || b.body.speed>CivilMax+.001)) ||
                 b.nitro<0 || b.nitro>10.01 || b.recharge<0 || b.recharge>2.0 ||

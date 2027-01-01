@@ -575,7 +575,8 @@ void Dash::Navigator()
         {
             Shade(46,398,240,62,.28,21);
             Text(LocationName(Garage,P.police),58,417,17,White,0,226);
-            Button(G.KeyLabel(EKeys::E),P.police ? RIV_TEXT("У штаб") : RIV_TEXT("У гараж"),58,443);
+            if(!S.CanPark(Player.State)) Text(G.SpeedHint(S.GarageLimitKmh),58,443,16,Mint,0,218);
+            else Button(G.KeyLabel(EKeys::E),P.police ? RIV_TEXT("У штаб") : RIV_TEXT("У гараж"),58,443);
         }
         else if(Id>0 && !G.Solo && (G.FinishTime<=0 || std::abs(Player.State.speed)<12.))
         {
@@ -583,7 +584,7 @@ void Dash::Navigator()
             Text(Events[Id],58,422,17,White,0,228);
             if(S.AtStart(Id,Player.State))
             {
-                if(S.TooFastToStart(Player.State)) Text(G.StartSpeedHint(),58,448,16,Mint,0,218);
+                if(S.TooFastToStart(Player.State)) Text(G.SpeedHint(S.StartLimitKmh),58,448,16,Mint,0,218);
                 else Button(G.KeyLabel(EKeys::E),RIV_TEXT("Почати подію"),59,448);
             }
             else
@@ -631,7 +632,8 @@ void Dash::Navigator()
        RivWay::NearbyGarage(Player.State,42,P.police)>=0)
     {
         Shade(49,370,216,32,.45,13);
-        Button(G.KeyLabel(EKeys::E),P.police ? RIV_TEXT("У штаб") : RIV_TEXT("У гараж"),58,386);
+        if(!S.CanPark(Player.State)) Text(G.SpeedHint(S.GarageLimitKmh),58,386,16,Mint,0,198);
+        else Button(G.KeyLabel(EKeys::E),P.police ? RIV_TEXT("У штаб") : RIV_TEXT("У гараж"),58,386);
     }
     TimeBoard();
 }

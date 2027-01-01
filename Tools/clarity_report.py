@@ -118,7 +118,7 @@ class Run:
     def full_race(self, expected_gpu):
         # Retain archived nine-gate captures alongside the extended circuit.
         # One third of each recording warms the renderer, six frames go to I/O.
-        route = {3723: (9, 2474), 10353: (27, 6894), 10407: (27, 6932), 11080: (27, 7381)}.get(self.hold)
+        route = {3723: (9, 2474), 10353: (27, 6894), 10407: (27, 6932), 11080: (27, 7380)}.get(self.hold)
         impact = self.hold == 11080
         scene = 'AfterContact' if impact else 'LinePassed'
         replay = 'RaceContact' if impact else 'RouteSigns'

@@ -119,7 +119,7 @@ void FRivGame::InspectScenery(APadCar& Car)
         // The oncoming car hits its nose at tick 6162. Also cover recovery
         // and the actual finish with the extra time that the crash costs.
         const FPass Contacts[]={
-            {TEXT("OncomingHit"),1,6170}, {TEXT("AfterContact"),1,7381},
+            {TEXT("OncomingHit"),1,6170}, {TEXT("AfterContact"),1,7380},
             {TEXT("WallHit"),1,6197}, {TEXT("Rejoined"),1,6405}
         };
         const bool ContactRun=Reel==TEXT("RaceContact");
@@ -1518,6 +1518,43 @@ void FRivGame::InspectScenery(APadCar& Car)
             Limit((120*Step+FMath::Clamp(Frame-Hold+125,0,119)-10)/30.,0.,Motorist::FireSeconds) : Times[Step];
         Run.bots[CivilCount].retired=1.+Motorist::FireSeconds-WreckStamp;
         Run.clock=WreckMovie ? WreckStamp : Frame/60.;
+    }
+    else if(Reel==TEXT("DamageReview"))
+    {
+        // Matched views at normal driving distance, after recoil has settled.
+        const int Pair=Step/2;
+        if(Pair>=4) { End(); return; }
+        const bool Damaged=Step%2!=0;
+        Label=FString::Printf(TEXT("Body%d_%s"),Pair,Damaged ? TEXT("After") : TEXT("Before"));
+        if(!Frame)
+        {
+            Launch(Car,0);
+            Run.bots={};
+            Run.profile.settings.tint=36;
+            const auto Lane=Roadside(false)[0].lane.Ahead(108);
+            Lane.Ahead(-44).Place(Car.State,1.75);
+            auto& Vehicle=Run.bots[Pair==3 ? 0 : CivilCount];
+            Vehicle.lane=Lane;
+            Lane.Place(Vehicle.body,1.6);
+            Vehicle.role=Pair==3 ? Role::Civilian : Pair==2 ? Role::Racer : Role::Patrol;
+            Vehicle.model=Pair==3 ? CarCount+3 : Pair==2 ? 1 : 19;
+            Vehicle.health=Vehicle.Specs(Run.profile).armour;
+            Vehicle.paint=3;
+            Vehicle.active=true;
+            if(Damaged)
+            {
+                const double EndSign=Pair==2 ? -1. : 1.;
+                const bool Side=Pair==3;
+                const Point Local=Side ? Point{.18,-HalfWidthCm[Vehicle.model]*.01} :
+                    Point{HalfLengthCm[Vehicle.model]*.01*EndSign,-.19};
+                Vehicle.body.Dent(Side ? Lane.Dir().normal()*(-1.) : Lane.Dir()*EndSign,
+                    .21,RivWay::Car::ContactPatch(Local,.51,.86,.23));
+                Vehicle.health*=.79;
+            }
+            const FVector Cameras[]={{7.3,0.,2.05},{5.7,-3.5,2.2},{-7.3,.22,2.25},{1.8,-6.7,1.63}};
+            View(Vehicle.Pos(),Lane.Dir(),Lane.Road().main(),Cameras[Pair],{0.,0.,.7},40.);
+        }
+        Run.clock=Frame/60.;
     }
     else if(Reel==TEXT("ContactReview"))
     {

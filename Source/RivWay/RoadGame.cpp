@@ -123,10 +123,9 @@ void FRivGame::ChangeBalance(APadCar& Car,int Direction,bool Reset)
     }
 }
 
-FString FRivGame::StartSpeedHint() const
+FString FRivGame::SpeedHint(int Limit) const
 {
     const bool Miles=Run.profile.settings.miles;
-    const int Limit=RivWay::RoadSession::StartLimitKmh;
     return RivText::Format(TEXT("Зменште швидкість до %d %s"),Miles ? int(Limit/1.609344) : Limit,
                            Miles ? TEXT("mph") : RIV_TEXT("км/год"));
 }
@@ -442,7 +441,8 @@ void FRivGame::CoDrive(APadCar& Car,APlayerController* PC,float Dt)
             if(Press(EKeys::E) && Run.phase!=RivWay::Phase::Results)
             {
                 const int Id=RivWay::NearbyGarage(Car.State,42,Run.profile.police);
-                if(Id>=0)
+                if(Id>=0 && !Run.CanPark(Car.State)) Notify(SpeedHint(Run.GarageLimitKmh),1.2);
+                else if(Id>=0)
                 {
                     Solo->Parking=.9;
                     LastGarage=Id;
@@ -742,6 +742,7 @@ void FRivGame::Workshop(APadCar& Car)
 {
     const int Nearby=RivWay::NearbyGarage(Car.State,42,Run.profile.police);
     if(!OnRoad() || Solo || Run.phase==RivWay::Phase::Results || Run.crash.Active() || Run.health<=0 || Nearby<0) return;
+    if(!Run.CanPark(Car.State)) { Notify(SpeedHint(Run.GarageLimitKmh),1.2); return; }
     LastGarage=Nearby;
     if(Run.phase!=RivWay::Phase::Drive) Run.Cruise(Car.State);
     Run.pursuit=false;
@@ -1409,7 +1410,7 @@ void FRivGame::Drive(APadCar& Car,APlayerController* PC,float Dt,bool InputEnabl
                 Workshop(Car);
                 return;
             }
-            if(Run.AtStart(Id,State) && Run.TooFastToStart(State)) Notify(StartSpeedHint(),1.2);
+            if(Run.AtStart(Id,State) && Run.TooFastToStart(State)) Notify(SpeedHint(RivWay::RoadSession::StartLimitKmh),1.2);
             else Notify(Run.AtStart(Id,State,false) ? RIV_TEXT("Розверніть авто") : RIV_TEXT("Під’їдьте до старту"));
         }
         if(Press(EKeys::H))
@@ -2278,6 +2279,10 @@ void FRivGame::CheckGame(APadCar& Car)
         Check(P.police && P.selected==RivWay::FirstCar(true) && P.standby==2 && P.bank==3000 && P.Driver().contract==13,TEXT("police"));
         Launch(Car,LastGarage);
         Check(RivWay::NearbyGarage(Car.State,42,true)==0 && RivWay::NearbyGarage(Car.State)<0,TEXT("post-spawn"));
+        Car.State.speed=35.;
+        Workshop(Car);
+        Check(OnRoad(),TEXT("post-speed-blocked"));
+        Car.State.speed=0.;
         Workshop(Car);
         Check(InGarage(),TEXT("post-bank"));
         Menu(HomeItem::Drive); Enter(Car);
@@ -2370,6 +2375,10 @@ void FRivGame::CheckGame(APadCar& Car)
         while(Run.phase==RivWay::Phase::Intro) Run.Tick(.1,Car.State);
         RivWay::StartLine(10).Place(Car.State,1.7);
         Check(Run.phase==RivWay::Phase::Running && Run.pursuit,TEXT("race-to-garage-setup"));
+        Car.State.speed=-7.;
+        Workshop(Car);
+        Check(OnRoad() && Run.phase==RivWay::Phase::Running && Run.pursuit,TEXT("garage-reverse-blocked"));
+        Car.State.speed=0.;
         Workshop(Car);
         Check(InGarage() && Run.phase==RivWay::Phase::Drive && !Run.pursuit && !Run.grid &&
               !GPS.Active() && LastGarage==10,TEXT("garage-in-event-and-pursuit"));

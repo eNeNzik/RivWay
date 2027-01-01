@@ -833,13 +833,13 @@ static void ElasticPanels()
         assert(shell.Loaded());
         shell.Encode(Grid{},pixels.data());
         const auto settled=pixels;
-        const auto inward=[&](int node){ return (128-pixels[4*node+1])*side/8.; };
-        assert(inward(centre)>7. && inward(centre)<12. && pixels[4*centre+3]>120);
+        const auto inward=[&](int node){ return (128-pixels[4*node+1])*side/4.; };
+        assert(inward(centre)>16. && inward(centre)<22. && pixels[4*centre+3]>120);
         assert(inward(centre+11)>.25 && inward(centre+11)<inward(centre+4));
         assert(inward(centre+7*Grid::Layer)>.25 && !inward(opposite));
         assert(!pixels[4*opposite+3]);
         shell.Encode(body,pixels.data());
-        assert(inward(centre)>1. && inward(centre)<7.);
+        assert(inward(centre)>10. && inward(centre)<(128-settled[4*centre+1])*side/4.);
         Grid quick=body,slow=body;
         for(int n=0;n<8;n++) quick.Advance(1./120.);
         for(int n=0;n<2;n++) slow.Advance(1./30.);
@@ -858,6 +858,11 @@ static void ElasticPanels()
         const CoachWear::Surface again(vehicle,history,model,nullptr,0.f);
         assert(body.Strike(dent.data,again.data));
         const int nose=Grid::Index(Grid::X/2+int(std::round(HalfLengthCm[model]/Grid::Spacing)),Grid::Y/2,8);
+        shell.Form(vehicle,again);
+        shell.Encode(Grid{},pixels.data());
+        assert((128-pixels[4*nose+2])/4.>12.);
+        const int hood=nose-5+3*Grid::Layer;
+        assert((pixels[4*hood]-128)/4.>5.);
         assert(body.Offset(nose).x>1. && body.Offset(nose).y<0. && !body.Offset(centre).y);
         body.Reset();
         assert(!body.Active() && body.Offset(nose).x==0);
