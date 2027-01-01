@@ -156,9 +156,9 @@ void FRivGame::InspectScenery(APadCar& Car)
         {
             auto& PilotBot=*ReviewDriver;
             const int SampleFrame=FMath::Max(0,Sample.Tick+(Sample.Stopped ? 0 : Offset));
-            const auto Line=!ContactRun && Sample.Pilot==1 ?
+            const auto PassingMode=!ContactRun && Sample.Pilot==1 ?
                 ScenarioBot::Passing::HoldClearLane : ScenarioBot::Passing::Wide;
-            while(PilotBot.frame<SampleFrame && !PilotBot.done) PilotBot.Drive(Line);
+            while(PilotBot.frame<SampleFrame && !PilotBot.done) PilotBot.Drive(PassingMode);
             if(PilotBot.error)
             {
                 UE_LOG(LogTemp,Error,TEXT("RivWay gallery FAIL | PilotBot %s"),ANSI_TO_TCHAR(PilotBot.error));
