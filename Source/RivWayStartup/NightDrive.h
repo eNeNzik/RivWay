@@ -16,10 +16,15 @@ struct FNightDrive
 {
     const FSlateRenderTransform& Transform;
     V Scale;
-    float Time;
+    double Elapsed;
     V Pixel;
     TArray<FSlateVertex> Vertices;
     TArray<SlateIndex> Indices;
+
+    // Use elapsed time only for the one-shot reveal. Every moving layer
+    // completes a whole number of turns per loop, including the reflections.
+    static constexpr double LoopSeconds=12.;
+    const float Loop=float(FMath::Frac(Elapsed/LoopSeconds));
 
     void Vertex(V P,C Color)
     {
@@ -150,7 +155,7 @@ struct FNightDrive
             const V P(Random.FRand()*1280,Random.FRand()*323);
             const float R=.45f+Random.FRand();
             const C Star(200,228,255,Random.RandRange(28,145));
-            const float Spark=.83f+.17f*FMath::Sin(Time*1.6f+I*2.14f);
+            const float Spark=.83f+.17f*FMath::Sin(Loop*6.f*UE_PI+I*2.14f);
             Glow(P,V(R*Scale.Y/Scale.X,R)*1.4f,Alpha(Star,Spark));
         }
         const float Aspect=Scale.Y/Scale.X;
@@ -215,7 +220,7 @@ struct FNightDrive
             const float Y=439.f+Z*Z*259.f;
             const float K=FMath::Max(0.f,1.f-FMath::Abs(X-904.f)/(58.f+180.f*Z));
             const C Tint=K>0 ? C(255,197,129,65) : C(124,184,241,36);
-            const float Pulse=.73f+.27f*FMath::Sin(I*3.4f+Time*1.24f);
+            const float Pulse=.73f+.27f*FMath::Sin(I*3.4f+Loop*4.f*UE_PI);
             Glow({X,Y},{4.f+32.f*Z,1.3f+Z},Alpha(Tint,(.52f+K)*(1.f-Z)*Pulse));
         }
         constexpr int32 Steps=128;
@@ -244,7 +249,7 @@ struct FNightDrive
                     const float Offset=.48f+J*.13f;
                     auto Pulse=[&](float Depth)
                     {
-                        const float Phase=8.f*Depth+Side*(2.6f+J*.45f)*Time+J*3.f+Side;
+                        const float Phase=8.f*Depth+Side*(5+J)*Loop*2.f*UE_PI+J*3.f+Side;
                         return .12f+.88f*FMath::Pow(.5f+.5f*FMath::Sin(Phase),5.f);
                     };
                     const float A=Pulse(Z), B=Pulse(Next);
@@ -257,7 +262,7 @@ struct FNightDrive
         }
         for(int32 I=0; I<22; ++I)
         {
-            const float Depth=I+1-FMath::Frac(Time*1.4f);
+            const float Depth=I+1-FMath::Frac(Loop*17.f);
             const float A=1.f/(Depth+.36f), B=1.f/FMath::Max(1.f,Depth);
             const C Paint(189,217,243,146);
             for(float Z=A; Z<B; Z+=.0125f)
@@ -285,13 +290,16 @@ struct FNightDrive
         auto Panel=[&](std::initializer_list<V> Outline,C Color){ Face(Outline,Color,Color); };
         const C Lamps=Front ? C(180,237,255) : C(255,49,30);
         const C GlowColor=Front ? C(60,180,255) : C(255,36,13);
-        if(Z<.071f)
+        const float BodyVisibility=FMath::Clamp((Z-.052f)/.038f,0.f,1.f);
+        if(BodyVisibility<1.f)
         {
-            // Only the two light sources remain resolvable near the skyline.
+            // Blend distant lights into the full car instead of popping in.
+            const float Strength=(1.f-BodyVisibility)*FMath::Clamp((Z-.01f)*20.f,0.f,1.f);
             for(float S:{-1.f,1.f})
-                Glow(P(33*S,-20),V(20,12)*Unit+Pixel,Alpha(Lamps,FMath::Clamp((Z-.01f)*16.f,0.f,1.f)));
-            return;
+                Glow(P(33*S,-20),V(20,12)*Unit+Pixel,Alpha(Lamps,Strength));
+            if(BodyVisibility<=0.f) return;
         }
+        const int32 FirstBodyVertex=Vertices.Num();
         const C Body[]={C(30,92,159),C(187,56,21),C(82,129,152),C(140,146,162)};
         const C Rim[]={C(121,212,255),C(255,174,81),C(177,235,248),C(241,236,225)};
         const C Paint=Body[Variant],Highlight=Rim[Variant];
@@ -364,11 +372,14 @@ struct FNightDrive
             Glow(P(34*S,H+2),V(24,12)*Unit,Alpha(GlowColor,.63f));
             Glow(P(35*S,H+2),V(39,1.8f)*Unit,Alpha(Lamps,.74f));
         }
+        if(BodyVisibility<1.f)
+            for(int32 I=FirstBodyVertex;I<Vertices.Num();++I)
+                Vertices[I].Color=Alpha(Vertices[I].Color,BodyVisibility);
     }
 
     void Traffic()
     {
-        // Each direction loops independently. Perspective accelerates the
+        // Both lanes complete one pass per loop. Perspective accelerates the
         // incoming lane and slows the outgoing one. Sort by projected depth
         // so wrapping a distant car never swaps the foreground draw order.
         struct FPass { float Z; int32 Side,Variant; };
@@ -376,7 +387,7 @@ struct FNightDrive
         for(int32 I=0;I<8;++I)
         {
             const bool Front=I<4;
-            const float Phase=(Front ? .71f+Time/9.6f : .83f-Time/10.8f)+(I%4)*.25f;
+            const float Phase=(Front ? .71f+Loop : .83f-Loop)+(I%4)*.25f;
             const float T=Phase-FMath::FloorToFloat(Phase);
             Cars[I]={.008f+1.99f*FMath::Pow(T,2.9f),Front ? -1 : 1,(I+(Front ? 0 : 1))%4};
         }
@@ -395,18 +406,18 @@ struct FNightDrive
     {
         const float Fit=FMath::Min(Scale.X,Scale.Y);
         const V Aspect=V(1,1)*Fit/Scale;
-        const float Cycle=Time*(2.f*UE_PI/5.6f);
+        const float Cycle=Loop*4.f*UE_PI;
         const float Slide=13.f*FMath::Sin(Cycle),Lift=3.6f*FMath::Cos(Cycle);
         const float Zoom=1.f+.018f*FMath::Sin(Cycle-.6f);
         const V Center=V(640,222)+V(Slide,Lift)*Aspect;
-        const float Sweep=FMath::Frac(Time/3.6f)*870.f-130.f;
+        const float Sweep=FMath::Frac(Loop*3.f)*870.f-130.f;
         Glow(Center+V(-123,0)*Aspect,V(252,74)*Aspect,C(29,157,238,38));
         int32 Letter=0;
         float Arrive=1.f,Shine=0.f;
         auto Glyph=[&](int32 Index,float X)
         {
             Letter=Index;
-            const float Entry=FMath::Clamp((Time-.044f*Index)/.59f,0.f,1.f);
+            const float Entry=FMath::Clamp((float(Elapsed)-.044f*Index)/.59f,0.f,1.f);
             Arrive=1.f-FMath::Pow(1.f-Entry,3.f);
             Shine=FMath::Exp(-FMath::Square((X-Sweep)/65.f));
         };
@@ -457,7 +468,7 @@ struct FNightDrive
         }
         for(int32 I=0; I<7; ++I)
         {
-            const float Wave=FMath::Pow(.5f+.5f*FMath::Cos(2.f*UE_PI*(Time*.80f-I/7.f)),4.f);
+            const float Wave=FMath::Pow(.5f+.5f*FMath::Cos(2.f*UE_PI*(Loop*10.f-I/7.f)),4.f);
             const V P=V(1280,720)-V(146.f-I*13.f,62.f+2.f*Wave)*Aspect;
             const V W=V(9,0)*Aspect,D=V(-5,18)*Aspect;
             const C Color(197,233,255,uint8(55+200*Wave));
@@ -488,7 +499,7 @@ public:
         const V Scale=Size/V(1280,720);
         const V Pixels(Transform.TransformVector(V(Scale.X,0)).Size(),Transform.TransformVector(V(0,Scale.Y)).Size());
         if(Pixels.X<=0 || Pixels.Y<=0) return Layer;
-        FNightDrive Scene{Transform,Scale,float(Now-Started),V(1,1)/Pixels,{},{}};
+        FNightDrive Scene{Transform,Scale,Now-Started,V(1,1)/Pixels,{},{}};
         Scene.Vertices.Reserve(55000);
         Scene.Indices.Reserve(82500);
         Scene.Valley();
