@@ -38,6 +38,11 @@ UInstancedStaticMeshComponent* RivScenery::Place(ARivPad& Pad,RivWay::Prefab Mod
     Group->SetupAttachment(Pad.GetRootComponent());
     if(Harbour::Floats(Model)) Group->ComponentTags.Add(TEXT("Floating"));
     if(Driver) Group->ComponentTags.Add(TEXT("LocalTraffic"));
+    if(Model>=Prefab::Granite && Model<=Prefab::Sandstone)
+        Group->ComponentTags.Add(TEXT("StoneScatter"));
+    if((Model>=Prefab::SlateCut && Model<=Prefab::BasaltCut) ||
+       (Model>=Prefab::Schist && Model<=Prefab::LavaRock))
+        Group->ComponentTags.Add(TEXT("CliffDetail"));
     // Cut lettering and inset colours are separate, millimetre-thin
     // surfaces. Their coverage matters even when a sign is only 20 px.
     if((Model>=Prefab::SignStop && Model<=Prefab::GantryWest) ||

@@ -2,6 +2,7 @@
 
 Use 1080p Ultra. The moving, off and film checks use Traverse@33x2.
 The scaling pair uses the complete Traverse gallery with -RivWayRasterAudit.
+Use -RivWayShowcase -RivWayGraphicsPage for --switches on a Nanite device.
 The other checks require -RivWayLightAudit.
 """
 from argparse import ArgumentParser
@@ -223,9 +224,34 @@ def race(path):
     print('Race optics PASS |', len(captures), 'captures,', changes, 'canopy updates')
 
 
+def switches(path):
+    """The menu must release every depth batch when its source is hidden."""
+    log = path.read_text(encoding='utf8', errors='replace')
+    assert 'RivWay showcase PASS' in log and 'LogExit: Exiting.' in log, path
+    assert not re.search('Ensure condition failed:|RivWay graphics ranges differ|Fatal error:', log)
+    rocks = [numbers(line) for line in log.splitlines() if 'RivWay rock shadows |' in line]
+    views = [numbers(line) for line in log.splitlines() if 'RivWay detail |' in line]
+    assert len(rocks) == len(views) >= 6, (path, len(rocks), len(views))
+    # Ignore the boot preset and only inspect the deliberate menu sequence.
+    start = next(i for i in range(len(views) - 5)
+                 if [v['level'] for v in views[i:i+6]] == [0, 1, 2, 3, 3, 3])
+    batch = rocks[start:start+6]
+    assert [r['optimized'] for r in batch] == [0, 0, 1, 1, 0, 1], batch
+    for r in batch:
+        if r['optimized']:
+            assert r['instances'] >= r['groups'] > 0 and r == batch[2], batch
+        else:
+            assert r['instances'] == r['groups'] == 0, r
+    ultra = views[start+3:start+6]
+    assert ultra[0] == ultra[1] == ultra[2], ultra
+    assert ultra[0]['unlimited'] == ultra[0]['groups'] >= ultra[0]['source'] > 0, ultra
+    print('Rock shadow switches PASS |', int(batch[2]['groups']), 'batches,',
+          int(batch[2]['instances']), 'shadow instances, Ultra visibility unchanged')
+
+
 def main():
     options = ArgumentParser()
-    for key in ('climate','drive','off','film','traffic','race'):
+    for key in ('climate','drive','off','film','traffic','race','switches'):
         options.add_argument('--'+key, type=Path)
     options.add_argument('--canopy', nargs=2, type=Path, metavar=('OFF', 'ON'))
     options.add_argument('--scaling', nargs=2, type=Path, metavar=('NATIVE', 'AUTO'))
@@ -235,6 +261,8 @@ def main():
         options.error('--climate-level needs --climate')
     if not any(vars(args).values()):
         options.error('Supply at least one tagged packaged log')
+    if args.switches:
+        switches(args.switches)
     if args.canopy:
         canopy(*args.canopy)
     if args.scaling:

@@ -16,6 +16,55 @@ struct FRivDisplayGroups
         TWeakObjectPtr<UInstancedStaticMeshComponent> Parts;
         int32 Begin=0,End=0,Wind=0;
         bool Extra=false;
+        TWeakObjectPtr<UInstancedStaticMeshComponent> Shadows;
+        int32 RockReach=0;
+
+        // A low sun looks back through the entire mountain range. The
+        // terrain already provides the silhouette there. Put the local
+        // relief into a depth-only batch, independent of the view distance.
+        void RockShadow(ARivPad& Pad,UInstancedStaticMeshComponent& Group,bool Enable)
+        {
+            if(!RockReach) return;
+            if(!Enable)
+            {
+                Group.SetCastShadow(true);
+                if(Shadows.IsValid()) Shadows->DestroyComponent();
+                Shadows.Reset();
+                return;
+            }
+            if(Shadows.IsValid() || !Group.GetStaticMesh() || !Group.GetInstanceCount()) return;
+            TArray<FTransform> Poses;
+            Poses.SetNumUninitialized(Group.GetInstanceCount());
+            for(int32 I=0;I<Poses.Num();++I)
+                if(!Group.GetInstanceTransform(I,Poses[I])) return;
+            auto* Depth=NewObject<UInstancedStaticMeshComponent>(&Pad);
+            // Use the same construction lifetime as the source rock group.
+            Depth->CreationMethod=EComponentCreationMethod::UserConstructionScript;
+            Depth->SetupAttachment(&Group);
+            Depth->SetMobility(EComponentMobility::Static);
+            Depth->SetStaticMesh(Group.GetStaticMesh());
+            Depth->SetGenerateOverlapEvents(false);
+            Depth->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Depth->SetCanEverAffectNavigation(false);
+            Depth->SetAffectDistanceFieldLighting(false);
+            Depth->SetVisibleInRayTracing(false);
+            Depth->SetCastShadow(true);
+            Depth->SetCastHiddenShadow(true);
+            Depth->SetHiddenInGame(true);
+            Depth->SetForceDisableNanite(false);
+            Depth->SetEvaluateWorldPositionOffset(false);
+            Depth->SetCullDistances(0,RockReach);
+            Depth->InstancingRandomSeed=Group.InstancingRandomSeed;
+            Depth->AddInstances(Poses,false,false,false);
+            Depth->RegisterComponent();
+            if(!ensure(Depth->IsRegistered() && Depth->GetInstanceCount()==Poses.Num()))
+            {
+                Depth->DestroyComponent();
+                return;
+            }
+            Shadows=Depth;
+            Group.SetCastShadow(false);
+        }
     };
     TArray<Entry> All;
     FRivPlantedLand Land;
@@ -47,6 +96,13 @@ struct FRivDisplayGroups
         auto& Item=All.AddDefaulted_GetRef();
         Item.Parts=Group;
         Item.Extra=Extra;
+        if(Group->CastShadow && Group->GetInstanceCount()>0)
+        {
+            // Cover the elevated junction camera's ~855 m shadow range
+            // and allow for the longer projected reach of cliff faces.
+            if(Group->ComponentHasTag(TEXT("StoneScatter"))) Item.RockReach=92000;
+            if(Group->ComponentHasTag(TEXT("CliffDetail"))) Item.RockReach=148000;
+        }
         Group->GetCullDistances(Item.Begin,Item.End);
         Item.Wind=Group->GetWorldPositionOffsetDisableDistance();
     }
@@ -85,8 +141,8 @@ void ARivPad::SetGraphics(int Level,bool Optimize)
         if(Tile->IsA<URivSurfaceTile>() || Tile->IsA<UInstancedStaticMeshComponent>() ||
            Tile->ComponentHasTag(TEXT("TerrainHLOD")))
             Tile->SetCustomPrimitiveDataFloat(RivWay::Graphics::FarMipSlot,Bias);
-    int32 Unlimited=0,Count=0,Sources=0;
-    for(const auto& Item:DisplayGroups->All)
+    int32 Unlimited=0,Count=0,Sources=0,RockGroups=0,RockInstances=0;
+    for(auto& Item:DisplayGroups->All)
     {
         auto* Group=Item.Parts.Get();
         if(!Group) continue;
@@ -94,7 +150,11 @@ void ARivPad::SetGraphics(int Level,bool Optimize)
         {
             const bool Draw=RivWay::Graphics::GroundCover(Level);
             Group->SetVisibility(Draw);
-            if(!Draw) continue;
+            if(!Draw)
+            {
+                Item.RockShadow(*this,*Group,false);
+                continue;
+            }
         }
         const UStaticMesh* Mesh=Group->GetStaticMesh();
         // Cluster simplification can erase numerals and the white
@@ -117,10 +177,18 @@ void ARivPad::SetGraphics(int Level,bool Optimize)
         Group->GetCullDistances(Near,Far);
         ensureAlwaysMsgf(Near==Mode.Visible(Item.Begin) && Far==Mode.Visible(Item.End) &&
             Group->GetLODDistanceScale()==Factor,TEXT("RivWay graphics ranges differ"));
+        Item.RockShadow(*this,*Group,Full && Optimize);
+        if(auto* Depth=Item.Shadows.Get())
+        {
+            ++RockGroups;
+            RockInstances+=Depth->GetInstanceCount();
+        }
         if(!Far) ++Unlimited;
         if(Full) ++Sources;
         ++Count;
     }
+    UE_LOG(LogTemp,Display,TEXT("RivWay rock shadows | optimized=%d groups=%d instances=%d"),
+        int(Virtual && Optimize),RockGroups,RockInstances);
     UE_LOG(LogTemp,Display,TEXT("RivWay detail | level=%d distance=%d groups=%d unlimited=%d source=%d"),
         Level,Mode.source ? 0 : Mode.factor,Count,Unlimited,Sources);
 }
