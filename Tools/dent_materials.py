@@ -25,7 +25,10 @@ def clone_finish(source, name):
         lib.delete_all_material_expressions(result)
     else:
         result = tools.create_asset(name, fleet, u.Material, u.MaterialFactoryNew())
-    for setting in ('two_sided', 'blend_mode', 'shading_model'):
+    settings = ('two_sided', 'blend_mode', 'shading_model')
+    if name == 'M_DentedCabinGlass':
+        settings += ('translucency_pass', 'output_translucent_velocity', 'opacity_mask_clip_value')
+    for setting in settings:
         result.set_editor_property(setting, source.get_editor_property(setting))
     copies = {expr: lib.duplicate_material_expression(result, None, expr)
               for expr in lib.get_material_expressions(source)}
@@ -179,6 +182,10 @@ def build(folder, key):
         assert len(grids) == 1 and grids[0] in lib.get_inputs_for_material_expression(mat, crush[0])
         assert grids[0].get_editor_property('sampler_type') == u.MaterialSamplerType.SAMPLERTYPE_MASKS
         if key == 'CabinGlass':
+            for slot in (source, mat):
+                assert slot.get_editor_property('output_translucent_velocity')
+                assert slot.get_editor_property('translucency_pass') == u.MaterialTranslucencyPass.MTP_BEFORE_DOF
+                assert slot.get_editor_property('opacity_mask_clip_value') == .5
             assert any(isinstance(expr, u.MaterialExpressionCustom)
                        and fracture in expr.get_editor_property('code') for expr in nodes)
         for expr in nodes:

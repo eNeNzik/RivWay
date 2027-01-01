@@ -1637,8 +1637,12 @@ if 'Water' in TASK:
 # dynamic vehicle material keeps lens covers clear while tinting the cabin.
 if 'CabinGlass' in TASK or 'Cars' in TASK:
     material('CabinGlass',instanced=False,two_sided=True)
+    # Accumulate moving glazing with its own motion, not the landscape
+    # behind it. Clear lens covers stay below the velocity depth threshold.
     configure(mat,blend_mode=u.BlendMode.BLEND_TRANSLUCENT,
-              shading_model=u.MaterialShadingModel.MSM_UNLIT)
+              shading_model=u.MaterialShadingModel.MSM_UNLIT,
+              translucency_pass=u.MaterialTranslucencyPass.MTP_BEFORE_DOF,
+              output_translucent_velocity=True,opacity_mask_clip_value=.50)
     normal=node('PixelNormalWS',-1408,-281)
     eye=node('CameraVectorWS',-1431,-123)
     layer=uv(2,275)
@@ -1646,10 +1650,9 @@ if 'CabinGlass' in TASK or 'Cars' in TASK:
     inside=scalar('DriverView',0.,700)
     facing=node('TwoSidedSign',-1440,560)
     pos=node('WorldPosition',-1765,843)
-    space=u.MaterialPositionTransformSource
-    body=node('TransformPosition',-1434,859,transform_source_type=space.TRANSFORMPOSSOURCE_WORLD,
-              transform_type=space.TRANSFORMPOSSOURCE_LOCAL)
-    input_pin(pos,body,'')
+    # Use the undeformed local mesh for both heater wires and rain.
+    # Neither simulation travel nor elastic offsets should slide these UVs.
+    body=node('LocalPosition',-1434,859,included_offsets=u.PositionIncludedOffsets.EXCLUDE_OFFSETS)
     rain=colour('PanelWater',(0,1,0,1),1126)
     beads=custom('Screen rain',(ROOT/'Tools/vehicle_rain.ush').read_text(encoding='utf-8'),
                  1350,3,x=-920,Panel=rain,Body=body)
@@ -1677,23 +1680,31 @@ if 'CabinGlass' in TASK or 'Cars' in TASK:
         float3 windows=float3(.27,.38,.51);
         if(World.z>140000.) {
             float3 p=World*.01-float3(0,0,1500);
-            float3 t=(sign(r)*float3(14,12,9)-p)*sign(r)/max(.001,abs(r));
+            // Reflect the broad light strips. Narrow repeated mullions
+            // magnify tiny normal changes across the curved windshield.
+            float3 t=(float3(14,12,9)-p*sign(r))/max(.001,abs(r));
             float3 hit=p+r*max(0.,min(t.x,min(t.y,t.z)));
-            float a=t.x<t.y ? hit.y : hit.x;
-            float grid=smoothstep(.015,.065,abs(frac(.94*a)-.5));
-            float bar=1.-smoothstep(.48,.74,abs(abs(hit.y)-3.5));
-            float pane=smoothstep(1.97,2.24,hit.z)*(1.-smoothstep(4.4,4.67,hit.z));
-            sky=.047*windows+grid*pane*float3(.54,.43,.32)+bar*smoothstep(8.6,9.,hit.z)*windows;
+            float bar=1.-smoothstep(.30,1.04,abs(abs(hit.y)-3.5));
+            float pane=smoothstep(1.76,2.49,hit.z)*(1.-smoothstep(4.13,4.94,hit.z));
+            sky=.047*windows+pane*float3(.50,.40,.30)+bar*smoothstep(8.3,9.,hit.z)*windows;
         }
         float film=step(.7,Kind.y)*saturate(Tint);
         float3 dye=lerp(float3(.032,.061,.084),float3(.004,.007,.010),film);
         // Rear heater filaments. Fade at sub-pixel spacing. Lamp covers
         // use the same slot but carry a separate optical depth in UV2.
-        float rear=smoothstep(48.,88.,-Body.x)*smoothstep(61.,87.,Body.z);
+        float3 dx=ddx(Body.xyz),dy=ddy(Body.xyz);
+        float footprint=max(length(dx),length(dy));
+        float3 plane=abs(cross(dx,dy));
+        float endPane=1.-smoothstep(.52,.78,plane.y/max(length(plane),.00001));
+        float rear=smoothstep(48.,88.,-Body.x)*smoothstep(61.,87.,Body.z)*endPane;
         float h=(Body.z-.31*Body.x)*.266;
-        float aa=max(.012,.55*fwidth(h));
-        float trace=1.-smoothstep(.009,.009+aa,abs(frac(h)-.5));
-        float wire=rear*trace*(1.-smoothstep(.12,.36,aa))*step(.65,Kind.y);
+        // Coverage of a fixed-width filament over the projected pixel.
+        // Widening the line without reducing its energy creates moire.
+        float span=max(.018,fwidth(h));
+        float width=.009;
+        float offset=abs(frac(h)-.5);
+        float trace=max(0.,min(width,offset+.5*span)-max(-width,offset-.5*span))/span;
+        float wire=rear*trace*(1.-smoothstep(.09,.24,span))*step(.7,Kind.y)*step(0.,Facing);
         float3 reflectance=sky*(.18+.82*Depth)*lerp(.58,1.,Kind.y);
         reflectance*=1.-.62*film*(1.-Depth);
         // Laminated skins can have two overlapping optical surfaces. At
@@ -1706,8 +1717,12 @@ if 'CabinGlass' in TASK or 'Cars' in TASK:
         float outside=(1.-Inside)*step(0.,Facing)*step(.38,Kind.y);
         float light=saturate(Panel.g);
         reflectance*=lerp(.108,1.,light);
-        reflectance*=1.+.84*outside*Beads.z;
-        reflectance+=float3(.54,.69,.86)*outside*max(0.,Beads.z)*(.028+.439*light);
+        // Glints below a pixel otherwise flash like a field of white dots.
+        // Filter on the unwarped footprint, independent of the droplet seed.
+        float resolved=1.-smoothstep(.14,.60,footprint);
+        float wet=outside*lerp(1.,resolved,step(.7,Kind.y))*Beads.z;
+        reflectance*=1.+.70*wet;
+        reflectance+=float3(.54,.69,.86)*max(0.,wet)*(.022+.34*light);
         return dye+lerp(reflectance,.01*reflectance,Inside*step(.7,Kind.y))+wire*float3(.21,.094,.045);
     """,-183,Depth=angle,Kind=layer,World=pos,Body=body,Nrm=normal,V=eye,Tint=film,Inside=inside,
                        Facing=facing,Beads=beads,Panel=rain))
