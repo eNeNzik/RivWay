@@ -62,8 +62,8 @@ Maverick Hybrid        Electric mode of a hybrid and Ford Maverick
                        477825 / 628353 / 628353
 E 450                  Mercedes-Benz E 53 AMG (W213)
                        wc426 / wc426 / wc426
-CR-V Hybrid            Electric mode of a hybrid, Honda family V6 VTEC and Accord
-                       477825 / 755997 / wc283
+CR-V Hybrid            Honda CR-V, exterior idle, steady drive and acceleration
+                       369054 / 369046 / 369048
 Nissan Leaf Plus       Nissan Leaf, interior with pedestrian warning
                        512492 / 512492 / 512492
 Golf 1.4 TSI           Golf V 1.6 FSI
@@ -244,6 +244,21 @@ by TheWoodlandNomad
 https://freesound.org/people/TheWoodlandNomad/sounds/363091/
 CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
 
+[369046] car_atspeed.wav
+by AndrewAlexander
+https://freesound.org/people/AndrewAlexander/sounds/369046/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[369048] car_accelerate.wav
+by AndrewAlexander
+https://freesound.org/people/AndrewAlexander/sounds/369048/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
+[369054] car_idle_ext_loop.wav
+by AndrewAlexander
+https://freesound.org/people/AndrewAlexander/sounds/369054/
+CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
+
 [379211] breaking of a branch
 by 13F_Panska_Petruzelova_Anna
 https://freesound.org/people/13F_Panska_Petruzelova_Anna/sounds/379211/
@@ -379,11 +394,6 @@ by TitanKaempfer
 https://freesound.org/people/TitanKaempfer/sounds/746302/
 CC0 1.0  https://creativecommons.org/publicdomain/zero/1.0/
 
-[755997] Car Accelerating Slowly and Decelerating 2 (Engine and Exhaust Mix)
-by EvanBoyerman
-https://freesound.org/people/EvanBoyerman/sounds/755997/
-CC BY 4.0  https://creativecommons.org/licenses/by/4.0/
-
 [760645] Dodge Challenger SRT
 by JorisDJN
 https://freesound.org/people/JorisDJN/sounds/760645/
@@ -471,12 +481,6 @@ CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
 by FiExhaust
 https://commons.wikimedia.org/wiki/File:Ferrari_F8_Tributo_-_engine_and_exhaust_sound_(YouTube_c-4R7yiua98).opus
 https://www.youtube.com/watch?v=c-4R7yiua98
-CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
-
-[wc283] Honda Accord - engine and exhaust sound
-by djindoe
-https://commons.wikimedia.org/wiki/File:Honda_Accord_-_engine_and_exhaust_sound_(YouTube_rO67a1hqacY).opus
-https://www.youtube.com/watch?v=rO67a1hqacY
 CC BY 3.0  https://creativecommons.org/licenses/by/3.0/
 
 [wc331] Lamborghini Aventador SVJ with Fi Exhaust - engine and exhaust sound
